@@ -1,0 +1,122 @@
+package com.fas.security;
+
+import com.fas.security.jwt.JwtAuthenticationFilter;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.security.authentication.AuthenticationManager;
+import org.springframework.security.config.annotation.authentication.configuration.AuthenticationConfiguration;
+import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
+import org.springframework.security.config.annotation.web.builders.HttpSecurity;
+import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
+import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
+import org.springframework.security.config.http.SessionCreationPolicy;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
+import org.springframework.web.cors.CorsConfiguration;
+import org.springframework.web.cors.CorsConfigurationSource;
+import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
+
+import java.util.Arrays;
+import java.util.List;
+
+/**
+ * Cấu hình bảo mật Spring Security không trạng thái (Stateless) theo FND-BE-004.
+ */
+@Configuration
+@EnableWebSecurity
+@EnableMethodSecurity
+public class SecurityConfig {
+
+    private final JwtAuthenticationFilter jwtAuthenticationFilter;
+    private final KioskTokenAuthenticationFilter kioskTokenAuthenticationFilter;
+    private final CustomAuthenticationEntryPoint customAuthenticationEntryPoint;
+    private final String corsAllowedOrigins;
+
+    public SecurityConfig(
+            JwtAuthenticationFilter jwtAuthenticationFilter,
+            KioskTokenAuthenticationFilter kioskTokenAuthenticationFilter,
+            CustomAuthenticationEntryPoint customAuthenticationEntryPoint,
+            @Value("${fas.security.cors.allowed-origins:http://localhost:*,http://127.0.0.1:*}")
+            String corsAllowedOrigins) {
+        this.jwtAuthenticationFilter = jwtAuthenticationFilter;
+        this.kioskTokenAuthenticationFilter = kioskTokenAuthenticationFilter;
+        this.customAuthenticationEntryPoint = customAuthenticationEntryPoint;
+        this.corsAllowedOrigins = corsAllowedOrigins;
+    }
+
+    @Bean
+    public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
+        http
+                .csrf(AbstractHttpConfigurer::disable)
+                .cors(cors -> cors.configurationSource(corsConfigurationSource()))
+                .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+                .exceptionHandling(exceptions -> exceptions
+                        .authenticationEntryPoint(customAuthenticationEntryPoint)
+                )
+                .authorizeHttpRequests(auth -> auth
+                        // 1. Endpoint logout yêu cầu đã xác thực người dùng (SEC-005)
+                        .requestMatchers("/api/v1/auth/logout").authenticated()
+                        // 2. Endpoint xác thực công khai
+                        .requestMatchers("/api/v1/auth/**").permitAll()
+                        // 3. Endpoint tự phục vụ của trạm Kiosk (xác thực OTP, đăng ký mẫu, đồng bộ điểm danh)
+                        .requestMatchers("/api/v1/kiosk/**", "/api/v1/enrollment/**").permitAll()
+                        // Endpoint trạm kiosk (bảo vệ bởi KioskTokenAuthenticationFilter - SEC-004)
+                        .requestMatchers("/api/v1/attendance/kiosk-punch", "/api/v1/sync/offline-batch").permitAll()
+                        // 4. Endpoint WebSocket STOMP
+                        .requestMatchers("/ws/**", "/ws-attendance/**").permitAll()
+                        // 5. Giám sát sức khỏe hệ thống Actuator
+                        .requestMatchers("/actuator/health", "/actuator/info").permitAll()
+                        // 6. Trang lỗi mặc định
+                        .requestMatchers("/error").permitAll()
+                        // 7. Tài liệu OpenAPI & Swagger UI
+                        .requestMatchers("/swagger-ui/**", "/v3/api-docs/**", "/swagger-ui.html").permitAll()
+                        // Mọi yêu cầu nghiệp vụ còn lại đều yêu cầu JWT Token
+                        .anyRequest().authenticated()
+                )
+                .addFilterBefore(kioskTokenAuthenticationFilter, UsernamePasswordAuthenticationFilter.class)
+                .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class);
+
+        return http.build();
+    }
+
+    @Bean
+    public CorsConfigurationSource corsConfigurationSource() {
+        CorsConfiguration configuration = new CorsConfiguration();
+        List<String> origins = Arrays.stream(corsAllowedOrigins.split(","))
+                .map(String::trim)
+                .filter(s -> !s.isEmpty() && !s.equals("*"))
+                .toList();
+        configuration.setAllowedOriginPatterns(origins.isEmpty()
+                ? List.of("http://localhost:*", "http://127.0.0.1:*")
+                : origins);
+        configuration.setAllowedMethods(Arrays.asList("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
+        configuration.setAllowedHeaders(Arrays.asList(
+                "Authorization", "Content-Type", "X-Kiosk-Id", "X-Kiosk-Secret", "X-Kiosk-Token"));
+        configuration.setAllowCredentials(true);
+        configuration.setMaxAge(3600L);
+
+        UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
+        source.registerCorsConfiguration("/**", configuration);
+        return source;
+    }
+
+    @Bean
+    public org.springframework.security.web.firewall.RequestRejectedHandler requestRejectedHandler() {
+        return new org.springframework.security.web.firewall.HttpStatusRequestRejectedHandler(
+                org.springframework.http.HttpStatus.BAD_REQUEST.value());
+    }
+
+    @Bean
+    public PasswordEncoder passwordEncoder() {
+        return new BCryptPasswordEncoder();
+    }
+
+    @Bean
+    public AuthenticationManager authenticationManager(
+            AuthenticationConfiguration authenticationConfiguration) throws Exception {
+        return authenticationConfiguration.getAuthenticationManager();
+    }
+}

@@ -1,0 +1,98 @@
+package com.fas.security;
+
+import com.fas.security.jwt.JwtTokenProvider;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.web.context.WebApplicationContext;
+
+import static org.hamcrest.Matchers.startsWith;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.options;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+@SpringBootTest
+@ActiveProfiles("test")
+class SecurityConfigTest {
+
+    @Autowired
+    private WebApplicationContext context;
+
+    @Autowired
+    private JwtTokenProvider jwtTokenProvider;
+
+    private MockMvc mockMvc;
+
+    @BeforeEach
+    void setUp() {
+        this.mockMvc = MockMvcBuilders
+                .webAppContextSetup(this.context)
+                .apply(SecurityMockMvcConfigurers.springSecurity())
+                .build();
+    }
+
+    @Test
+    @DisplayName("Endpoint /actuator/health được cấu hình permitAll")
+    void actuatorHealthShouldBePermitted() throws Exception {
+        mockMvc.perform(get("/actuator/health"))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    @DisplayName("Endpoint OpenAPI docs /v3/api-docs được cấu hình permitAll")
+    void openApiDocsShouldBePermitted() throws Exception {
+        mockMvc.perform(get("/v3/api-docs"))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    @DisplayName("Endpoint bảo vệ trả về 401 Unauthorized khi thiếu JWT Token")
+    void protectedEndpointShouldReturn401WhenNoToken() throws Exception {
+        mockMvc.perform(get("/api/v1/users"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(header().string("Content-Type", startsWith("application/problem+json")));
+    }
+
+    @Test
+    @DisplayName("SEC-005: Endpoint /api/v1/auth/logout yêu cầu xác thực JWT Token")
+    void logoutEndpointShouldRequireAuthentication() throws Exception {
+        mockMvc.perform(post("/api/v1/auth/logout"))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    @DisplayName("SEC-004: Endpoint /api/v1/attendance/kiosk-punch yêu cầu header X-Kiosk-Token hợp lệ")
+    void kioskPunchShouldRequireKioskTokenHeader() throws Exception {
+        mockMvc.perform(post("/api/v1/attendance/kiosk-punch"))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    @DisplayName("Endpoint bảo vệ chấp nhận request khi có JWT Token hợp lệ")
+    void protectedEndpointShouldPassSecurityWithValidToken() throws Exception {
+        String token = jwtTokenProvider.generateToken("admin@fas.com", "ROLE_ADMIN");
+
+        // Do controller chưa triển khai nên sau khi vượt qua SecurityFilter, kết quả mong đợi là 404 (Not Found) thay vì 401
+        mockMvc.perform(get("/api/v1/users")
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
+    @DisplayName("CORS preflight request trả về các header hợp lệ theo cấu hình")
+    void corsPreflightShouldReturnExpectedHeaders() throws Exception {
+        mockMvc.perform(options("/api/v1/auth/login")
+                        .header("Origin", "http://localhost:5173")
+                        .header("Access-Control-Request-Method", "POST"))
+                .andExpect(status().isOk())
+                .andExpect(header().exists("Access-Control-Allow-Origin"));
+    }
+}

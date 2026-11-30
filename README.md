@@ -1,177 +1,109 @@
-# Hệ thống Chấm công Sinh trắc học Đa tầng (Enterprise Face Attendance System)
+# Enterprise Face Attendance System (FAS)
 
-[![Architecture: 3-Tier Distributed](https://img.shields.io/badge/Architecture-3--Tier%20Distributed-blue.svg)](#2-kiến-trúc-phân-tán-3-tầng-3-tier-distributed-architecture)
-[![Edge AI: ONNX Runtime](https://img.shields.io/badge/Edge%20AI-MiniFASNet%20%2B%20ArcFace%20512D-green.svg)](#1-trạm-kiosk-chấm-công-kiosk-app---python)
-[![Backend: Spring Boot 4.x](https://img.shields.io/badge/Backend-Spring%20Boot%204.x%20%7C%20Java%2021-orange.svg)](#2-máy-chủ-trung-tâm-backend-service---java-spring-boot)
-[![Web Portal: ReactJS](https://img.shields.io/badge/Web-ReactJS%20%2B%20Vite%20%2B%20Tailwind-cyan.svg)](#3-cổng-web-quản-trị--tự-phục-vụ-web-portal---reactjs)
-[![Compliance: Luật 2025](https://img.shields.io/badge/Compliance-Luật%20Bảo%20vệ%20Dữ%20liệu%202025-red.svg)](#7-giấy-phép--bản-quyền)
+Hệ thống chấm công nhận diện khuôn mặt phân tán 3 tầng dành cho doanh nghiệp, thiết kế theo các nguyên tắc bảo mật và quyền riêng tư sinh trắc học (Nghị định 13/2023/NĐ-CP & Nghị định 356/2025/NĐ-CP):
 
----
-
-## 1. Giới thiệu Dự án
-
-**Enterprise Face Attendance System** là giải pháp chấm công sinh trắc học khuôn mặt phân tán 3 tầng theo tiêu chuẩn doanh nghiệp thực tế. Hệ thống giải quyết trọn vẹn bài toán chống gian lận, trải nghiệm người dùng không chạm (touchless), khả năng vận hành liên tục khi mất mạng (offline resiliency), và đặc biệt tuân thủ tuyệt đối **Luật Bảo vệ dữ liệu cá nhân 2025** & **Nghị định 356/2025/NĐ-CP**.
+- **Zero-Photo-Upload:** Không truyền tải qua mạng và không lưu trữ ảnh chụp hay khung hình camera thô. Trạm Kiosk chỉ trích xuất vector đặc trưng 512 chiều (ArcFace) ngay tại biên.
+- **Anti-Spoofing & Anti-Replay:** Kiểm tra thực thể sống (MiniFASNet Liveness) trước khi trích xuất đặc trưng; áp dụng bộ đệm chống điểm danh lặp 120 giây tại Kiosk RAM và máy chủ trung tâm.
+- **Mã hóa & Lưu trữ có thời hạn:** Toàn bộ mẫu sinh trắc học trong cơ sở dữ liệu được mã hóa AES-256-GCM và tự động xóa vĩnh viễn sau 20 ngày kể từ khi nhân sự nghỉ việc.
 
 ---
 
-## 2. Kiến trúc Phân tán 3 Tầng (3-Tier Distributed Architecture)
+## Kiến Trúc Hệ Thống
 
 ```mermaid
-flowchart TB
-    subgraph KioskNode["1. Phân hệ Trạm Kiosk Desktop (Python / PySide6)"]
-        direction TB
-        Cam["Camera RGB"] --> FAS["MiniFASNet Liveness"]
-        FAS --> Arc["ArcFace 512D"]
-        Arc --> KioskUI["PySide6 UI / Virtual PIN Pad"]
-        KioskUI --> Cache["RAM Gallery Cache"]
-        KioskUI --> SQLite["Offline SQLite Queue"]
-    end
+flowchart LR
+    Kiosk["1. Kiosk Desktop App<br/>(Python / PySide6 / ONNX)<br/>• YuNet Face Detection<br/>• MiniFASNet Liveness<br/>• ArcFace 512D Embedding<br/>• SQLite WAL Offline Queue"]
 
-    subgraph BackendNode["2. Máy chủ Trung tâm (Java 21 LTS / Spring Boot 4.x)"]
-        direction TB
-        Sec["REST APIs & Spring Security (JWT / RBAC)"]
-        Engine["Core Engine: Cooldown 2 mins, Shift Evaluation"]
-        Crypto["AES-256-GCM Biometric Crypto & 20-Day Erasure Cron (Luật 2025)"]
-        Broker["WebSocket STOMP Message Broker"]
-        DB[("PostgreSQL Database")]
-        Sec --> Engine --> Crypto --> DB
-        Engine --> Broker
-    end
+    BE["2. Backend Service<br/>(Java 21 / Spring Boot 4.1)<br/>• REST APIs & JWT Auth<br/>• Shift Engine & 120s Cooldown<br/>• AES-256-GCM Encryption<br/>• STOMP WebSocket Broker"]
 
-    subgraph WebNode["3. Cổng Web Quản trị & Người dùng (ReactJS / Vite / Tailwind)"]
-        direction TB
-        Dash["HR Dashboard: Live WebSocket Monitoring"]
-        Time["Timesheet & Policy Management"]
-        Self["Employee Self-Service: Informed Consent & OTP Onboarding"]
-    end
+    Web["3. Web Portal<br/>(React 19 / TS / Tailwind v4)<br/>• Live Attendance & Kiosk Status<br/>• Consent & OTP Onboarding<br/>• Shift, Excuse & DPO Portal"]
 
-    KioskNode -->|"REST: POST /api/v1/kiosk/punch"| BackendNode
-    BackendNode -->|"WS: /topic/kiosk-gallery"| KioskNode
-    BackendNode -->|"WS: /topic/live-attendance"| WebNode
-    BackendNode -->|"WS: /topic/onboarding-status/{id}"| WebNode
-    WebNode -->|"REST: APIs"| BackendNode
+    DB[("PostgreSQL 16<br/>(Flyway V1–V12)")]
+
+    Kiosk -->|"REST: POST /api/v1/kiosk/punch"| BE
+    BE -->|"STOMP: /topic/kiosk-gallery"| Kiosk
+    BE -->|"STOMP: /topic/live-attendance, /topic/kiosk-status"| Web
+    Web -->|"REST: /api/v1/*"| BE
+    BE <--> DB
 ```
 
 ---
 
-## 3. Ba Phân hệ Nòng cốt
+## Cấu Trúc Kho Mã Nguồn
 
-### 1. Trạm Kiosk Chấm công (`kiosk-app` - Python)
-* **Công nghệ**: Python 3.10+, PySide6, OpenCV, ONNX Runtime (CPU OpenVINO/DirectML).
-* **Tính năng chính**:
-  - Giao diện cảm ứng trạm độc lập, hiển thị video preview $\ge 15\text{ FPS}$ kèm khung dẫn hướng.
-  - Xử lý Edge AI cục bộ: Phát hiện khuôn mặt, Liveness Passive (MiniFASNet $\ge 0.85$), Trích xuất vector ArcFace 512D và đối sánh Cosine Similarity với RAM Gallery Cache trong $\le 350\text{ ms}$.
-  - **Bàn phím ảo PIN Pad (F2)**: Cơ chế dự phòng khi lỗi nhận diện, tự động khóa 15 phút sau 5 lần nhập sai.
-  - **Hàng đợi Ngoại tuyến (SQLite)**: Chấm công bình thường khi mất kết nối mạng, tự động đồng bộ bù $100\%$ khi có Internet trở lại.
-  - **Kiosk Self-Enrollment**: Nhập mã OTP 6 số từ Cổng Web để quét mặt lần đầu trực tiếp tại trạm, đảm bảo $100\%$ không dùng ảnh tải lên.
-
-### 2. Máy chủ Trung tâm (`backend-service` - Java Spring Boot)
-* **Công nghệ**: Java 21 LTS, Spring Boot 4.x, Spring Security, Spring WebSocket STOMP, Spring Data JPA, PostgreSQL.
-* **Tính năng chính**:
-  - Quản lý định danh, phân quyền RBAC (ADMIN, HR_MANAGER, EMPLOYEE, KIOSK_DEVICE).
-  - Quy tắc chấm công chặt chẽ: Phân định Check-in/Check-out, Cooldown 2 phút chống trùng lặp, tính ca kíp đi muộn/về sớm.
-  - Quy trình sinh mã OTP 6 số kích hoạt (hạn 48 giờ) sau khi nhân viên ký điện tử *Informed Consent*.
-  - **Bảo mật sinh trắc học**: Mã hóa vector ArcFace bằng **AES-256-GCM** (chuẩn FIPS), Master Key quản trị độc lập.
-  - **Tuân thủ Luật 2025**: Tiến trình `@Scheduled` chạy ngầm hàng ngày, tự động xóa vĩnh viễn vector của nhân viên nghỉ việc sau 20 ngày.
-  - **Message Broker Real-time**: Bắn sự kiện tức thì qua WebSocket STOMP xuống Web Dashboard và trạm Kiosk.
-
-### 3. Cổng Web Quản trị & Tự phục vụ (`web-portal` - ReactJS)
-* **Công nghệ**: ReactJS 18+, TypeScript, Vite, Tailwind CSS, Lucide Icons, SockJS + STOMP client.
-* **Tính năng chính**:
-  - **Live Attendance Dashboard**: Bảng điều khiển thời gian thực cập nhật quân số và danh sách chấm công ngay tức khắc qua WebSocket mà không cần F5.
-  - **Employee Self-Service**: Nhân viên mới đăng nhập lần đầu, đọc và ký cam kết bảo vệ dữ liệu cá nhân, nhận mã OTP/QR 6 số để ra trạm Kiosk kích hoạt tài khoản; theo dõi bảng công cá nhân.
-  - **Quản lý Nhân sự & Báo cáo**: Quản lý hồ sơ, phân ca, lọc bảng công theo tiêu chí và xuất file Excel an toàn (chống tấn công Formula Injection).
-
----
-
-## 4. Quy trình Kích hoạt Tài khoản & Quét mặt Đa tầng (Onboarding Flow)
-
-```mermaid
-sequenceDiagram
-    autonumber
-    actor Emp as Nhân viên mới
-    participant Web as Cổng Web cá nhân
-    participant BE as Spring Boot Backend
-    participant Kiosk as Trạm Kiosk Desktop
-
-    Emp->>Web: Đăng nhập lần đầu (Xem Onboarding Banner)
-    Emp->>Web: Ký Informed Consent điện tử (Luật 2025)
-    Web->>BE: POST /api/v1/compliance/consent & Xin OTP
-    BE-->>Web: Trả mã OTP 6 số (Hiệu lực 48 giờ)
-    Web-->>Emp: Hiển thị OTP (vd: 839201) & QR Code
-
-    Note over Emp,Kiosk: Nhân viên di chuyển ra trạm Kiosk tại quầy/cửa
-    Emp->>Kiosk: Bấm "Đăng ký khuôn mặt mới" & Nhập OTP (839201)
-    Kiosk->>BE: POST /api/v1/kiosk/enroll/verify
-    BE-->>Kiosk: OTP Hợp lệ, kích hoạt camera quét mặt
-    Kiosk->>Emp: Hướng dẫn quét mặt & Kiểm tra Liveness (>= 0.85)
-    Kiosk->>BE: POST /api/v1/kiosk/enroll/complete (Vector 512D)
-    Note over BE: Mã hóa AES-256-GCM, lưu CSDL, kích hoạt tài khoản ACTIVE
-    BE-->>Kiosk: Phản hồi Thành công
-    Kiosk->>Kiosk: Nạp vector vào RAM Gallery Cache
-    Kiosk-->>Emp: Thông báo: "Đăng ký thành công! Bạn có thể chấm công ngay"
-    BE-)Web: WebSocket: /topic/onboarding-status/{empId}
-    Web-->>Emp: Tự động cập nhật: "Tài khoản đã kích hoạt thành công!"
-```
-
----
-
-## 5. Bộ Tài liệu Kỹ thuật Toàn diện (Documentation Suite)
-
-Bộ tài liệu được xây dựng chuẩn mực theo mô hình kỹ nghệ phần mềm quốc tế (ISO/IEC/IEEE 29119, IEEE 829, C4 Model, Architecture Decision Records):
-
-| Tài liệu | Tên gọi chuẩn | Mô tả & Nội dung chính |
+| Thư mục | Vai trò | Công nghệ chính |
 | :--- | :--- | :--- |
-| **[`docs/README.md`](docs/README.md)** | Engineering Contract | Hướng dẫn cấu trúc tài liệu công nghệ phần mềm 6 pha chuẩn quốc tế. |
-| **[`docs/initiation/PI.md`](docs/initiation/PI.md)** | Project Initiation (PID) | Bối cảnh kinh doanh, ROI, TCO, Phân tích 5 chiều khả thi, SOW, Sơ đồ tổ chức RACI. |
-| **[`docs/initiation/tech-stack.md`](docs/initiation/tech-stack.md)** | Technology Strategy | Đặc tả danh mục công nghệ và công cụ chiến lược, luận cứ chọn PySide6/Spring/React. |
-| **[`docs/planning/PP.md`](docs/planning/PP.md)** | Project Plan (PMP) | Kế hoạch 5 Phase, WBS 3 phân hệ, Biểu đồ Gantt, CPM Đường găng, Quản lý rủi ro 3 chiều. |
-| **[`docs/requirements/SRS.md`](docs/requirements/SRS.md)** | Requirements Spec (Modular) | Master SRS Hub & 5 tài liệu phân rã chuyên sâu: `functional.md`, `use-cases.md`, `business-rules.md`, `non-functional.md`, `rtm.md`. |
-| **[`docs/design/DDS.md`](docs/design/DDS.md)** | Detailed Design Spec (Modular) | Master DDS Hub & 7 tài liệu thiết kế chuyên sâu: `adrs.md`, `components.md`, `infrastructure.md`, `api-contracts.md`, `database.md`, `behavioral.md`, `ui-ux.md`. |
-| **[`docs/testing/TP.md`](docs/testing/TP.md)** | Master Test Plan | Kim tự tháp kiểm thử, Bộ Test Cases chi tiết (TC-BIO, TC-FAS, TC-ENR, TC-NET, TC-WS), Ma trận TTM. |
+| [`apps/backend-service/`](apps/backend-service/README.md) | Máy chủ nghiệp vụ trung tâm & STOMP broker | Java 21, Spring Boot 4.1.1, PostgreSQL, Flyway (V1–V12) |
+| [`apps/kiosk-app/`](apps/kiosk-app/README.md) | Ứng dụng trạm điểm danh biên (Edge HMI) | Python 3.11+, PySide6 (QML), OpenCV, ONNX Runtime, SQLite |
+| [`apps/web-portal/`](apps/web-portal/README.md) | Cổng quản trị HR/DPO & tự phục vụ nhân viên | React 19, TypeScript, Vite, Tailwind CSS v4, Zustand |
+| [`contracts/`](contracts/README.md) | Hợp đồng giao tiếp liên phân hệ | OpenAPI 3.0.3 (`openapi.yaml`), STOMP 1.2 (`stomp-websocket.yaml`) |
+| [`database/`](database/README.md) | Dữ liệu mẫu (seeds) & kịch bản vận hành CSDL | PostgreSQL 16 SQL |
+| [`docs/`](docs/README.md) | Tài liệu phân tích, thiết kế & đặc tả tính năng | Markdown, Mermaid |
+| [`scripts/`](scripts/README.md) | Tải mô hình ONNX & kiểm tra hợp đồng/tài liệu | Python 3 |
+| [`tests/`](tests/README.md) | Bộ kiểm thử tích hợp & E2E liên phân hệ | Pytest, Playwright |
 
 ---
 
-## 6. Cấu trúc Mã nguồn Không gian Làm việc (Workspace Monorepo Layout)
+## Khởi Chạy Nhanh (Quickstart)
+
+### 1. Khởi động cụm dịch vụ Backend, Web Portal & PostgreSQL
+
+Sao chép tệp cấu hình môi trường (nếu chưa có `.env`) và khởi chạy qua Docker Compose:
 
 ```bash
-face-attendance-system/
-├── app/
-│   ├── kiosk-app/                   # Phân hệ Trạm Kiosk Desktop (Python 3.10+ / PySide6)
-│   │   ├── src/
-│   │   │   ├── ai/                  # MiniFASNet (Liveness) & ArcFace ONNX inference
-│   │   │   ├── gui/                 # PySide6 UI (Live preview, Virtual PIN Pad, OTP Dialog)
-│   │   │   ├── db/                  # SQLite offline queue & local cache
-│   │   │   └── network/             # REST client & WebSocket STOMP subscriber
-│   │   ├── requirements.txt
-│   │   └── main.py
-│   │
-│   ├── backend-service/             # Phân hệ Máy chủ Trung tâm (Java 21 LTS / Spring Boot 4.x)
-│   │   ├── src/main/java/com/attendance/
-│   │   │   ├── config/              # Security, WebSocket STOMP, Crypto config
-│   │   │   ├── controller/          # RESTful Endpoints (Kiosk, Employee, Compliance)
-│   │   │   ├── service/             # Attendance, Biometric AES-256, Onboarding OTP, Cron
-│   │   │   ├── repository/          # Spring Data JPA Entities & Repositories
-│   │   │   └── websocket/           # Event Push Handlers
-│   │   ├── Dockerfile               # Multi-stage Docker build
-│   │   └── pom.xml
-│   │
-│   └── web-portal/                  # Phân hệ Cổng Web Quản trị & Người dùng (ReactJS / Vite)
-│       ├── src/
-│       │   ├── components/          # Reusable UI widgets, Modals, Camera guides
-│       │   ├── pages/               # Dashboard (Live WS), Timesheet, Onboarding, Reports
-│       │   ├── hooks/               # useWebSocket, useAuth
-│       │   └── services/            # Axios API clients
-│       ├── Dockerfile               # Multi-stage Docker build (Nginx alpine)
-│       ├── package.json
-│       └── vite.config.ts
-│
-├── infrastructure/
-│   └── docker/                      # docker-compose.yml, docker-compose.dev.yml
-└── docs/                            # Toàn bộ Bộ tài liệu Kỹ thuật (PI, PP, SRS, DDS, TP)
+cp .env.example .env
+docker compose up -d --build
+```
+
+(Tùy chọn) Nạp bộ dữ liệu mẫu Staging:
+
+```bash
+docker exec -i fas-postgres psql -U fas_admin -d fas_db < database/seeds/seed-staging-data.sql
+```
+
+**Địa chỉ truy cập (Docker):**
+- **Web Portal (Nginx):** [http://localhost:3000](http://localhost:3000)
+- **Backend Swagger UI:** [http://localhost:8080/swagger-ui.html](http://localhost:8080/swagger-ui.html)
+- **Backend Health:** [http://localhost:8080/actuator/health](http://localhost:8080/actuator/health)
+- **PostgreSQL:** `localhost:5432` (`fas_db` / `fas_admin`)
+
+**Tài khoản mặc định:**
+- Bootstrap mặc định (`docker-compose.yml`): `admin@fas.com` / `Admin@123456`
+- Sau khi nạp `seed-staging-data.sql`: `staging-admin@fas.company.com` / `StagingAdmin@2026!`
+
+### 2. Chạy Web Portal ở chế độ Phát triển (Local Dev)
+
+```bash
+cd apps/web-portal
+npm install
+npm run dev       # Kết nối Backend tại :8080 (http://localhost:5173)
+# hoặc:
+npm run dev:mock  # Chạy độc lập với Mock Server tích hợp (không cần Backend)
+```
+
+### 3. Khởi chạy Trạm Kiosk Desktop
+
+Tải trọng số các mô hình ONNX (lần đầu) và khởi chạy ứng dụng Kiosk:
+
+```bash
+python scripts/setup/download_kiosk_models.py
+cd apps/kiosk-app
+python main.py --dev
 ```
 
 ---
 
-## 7. Giấy phép & Bản quyền
-Dự án được xây dựng và phát hành theo giấy phép nội bộ của Doanh nghiệp. Tuân thủ nghiêm ngặt Luật Bảo vệ dữ liệu cá nhân Việt Nam 2025 và các tiêu chuẩn bảo mật sinh trắc học quốc tế.
+## Kiểm Thử & Kiểm Tra Chất Lượng
+
+Mỗi phân hệ sử dụng chuỗi công cụ kiểm định độc lập tại thư mục con tương ứng:
+
+```bash
+# Backend Service
+cd apps/backend-service && ./mvnw test && ./mvnw checkstyle:check
+
+# Kiosk Desktop App
+cd apps/kiosk-app && pytest && ruff check .
+
+# Web Portal
+cd apps/web-portal && npm test && npm run lint && npm run build
+```
