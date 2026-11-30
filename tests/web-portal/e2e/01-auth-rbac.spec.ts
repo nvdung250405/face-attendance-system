@@ -114,19 +114,18 @@ test.describe('FAS — Phân Hệ Xác Thực & Phân Quyền (RBAC & Auth Guard
     await expect(page).toHaveURL(/.*\/login/);
   });
 
-  test('TC-AUTH-03: Persona ADMIN — Truy cập toàn bộ 9 khu vực quản trị qua Sidebar (/admin/*)', async ({ page }) => {
+  test('TC-AUTH-03: Persona ADMIN — Truy cập toàn bộ 8 khu vực quản trị qua Sidebar (/admin/*)', async ({ page }) => {
     await loginAs(page, CREDENTIALS.ADMIN);
 
     const adminNavLinks = [
       { href: '/admin/dashboard', name: 'Bảng điều khiển Live' },
-      { href: '/admin/attendance', name: 'Lịch sử điểm danh' },
+      { href: '/admin/attendance', name: 'Chấm công & Báo cáo' },
       { href: '/admin/employees', name: 'Hồ sơ nhân sự' },
       { href: '/admin/shifts', name: 'Ca & Phân ca' },
       { href: '/admin/payroll-periods', name: 'Chốt kỳ công' },
       { href: '/admin/excuse-requests', name: 'Duyệt giải trình' },
-      { href: '/admin/reports', name: 'Báo cáo tổng hợp' },
       { href: '/admin/kiosks', name: 'Quản lý Kiosk' },
-      { href: '/admin/audit-logs', name: 'Nhật ký kiểm toán' },
+      { href: '/admin/compliance', name: 'Kiểm toán & Tuân thủ DPO' },
     ];
 
     for (const link of adminNavLinks) {
@@ -143,7 +142,7 @@ test.describe('FAS — Phân Hệ Xác Thực & Phân Quyền (RBAC & Auth Guard
     await loginAs(page, CREDENTIALS.HR_MANAGER);
 
     const hrNavLinks = [
-      { href: '/admin/attendance', name: 'Lịch sử điểm danh' },
+      { href: '/admin/attendance', name: 'Chấm công & Báo cáo' },
       { href: '/admin/employees', name: 'Hồ sơ nhân sự' },
       { href: '/admin/shifts', name: 'Ca & Phân ca' },
       { href: '/admin/payroll-periods', name: 'Chốt kỳ công' },
@@ -160,15 +159,15 @@ test.describe('FAS — Phân Hệ Xác Thực & Phân Quyền (RBAC & Auth Guard
     }
   });
 
-  test('TC-AUTH-05: Persona DPO — Truy cập Nhật ký kiểm toán & Chặn hiển thị menu Quản lý Nhân sự', async ({ page }) => {
+  test('TC-AUTH-05: Persona DPO — Truy cập Kiểm toán & Tuân thủ DPO & Chặn hiển thị menu Quản lý Nhân sự', async ({ page }) => {
     await loginAs(page, CREDENTIALS.DPO);
 
-    // 1. DPO được phép truy cập Nhật ký kiểm toán
+    // 1. DPO được phép truy cập Kiểm toán & Tuân thủ DPO
     await ensureSidebarOpen(page);
-    const auditLogLink = page.locator('aside a[href="/admin/audit-logs"]');
+    const auditLogLink = page.locator('aside a[href="/admin/compliance"]');
     await expect(auditLogLink).toBeVisible({ timeout: 5000 });
     await auditLogLink.click();
-    await expect(page).toHaveURL(/.*\/admin\/audit-logs/);
+    await expect(page).toHaveURL(/.*\/admin\/compliance/);
     await expect(page.locator('[data-testid="main-viewport"]')).toBeVisible();
 
     // 2. Chặn hiển thị trên Sidebar các mục Quản lý Nhân sự, Ca kíp, Kỳ lương, Kiosk
