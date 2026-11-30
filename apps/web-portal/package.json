@@ -50,7 +50,7 @@
     "@types/sockjs-client": "^1.5.4",
     "@vitejs/plugin-react": "^6.1.1",
     "@vitest/coverage-v8": "^5.0.4",
-    "autoprefixer": "^10.6.1",
+    "autoprefixer": "^10.7.0",
     "axios-mock-adapter": "^2.1.0",
     "eslint": "^10.10.0",
     "eslint-plugin-react-hooks": "^7.1.1",
