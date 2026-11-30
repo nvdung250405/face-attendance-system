@@ -113,17 +113,10 @@ export const AppRoutes: React.FC = () => {
             />
             <Route path="kiosks" element={<AdminKioskManagementView />} />
             <Route path="attendance" element={<AdminAttendanceView />} />
-            <Route path="reports" element={<AdminAttendanceView />} />
+            <Route path="reports" element={<Navigate to="/admin/attendance" replace />} />
             <Route path="excuse-requests" element={<AdminExcuseManagementView />} />
-            <Route path="audit-logs" element={<AdminAuditLogView />} />
-            <Route
-              path="compliance"
-              element={
-                <ProtectedRoute allowedRoles={['ADMIN', 'DPO']}>
-                  <AdminAuditLogView />
-                </ProtectedRoute>
-              }
-            />
+            <Route path="audit-logs" element={<Navigate to="/admin/compliance" replace />} />
+            <Route path="compliance" element={<AdminAuditLogView />} />
           </Route>
 
           {/* Không gian Tự phục vụ Nhân viên EMPLOYEE */}
