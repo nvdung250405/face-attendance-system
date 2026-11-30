@@ -158,7 +158,7 @@ describe('Khung Bố cục Admin Shell Responsive (TST-WEB-005, TASK-WEB-009, UX
       const navLabels = sidebar.querySelectorAll('nav span.truncate')
       const labelTexts = Array.from(navLabels).map((el) => el.textContent)
       expect(labelTexts).toContain('Bảng điều khiển Live')
-      expect(labelTexts).toContain('Lịch sử điểm danh')
+      expect(labelTexts).toContain('Chấm công & Báo cáo')
     })
   })
 
@@ -177,16 +177,16 @@ describe('Khung Bố cục Admin Shell Responsive (TST-WEB-005, TASK-WEB-009, UX
 
       expect(screen.queryByText('Hồ sơ nhân sự')).toBeNull()
       expect(screen.queryByText('Quản lý Kiosk')).toBeNull()
-      expect(screen.getByText('Nhật ký kiểm toán')).toBeDefined()
-      expect(screen.getByText('Tuân thủ DPO & Quyền riêng tư')).toBeDefined()
+      expect(screen.getByText('Kiểm toán & Tuân thủ DPO')).toBeDefined()
     })
 
-    it('DPO thấy menu Tuân thủ DPO & Quyền riêng tư và breadcrumb hiển thị đúng (F-SPEC-03)', () => {
+    it('DPO thấy menu Kiểm toán & Tuân thủ DPO và breadcrumb hiển thị đúng (F-SPEC-03)', () => {
       renderShell('DPO', '/admin/compliance')
 
-      expect(screen.getByText('Tuân thủ DPO & Quyền riêng tư')).toBeDefined()
+      const sidebar = screen.getByTestId('sidebar')
+      expect(sidebar.textContent).toContain('Kiểm toán & Tuân thủ DPO')
       const header = screen.getByTestId('top-header')
-      expect(header.textContent).toContain('Tuân thủ DPO')
+      expect(header.textContent).toContain('Kiểm toán & Tuân thủ DPO')
     })
 
     it('EMPLOYEE thấy menu Bảng công và Đăng ký sinh trắc nhưng không thấy menu quản trị', () => {

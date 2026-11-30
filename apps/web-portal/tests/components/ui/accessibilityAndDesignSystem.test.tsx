@@ -413,7 +413,7 @@ describe('Web Portal Accessibility & Design System Suite', () => {
         </MemoryRouter>
       )
 
-      const navLink = screen.getByRole('link', { name: /Lịch sử điểm danh/i })
+      const navLink = screen.getByRole('link', { name: /Chấm công & Báo cáo/i })
       fireEvent.click(navLink)
 
       expect(onToggleCollapse).toHaveBeenCalledTimes(1)

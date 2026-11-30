@@ -145,7 +145,7 @@ export const LoginView: React.FC = () => {
             mustChangePassword: false,
           },
         },
-        targetPath: '/admin/audit-logs',
+        targetPath: '/admin/compliance',
       },
     }
 

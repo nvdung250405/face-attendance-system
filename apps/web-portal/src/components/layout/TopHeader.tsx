@@ -26,15 +26,13 @@ import { NotificationDrawer } from "@/components/notification";
 
 const BREADCRUMB_MAP: Record<string, string> = {
   "/admin/dashboard": "Bảng điều khiển Live",
-  "/admin/attendance": "Lịch sử điểm danh",
+  "/admin/attendance": "Chấm công & Báo cáo",
   "/admin/employees": "Hồ sơ nhân sự",
   "/admin/shifts": "Ca & Phân ca",
   "/admin/payroll-periods": "Chốt kỳ công",
-  "/admin/reports": "Báo cáo tổng hợp",
   "/admin/excuse-requests": "Duyệt đơn giải trình",
   "/admin/kiosks": "Quản lý Kiosk",
-  "/admin/audit-logs": "Nhật ký kiểm toán",
-  "/admin/compliance": "Tuân thủ DPO",
+  "/admin/compliance": "Kiểm toán & Tuân thủ DPO",
   "/employee/dashboard": "Bảng công của tôi",
   "/employee/excuse-requests": "Đơn giải trình của tôi",
   "/employee/consent": "Đăng ký sinh trắc & OTP",

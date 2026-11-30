@@ -77,7 +77,7 @@ Hệ thống sử dụng sắc thái Indigo Clean SaaS làm gam màu nhận di�
 | `--color-border-subtle` | `#E2E8F0` | Slate 200 | Đường viền ngăn cách thẻ, ô bảng và các trường input |
 | `--color-text-primary` | `#0F172A` | Slate 900 | Màu chữ tiêu đề, số liệu và nội dung tương tác chính |
 | `--color-text-secondary`| `#64748B` | Slate 500 | Màu chữ mô tả bổ trợ, nhãn trường nhập liệu |
-| `--color-text-muted` | `#94A3B8` | Slate 400 | Chữ placeholder và các thành phần bị vô hiệu hóa |
+| `--color-text-muted` | `#64748B` | Slate 500 | Chữ placeholder và các thành phần bị vô hiệu hóa (WCAG 4.58:1) |
 
 #### C. Màu Trạng Thái Nghiệp Vụ (Semantic Status Tokens)
 
@@ -350,15 +350,15 @@ Trước khi đóng bất kỳ thay đổi nào liên quan đến giao diện ng
 cd apps/web-portal && npm test && npm run lint
 
 # Kiểm tra giao diện Kiosk Desktop App (PySide6 UI/UX Suites & Ruff Linter)
-cd apps/kiosk-app && pytest tests/test_ui_ux.py && ruff check .
+cd apps/kiosk-app && pytest tests/qt/test_ui_ux.py && ruff check .
 ```
 
 ### 5.2 Ma Trận Truy Vết Kỹ Thuật (Traceability Matrix)
 
 | Thành Phần Giao Diện | Yêu Cầu SRS / Phân Tích | Quyết Định Thiết Kế (ADR) | Mã Nguồn Triển Khai |
 | :--- | :--- | :--- | :--- |
-| **Triết lý Zero Raw Photo** | SRS-FAS-001 (Zero-Upload) | [ADR-001](adr/ADR-001-zero-photo-upload-multi-pose.md) | `apps/kiosk-app/src/ui/qml/components/OvalOverlay.qml` |
-| **Bảng Theo Dõi Trực Tiếp STOMP**| SRS-FAS-004 (Live Feed) | [ADR-004](adr/ADR-004-stomp-websocket-realtime-feed.md) | `apps/web-portal/src/views/LiveAttendanceDashboard.tsx` |
-| **Khóa Bàn Phím PIN 15 Phút** | SRS-FAS-005 (PIN Fallback) | [ADR-005](adr/ADR-005-pin-fallback-and-lockout.md) | `apps/kiosk-app/src/security/pin_security.py` |
-| **Đệm Ngoại Tuyến SQLite WAL** | SRS-FAS-002 (Offline RPO=0)| [ADR-002](adr/ADR-002-edge-sqlite-wal-offline-sync.md) | `apps/kiosk-app/src/workers/offline_sync_worker.py` |
-| **Quy Chuẩn Nhãn Trạng Thái** | SRS-FAS-003 (Status Model) | [architecture.md](architecture.md) §3.3 | `apps/web-portal/src/components/ui/attendance-status-badge.tsx` |
+| **Triết lý Zero Raw Photo** | SRS-FAS-001 (Zero-Upload) | [ADR-001](adr/ADR-001-zero-photo-upload-multi-pose.md) | `apps/kiosk-app/resources/qml/components/OvalOverlay.qml` |
+| **Bảng Theo Dõi Trực Tiếp STOMP**| SRS-FAS-004 (Live Feed) | [ADR-004](adr/ADR-004-stomp-websocket-realtime-feed.md) | `apps/web-portal/src/views/admin/AdminDashboardView.tsx` |
+| **Khóa Bàn Phím PIN 15 Phút** | SRS-FAS-005 (PIN Fallback) | [ADR-005](adr/ADR-005-pin-fallback-and-lockout.md) | `apps/kiosk-app/src/core/security/pin_security.py` |
+| **Đệm Ngoại Tuyến SQLite WAL** | SRS-FAS-002 (Offline RPO=0)| [ADR-002](adr/ADR-002-edge-sqlite-wal-offline-sync.md) | `apps/kiosk-app/src/core/offline/sync_worker.py` |
+| **Quy Chuẩn Nhãn Trạng Thái** | SRS-FAS-003 (Status Model) | [architecture.md](architecture.md) §3.3 | `apps/web-portal/src/components/attendance/AttendanceStatusBadge.tsx` |

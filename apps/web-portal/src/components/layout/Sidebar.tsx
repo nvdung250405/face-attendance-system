@@ -15,7 +15,6 @@ import {
   Users,
   Calendar,
   Lock,
-  FileBarChart,
   Monitor,
   ShieldCheck,
   CalendarCheck,
@@ -55,7 +54,7 @@ const NAV_ITEMS: NavItem[] = [
     roles: ["HR_MANAGER", "ADMIN", "DPO"],
   },
   {
-    label: "Lịch sử điểm danh",
+    label: "Chấm công & Báo cáo",
     to: "/admin/attendance",
     icon: <History size={20} strokeWidth={1.75} />,
     roles: ["HR_MANAGER", "ADMIN", "DPO"],
@@ -85,28 +84,16 @@ const NAV_ITEMS: NavItem[] = [
     roles: ["HR_MANAGER", "ADMIN"],
   },
   {
-    label: "Báo cáo tổng hợp",
-    to: "/admin/reports",
-    icon: <FileBarChart size={20} strokeWidth={1.75} />,
-    roles: ["HR_MANAGER", "ADMIN", "DPO"],
-  },
-  {
     label: "Quản lý Kiosk",
     to: "/admin/kiosks",
     icon: <Monitor size={20} strokeWidth={1.75} />,
     roles: ["HR_MANAGER", "ADMIN"],
   },
   {
-    label: "Nhật ký kiểm toán",
-    to: "/admin/audit-logs",
-    icon: <ShieldCheck size={20} strokeWidth={1.75} />,
-    roles: ["HR_MANAGER", "ADMIN", "DPO"],
-  },
-  {
-    label: "Tuân thủ DPO & Quyền riêng tư",
+    label: "Kiểm toán & Tuân thủ DPO",
     to: "/admin/compliance",
     icon: <ShieldCheck size={20} strokeWidth={1.75} />,
-    roles: ["ADMIN", "DPO"],
+    roles: ["HR_MANAGER", "ADMIN", "DPO"],
   },
   // Nhóm Nhân viên
   {
