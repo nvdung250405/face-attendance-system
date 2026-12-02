@@ -395,3 +395,141 @@ class TestOfflineSyncWorker:
         assert len(punches) == 1
         assert punches[0]["id"] == pid
         assert pytest.approx(punches[0]["clock_drift_offset"]) == 12.5
+
+    def test_f06_idempotency_key_and_dlq_lifecycle(self, temp_db, queue_mgr):
+        """F-06: Kiểm tra sinh UUIDv4 idempotency_key và cô lập FAILED_DLQ không bị xóa nhầm."""
+        import uuid
+
+        p1 = queue_mgr.enqueue_punch(employee_id=601, punch_type="CHECK_IN")
+        p2 = queue_mgr.enqueue_punch(employee_id=602, punch_type="CHECK_IN")
+
+        pending = queue_mgr.get_unsynced_punches()
+        assert len(pending) == 2
+        for item in pending:
+            assert item["sync_status"] == "PENDING"
+            parsed = uuid.UUID(item["idempotency_key"])
+            assert parsed.version == 4
+
+        # Đưa p2 vào FAILED_DLQ
+        dlq_count = queue_mgr.mark_as_failed_dlq([p2], error_reason="INVALID_EMPLOYEE")
+        assert dlq_count == 1
+        assert queue_mgr.get_unsynced_count() == 1
+        assert queue_mgr.get_dlq_count() == 1
+
+        dlq_items = queue_mgr.get_dlq_punches()
+        assert len(dlq_items) == 1
+        assert dlq_items[0]["id"] == p2
+        assert dlq_items[0]["sync_status"] == "FAILED_DLQ"
+        assert dlq_items[0]["is_synced"] == -1
+        assert dlq_items[0]["error_reason"] == "INVALID_EMPLOYEE"
+
+        # Cleanup 0 ngày không được xóa bản ghi FAILED_DLQ
+        queue_mgr.mark_as_synced([p1])
+        conn = sqlite3.connect(str(temp_db))
+        conn.execute(
+            "UPDATE offline_punches SET created_at = datetime('now', '-30 days') WHERE id IN (?, ?)",
+            (p1, p2),
+        )
+        conn.commit()
+        conn.close()
+
+        deleted = queue_mgr.cleanup_synced_punches(retention_days=20)
+        assert deleted == 1
+        assert queue_mgr.get_dlq_count() == 1
+
+    def test_f06_sync_worker_routes_failed_local_ids_to_dlq_and_persists_drift(
+        self, qapp, queue_mgr
+    ):
+        """F-06: failedLocalIds đi vào FAILED_DLQ, gửi Idempotency-Key và lưu clock_drift_offset."""
+        import json
+        import uuid
+        from datetime import UTC, datetime, timedelta
+
+        p1 = queue_mgr.enqueue_punch(employee_id=701, punch_type="CHECK_IN")
+        p2 = queue_mgr.enqueue_punch(employee_id=702, punch_type="CHECK_IN")
+
+        captured_headers = []
+        captured_payloads = []
+        server_dt = (datetime.now(UTC) - timedelta(seconds=15)).strftime(
+            "%a, %d %b %Y %H:%M:%S GMT"
+        )
+
+        def mock_handler(request: httpx.Request):
+            captured_headers.append(dict(request.headers))
+            captured_payloads.append(json.loads(request.content))
+            return httpx.Response(
+                200,
+                headers={"Date": server_dt},
+                json={
+                    "success": True,
+                    "data": {
+                        "syncedLocalIds": [p1],
+                        "failedLocalIds": [p2],
+                        "errorReason": "EMPLOYEE_NOT_FOUND",
+                    },
+                },
+            )
+
+        client = httpx.Client(transport=httpx.MockTransport(mock_handler))
+        worker = OfflineSyncWorker(queue_manager=queue_mgr, client=client)
+
+        worker.sync_once()
+
+        assert len(captured_headers) == 1
+        idem_header = captured_headers[0].get("idempotency-key")
+        assert idem_header is not None
+        uuid.UUID(idem_header)  # Hợp lệ UUID
+
+        records = captured_payloads[0]["records"]
+        assert all("idempotencyKey" in r for r in records)
+
+        assert queue_mgr.get_unsynced_count() == 0
+        assert queue_mgr.get_dlq_count() == 1
+        dlq = queue_mgr.get_dlq_punches()
+        assert dlq[0]["id"] == p2
+        assert dlq[0]["error_reason"] == "EMPLOYEE_NOT_FOUND"
+
+        # Lượt enqueue tiếp theo phải tự động lưu latest clock_drift_offset (~15s)
+        _ = queue_mgr.enqueue_punch(employee_id=703, punch_type="CHECK_IN")
+        new_pending = queue_mgr.get_unsynced_punches()
+        assert len(new_pending) == 1
+        assert new_pending[0]["clock_drift_offset"] > 10.0
+
+        worker.stop()
+
+    def test_f12_schema_migration_preserves_data_and_sets_synchronous_full(self, tmp_path):
+        """F-12: Nâng cấp schema cũ bằng ALTER TABLE không làm mất bản ghi ngoại tuyến."""
+        import uuid
+
+        legacy_db = tmp_path / "legacy_kiosk.db"
+        conn = sqlite3.connect(str(legacy_db))
+        conn.execute(
+            """
+            CREATE TABLE offline_punches (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                employee_id INTEGER NOT NULL,
+                punch_time TEXT NOT NULL,
+                synced_status INTEGER NOT NULL DEFAULT 0
+            );
+            """
+        )
+        conn.execute(
+            "INSERT INTO offline_punches (employee_id, punch_time, synced_status) VALUES (888, '2026-12-01T08:00:00Z', 0);"
+        )
+        conn.commit()
+        conn.close()
+
+        mgr = SQLiteQueueManager(db_path=legacy_db)
+        assert mgr.get_unsynced_count() == 1
+        pending = mgr.get_unsynced_punches()
+        assert pending[0]["employee_id"] == 888
+        assert pending[0]["punch_timestamp"] == "2026-12-01T08:00:00Z"
+        assert pending[0]["sync_status"] == "PENDING"
+        uuid.UUID(pending[0]["idempotency_key"])
+
+        check_conn = mgr._get_connection()
+        try:
+            sync_mode = check_conn.execute("PRAGMA synchronous;").fetchone()[0]
+            assert sync_mode == 2  # FULL = 2
+        finally:
+            check_conn.close()

@@ -178,7 +178,11 @@ class TestDirectionalGuidanceKinematics:
         """Kiểm tra EnrollmentController tích hợp phản xạ đúng chỉ dẫn điều hướng vào statusMessage."""
         detector = MagicMock()
         extractor = MagicMock()
-        controller = EnrollmentController(detector=detector, extractor=extractor)
+        controller = EnrollmentController(
+            detector=detector,
+            extractor=extractor,
+            allow_no_liveness=True,
+        )
         controller._current_step = 2  # Capture mode
         controller._current_pose_index = 0  # FRONTAL
 

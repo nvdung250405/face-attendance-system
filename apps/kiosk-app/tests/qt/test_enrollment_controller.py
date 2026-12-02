@@ -122,7 +122,11 @@ def test_enrollment_directional_yaw_feedback(qapp):
     """Kiểm tra chỉ dẫn hướng dẫn người dùng khi sai góc nghiêng mặt."""
     detector = MagicMock()
     extractor = MagicMock()
-    controller = EnrollmentController(detector=detector, extractor=extractor)
+    controller = EnrollmentController(
+        detector=detector,
+        extractor=extractor,
+        allow_no_liveness=True,
+    )
     controller._current_step = 2
 
     dummy_frame = np.ones((480, 640, 3), dtype=np.uint8) * 128
@@ -153,6 +157,7 @@ def test_enrollment_backend_rejection_resets_for_retry(qapp):
         extractor=extractor,
         client=mock_client,
         capture_interval=0.0,
+        allow_no_liveness=True,
         pose_hold_duration=0.0,
     )
     controller._current_step = 2
@@ -326,3 +331,116 @@ def test_enrollment_zero_photo_upload_decree_13(qapp):
     assert event["avatarBase64"] == ""
     assert "templates" in event
     assert len(event["templates"]) == 3
+
+
+def test_enrollment_worker_fail_closed_without_liveness_gate():
+    """F-02: EnrollmentWorker từ chối fail-closed khi liveness_gate=None và allow_no_liveness=False."""
+    from core.vision.quality_checker import PoseType
+    from presentation.workers.enrollment_worker import EnrollmentWorker
+
+    detector = MagicMock()
+    detector.detect_face.return_value = _create_mock_detection(yaw=0.0)
+    rng = np.random.default_rng(42)
+    dummy_frame = rng.integers(0, 256, (480, 640, 3), dtype=np.uint8)
+
+    worker_prod = EnrollmentWorker(detector=detector, liveness_gate=None, allow_no_liveness=False)
+    res_prod = worker_prod.process_frame(dummy_frame, PoseType.FRONTAL, min_liveness=0.85)
+    assert res_prod.liveness_score == 0.0
+    assert res_prod.quality_report is None
+    assert "CHƯA KÍCH HOẠT KIỂM TRA THỰC THỂ SỐNG" in res_prod.align_message
+
+    worker_dev = EnrollmentWorker(detector=detector, liveness_gate=None, allow_no_liveness=True)
+    res_dev = worker_dev.process_frame(dummy_frame, PoseType.FRONTAL, min_liveness=0.72)
+    assert res_dev.liveness_score == 1.0
+    assert worker_dev.quality_checker.min_liveness == 0.72
+
+
+def test_enrollment_aborts_capture_on_none_or_zero_vector(qapp):
+    """F-10: Không lưu vector 0 nếu vector là None hoặc norm <= 1e-6; giữ nguyên tư thế hiện tại."""
+    from core.vision.quality_checker import EnrollmentQualityReport, PoseType
+    from presentation.workers.enrollment_worker import EnrollmentFrameResult
+
+    controller = EnrollmentController(capture_interval=0.0, pose_hold_duration=0.0)
+    controller._current_step = 2
+    controller._current_pose_index = 0
+
+    report = EnrollmentQualityReport(
+        is_passed=True,
+        euler_passed=True,
+        size_passed=True,
+        sharpness_passed=True,
+        liveness_passed=True,
+        yaw=0.0,
+        pitch=0.0,
+        roll=0.0,
+        face_size=(100, 120),
+        sharpness=50.0,
+        liveness_score=0.95,
+        feedback_message="OK",
+        target_pose=PoseType.FRONTAL,
+    )
+
+    # Case 1: vector=None (async_mode=True với frame=None)
+    res_none = EnrollmentFrameResult(
+        detection=_create_mock_detection(yaw=0.0),
+        is_aligned=True,
+        align_message="OK",
+        liveness_score=0.95,
+        quality_report=report,
+        vector=None,
+    )
+    controller._apply_frame_result(res_none, frame=None)
+    assert len(controller.capturedTemplates) == 0
+    assert controller.poseIndex == 0
+
+    # Case 2: zero-norm vector
+    res_zero = EnrollmentFrameResult(
+        detection=_create_mock_detection(yaw=0.0),
+        is_aligned=True,
+        align_message="OK",
+        liveness_score=0.95,
+        quality_report=report,
+        vector=np.zeros(512, dtype=np.float32),
+    )
+    controller._apply_frame_result(res_zero, frame=None)
+    assert len(controller.capturedTemplates) == 0
+    assert controller.poseIndex == 0
+
+
+def test_enrollment_controller_stop_stops_worker(qapp):
+    """F-07: EnrollmentController.stop() dừng EnrollmentWorker an toàn."""
+    controller = EnrollmentController(async_mode=True)
+    assert controller.worker.isRunning()
+    controller.stop()
+    assert not controller.worker.isRunning()
+
+
+def test_enrollment_submitting_guard_prevents_reopen_after_reset(qapp):
+    """Ngăn gửi trùng lặp ở async_mode và chặn callback trễ mở lại màn hình thành công sau reset()."""
+    controller = EnrollmentController(demo_mode=True, async_mode=False)
+    controller.worker.submit_enrollment_async = MagicMock()
+    controller.worker.execute_submission_post = MagicMock(
+        return_value=(True, 200, {"employeeId": 1001}, "")
+    )
+
+    controller._current_step = 2
+    controller._current_pose_index = 2
+    controller._captured_templates = [
+        {"poseType": "FRONTAL", "vector512": [1.0] + [0.0] * 511},
+        {"poseType": "LEFT_TILT", "vector512": [1.0] + [0.0] * 511},
+        {"poseType": "RIGHT_TILT", "vector512": [1.0] + [0.0] * 511},
+    ]
+
+    # Mô phỏng async submission đang chờ: không cho phép submit lần 2
+    controller._async_mode = True
+    controller._submit_enrollment()
+    controller._submit_enrollment()
+    assert controller.worker.submit_enrollment_async.call_count == 1
+
+    # Nếu người dùng đóng dialog (reset) trong khi callback trễ tới sau -> không được chuyển về bước 3
+    controller.reset()
+    step_signals = []
+    controller.currentStepChanged.connect(lambda s: step_signals.append(s))
+    controller._handle_submission_result(True, 200, {"employeeId": 1001}, "")
+    assert controller.currentStep == 1
+    assert step_signals == []

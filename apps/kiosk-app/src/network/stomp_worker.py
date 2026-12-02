@@ -143,10 +143,20 @@ class KioskStompWorker(QThread):
             import stomp
 
             parsed = urlparse(self.ws_url)
+            scheme = (parsed.scheme or "ws").lower()
             host = parsed.hostname or "localhost"
-            port = parsed.port or 8080
+            is_tls = scheme in ("wss", "stomp+ssl", "ssl", "https")
+            port = parsed.port or (443 if is_tls else 8080)
+            is_local = host.lower() in ("localhost", "127.0.0.1", "::1")
+
+            if settings.is_production and not is_local and not is_tls:
+                raise ValueError(
+                    f"SECURITY ERROR: Non-local STOMP connection in production requires TLS (wss://), got '{self.ws_url}'"
+                )
 
             conn = stomp.Connection([(host, port)], heartbeats=(10000, 10000))
+            if is_tls:
+                conn.set_ssl(for_hosts=[(host, port)])
 
             class StompMsgListener(stomp.ConnectionListener):
                 def __init__(self, worker_ref: "KioskStompWorker") -> None:

@@ -95,6 +95,7 @@ class EnrollmentController(QObject):
         capture_interval: float = 0.35,
         pose_hold_duration: float = 0.25,
         demo_mode: bool = False,
+        allow_no_liveness: bool = False,
         async_mode: bool = False,
         parent: QObject | None = None,
     ) -> None:
@@ -104,6 +105,7 @@ class EnrollmentController(QObject):
             capture_interval: Khoảng cách thời gian tối thiểu giữa 2 lần chụp (giây).
             pose_hold_duration: Thời gian cần giữ ổn định tư thế trước khi chốt mẫu (giây).
             demo_mode: Chỉ cho phép fallback demo khi True. Trong production luôn False.
+            allow_no_liveness: Cho phép bỏ qua kiểm tra thực thể sống (chỉ dùng cho dev/test).
             async_mode: Phân tách tác vụ mạng và suy luận sang luồng nền QThread (PERF-01, PERF-02, PERF-03).
         """
         super().__init__(parent)
@@ -111,6 +113,7 @@ class EnrollmentController(QObject):
         self.extractor = extractor
         self.liveness_gate = liveness_gate
         self._demo_mode: bool = demo_mode
+        self._allow_no_liveness: bool = bool(allow_no_liveness or demo_mode)
         self._async_mode: bool = async_mode
         self.quality_checker = EnrollmentQualityChecker(
             max_angle_deg=5.0,
@@ -129,6 +132,7 @@ class EnrollmentController(QObject):
             extractor=self.extractor,
             liveness_gate=self.liveness_gate,
             quality_checker=self.quality_checker,
+            allow_no_liveness=self._allow_no_liveness,
         )
         self.worker.frame_processed.connect(self._apply_frame_result)
         self.worker.otp_completed.connect(self._on_worker_otp_completed)
@@ -153,6 +157,7 @@ class EnrollmentController(QObject):
         self._captured_embeddings: list[list[float]] = []
         self._last_capture_time: float = 0.0
         self._pose_hold_start: float | None = None
+        self._is_submitting: bool = False
 
         # Góc Euler ước lượng thời gian thực cho QML
         self._current_yaw: float = 0.0
@@ -415,7 +420,7 @@ class EnrollmentController(QObject):
     @Slot(object)
     def process_capture_frame(self, frame: np.ndarray | None) -> None:
         """Xử lý thẩm định và thu thập vector khuôn mặt đa tư thế tại Bước 2 (PERF-03)."""
-        if self._current_step != 2 or frame is None or frame.size == 0:
+        if self._current_step != 2 or self._is_submitting or frame is None or frame.size == 0:
             return
         if self.detector is None or self.extractor is None:
             return
@@ -425,11 +430,14 @@ class EnrollmentController(QObject):
         target_pose = CAPTURE_SEQUENCE[self._current_pose_index]
         target_cfg = POSE_CONFIGS[target_pose]
 
-        # Đồng bộ tham chiếu sang worker
-        self.worker.detector = self.detector
-        self.worker.extractor = self.extractor
-        self.worker.liveness_gate = self.liveness_gate
-        self.worker.quality_checker = self.quality_checker
+        # Đồng bộ tham chiếu sang worker an toàn luồng
+        self.worker.update_dependencies(
+            detector=self.detector,
+            extractor=self.extractor,
+            liveness_gate=self.liveness_gate,
+            quality_checker=self.quality_checker,
+            allow_no_liveness=self._allow_no_liveness,
+        )
 
         if self._async_mode:
             self.worker.enqueue_frame(frame, target_pose, target_cfg["min_liveness"])
@@ -446,7 +454,11 @@ class EnrollmentController(QObject):
         self, res: EnrollmentFrameResult, frame: np.ndarray | None = None
     ) -> None:
         """Cập nhật máy trạng thái sau khi worker thẩm định frame camera."""
-        if self._current_step != 2 or self._current_pose_index >= len(CAPTURE_SEQUENCE):
+        if (
+            self._current_step != 2
+            or self._is_submitting
+            or self._current_pose_index >= len(CAPTURE_SEQUENCE)
+        ):
             return
 
         target_pose = CAPTURE_SEQUENCE[self._current_pose_index]
@@ -520,12 +532,21 @@ class EnrollmentController(QObject):
             except Exception as exc:
                 logger.warning("Lỗi trích xuất vector ArcFace: %s", exc)
 
-        flat_vec = np.asarray(
-            vector if vector is not None else np.zeros(512), dtype=np.float32
-        ).flatten()
+        if vector is None:
+            self._pose_hold_start = None
+            self._status_message = "Không thể trích xuất đặc trưng khuôn mặt, vui lòng giữ yên..."
+            self.statusMessageChanged.emit(self._status_message)
+            return
+
+        flat_vec = np.asarray(vector, dtype=np.float32).flatten()
         norm = float(np.linalg.norm(flat_vec))
-        if norm > 1e-6:
-            flat_vec = flat_vec / norm
+        if norm <= 1e-6:
+            self._pose_hold_start = None
+            self._status_message = "Không thể trích xuất đặc trưng khuôn mặt, vui lòng giữ yên..."
+            self.statusMessageChanged.emit(self._status_message)
+            return
+
+        flat_vec = flat_vec / norm
         vector512_list = [float(x) for x in flat_vec]
 
         sharpness_val = float(getattr(report, "sharpness", 40.0))
@@ -584,6 +605,9 @@ class EnrollmentController(QObject):
         detection: FaceDetectionResult | None = None,
     ) -> None:
         """Gửi gói dữ liệu đăng ký đa mẫu hoàn chỉnh lên máy chủ trung tâm (PERF-02)."""
+        if self._is_submitting:
+            return
+        self._is_submitting = True
         self._status_message = "Đang gửi dữ liệu đăng ký lên máy chủ..."
         self.statusMessageChanged.emit(self._status_message)
 
@@ -668,6 +692,9 @@ class EnrollmentController(QObject):
         self, ok: bool, status_code: int, event_payload: dict[str, Any], err_msg: str
     ) -> None:
         """Xử lý kết quả trả về từ tác vụ gửi đăng ký biometric (PERF-02)."""
+        if not self._is_submitting:
+            return
+        self._is_submitting = False
         if ok or self._demo_mode:
             self._current_step = 3
             msg = (
@@ -772,6 +799,7 @@ class EnrollmentController(QObject):
         self._captured_templates = []
         self._captured_embeddings = []
         self._pose_hold_start = None
+        self._is_submitting = False
         self._current_yaw = 0.0
         self._current_pitch = 0.0
         self._current_roll = 0.0
@@ -787,3 +815,9 @@ class EnrollmentController(QObject):
         self.otpChanged.emit(self._otp)
         self.statusMessageChanged.emit(self._status_message)
         self.enrollmentCancelled.emit()
+
+    @Slot()
+    def stop(self) -> None:
+        """Dừng EnrollmentWorker nền an toàn khi tắt ứng dụng."""
+        if self.worker is not None:
+            self.worker.stop()

@@ -1,6 +1,6 @@
 """PinController: Điều phối logic nhập mã PIN và cơ chế chống brute-force cho QML."""
 
-import time
+import threading
 from typing import Any
 
 from PySide6.QtCore import Property, QObject, Signal, Slot
@@ -17,6 +17,7 @@ class PinController(QObject):
 
     pinChanged = Signal(str)
     isLockedChanged = Signal(bool)
+    isVerifyingChanged = Signal(bool)
     remainingSecondsChanged = Signal(int)
     statusMessageChanged = Signal(str)
     employeeCodeChanged = Signal(str)
@@ -37,6 +38,8 @@ class PinController(QObject):
         self._employee_code: str = ""
         self._pin: str = ""
         self._is_locked: bool = False
+        self._is_verifying: bool = False
+        self._verify_lock = threading.Lock()
         self._remaining_seconds: int = 0
         self._status_message: str = "Vui lòng nhập mã PIN cá nhân (6 chữ số)"
 
@@ -51,6 +54,11 @@ class PinController(QObject):
     def isLocked(self) -> bool:
         """Kiểm tra bàn phím có đang bị khóa hay không."""
         return self._is_locked
+
+    @Property(bool, notify=isVerifyingChanged)
+    def isVerifying(self) -> bool:
+        """Kiểm tra đang có yêu cầu xác thực PIN nào đang chạy hay không."""
+        return self._is_verifying
 
     @Property(int, notify=remainingSecondsChanged)
     def remainingSeconds(self) -> int:
@@ -91,7 +99,7 @@ class PinController(QObject):
 
     def _check_lockout_status(self) -> None:
         """Kiểm tra và cập nhật trạng thái khóa bàn phím theo thời gian thực."""
-        status = self.security_manager.get_status(time.time())
+        status = self.security_manager.get_status()
         if status.is_locked != self._is_locked:
             self._is_locked = status.is_locked
             self.isLockedChanged.emit(self._is_locked)
@@ -140,20 +148,34 @@ class PinController(QObject):
     @Slot()
     def submitPin(self) -> None:
         """Xác nhận nộp mã PIN để xác thực."""
-        self._check_lockout_status()
-        if self._is_locked:
-            return
+        with self._verify_lock:
+            if self._is_verifying:
+                logger.warning(
+                    "PinController: Bỏ qua yêu cầu submitPin() song song khi đang xác thực."
+                )
+                return
 
-        if len(self._pin) < 6:
-            self.set_status_message("Mã PIN phải có đúng 6 chữ số!")
-            return
+            self._check_lockout_status()
+            if self._is_locked:
+                return
+
+            if len(self._pin) < 6:
+                self.set_status_message("Mã PIN phải có đúng 6 chữ số!")
+                return
+
+            self._is_verifying = True
+            self.isVerifyingChanged.emit(True)
 
         logger.info("PinController nộp mã PIN cho mã NV: %s", self._employee_code)
         self.pinSubmitted.emit(self._employee_code, self._pin)
 
     def on_verification_failure(self) -> None:
         """Được gọi khi Backend hoặc hệ thống phản hồi sai mã PIN."""
-        status = self.security_manager.record_failure(time.time())
+        with self._verify_lock:
+            if self._is_verifying:
+                self._is_verifying = False
+                self.isVerifyingChanged.emit(False)
+        status = self.security_manager.record_failure()
         self.clear()
         self._check_lockout_status()
         if not status.is_locked:
@@ -162,6 +184,10 @@ class PinController(QObject):
 
     def on_verification_success(self) -> None:
         """Được gọi khi xác thực mã PIN thành công."""
+        with self._verify_lock:
+            if self._is_verifying:
+                self._is_verifying = False
+                self.isVerifyingChanged.emit(False)
         self.security_manager.record_success()
         self.clear()
         self.set_status_message("Xác thực mã PIN thành công!")

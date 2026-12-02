@@ -184,3 +184,77 @@ def test_liveness_gate_dynamic_providers(monkeypatch, tmp_path):
     MiniFASNetLivenessGate(model_path=model_file, threshold=0.85)
     assert "DmlExecutionProvider" in captured_providers
     assert "CPUExecutionProvider" in captured_providers
+
+
+def test_predict_preserves_unscaled_0_255_float32_bgr():
+    """F-01: MiniFASNet phải nhận tensor float32 BGR dải [0.0, 255.0], không chia 255.0."""
+    gate = MiniFASNetLivenessGate.__new__(MiniFASNetLivenessGate)
+    gate.target_size = (80, 80)
+    gate._input_name = "input"
+    gate._output_name = "output"
+    gate.threshold = 0.85
+
+    captured_blobs = []
+
+    def fake_run(output_names, feed_dict):
+        captured_blobs.append(feed_dict["input"])
+        return [np.array([[0.0, 5.0, 0.0]], dtype=np.float32)]
+
+    mock_session = MagicMock()
+    mock_session.run.side_effect = fake_run
+    gate._session = mock_session
+
+    crop = np.zeros((80, 80, 3), dtype=np.uint8)
+    crop[:, :, 0] = 50
+    crop[:, :, 1] = 128
+    crop[:, :, 2] = 220
+
+    res = gate.predict(crop)
+    assert res.is_live is True
+    assert len(captured_blobs) == 1
+    blob = captured_blobs[0]
+    assert blob.shape == (1, 3, 80, 80)
+    assert blob.dtype == np.float32
+    assert np.allclose(blob[0, 0], 50.0)
+    assert np.allclose(blob[0, 1], 128.0)
+    assert np.allclose(blob[0, 2], 220.0)
+
+
+def test_crop_face_context_uses_border_replicate():
+    """F-01/F-05: Padding tràn biên phải dùng BORDER_REPLICATE thay vì viền đen [0, 0, 0]."""
+    gate = MiniFASNetLivenessGate.__new__(MiniFASNetLivenessGate)
+    gate.target_size = (80, 80)
+    gate.scale_factor = 2.7
+
+    frame = np.empty((480, 640, 3), dtype=np.uint8)
+    frame[:, :] = (120, 140, 160)
+
+    crop = gate.crop_face_context(frame, (0, 0, 100, 100))
+    assert crop.shape == (80, 80, 3)
+    assert np.all(crop == np.array([120, 140, 160], dtype=np.uint8))
+
+
+def test_real_minifasnet_textured_0_255_vs_solid_white_black():
+    """F-01: Với minifasnet.onnx thật, mẫu texture [0, 255] đạt LIVE còn trắng/đen tuyệt đối bị chặn."""
+    if not settings.minifasnet_model_path.exists():
+        pytest.skip("Chưa tải tệp minifasnet.onnx")
+
+    gate = MiniFASNetLivenessGate(model_path=settings.minifasnet_model_path, threshold=0.85)
+    rng = np.random.default_rng(42)
+    textured_crop = rng.integers(0, 256, (80, 80, 3), dtype=np.uint8)
+    res_textured = gate.predict(textured_crop)
+    assert res_textured.score >= 0.85
+    assert res_textured.is_live is True
+    assert res_textured.label == "LIVE"
+
+    white_crop = np.ones((80, 80, 3), dtype=np.uint8) * 255
+    res_white = gate.predict(white_crop)
+    assert res_white.score < 0.85
+    assert res_white.is_live is False
+    assert res_white.label == "SPOOF"
+
+    black_crop = np.zeros((80, 80, 3), dtype=np.uint8)
+    res_black = gate.predict(black_crop)
+    assert res_black.score < 0.85
+    assert res_black.is_live is False
+    assert res_black.label == "SPOOF"

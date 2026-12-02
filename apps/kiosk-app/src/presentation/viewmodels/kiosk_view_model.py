@@ -9,6 +9,7 @@ Tuân thủ mô hình MVC/MVVM:
 """
 
 import time
+from concurrent.futures import Future, ThreadPoolExecutor
 from datetime import datetime
 from typing import Any
 
@@ -49,6 +50,7 @@ class KioskViewModel(QObject):
     networkStatusChanged = Signal(bool, str)
     isStandbyChanged = Signal(bool)
     galleryReconcileRequested = Signal()
+    _pendingSyncCountFetched = Signal(int)
 
     def __init__(
         self,
@@ -112,6 +114,11 @@ class KioskViewModel(QObject):
         self._last_face_time: float = time.time()
         self._standby_timeout: float = 8.0  # 8.0 giây vắng người -> Standby
         self._enrollment_cooldown_until: float = 0.0  # Grace period sau khi nạp mẫu khuôn mặt
+
+        # Executor nền chuyên trách tác vụ SQLite của ViewModel (tránh chặn Qt GUI Thread)
+        self._db_executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="kiosk-vm-db")
+        self._pending_db_futures: list[Future[Any]] = []
+        self._pendingSyncCountFetched.connect(self._apply_pending_sync_count)
 
         # Gắn kết InferenceWorker nếu được truyền vào
         self._inference_worker: Any = None
@@ -343,16 +350,62 @@ class KioskViewModel(QObject):
         """Mã định danh phần cứng của trạm Kiosk."""
         return settings.kiosk_id
 
-    def _update_pending_sync_count(self) -> None:
-        """Cập nhật số bản ghi chưa đồng bộ từ SQLite WAL."""
-        if self.queue_manager:
+    @Slot(int)
+    def _apply_pending_sync_count(self, cnt: int) -> None:
+        """Cập nhật pendingSyncCount trên Qt Main Thread sau khi đọc SQLite ở nền."""
+        if cnt != self._pending_sync_count:
+            self._pending_sync_count = cnt
+            self.pendingSyncCountChanged.emit(cnt)
+
+    def _submit_db_task(self, fn: Any) -> Future[Any]:
+        """Gửi tác vụ SQLite vào executor nền và dọn dẹp danh sách future đã xong."""
+        self._pending_db_futures = [f for f in self._pending_db_futures if not f.done()]
+        future = self._db_executor.submit(fn)
+        self._pending_db_futures.append(future)
+        return future
+
+    def wait_for_db_tasks(self, timeout: float = 5.0) -> None:
+        """Chờ các tác vụ SQLite nền hoàn tất (dùng cho shutdown hoặc kiểm thử)."""
+        for future in list(self._pending_db_futures):
+            try:
+                future.result(timeout=timeout)
+            except Exception as exc:
+                logger.warning("Lỗi trong tác vụ SQLite nền: %s", exc)
+        self._pending_db_futures.clear()
+
+    def shutdown(self) -> None:
+        """Đóng executor SQLite nền an toàn khi thoát ứng dụng."""
+        self.wait_for_db_tasks(timeout=2.0)
+        self._db_executor.shutdown(wait=False)
+
+    def _current_clock_drift(self) -> float | None:
+        """Lấy độ lệch đồng hồ mới nhất từ sync_worker nếu có."""
+        if self.sync_worker is not None and hasattr(self.sync_worker, "clock_drift_offset"):
+            return float(self.sync_worker.clock_drift_offset)
+        return None
+
+    def _update_pending_sync_count(self, *, sync: bool = False) -> None:
+        """Cập nhật số bản ghi chưa đồng bộ từ SQLite WAL (mặc định chạy ngoài GUI thread)."""
+        if not self.queue_manager:
+            return
+        if sync:
             try:
                 cnt = self.queue_manager.get_unsynced_count()
-                if cnt != self._pending_sync_count:
-                    self._pending_sync_count = cnt
-                    self.pendingSyncCountChanged.emit(cnt)
+                self._apply_pending_sync_count(cnt)
             except Exception as exc:
                 logger.warning("Lỗi truy vấn số bản ghi chờ đồng bộ: %s", exc)
+            return
+
+        queue_mgr = self.queue_manager
+
+        def _fetch() -> None:
+            try:
+                cnt = queue_mgr.get_unsynced_count()
+                self._pendingSyncCountFetched.emit(cnt)
+            except Exception as exc:
+                logger.warning("Lỗi truy vấn số bản ghi chờ đồng bộ (async): %s", exc)
+
+        self._submit_db_task(_fetch)
 
     def set_state(self, state: OvalState | str, message: str = "") -> None:
         """Cập nhật trạng thái màu viền oval và thông điệp cho QML."""
@@ -562,54 +615,118 @@ class KioskViewModel(QObject):
             logger.info("Không tìm thấy nhân viên khớp ngưỡng (score tối đa=%.3f)", score)
             return
 
-        # Pipeline Bước 5: Kiểm tra Cooldown chống quẹt trùng lặp trong 120s
-        if self.cooldown_tracker:
-            status = self.cooldown_tracker.check_cooldown(emp_id)
-            if status.is_in_cooldown:
-                self.set_state(
-                    OvalState.ERROR,
-                    f"Bạn vừa điểm danh rồi! Vui lòng chờ {status.remaining_seconds}s",
-                )
-                self._trigger_hold(duration_sec=2.5)
-                return
+        # Pipeline Bước 5: Kiểm tra Cooldown và ghi nhận điểm danh (chia sẻ helper với PIN)
+        if self._check_and_handle_cooldown(emp_id):
+            return
 
-        # Điểm danh thành công! Lưu vào SQLite WAL ngoại tuyến
-        punch_time = datetime.now().strftime("%H:%M:%S")
-        last_punch = self.queue_manager.get_last_punch_type(emp_id) if self.queue_manager else None
-        punch_type = "CHECK_OUT" if last_punch == "CHECK_IN" else "CHECK_IN"
+        self._record_attendance_punch(
+            emp_id=emp_id,
+            verification_method="VERIFICATION_FACE",
+            confidence_score=score,
+            async_db=False,
+            liveness_score=liveness_score,
+        )
 
-        if self.queue_manager:
-            self.queue_manager.enqueue_punch(
-                employee_id=emp_id,
-                punch_type=punch_type,
-                verification_method="VERIFICATION_FACE",
-                confidence_score=score,
-                kiosk_id=settings.kiosk_id,
+    def _check_and_handle_cooldown(self, emp_id: int) -> bool:
+        """Kiểm tra Cooldown 120s; trả về True nếu đang bị chặn và đã cập nhật trạng thái ERROR."""
+        if not self.cooldown_tracker:
+            return False
+        status = self.cooldown_tracker.check_cooldown(emp_id)
+        if status.is_in_cooldown:
+            self.set_state(
+                OvalState.ERROR,
+                f"Bạn vừa điểm danh rồi! Vui lòng chờ {status.remaining_seconds}s",
             )
-            self._update_pending_sync_count()
+            self._trigger_hold(duration_sec=2.5)
+            return True
+        return False
+
+    def _record_attendance_punch(
+        self,
+        emp_id: int,
+        verification_method: str,
+        confidence_score: float,
+        *,
+        async_db: bool,
+        liveness_score: float = 1.0,
+    ) -> None:
+        """Ghi nhận điểm danh thành công vào Cooldown, SQLite WAL và cập nhật trạng thái UI."""
+        punch_time = datetime.now().strftime("%H:%M:%S")
+        clock_drift = self._current_clock_drift()
+        is_pin = verification_method == "VERIFICATION_PIN"
 
         if self.cooldown_tracker:
             self.cooldown_tracker.record_punch(emp_id)
 
+        if self.queue_manager and async_db:
+            queue_mgr = self.queue_manager
+
+            def _persist_async() -> None:
+                try:
+                    last_punch = queue_mgr.get_last_punch_type(emp_id)
+                    p_type = "CHECK_OUT" if last_punch == "CHECK_IN" else "CHECK_IN"
+                    queue_mgr.enqueue_punch(
+                        employee_id=emp_id,
+                        punch_type=p_type,
+                        verification_method=verification_method,
+                        confidence_score=confidence_score,
+                        kiosk_id=settings.kiosk_id,
+                        clock_drift_offset=clock_drift,
+                    )
+                    cnt = queue_mgr.get_unsynced_count()
+                    self._pendingSyncCountFetched.emit(cnt)
+                except Exception as exc:
+                    logger.error("Lỗi ghi SQLite nền cho emp_id=%d: %s", emp_id, exc)
+
+            self._submit_db_task(_persist_async)
+            punch_type = "AUTO"
+        else:
+            last_punch = (
+                self.queue_manager.get_last_punch_type(emp_id) if self.queue_manager else None
+            )
+            punch_type = "CHECK_OUT" if last_punch == "CHECK_IN" else "CHECK_IN"
+            if self.queue_manager:
+                self.queue_manager.enqueue_punch(
+                    employee_id=emp_id,
+                    punch_type=punch_type,
+                    verification_method=verification_method,
+                    confidence_score=confidence_score,
+                    kiosk_id=settings.kiosk_id,
+                    clock_drift_offset=clock_drift,
+                )
+                self._update_pending_sync_count(sync=True)
+
         self._last_emp_id = emp_id
         self._last_punch_time = punch_time
-        self._last_score = score
+        self._last_score = confidence_score
         self.lastResultChanged.emit()
 
-        # Hiển thị thông báo thành công viền xanh lá
-        punch_label = "VÀO CA" if punch_type == "CHECK_IN" else "TAN CA"
-        self.set_state(
-            OvalState.SUCCESS,
-            f"Điểm danh {punch_label} ({punch_type}) thành công lúc {punch_time}!\nMã NV: {emp_id} (Độ tin cậy: {int(score * 100)}%)",
-        )
+        if is_pin:
+            success_msg = (
+                f"Điểm danh mã PIN thành công lúc {punch_time}!\nMã NV: {emp_id}"
+                if punch_type == "AUTO"
+                else (
+                    f"Điểm danh {'VÀO CA' if punch_type == 'CHECK_IN' else 'TAN CA'} "
+                    f"({punch_type}) mã PIN thành công lúc {punch_time}!\nMã NV: {emp_id}"
+                )
+            )
+            logger.info("Điểm danh mã PIN %s THÀNH CÔNG cho emp_id=%d", punch_type, emp_id)
+        else:
+            punch_label = "VÀO CA" if punch_type == "CHECK_IN" else "TAN CA"
+            success_msg = (
+                f"Điểm danh {punch_label} ({punch_type}) thành công lúc {punch_time}!\n"
+                f"Mã NV: {emp_id} (Độ tin cậy: {int(confidence_score * 100)}%)"
+            )
+            logger.info(
+                "Điểm danh %s THÀNH CÔNG nhân viên %d [score=%.3f, liveness=%.3f]",
+                punch_type,
+                emp_id,
+                confidence_score,
+                liveness_score,
+            )
+
+        self.set_state(OvalState.SUCCESS, success_msg)
         self._trigger_hold(duration_sec=3.0)
-        logger.info(
-            "Điểm danh %s THÀNH CÔNG nhân viên %d [score=%.3f, liveness=%.3f]",
-            punch_type,
-            emp_id,
-            score,
-            liveness_score,
-        )
 
     @Slot()
     def requestPinFallback(self) -> None:
@@ -627,43 +744,12 @@ class KioskViewModel(QObject):
     def recordVerifiedPinPunch(self, employee_id: int) -> None:
         """Ghi nhận điểm danh PIN cho nhân viên ĐÃ được backend xác thực thành công."""
         emp_id = int(employee_id)
+        if self._check_and_handle_cooldown(emp_id):
+            return
 
-        if self.cooldown_tracker:
-            status = self.cooldown_tracker.check_cooldown(emp_id)
-            if status.is_in_cooldown:
-                self.set_state(
-                    OvalState.ERROR,
-                    f"Bạn vừa điểm danh rồi! Vui lòng chờ {status.remaining_seconds}s",
-                )
-                self._trigger_hold(duration_sec=2.5)
-                return
-
-        punch_time = datetime.now().strftime("%H:%M:%S")
-        last_punch = self.queue_manager.get_last_punch_type(emp_id) if self.queue_manager else None
-        punch_type = "CHECK_OUT" if last_punch == "CHECK_IN" else "CHECK_IN"
-
-        if self.queue_manager:
-            self.queue_manager.enqueue_punch(
-                employee_id=emp_id,
-                punch_type=punch_type,
-                verification_method="VERIFICATION_PIN",
-                confidence_score=1.0,
-                kiosk_id=settings.kiosk_id,
-            )
-            self._update_pending_sync_count()
-
-        if self.cooldown_tracker:
-            self.cooldown_tracker.record_punch(emp_id)
-
-        self._last_emp_id = emp_id
-        self._last_punch_time = punch_time
-        self._last_score = 1.0
-        self.lastResultChanged.emit()
-
-        punch_label = "VÀO CA" if punch_type == "CHECK_IN" else "TAN CA"
-        self.set_state(
-            OvalState.SUCCESS,
-            f"Điểm danh {punch_label} ({punch_type}) mã PIN thành công lúc {punch_time}!\nMã NV: {emp_id}",
+        self._record_attendance_punch(
+            emp_id=emp_id,
+            verification_method="VERIFICATION_PIN",
+            confidence_score=1.0,
+            async_db=True,
         )
-        self._trigger_hold(duration_sec=3.0)
-        logger.info("Điểm danh mã PIN %s THÀNH CÔNG cho emp_id=%d", punch_type, emp_id)

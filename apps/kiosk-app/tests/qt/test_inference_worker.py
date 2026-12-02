@@ -116,7 +116,7 @@ def test_inference_worker_standby_wake_up(qapp):
 
 
 def test_inference_worker_liveness_rejection(qapp):
-    """Kiểm tra từ chối liveness giả mạo và phát tín hiệu ERROR."""
+    """Kiểm tra từ chối liveness giả mạo sau làm mượt 3 khung hình và phát tín hiệu ERROR."""
     detector = MagicMock()
     detector.detect_face.return_value = _create_mock_detection()
 
@@ -127,6 +127,7 @@ def test_inference_worker_liveness_rejection(qapp):
         detector=detector,
         liveness_gate=liveness_gate,
         stability_threshold=1,
+        liveness_smoothing_window=3,
     )
     worker.set_standby(False)
 
@@ -135,10 +136,52 @@ def test_inference_worker_liveness_rejection(qapp):
 
     dummy_frame = np.zeros((480, 640, 3), dtype=np.uint8)
     worker._process_frame(dummy_frame)
+    worker._process_frame(dummy_frame)
+    worker._process_frame(dummy_frame)
 
-    assert len(status_events) == 1
-    assert status_events[0][0] == OvalState.ERROR
-    assert "CẢNH BÁO" in status_events[0][1]
+    assert len(status_events) == 3
+    assert status_events[0][0] == OvalState.ALIGNING
+    assert status_events[1][0] == OvalState.ALIGNING
+    assert status_events[2][0] == OvalState.ERROR
+    assert "CẢNH BÁO" in status_events[2][1]
+
+
+def test_inference_worker_liveness_smoothing_tolerates_single_dip(qapp, tmp_path):
+    """F-05: Một frame nhiễu chuyển động rớt PAD không gây báo đỏ ERROR ngay lập tức."""
+    detector = MagicMock()
+    detector.detect_face.return_value = _create_mock_detection()
+
+    liveness_gate = MagicMock()
+    liveness_gate.predict.side_effect = [0.20, 0.94]
+
+    extractor = MagicMock()
+    extractor.align_face.return_value = np.zeros((112, 112, 3), dtype=np.uint8)
+    extractor.extract_vector.return_value = np.random.randn(512).astype(np.float32)
+
+    gallery_matcher = MagicMock(spec=GalleryCacheManager)
+    gallery_matcher.match.return_value = (2002, 0.94)
+
+    worker = InferenceWorker(
+        detector=detector,
+        liveness_gate=liveness_gate,
+        extractor=extractor,
+        gallery_matcher=gallery_matcher,
+        cooldown_tracker=CooldownTracker(cooldown_duration=60),
+        queue_manager=SQLiteQueueManager(db_path=tmp_path / "smooth_test.db"),
+        stability_threshold=1,
+        liveness_smoothing_window=3,
+    )
+    worker.set_standby(False)
+
+    status_events = []
+    worker.status_updated.connect(lambda state, msg: status_events.append((state, msg)))
+
+    dummy_frame = np.zeros((480, 640, 3), dtype=np.uint8)
+    worker._process_frame(dummy_frame)
+    worker._process_frame(dummy_frame)
+
+    assert status_events[0][0] == OvalState.ALIGNING
+    assert status_events[1][0] == OvalState.SUCCESS
 
 
 def test_inference_worker_successful_punch_off_gui_thread(qapp, tmp_path):

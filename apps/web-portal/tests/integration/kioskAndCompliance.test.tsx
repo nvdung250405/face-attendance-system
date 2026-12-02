@@ -824,12 +824,12 @@ describe('Module Quản trị Trạm Kiosk & Tuân thủ DPO (TASK-WEB-027)', ()
 
       await waitFor(() => {
         expect(complianceAdminService.getDpoConsentWithdrawals).toHaveBeenCalled()
+        expect(screen.getByText('EMP-1042')).toBeTruthy()
       })
 
       expect(screen.getByTestId('dpo-consent-withdrawals-table')).toBeTruthy()
       expect(screen.getByText('Danh Sách Rút Cam Kết Informed Consent')).toBeTruthy()
       expect(screen.getByText(/Quy định Tiêu hủy khi Rút Đồng thuận/i)).toBeTruthy()
-      expect(screen.getByText('EMP-1042')).toBeTruthy()
       expect(screen.getByText('Chuyển sang phương thức điểm danh thẻ từ')).toBeTruthy()
       expect(screen.getByText('CHỜ TIÊU HỦY')).toBeTruthy()
     })

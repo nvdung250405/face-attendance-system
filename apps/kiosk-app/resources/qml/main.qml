@@ -11,14 +11,20 @@ import "dialogs" as Dialogs
 Window {
     id: window
 
+    readonly property bool prodLockdown: (typeof isProdMode !== "undefined" && isProdMode)
+
     // =========================================================================
-    // 1. KÍCH THƯỚC CHUẨN DỌC FIGMA (PORTRAIT 9:16)
+    // 1. KÍCH THƯỚC CHUẨN DỌC FIGMA (PORTRAIT 9:16 CHO DEV) / FULLSCREEN LOCKDOWN (--prod)
     // =========================================================================
     width: Theme.outerWidth   // 1080
     height: Theme.outerHeight // 1920
-    minimumWidth: 360
-    minimumHeight: 640
+    minimumWidth: prodLockdown ? 0 : 360
+    minimumHeight: prodLockdown ? 0 : 640
     visible: true
+    flags: prodLockdown
+        ? (Qt.Window | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint)
+        : Qt.Window
+    visibility: prodLockdown ? Window.FullScreen : Window.Windowed
     title: "NVD - Trạm Điểm Danh Kiosk"
     color: Theme.bgOuter      // #222222
 
@@ -197,6 +203,16 @@ Window {
         Component.onCompleted: forceActiveFocus()
 
         Keys.onPressed: function(event) {
+            // Chế độ --prod: khóa phím tắt thoát/chuyển cửa sổ hệ điều hành (Alt+F4, Alt+Tab, Meta)
+            if (window.prodLockdown) {
+                const altHeld = (event.modifiers & Qt.AltModifier) !== 0;
+                const metaHeld = (event.modifiers & Qt.MetaModifier) !== 0;
+                if (metaHeld || (altHeld && (event.key === Qt.Key_F4 || event.key === Qt.Key_Tab || event.key === Qt.Key_Escape))) {
+                    event.accepted = true;
+                    return;
+                }
+            }
+
             // Khi có bất kỳ modal dialog nào đang mở, không xử lý phím tắt ở root
             var isDialogOpen = (typeof enrollmentDialog !== "undefined" && enrollmentDialog && enrollmentDialog.isOpen) ||
                                (typeof pinDialog !== "undefined" && pinDialog && pinDialog.isOpen) ||

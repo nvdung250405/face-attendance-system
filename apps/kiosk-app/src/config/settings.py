@@ -32,12 +32,30 @@ if not root_env.exists() and not local_env.exists():
     load_dotenv()
 
 
+def _env_bool(name: str, default: bool = False) -> bool:
+    raw = os.getenv(name)
+    if raw is None:
+        return default
+    return raw.strip().lower() in ("1", "true", "yes", "on")
+
+
+def _env_optional_int(name: str) -> int | None:
+    raw = os.getenv(name)
+    if raw is None or not raw.strip():
+        return None
+    return int(raw.strip())
+
+
 @dataclass(frozen=True)
 class KioskConfig:
     """Tập hợp các tham số cấu hình tĩnh và động của trạm Kiosk."""
 
     # 0. Môi trường vận hành: 'dev', 'staging', 'prod' (hỗ trợ tương thích ngược 'development', 'production')
     app_env: str = os.getenv("APP_ENV", os.getenv("KIOSK_ENV", "dev")).strip().lower()
+    no_camera: bool = _env_bool("KIOSK_NO_CAMERA", False)
+    no_liveness: bool = _env_bool("KIOSK_NO_LIVENESS", False)
+    demo_mode: bool = _env_bool("KIOSK_DEMO_MODE", False)
+    demo_enroll_id: int | None = _env_optional_int("KIOSK_DEMO_ENROLL_ID")
 
     # 1. Định danh & Kết nối máy chủ
     kiosk_id: str = os.getenv("KIOSK_ID", "KIOSK-LOBBY-01")
@@ -109,8 +127,12 @@ class KioskConfig:
 
     def __post_init__(self) -> None:
         """Kiểm tra và cảnh báo bảo mật nếu KIOSK_SECRET_TOKEN chưa được thiết lập an toàn (FIND-SEC-004, SEC-04)."""
+        self.validate_production_secret(force_prod=False)
+
+    def validate_production_secret(self, force_prod: bool = False) -> None:
+        """Xác thực KIOSK_SECRET_TOKEN không dùng giá trị mặc định/rỗng ở môi trường Production."""
         if not self.kiosk_secret_token or self.is_default_secret:
-            if self.is_production:
+            if self.is_production or force_prod:
                 raise ValueError(
                     "CRITICAL SECURITY ERROR (SEC-04): KIOSK_SECRET_TOKEN cannot use DEFAULT_SECRET_TOKEN "
                     "or empty token in production mode!"

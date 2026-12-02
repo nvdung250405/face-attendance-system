@@ -38,7 +38,7 @@ def test_detector_initialization_success():
 
     detector = YuNetFaceDetector(model_path=settings.yunet_model_path)
     assert detector is not None
-    assert detector.min_face_size == 120
+    assert detector.min_face_size == 80
     assert detector.max_angle_deg == 15.0
 
 

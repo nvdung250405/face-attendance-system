@@ -111,6 +111,36 @@ def test_pin_controller_lockout_on_consecutive_failures(qapp):
     assert controller.currentPin == ""
 
 
+def test_pin_controller_is_verifying_blocks_parallel_submit(qapp):
+    """F-08: submitPin() chặn các lần gọi song song/liên tiếp khi đang xác thực."""
+    controller = PinController()
+    controller.set_employee_code("NV-1005")
+
+    submitted = []
+    controller.pinSubmitted.connect(lambda emp, pin: submitted.append((emp, pin)))
+
+    for d in "123456":
+        controller.appendDigit(d)
+
+    controller.submitPin()
+    assert controller.isVerifying is True
+    # Gọi submitPin() lần 2 khi đang verifying -> bị chặn
+    controller.submitPin()
+    assert len(submitted) == 1
+
+    # Sau khi xác thực thất bại -> giải phóng isVerifying để thử lại
+    controller.on_verification_failure()
+    assert controller.isVerifying is False
+    for d in "654321":
+        controller.appendDigit(d)
+    controller.submitPin()
+    assert len(submitted) == 2
+    assert controller.isVerifying is True
+
+    controller.on_verification_success()
+    assert controller.isVerifying is False
+
+
 # ------------------------------------------------------------------------------
 # 2. Kiểm thử EnrollmentController
 # ------------------------------------------------------------------------------

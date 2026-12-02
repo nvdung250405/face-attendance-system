@@ -501,3 +501,37 @@ def test_oval_alignment_face_ratio_constants():
     """Kiểm tra các hằng số tỷ lệ kích thước khuôn mặt trong khung Oval (FIND-ARCH-003)."""
     assert MAX_OVAL_FACE_RATIO == 0.85
     assert MIN_OVAL_FACE_RATIO == 0.65
+
+
+def test_f07_record_verified_pin_punch_runs_sqlite_off_gui_thread(qapp, tmp_path):
+    """F-07: Ghi nhận điểm danh PIN đẩy SQLite sang executor nền, không chặn Qt GUI Thread."""
+    import threading
+
+    db_path = tmp_path / "pin_async.db"
+    queue_manager = SQLiteQueueManager(db_path=db_path)
+    gui_thread_id = threading.get_ident()
+    db_thread_ids = []
+
+    orig_enqueue = queue_manager.enqueue_punch
+
+    def wrapped_enqueue(*args, **kwargs):
+        db_thread_ids.append(threading.get_ident())
+        return orig_enqueue(*args, **kwargs)
+
+    queue_manager.enqueue_punch = wrapped_enqueue  # type: ignore[method-assign]
+
+    vm = KioskViewModel(
+        queue_manager=queue_manager,
+        cooldown_tracker=CooldownTracker(cooldown_duration=60),
+    )
+    vm.recordVerifiedPinPunch(1042)
+    assert vm.ovalState == OvalState.SUCCESS
+
+    vm.wait_for_db_tasks(timeout=3.0)
+    qapp.processEvents()
+
+    assert len(db_thread_ids) == 1
+    assert db_thread_ids[0] != gui_thread_id
+    assert queue_manager.get_unsynced_count() == 1
+    assert vm.pendingSyncCount == 1
+    vm.shutdown()
