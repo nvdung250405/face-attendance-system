@@ -39,10 +39,10 @@ Agent tra cứu trực tiếp file code tương ứng theo nghiệp vụ mà kh�
 
 ## 3. Lệnh Khởi Chạy & Kiểm Thử Chuẩn
 
-Thực hiện từ thư mục `apps/backend-service/`:
+Thực hiện từ thư mục `apps/backend-service/`. Ứng dụng tự động nạp phân tầng `.env` (từ root monorepo và ghi đè bởi `apps/backend-service/.env` nếu có, tham khảo mẫu tại [`.env.example`](.env.example)):
 
 ```bash
-# 1. Khởi chạy máy chủ cục bộ (Local Run)
+# 1. Khởi chạy máy chủ cục bộ (tự đọc cấu hình từ .env)
 ./mvnw spring-boot:run
 
 # 2. Chạy toàn bộ Unit & Integration Tests (Bắt buộc trước khi hoàn thành)

@@ -11,6 +11,11 @@ server:
 spring:
   application:
     name: backend-service
+  config:
+    # Nap phan tang .env: root monorepo lam mac dinh, .env cuc bo ghi de (van giu optional cho Docker/Prod)
+    import:
+      - optional:file:../../.env[.properties]
+      - optional:file:.env[.properties]
   lifecycle:
     timeout-per-shutdown-phase: 30s
   profiles:
