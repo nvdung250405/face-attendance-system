@@ -413,3 +413,34 @@ def test_enrollment_controller_stop_stops_worker(qapp):
     assert controller.worker.isRunning()
     controller.stop()
     assert not controller.worker.isRunning()
+
+
+def test_enrollment_submitting_guard_prevents_reopen_after_reset(qapp):
+    """Ngăn gửi trùng lặp ở async_mode và chặn callback trễ mở lại màn hình thành công sau reset()."""
+    controller = EnrollmentController(demo_mode=True, async_mode=False)
+    controller.worker.submit_enrollment_async = MagicMock()
+    controller.worker.execute_submission_post = MagicMock(
+        return_value=(True, 200, {"employeeId": 1001}, "")
+    )
+
+    controller._current_step = 2
+    controller._current_pose_index = 2
+    controller._captured_templates = [
+        {"poseType": "FRONTAL", "vector512": [1.0] + [0.0] * 511},
+        {"poseType": "LEFT_TILT", "vector512": [1.0] + [0.0] * 511},
+        {"poseType": "RIGHT_TILT", "vector512": [1.0] + [0.0] * 511},
+    ]
+
+    # Mô phỏng async submission đang chờ: không cho phép submit lần 2
+    controller._async_mode = True
+    controller._submit_enrollment()
+    controller._submit_enrollment()
+    assert controller.worker.submit_enrollment_async.call_count == 1
+
+    # Nếu người dùng đóng dialog (reset) trong khi callback trễ tới sau -> không được chuyển về bước 3
+    controller.reset()
+    step_signals = []
+    controller.currentStepChanged.connect(lambda s: step_signals.append(s))
+    controller._handle_submission_result(True, 200, {"employeeId": 1001}, "")
+    assert controller.currentStep == 1
+    assert step_signals == []

@@ -157,6 +157,7 @@ class EnrollmentController(QObject):
         self._captured_embeddings: list[list[float]] = []
         self._last_capture_time: float = 0.0
         self._pose_hold_start: float | None = None
+        self._is_submitting: bool = False
 
         # Góc Euler ước lượng thời gian thực cho QML
         self._current_yaw: float = 0.0
@@ -419,7 +420,7 @@ class EnrollmentController(QObject):
     @Slot(object)
     def process_capture_frame(self, frame: np.ndarray | None) -> None:
         """Xử lý thẩm định và thu thập vector khuôn mặt đa tư thế tại Bước 2 (PERF-03)."""
-        if self._current_step != 2 or frame is None or frame.size == 0:
+        if self._current_step != 2 or self._is_submitting or frame is None or frame.size == 0:
             return
         if self.detector is None or self.extractor is None:
             return
@@ -453,7 +454,11 @@ class EnrollmentController(QObject):
         self, res: EnrollmentFrameResult, frame: np.ndarray | None = None
     ) -> None:
         """Cập nhật máy trạng thái sau khi worker thẩm định frame camera."""
-        if self._current_step != 2 or self._current_pose_index >= len(CAPTURE_SEQUENCE):
+        if (
+            self._current_step != 2
+            or self._is_submitting
+            or self._current_pose_index >= len(CAPTURE_SEQUENCE)
+        ):
             return
 
         target_pose = CAPTURE_SEQUENCE[self._current_pose_index]
@@ -600,6 +605,9 @@ class EnrollmentController(QObject):
         detection: FaceDetectionResult | None = None,
     ) -> None:
         """Gửi gói dữ liệu đăng ký đa mẫu hoàn chỉnh lên máy chủ trung tâm (PERF-02)."""
+        if self._is_submitting:
+            return
+        self._is_submitting = True
         self._status_message = "Đang gửi dữ liệu đăng ký lên máy chủ..."
         self.statusMessageChanged.emit(self._status_message)
 
@@ -684,6 +692,9 @@ class EnrollmentController(QObject):
         self, ok: bool, status_code: int, event_payload: dict[str, Any], err_msg: str
     ) -> None:
         """Xử lý kết quả trả về từ tác vụ gửi đăng ký biometric (PERF-02)."""
+        if not self._is_submitting:
+            return
+        self._is_submitting = False
         if ok or self._demo_mode:
             self._current_step = 3
             msg = (
@@ -788,6 +799,7 @@ class EnrollmentController(QObject):
         self._captured_templates = []
         self._captured_embeddings = []
         self._pose_hold_start = None
+        self._is_submitting = False
         self._current_yaw = 0.0
         self._current_pitch = 0.0
         self._current_roll = 0.0
