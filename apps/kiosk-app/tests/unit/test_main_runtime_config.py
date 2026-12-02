@@ -1,6 +1,5 @@
-"""Unit tests for main.py runtime configuration, --prod isolation, and lockdown filter."""
+"""Unit tests for main.py .env runtime configuration, prod isolation, and lockdown filter."""
 
-import argparse
 import sys
 from pathlib import Path
 
@@ -20,102 +19,80 @@ from config.settings import KioskConfig  # noqa: E402
 from main import (  # noqa: E402
     KioskLockdownEventFilter,
     build_runtime_config,
-    parse_arguments,
 )
 
 
-def _make_args(**overrides) -> argparse.Namespace:
+def _dev_config(**overrides) -> KioskConfig:
     defaults = {
+        "app_env": "dev",
+        "kiosk_secret_token": KioskConfig.DEFAULT_SECRET_TOKEN,
         "no_camera": False,
-        "demo_enroll": None,
         "no_liveness": False,
-        "liveness_threshold": None,
-        "dev": False,
-        "prod": False,
-        "env": None,
-        "demo": False,
+        "demo_mode": False,
+        "demo_enroll_id": None,
     }
     defaults.update(overrides)
-    return argparse.Namespace(**defaults)
+    return KioskConfig(**defaults)
 
 
-def _dev_config(secret: str = KioskConfig.DEFAULT_SECRET_TOKEN) -> KioskConfig:
-    return KioskConfig(app_env="dev", kiosk_secret_token=secret)
-
-
-def _prod_config(secret: str = "Super_Secure_Production_Token_2026!") -> KioskConfig:
-    return KioskConfig(app_env="prod", kiosk_secret_token=secret)
+def _prod_config(**overrides) -> KioskConfig:
+    defaults = {
+        "app_env": "prod",
+        "kiosk_secret_token": "Super_Secure_Production_Token_2026!",
+        "no_camera": False,
+        "no_liveness": False,
+        "demo_mode": False,
+        "demo_enroll_id": None,
+    }
+    defaults.update(overrides)
+    return KioskConfig(**defaults)
 
 
 class TestBuildRuntimeConfigProdIsolation:
-    """Verify strict --prod isolation and secret validation."""
+    """Verify strict APP_ENV=prod isolation and secret validation."""
 
-    def test_prod_flag_rejects_default_secret_even_when_app_env_is_dev(self) -> None:
-        args = _make_args(prod=True)
-        cfg = _dev_config(secret=KioskConfig.DEFAULT_SECRET_TOKEN)
-
-        with pytest.raises(SystemExit, match="KIOSK_SECRET_TOKEN"):
-            build_runtime_config(args, cfg)
+    def test_prod_rejects_default_secret(self) -> None:
+        with pytest.raises(ValueError, match="KIOSK_SECRET_TOKEN"):
+            _prod_config(kiosk_secret_token=KioskConfig.DEFAULT_SECRET_TOKEN)
 
     @pytest.mark.parametrize(
         "flag_overrides",
         [
             {"no_liveness": True},
-            {"demo": True},
-            {"demo_enroll": 1001},
+            {"demo_mode": True},
+            {"demo_enroll_id": 1001},
         ],
     )
-    def test_prod_flag_rejects_bypass_flags(self, flag_overrides: dict) -> None:
-        args = _make_args(prod=True, **flag_overrides)
-        cfg = _dev_config(secret="Custom_Prod_Secret_Token_999!")
+    def test_settings_is_production_rejects_bypass_env_flags(self, flag_overrides: dict) -> None:
+        cfg = _prod_config(**flag_overrides)
 
         with pytest.raises(SystemExit, match="forbidden in production"):
-            build_runtime_config(args, cfg)
-
-    @pytest.mark.parametrize(
-        "flag_overrides",
-        [
-            {"no_liveness": True},
-            {"demo": True},
-            {"demo_enroll": 1001},
-        ],
-    )
-    def test_settings_is_production_rejects_bypass_flags_without_prod_cli(
-        self, flag_overrides: dict
-    ) -> None:
-        args = _make_args(**flag_overrides)
-        cfg = _prod_config()
-
-        with pytest.raises(SystemExit, match="forbidden in production"):
-            build_runtime_config(args, cfg)
+            build_runtime_config(cfg)
 
     def test_prod_with_valid_secret_forces_clean_runtime(self) -> None:
-        args = _make_args(prod=True, dev=True, liveness_threshold=0.90)
-        cfg = _dev_config(secret="Custom_Prod_Secret_Token_999!")
+        cfg = _prod_config(liveness_threshold=0.90)
 
-        rc = build_runtime_config(args, cfg)
+        rc = build_runtime_config(cfg)
         assert rc.is_prod_mode is True
         assert rc.is_dev_mode is False
         assert rc.allow_no_liveness is False
         assert rc.demo_mode is False
         assert rc.liveness_threshold == pytest.approx(0.90)
 
-    def test_env_prod_enforces_prod_isolation(self) -> None:
-        args = _make_args(env="production", demo=True)
-        cfg = _dev_config(secret="Custom_Prod_Secret_Token_999!")
+    def test_env_production_alias_enforces_prod_isolation(self) -> None:
+        cfg = _prod_config(app_env="production", demo_mode=True)
 
         with pytest.raises(SystemExit, match="forbidden in production"):
-            build_runtime_config(args, cfg)
+            build_runtime_config(cfg)
 
 
 class TestBuildRuntimeConfigDevAndDemo:
-    """Verify --dev, --demo, --no-liveness, and --liveness-threshold resolution."""
+    """Verify .env dev, demo, no_liveness, no_camera, and liveness_threshold resolution."""
 
     def test_dev_mode_alone_keeps_liveness_enabled(self) -> None:
-        args = _make_args(dev=True)
         cfg = _dev_config()
 
-        rc = build_runtime_config(args, cfg)
+        rc = build_runtime_config(cfg)
         assert rc.is_prod_mode is False
         assert rc.is_dev_mode is True
         assert rc.allow_no_liveness is False
@@ -123,41 +100,33 @@ class TestBuildRuntimeConfigDevAndDemo:
         assert rc.liveness_threshold == pytest.approx(cfg.liveness_threshold)
 
     def test_dev_with_no_liveness_forwards_allow_no_liveness_only(self) -> None:
-        args = _make_args(dev=True, no_liveness=True)
-        cfg = _dev_config()
+        cfg = _dev_config(no_liveness=True)
 
-        rc = build_runtime_config(args, cfg)
+        rc = build_runtime_config(cfg)
         assert rc.is_prod_mode is False
         assert rc.is_dev_mode is True
         assert rc.allow_no_liveness is True
         assert rc.demo_mode is False
 
-    def test_demo_flag_sets_dev_and_allow_no_liveness_and_demo_mode(self) -> None:
-        args = _make_args(demo=True)
-        cfg = _dev_config()
+    def test_demo_mode_sets_dev_and_allow_no_liveness_and_demo_mode(self) -> None:
+        cfg = _dev_config(app_env="staging", demo_mode=True)
 
-        rc = build_runtime_config(args, cfg)
+        rc = build_runtime_config(cfg)
         assert rc.is_prod_mode is False
         assert rc.is_dev_mode is True
         assert rc.allow_no_liveness is True
         assert rc.demo_mode is True
 
-    def test_liveness_threshold_cli_override_takes_precedence(self) -> None:
-        args = _make_args(dev=True, liveness_threshold=0.72)
-        cfg = _dev_config()
+    def test_no_camera_and_liveness_threshold_from_config(self) -> None:
+        cfg = _dev_config(no_camera=True, liveness_threshold=0.72)
 
-        rc = build_runtime_config(args, cfg)
+        rc = build_runtime_config(cfg)
+        assert rc.no_camera is True
         assert rc.liveness_threshold == pytest.approx(0.72)
-
-    def test_parse_arguments_parses_cli_flags(self) -> None:
-        parsed = parse_arguments(["--dev", "--no-liveness", "--liveness-threshold", "0.75"])
-        assert parsed.dev is True
-        assert parsed.no_liveness is True
-        assert parsed.liveness_threshold == pytest.approx(0.75)
 
 
 class TestKioskLockdownEventFilter:
-    """Verify Qt event filter blocks close and OS exit shortcuts in --prod."""
+    """Verify Qt event filter blocks close and OS exit shortcuts in prod."""
 
     def test_blocks_close_event_until_shutdown_allowed(self) -> None:
         target = QObject()

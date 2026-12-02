@@ -7,7 +7,6 @@ Tuân thủ kiến trúc MVC:
 - Model: YuNetFaceDetector, MiniFASNetLivenessGate, ArcFace, CooldownTracker, SQLiteQueueManager
 """
 
-import argparse
 import platform
 import sys
 import threading
@@ -235,20 +234,15 @@ class RuntimeConfig:
     no_camera: bool
 
 
-def build_runtime_config(args: argparse.Namespace, config: KioskConfig = settings) -> RuntimeConfig:
-    """Phân giải cấu hình thực thi và thực thi cô lập nghiêm ngặt cho chế độ Production."""
-    env_arg = getattr(args, "env", None)
-    env_is_prod = bool(env_arg and env_arg.lower() in ("prod", "production"))
-    is_prod_mode = bool(getattr(args, "prod", False) or env_is_prod or config.is_production)
-
-    no_liveness_flag = bool(getattr(args, "no_liveness", False))
-    demo_flag = bool(getattr(args, "demo", False))
-    demo_enroll_id = getattr(args, "demo_enroll", None)
+def build_runtime_config(config: KioskConfig = settings) -> RuntimeConfig:
+    """Phân giải cấu hình thực thi từ KioskConfig (.env) và thực thi cô lập nghiêm ngặt cho Production."""
+    is_prod_mode = bool(config.is_production)
 
     if is_prod_mode:
-        if no_liveness_flag or demo_flag or demo_enroll_id is not None:
+        if config.no_liveness or config.demo_mode or config.demo_enroll_id is not None:
             raise SystemExit(
-                "SECURITY ERROR: --no-liveness, --demo, and --demo-enroll are forbidden in production mode!"
+                "SECURITY ERROR: KIOSK_NO_LIVENESS, KIOSK_DEMO_MODE, and KIOSK_DEMO_ENROLL_ID "
+                "are forbidden in production mode!"
             )
         try:
             config.validate_production_secret(force_prod=True)
@@ -259,29 +253,18 @@ def build_runtime_config(args: argparse.Namespace, config: KioskConfig = setting
         allow_no_liveness = False
         demo_effective = False
     else:
-        if getattr(args, "dev", False) or demo_flag:
-            is_dev_mode = True
-        elif env_arg:
-            is_dev_mode = env_arg.lower() in ("development", "dev")
-        else:
-            is_dev_mode = config.is_development
-
-        allow_no_liveness = bool(no_liveness_flag or demo_flag)
-        demo_effective = demo_flag
-
-    raw_threshold = getattr(args, "liveness_threshold", None)
-    effective_threshold = (
-        float(raw_threshold) if raw_threshold is not None else config.liveness_threshold
-    )
+        is_dev_mode = bool(config.is_development or config.demo_mode)
+        allow_no_liveness = bool(config.no_liveness or config.demo_mode)
+        demo_effective = bool(config.demo_mode)
 
     return RuntimeConfig(
         is_prod_mode=is_prod_mode,
         is_dev_mode=is_dev_mode,
         allow_no_liveness=allow_no_liveness,
         demo_mode=demo_effective,
-        liveness_threshold=effective_threshold,
-        demo_enroll_id=demo_enroll_id,
-        no_camera=bool(getattr(args, "no_camera", False)),
+        liveness_threshold=float(config.liveness_threshold),
+        demo_enroll_id=config.demo_enroll_id,
+        no_camera=bool(config.no_camera),
     )
 
 
@@ -326,57 +309,6 @@ class KioskLockdownEventFilter(QObject):
         return super().eventFilter(watched, event)
 
 
-def parse_arguments(argv: list[str] | None = None) -> argparse.Namespace:
-    """Xử lý các đối số dòng lệnh khi khởi chạy trạm Kiosk."""
-    parser = argparse.ArgumentParser(description="Hệ thống Trạm Điểm danh Kiosk Desktop (FAS)")
-    parser.add_argument(
-        "--no-camera",
-        action="store_true",
-        help="Không khởi chạy luồng camera vật lý (dùng để kiểm thử giao diện)",
-    )
-    parser.add_argument(
-        "--demo-enroll",
-        type=int,
-        default=None,
-        metavar="EMP_ID",
-        help="Tự động ghi nhận khuôn mặt hiện tại của bạn vào RAM Gallery với mã nhân viên EMP_ID (ví dụ: --demo-enroll 1001) để kiểm thử điểm danh trực tiếp",
-    )
-    parser.add_argument(
-        "--no-liveness",
-        action="store_true",
-        help="Bỏ qua kiểm tra thực thể sống Liveness (chỉ dùng để test nhanh tại máy phát triển)",
-    )
-    parser.add_argument(
-        "--liveness-threshold",
-        type=float,
-        default=None,
-        metavar="FLOAT",
-        help="Ngưỡng đánh giá thực thể sống Liveness (mặc định: 0.85)",
-    )
-    parser.add_argument(
-        "--dev",
-        action="store_true",
-        help="Bật chế độ phát triển (Development): hiển thị phím tắt dev, gợi ý mã thử nghiệm và công cụ mô phỏng",
-    )
-    parser.add_argument(
-        "--prod",
-        action="store_true",
-        help="Bắt buộc chạy chế độ sản xuất chính thức (Production clean): ẩn hoàn toàn gợi ý thử nghiệm và phím tắt giả lập",
-    )
-    parser.add_argument(
-        "--env",
-        choices=["dev", "staging", "prod", "development", "production"],
-        default=None,
-        help="Ghi đè môi trường vận hành (dev, staging, prod). Mặc định đọc từ biến môi trường APP_ENV",
-    )
-    parser.add_argument(
-        "--demo",
-        action="store_true",
-        help="Khởi chạy ở Chế độ Demo phát triển (tắt kiểm tra liveness nghiêm ngặt, cho phép test mô phỏng nhanh)",
-    )
-    return parser.parse_args(argv)
-
-
 def init_ai_pipeline(
     enable_liveness: bool = True,
     liveness_threshold: float | None = None,
@@ -400,7 +332,9 @@ def init_ai_pipeline(
         logger.warning("Chưa có tệp trọng số YuNet tại %s", settings.yunet_model_path)
 
     if not enable_liveness:
-        logger.info("Mô hình AI: MiniFASNet Liveness Gate   -> [ĐÃ TẮT BẰNG CỜ --no-liveness]")
+        logger.info(
+            "Mô hình AI: MiniFASNet Liveness Gate   -> [ĐÃ TẮT QUA .env (KIOSK_NO_LIVENESS/KIOSK_DEMO_MODE)]"
+        )
     elif settings.minifasnet_model_path.exists():
         try:
             liveness_gate = MiniFASNetLivenessGate(
@@ -430,8 +364,6 @@ def init_ai_pipeline(
 
 def main() -> int:
     """Hàm khởi động chính của ứng dụng Kiosk Desktop."""
-    args = parse_arguments()
-
     logger.info("=" * 60)
     logger.info("KHỞI ĐỘNG PHÂN HỆ TRẠM ĐIỂM DANH KIOSK DESKTOP (FAS - QML MVC)")
     logger.info("=" * 60)
@@ -452,10 +384,12 @@ def main() -> int:
         settings.camera_fps,
     )
     # Xác định cấu hình thực thi và thực thi cô lập nghiêm ngặt cho Production (F-03, F-04)
-    runtime = build_runtime_config(args, settings)
+    runtime = build_runtime_config(settings)
 
     if runtime.demo_mode:
-        logger.info("Chế độ vận hành: [DEMO DEV] (Tự động bật --no-liveness để kiểm thử linh hoạt)")
+        logger.info(
+            "Chế độ vận hành: [DEMO DEV] (Tự động bật bỏ qua liveness qua .env để kiểm thử linh hoạt)"
+        )
     elif runtime.is_dev_mode:
         logger.info(
             "Chế độ vận hành: [DEVELOPMENT MODE] (Hiển thị công cụ thử nghiệm, phím tắt mô phỏng)"
@@ -466,7 +400,7 @@ def main() -> int:
         )
 
     if runtime.allow_no_liveness:
-        logger.info("Ngưỡng Liveness: [ĐÃ BỎ QUA (--no-liveness / --demo)]")
+        logger.info("Ngưỡng Liveness: [ĐÃ BỎ QUA (KIOSK_NO_LIVENESS / KIOSK_DEMO_MODE)]")
     else:
         logger.info("Ngưỡng Liveness: %.2f", runtime.liveness_threshold)
     logger.info("Ngưỡng Cosine:   %.2f", settings.cosine_similarity_threshold)
@@ -578,9 +512,9 @@ def main() -> int:
     # 7. Khởi động luồng nền đồng bộ offline SAU khi view model đã kết nối signal
     sync_worker.start()
 
-    # 7. Khởi tạo luồng đọc camera nếu không tắt qua flag
+    # 7. Khởi tạo luồng đọc camera nếu không tắt qua .env (KIOSK_NO_CAMERA)
     camera_worker = None
-    if not args.no_camera:
+    if not runtime.no_camera:
         try:
             camera_worker = CameraWorker(
                 device_index=settings.camera_device_index,
@@ -588,12 +522,16 @@ def main() -> int:
                 height=settings.camera_frame_height,
                 target_fps=settings.camera_fps,
             )
-            # Nếu có cờ --demo-enroll, tự động đăng ký khuôn mặt người ngồi trước camera vào Gallery
+            # Nếu cấu hình KIOSK_DEMO_ENROLL_ID, tự động đăng ký khuôn mặt người ngồi trước camera vào Gallery
             # (xử lý trên MAIN thread qua queued connection để tránh đua ONNX inference)
             demo_enroll_handler = None
-            if args.demo_enroll is not None and extractor is not None and detector is not None:
+            if (
+                runtime.demo_enroll_id is not None
+                and extractor is not None
+                and detector is not None
+            ):
                 demo_enroll_handler = DemoEnrollHandler(
-                    detector, extractor, gallery_matcher, args.demo_enroll
+                    detector, extractor, gallery_matcher, runtime.demo_enroll_id
                 )
                 camera_worker.frame_ready.connect(demo_enroll_handler.handle_frame)
 
