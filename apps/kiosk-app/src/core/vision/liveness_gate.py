@@ -177,8 +177,7 @@ class MiniFASNetLivenessGate:
                 pad_bottom,
                 pad_left,
                 pad_right,
-                cv2.BORDER_CONSTANT,
-                value=[0, 0, 0],
+                cv2.BORDER_REPLICATE,
             )
 
         # Resize về kích thước chuẩn 80x80 của MiniFASNet (isotropic hoàn toàn, không méo tỷ lệ)
@@ -215,8 +214,8 @@ class MiniFASNetLivenessGate:
         if crop_bgr.shape[:2] != self.target_size:
             crop_bgr = cv2.resize(crop_bgr, self.target_size, interpolation=cv2.INTER_LINEAR)
 
-        # Chuyển đổi sang float32 và chuẩn hóa về dải [0.0, 1.0] theo quy chuẩn MiniFASNet (ToTensor)
-        face_float = crop_bgr.astype(np.float32) / 255.0
+        # Chuyển đổi sang float32 giữ nguyên dải [0.0, 255.0] BGR theo quy chuẩn Silent-Face MiniFASNet
+        face_float = crop_bgr.astype(np.float32)
 
         # Chuyển định dạng từ HWC (80, 80, 3) sang NCHW (1, 3, 80, 80)
         blob = np.transpose(face_float, (2, 0, 1))

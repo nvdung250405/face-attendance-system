@@ -9,6 +9,7 @@ Tài liệu tham chiếu:
 
 import sqlite3
 import threading
+import uuid
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -32,8 +33,18 @@ class SQLiteQueueManager:
         self.db_path: Path = db_path or settings.db_path
         self.timeout: float = timeout
         self._lock = threading.Lock()
+        self._clock_drift_offset: float = 0.0
 
         self._init_db()
+
+    @property
+    def clock_drift_offset(self) -> float:
+        """Độ lệch đồng hồ mới nhất (giây) được ghi nhận từ backend."""
+        return self._clock_drift_offset
+
+    def set_clock_drift_offset(self, offset: float) -> None:
+        """Cập nhật độ lệch đồng hồ mới nhất để lưu kèm khi enqueue_punch."""
+        self._clock_drift_offset = float(offset)
 
     def _get_connection(self) -> sqlite3.Connection:
         """Mở kết nối SQLite mới kèm cấu hình WAL, PRAGMA tối ưu và Row factory."""
@@ -43,9 +54,9 @@ class SQLiteQueueManager:
             check_same_thread=False,
         )
         conn.row_factory = sqlite3.Row
-        # Kích hoạt các chỉ thị PRAGMA tối ưu hóa I/O biên trên mỗi kết nối
+        # Kích hoạt các chỉ thị PRAGMA tối ưu hóa I/O biên trên mỗi kết nối (synchronous=FULL đảm bảo RPO=0)
         conn.execute("PRAGMA journal_mode = WAL;")
-        conn.execute("PRAGMA synchronous = NORMAL;")
+        conn.execute("PRAGMA synchronous = FULL;")
         conn.execute(f"PRAGMA busy_timeout = {int(self.timeout * 1000)};")
         conn.execute("PRAGMA cache_size = -64000;")
         conn.execute("PRAGMA temp_store = MEMORY;")
@@ -62,18 +73,6 @@ class SQLiteQueueManager:
                 cursor.execute("PRAGMA journal_mode;")
                 journal_mode = cursor.fetchone()[0]
 
-                # Kiểm tra tương thích schema bảng hiện có
-                cursor.execute("PRAGMA table_info(offline_punches);")
-                existing_cols = [row[1] for row in cursor.fetchall()]
-                if existing_cols and (
-                    "is_synced" not in existing_cols or "punch_timestamp" not in existing_cols
-                ):
-                    logger.warning(
-                        "Phát hiện schema cũ trong %s, thực hiện tái cấu trúc bảng chuẩn...",
-                        self.db_path.name,
-                    )
-                    cursor.execute("DROP TABLE offline_punches;")
-
                 # DDL Tạo bảng hàng đợi điểm danh ngoại tuyến theo chuẩn DATA-KSK-001
                 cursor.execute("""
                     CREATE TABLE IF NOT EXISTS offline_punches (
@@ -85,24 +84,26 @@ class SQLiteQueueManager:
                         confidence_score REAL,
                         kiosk_id TEXT NOT NULL,
                         is_synced INTEGER NOT NULL DEFAULT 0,
+                        sync_status TEXT NOT NULL DEFAULT 'PENDING',
+                        error_reason TEXT,
+                        idempotency_key TEXT,
                         retry_count INTEGER NOT NULL DEFAULT 0,
                         created_at TEXT NOT NULL DEFAULT (datetime('now')),
                         clock_drift_offset REAL NOT NULL DEFAULT 0.0
                     );
                 """)
 
-                # Bổ sung cột clock_drift_offset nếu bảng cũ đã tồn tại (SYNC-03)
-                cursor.execute("PRAGMA table_info(offline_punches);")
-                cols = [row[1] for row in cursor.fetchall()]
-                if cols and "clock_drift_offset" not in cols:
-                    cursor.execute(
-                        "ALTER TABLE offline_punches ADD COLUMN clock_drift_offset REAL NOT NULL DEFAULT 0.0;"
-                    )
+                # Di trú schema an toàn bằng ALTER TABLE (tuyệt đối không DROP TABLE làm mất dữ liệu)
+                self._migrate_offline_punches_schema(cursor)
 
                 # Chỉ mục tối ưu hóa cho truy vấn quét các bản ghi chưa đồng bộ
                 cursor.execute("""
                     CREATE INDEX IF NOT EXISTS idx_offline_sync
                     ON offline_punches(is_synced, id);
+                """)
+                cursor.execute("""
+                    CREATE INDEX IF NOT EXISTS idx_offline_sync_status
+                    ON offline_punches(sync_status, id);
                 """)
 
                 # Chỉ mục phục vụ thống kê lượt chấm trong ngày tại trạm
@@ -133,6 +134,61 @@ class SQLiteQueueManager:
                 raise
             finally:
                 conn.close()
+
+    def _migrate_offline_punches_schema(self, cursor: sqlite3.Cursor) -> None:
+        """Di trú an toàn các cột còn thiếu trên bảng offline_punches bằng ALTER TABLE."""
+        cursor.execute("PRAGMA table_info(offline_punches);")
+        existing_cols = {row[1] for row in cursor.fetchall()}
+        if not existing_cols:
+            return
+
+        migrations: list[tuple[str, str]] = [
+            ("punch_timestamp", "TEXT NOT NULL DEFAULT ''"),
+            ("punch_type", "TEXT NOT NULL DEFAULT 'CHECK_IN'"),
+            ("verification_method", "TEXT NOT NULL DEFAULT 'VERIFICATION_FACE'"),
+            ("confidence_score", "REAL"),
+            ("kiosk_id", "TEXT NOT NULL DEFAULT ''"),
+            ("is_synced", "INTEGER NOT NULL DEFAULT 0"),
+            ("sync_status", "TEXT NOT NULL DEFAULT 'PENDING'"),
+            ("error_reason", "TEXT"),
+            ("idempotency_key", "TEXT"),
+            ("retry_count", "INTEGER NOT NULL DEFAULT 0"),
+            ("created_at", "TEXT NOT NULL DEFAULT ''"),
+            ("clock_drift_offset", "REAL NOT NULL DEFAULT 0.0"),
+        ]
+        for col_name, col_def in migrations:
+            if col_name not in existing_cols:
+                logger.info("Di trú schema offline_punches: thêm cột %s", col_name)
+                cursor.execute(f"ALTER TABLE offline_punches ADD COLUMN {col_name} {col_def};")
+
+        if "punch_time" in existing_cols:
+            cursor.execute(
+                "UPDATE offline_punches SET punch_timestamp = punch_time "
+                "WHERE punch_timestamp = '' AND punch_time IS NOT NULL;"
+            )
+        if "synced_status" in existing_cols:
+            cursor.execute(
+                "UPDATE offline_punches SET is_synced = synced_status "
+                "WHERE is_synced = 0 AND synced_status IS NOT NULL;"
+            )
+        cursor.execute(
+            "UPDATE offline_punches SET created_at = datetime('now') WHERE created_at = '';"
+        )
+        cursor.execute(
+            "UPDATE offline_punches SET sync_status = CASE "
+            "WHEN is_synced = 1 THEN 'SYNCED' "
+            "WHEN is_synced = -1 THEN 'FAILED_DLQ' "
+            "ELSE 'PENDING' END "
+            "WHERE sync_status = 'PENDING' AND is_synced != 0;"
+        )
+        cursor.execute(
+            "SELECT id FROM offline_punches WHERE idempotency_key IS NULL OR idempotency_key = '';"
+        )
+        for row in cursor.fetchall():
+            cursor.execute(
+                "UPDATE offline_punches SET idempotency_key = ? WHERE id = ?;",
+                (str(uuid.uuid4()), row[0]),
+            )
 
     def get_last_punch_type(self, employee_id: int) -> str | None:
         """Lấy loại điểm danh gần nhất của nhân viên trong ngày hôm nay.
@@ -169,7 +225,8 @@ class SQLiteQueueManager:
         confidence_score: float | None = None,
         kiosk_id: str | None = None,
         punch_timestamp: str | None = None,
-        clock_drift_offset: float = 0.0,
+        clock_drift_offset: float | None = None,
+        idempotency_key: str | None = None,
         # Tương thích ngược với các caller cũ:
         similarity_score: float | None = None,
         punch_time: str | None = None,
@@ -205,13 +262,20 @@ class SQLiteQueueManager:
         p_time = punch_timestamp or punch_time or datetime.now(UTC).isoformat()
         score = confidence_score if confidence_score is not None else similarity_score
         k_id = kiosk_id or settings.kiosk_id
+        drift = (
+            float(clock_drift_offset)
+            if clock_drift_offset is not None
+            else float(self._clock_drift_offset)
+        )
+        idem_key = idempotency_key or punch_id or str(uuid.uuid4())
 
         sql = """
             INSERT INTO offline_punches (
                 employee_id, punch_timestamp, punch_type,
                 verification_method, confidence_score, kiosk_id,
-                is_synced, retry_count, clock_drift_offset
-            ) VALUES (?, ?, ?, ?, ?, ?, 0, 0, ?)
+                is_synced, sync_status, error_reason, idempotency_key,
+                retry_count, clock_drift_offset
+            ) VALUES (?, ?, ?, ?, ?, ?, 0, 'PENDING', NULL, ?, 0, ?)
         """
 
         with self._lock:
@@ -227,7 +291,8 @@ class SQLiteQueueManager:
                         verification_method,
                         score,
                         k_id,
-                        float(clock_drift_offset),
+                        idem_key,
+                        drift,
                     ),
                 )
                 conn.commit()
@@ -259,9 +324,10 @@ class SQLiteQueueManager:
         sql = """
             SELECT id, employee_id, punch_timestamp, punch_type,
                    verification_method, confidence_score, kiosk_id,
-                   is_synced, retry_count, created_at, clock_drift_offset
+                   is_synced, sync_status, error_reason, idempotency_key,
+                   retry_count, created_at, clock_drift_offset
             FROM offline_punches
-            WHERE is_synced = 0
+            WHERE sync_status = 'PENDING' AND is_synced = 0
             ORDER BY id ASC
             LIMIT ?
         """
@@ -308,8 +374,10 @@ class SQLiteQueueManager:
         placeholders = ",".join("?" for _ in clean_ids)
         sql = f"""
             UPDATE offline_punches
-            SET is_synced = 1
-            WHERE id IN ({placeholders}) AND is_synced = 0
+            SET is_synced = 1,
+                sync_status = 'SYNCED',
+                error_reason = NULL
+            WHERE id IN ({placeholders}) AND sync_status = 'PENDING'
         """
         with self._lock:
             conn = self._get_connection()
@@ -331,13 +399,89 @@ class SQLiteQueueManager:
         """Bí danh chuẩn hóa theo DBL-KSK-002 cho mark_as_synced."""
         return self.mark_as_synced(local_ids)
 
+    def mark_as_failed_dlq(
+        self,
+        local_ids: list[int | str],
+        error_reason: str = "REJECTED_BY_BACKEND",
+    ) -> int:
+        """Chuyển các bản ghi bị backend từ chối vĩnh viễn sang hàng đợi lỗi (FAILED_DLQ)."""
+        if not local_ids:
+            return 0
+
+        clean_ids = [int(i) for i in local_ids if str(i).isdigit()]
+        if not clean_ids:
+            return 0
+
+        placeholders = ",".join("?" for _ in clean_ids)
+        sql = f"""
+            UPDATE offline_punches
+            SET is_synced = -1,
+                sync_status = 'FAILED_DLQ',
+                error_reason = ?
+            WHERE id IN ({placeholders}) AND sync_status = 'PENDING'
+        """
+        with self._lock:
+            conn = self._get_connection()
+            try:
+                cursor = conn.cursor()
+                cursor.execute(sql, [error_reason, *clean_ids])
+                updated_count = cursor.rowcount
+                conn.commit()
+                logger.warning(
+                    "Đã chuyển %d bản ghi sang FAILED_DLQ (reason=%s)",
+                    updated_count,
+                    error_reason,
+                )
+                return updated_count
+            except Exception as exc:
+                conn.rollback()
+                logger.error("Lỗi cập nhật FAILED_DLQ: %s", exc)
+                raise
+            finally:
+                conn.close()
+
+    mark_failed_dlq = mark_as_failed_dlq
+
+    def get_dlq_punches(self, limit: int = 50) -> list[dict[str, Any]]:
+        """Lấy danh sách các bản ghi đang nằm trong hàng đợi lỗi FAILED_DLQ."""
+        sql = """
+            SELECT id, employee_id, punch_timestamp, punch_type,
+                   verification_method, confidence_score, kiosk_id,
+                   is_synced, sync_status, error_reason, idempotency_key,
+                   retry_count, created_at, clock_drift_offset
+            FROM offline_punches
+            WHERE sync_status = 'FAILED_DLQ'
+            ORDER BY id ASC
+            LIMIT ?
+        """
+        with self._lock:
+            conn = self._get_connection()
+            try:
+                cursor = conn.cursor()
+                cursor.execute(sql, (limit,))
+                return [dict(row) for row in cursor.fetchall()]
+            finally:
+                conn.close()
+
+    def get_dlq_count(self) -> int:
+        """Đếm tổng số bản ghi đang nằm trong hàng đợi lỗi FAILED_DLQ."""
+        sql = "SELECT COUNT(*) FROM offline_punches WHERE sync_status = 'FAILED_DLQ'"
+        with self._lock:
+            conn = self._get_connection()
+            try:
+                cursor = conn.cursor()
+                cursor.execute(sql)
+                return int(cursor.fetchone()[0])
+            finally:
+                conn.close()
+
     def get_unsynced_count(self) -> int:
         """Đếm tổng số bản ghi chưa được đồng bộ trong CSDL cục bộ.
 
         Returns:
             int: Số lượng bản ghi chờ đồng bộ.
         """
-        sql = "SELECT COUNT(*) FROM offline_punches WHERE is_synced = 0"
+        sql = "SELECT COUNT(*) FROM offline_punches WHERE sync_status = 'PENDING' AND is_synced = 0"
         with self._lock:
             conn = self._get_connection()
             try:
@@ -362,7 +506,8 @@ class SQLiteQueueManager:
         # Tham số hóa thời hạn lưu trữ (không nội suy f-string vào SQL)
         sql = """
             DELETE FROM offline_punches
-            WHERE is_synced = 1
+            WHERE sync_status = 'SYNCED'
+              AND is_synced = 1
               AND created_at < datetime('now', ?)
         """
         with self._lock:

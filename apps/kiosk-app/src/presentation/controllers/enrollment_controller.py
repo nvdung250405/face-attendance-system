@@ -95,6 +95,7 @@ class EnrollmentController(QObject):
         capture_interval: float = 0.35,
         pose_hold_duration: float = 0.25,
         demo_mode: bool = False,
+        allow_no_liveness: bool = False,
         async_mode: bool = False,
         parent: QObject | None = None,
     ) -> None:
@@ -104,6 +105,7 @@ class EnrollmentController(QObject):
             capture_interval: Khoảng cách thời gian tối thiểu giữa 2 lần chụp (giây).
             pose_hold_duration: Thời gian cần giữ ổn định tư thế trước khi chốt mẫu (giây).
             demo_mode: Chỉ cho phép fallback demo khi True. Trong production luôn False.
+            allow_no_liveness: Cho phép bỏ qua kiểm tra thực thể sống (chỉ dùng cho dev/test).
             async_mode: Phân tách tác vụ mạng và suy luận sang luồng nền QThread (PERF-01, PERF-02, PERF-03).
         """
         super().__init__(parent)
@@ -111,6 +113,7 @@ class EnrollmentController(QObject):
         self.extractor = extractor
         self.liveness_gate = liveness_gate
         self._demo_mode: bool = demo_mode
+        self._allow_no_liveness: bool = bool(allow_no_liveness or demo_mode)
         self._async_mode: bool = async_mode
         self.quality_checker = EnrollmentQualityChecker(
             max_angle_deg=5.0,
@@ -129,6 +132,7 @@ class EnrollmentController(QObject):
             extractor=self.extractor,
             liveness_gate=self.liveness_gate,
             quality_checker=self.quality_checker,
+            allow_no_liveness=self._allow_no_liveness,
         )
         self.worker.frame_processed.connect(self._apply_frame_result)
         self.worker.otp_completed.connect(self._on_worker_otp_completed)
@@ -425,11 +429,14 @@ class EnrollmentController(QObject):
         target_pose = CAPTURE_SEQUENCE[self._current_pose_index]
         target_cfg = POSE_CONFIGS[target_pose]
 
-        # Đồng bộ tham chiếu sang worker
-        self.worker.detector = self.detector
-        self.worker.extractor = self.extractor
-        self.worker.liveness_gate = self.liveness_gate
-        self.worker.quality_checker = self.quality_checker
+        # Đồng bộ tham chiếu sang worker an toàn luồng
+        self.worker.update_dependencies(
+            detector=self.detector,
+            extractor=self.extractor,
+            liveness_gate=self.liveness_gate,
+            quality_checker=self.quality_checker,
+            allow_no_liveness=self._allow_no_liveness,
+        )
 
         if self._async_mode:
             self.worker.enqueue_frame(frame, target_pose, target_cfg["min_liveness"])
@@ -520,12 +527,21 @@ class EnrollmentController(QObject):
             except Exception as exc:
                 logger.warning("Lỗi trích xuất vector ArcFace: %s", exc)
 
-        flat_vec = np.asarray(
-            vector if vector is not None else np.zeros(512), dtype=np.float32
-        ).flatten()
+        if vector is None:
+            self._pose_hold_start = None
+            self._status_message = "Không thể trích xuất đặc trưng khuôn mặt, vui lòng giữ yên..."
+            self.statusMessageChanged.emit(self._status_message)
+            return
+
+        flat_vec = np.asarray(vector, dtype=np.float32).flatten()
         norm = float(np.linalg.norm(flat_vec))
-        if norm > 1e-6:
-            flat_vec = flat_vec / norm
+        if norm <= 1e-6:
+            self._pose_hold_start = None
+            self._status_message = "Không thể trích xuất đặc trưng khuôn mặt, vui lòng giữ yên..."
+            self.statusMessageChanged.emit(self._status_message)
+            return
+
+        flat_vec = flat_vec / norm
         vector512_list = [float(x) for x in flat_vec]
 
         sharpness_val = float(getattr(report, "sharpness", 40.0))
@@ -787,3 +803,9 @@ class EnrollmentController(QObject):
         self.otpChanged.emit(self._otp)
         self.statusMessageChanged.emit(self._status_message)
         self.enrollmentCancelled.emit()
+
+    @Slot()
+    def stop(self) -> None:
+        """Dừng EnrollmentWorker nền an toàn khi tắt ứng dụng."""
+        if self.worker is not None:
+            self.worker.stop()

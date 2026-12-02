@@ -9,6 +9,7 @@ Tài liệu tham chiếu:
 import email.utils
 import random
 import time
+import uuid
 from datetime import UTC, datetime
 from typing import Any
 
@@ -125,6 +126,8 @@ class OfflineSyncWorker(QThread):
             local_time = datetime.now(UTC)
             drift = (local_time - server_time).total_seconds()
             self.clock_drift_offset = drift
+            if hasattr(self.queue_manager, "set_clock_drift_offset"):
+                self.queue_manager.set_clock_drift_offset(drift)
             if abs(drift) > 5.0:
                 logger.warning(
                     "CẢNH BÁO: Lệch đồng hồ Kiosk và Server vượt ngưỡng 5.0s (độ lệch: %.2fs). Kiosk UTC: %s, Server UTC: %s",
@@ -247,7 +250,17 @@ class OfflineSyncWorker(QThread):
                     p.get("clock_drift_offset", 0.0) or self.clock_drift_offset or 0.0
                 ),
             }
+            if p.get("idempotency_key"):
+                rec["idempotencyKey"] = str(p["idempotency_key"])
             records_payload.append(rec)
+
+        if len(punches) == 1 and punches[0].get("idempotency_key"):
+            batch_idempotency_key = str(punches[0]["idempotency_key"])
+        else:
+            joined_keys = ",".join(
+                str(p.get("idempotency_key") or p.get("id")) for p in punches
+            )
+            batch_idempotency_key = str(uuid.uuid5(uuid.NAMESPACE_OID, joined_keys))
 
         payload = {
             "batchCount": len(records_payload),
@@ -263,6 +276,7 @@ class OfflineSyncWorker(QThread):
                     "X-Kiosk-Secret": self.secret_token,
                     "X-Kiosk-Id": self.kiosk_id,
                     "Content-Type": "application/json",
+                    "Idempotency-Key": batch_idempotency_key,
                 },
                 timeout=15.0,
             )
@@ -289,11 +303,15 @@ class OfflineSyncWorker(QThread):
                     if clean_failed:
                         logger.warning(
                             "Backend từ chối vĩnh viễn %d bản ghi (failedLocalIds=%s); "
-                            "đánh dấu đã đồng bộ để không chặn hàng đợi",
+                            "chuyển sang hàng đợi lỗi FAILED_DLQ",
                             len(clean_failed),
                             clean_failed,
                         )
-                        self.queue_manager.mark_as_synced(clean_failed)
+                        reason = str(data.get("errorReason") or "REJECTED_BY_BACKEND")
+                        if hasattr(self.queue_manager, "mark_as_failed_dlq"):
+                            self.queue_manager.mark_as_failed_dlq(clean_failed, error_reason=reason)
+                        else:
+                            self.queue_manager.mark_as_synced(clean_failed)
                     # Các id không xuất hiện trong cả 2 danh sách vẫn giữ is_synced=0 để retry.
                 else:
                     # Phản hồi 200 không kèm chi tiết từng bản ghi: toàn lô được chấp nhận.

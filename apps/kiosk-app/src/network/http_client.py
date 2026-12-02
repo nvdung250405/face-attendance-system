@@ -7,6 +7,7 @@ Tài liệu tham chiếu:
 """
 
 import email.utils
+import uuid
 from datetime import UTC, datetime
 from typing import Any
 
@@ -192,6 +193,7 @@ class KioskHttpClient:
         verification_method: str = "VERIFICATION_FACE",
         confidence_score: float | None = None,
         punch_timestamp: str | None = None,
+        idempotency_key: str | None = None,
     ) -> dict[str, Any]:
         """Gửi điểm danh trực tiếp lên máy chủ trung tâm (API-KSK-001).
 
@@ -217,9 +219,12 @@ class KioskHttpClient:
             "confidenceScore": confidence_score,
         }
 
+        headers = self._get_headers()
+        headers["Idempotency-Key"] = idempotency_key or str(uuid.uuid4())
+
         client = self._get_client()
         try:
-            resp = client.post(url, json=payload, headers=self._get_headers(), timeout=self.timeout)
+            resp = client.post(url, json=payload, headers=headers, timeout=self.timeout)
             self._check_clock_drift(resp)
             if resp.status_code == 200:
                 data = resp.json()
@@ -241,11 +246,16 @@ class KioskHttpClient:
             logger.warning("Lỗi mạng khi gọi send_punch: %s", exc)
             raise KioskNetworkError(str(exc)) from exc
 
-    def sync_batch(self, records: list[dict[str, Any]]) -> dict[str, Any]:
+    def sync_batch(
+        self,
+        records: list[dict[str, Any]],
+        idempotency_key: str | None = None,
+    ) -> dict[str, Any]:
         """Đồng bộ bù danh sách bản ghi điểm danh ngoại tuyến (API-KSK-002).
 
         Args:
             records: Danh sách tối đa 50 bản ghi ngoại tuyến từ SQLite.
+            idempotency_key: Khóa chống trùng lặp gửi lô (tự sinh UUID nếu bỏ trống).
 
         Returns:
             dict[str, Any]: Dữ liệu phản hồi gồm syncedLocalIds, failedLocalIds.
@@ -266,15 +276,37 @@ class KioskHttpClient:
                 if r.get("confidence_score") is not None
                 else r.get("confidenceScore"),
             }
+            rec_idem = r.get("idempotency_key") or r.get("idempotencyKey")
+            if rec_idem:
+                item["idempotencyKey"] = str(rec_idem)
             formatted_records.append(item)
 
         payload = {
             "records": formatted_records,
         }
 
+        if idempotency_key:
+            batch_idem_key = idempotency_key
+        elif len(records) == 1 and (
+            records[0].get("idempotency_key") or records[0].get("idempotencyKey")
+        ):
+            batch_idem_key = str(
+                records[0].get("idempotency_key") or records[0].get("idempotencyKey")
+            )
+        elif records and all(r.get("idempotency_key") or r.get("idempotencyKey") for r in records):
+            joined = ",".join(
+                str(r.get("idempotency_key") or r.get("idempotencyKey")) for r in records
+            )
+            batch_idem_key = str(uuid.uuid5(uuid.NAMESPACE_OID, joined))
+        else:
+            batch_idem_key = str(uuid.uuid4())
+
+        headers = self._get_headers()
+        headers["Idempotency-Key"] = batch_idem_key
+
         client = self._get_client()
         try:
-            resp = client.post(url, json=payload, headers=self._get_headers(), timeout=10.0)
+            resp = client.post(url, json=payload, headers=headers, timeout=10.0)
             self._check_clock_drift(resp)
             if resp.status_code == 200:
                 data = resp.json()

@@ -56,19 +56,40 @@ class EnrollmentWorker(QThread):
         extractor: ArcFaceFeatureExtractor | None = None,
         liveness_gate: MiniFASNetLivenessGate | None = None,
         quality_checker: EnrollmentQualityChecker | None = None,
+        allow_no_liveness: bool = False,
         parent: QObject | None = None,
     ) -> None:
         """Khởi tạo EnrollmentWorker."""
         super().__init__(parent)
+        self._state_lock = threading.Lock()
         self.detector: YuNetFaceDetector | None = detector
         self.extractor: ArcFaceFeatureExtractor | None = extractor
         self.liveness_gate: MiniFASNetLivenessGate | None = liveness_gate
         self.quality_checker: EnrollmentQualityChecker = (
             quality_checker or EnrollmentQualityChecker()
         )
+        self.allow_no_liveness: bool = allow_no_liveness
 
         self._frame_queue: queue.Queue[tuple[np.ndarray, PoseType, float]] = queue.Queue(maxsize=1)
         self._is_running: bool = False
+        self._stop_event = threading.Event()
+
+    def update_dependencies(
+        self,
+        detector: YuNetFaceDetector | None,
+        extractor: ArcFaceFeatureExtractor | None,
+        liveness_gate: MiniFASNetLivenessGate | None,
+        quality_checker: EnrollmentQualityChecker,
+        allow_no_liveness: bool | None = None,
+    ) -> None:
+        """Cập nhật tham chiếu phụ thuộc AI một cách an toàn luồng."""
+        with self._state_lock:
+            self.detector = detector
+            self.extractor = extractor
+            self.liveness_gate = liveness_gate
+            self.quality_checker = quality_checker
+            if allow_no_liveness is not None:
+                self.allow_no_liveness = allow_no_liveness
 
     def enqueue_frame(self, frame: np.ndarray, target_pose: PoseType, min_liveness: float) -> None:
         """Đẩy frame vào hàng đợi nền (loại bỏ frame cũ nếu worker đang bận tính toán)."""
@@ -92,13 +113,18 @@ class EnrollmentWorker(QThread):
         quality_checker: EnrollmentQualityChecker | None = None,
     ) -> EnrollmentFrameResult:
         """Thực thi pipeline xử lý AI cho 1 frame (YuNet -> Oval -> Liveness -> Quality -> ArcFace)."""
-        if frame is None or frame.size == 0 or self.detector is None:
+        with self._state_lock:
+            detector = self.detector
+            extractor = self.extractor
+            liveness_gate = self.liveness_gate
+            qc = quality_checker or self.quality_checker
+            allow_no_liveness = self.allow_no_liveness
+
+        if frame is None or frame.size == 0 or detector is None:
             return EnrollmentFrameResult(align_message="Vui lòng nhìn vào khung hình camera...")
 
-        qc = quality_checker or self.quality_checker
-
         # 1. Phát hiện khuôn mặt
-        detection = self.detector.detect_face(frame)
+        detection = detector.detect_face(frame)
         if detection is None:
             return EnrollmentFrameResult(align_message="Vui lòng nhìn vào khung hình camera...")
 
@@ -111,15 +137,26 @@ class EnrollmentWorker(QThread):
                 align_message=align_msg,
             )
 
-        # 3. Đánh giá thực thể sống (PAD)
-        liveness_score = 1.0
-        if self.liveness_gate is not None:
+        # 3. Đánh giá thực thể sống (PAD) - Fail-closed parity với InferenceWorker
+        if liveness_gate is not None:
             try:
-                res = self.liveness_gate.predict(frame, detection.bbox)
+                res = liveness_gate.predict(frame, detection.bbox)
                 liveness_score = float(res.score) if hasattr(res, "score") else float(res)
             except Exception as exc:
                 logger.warning("Lỗi suy luận liveness trong EnrollmentWorker: %s", exc)
                 liveness_score = 0.0
+        elif allow_no_liveness:
+            liveness_score = 1.0
+        else:
+            logger.warning(
+                "EnrollmentWorker: liveness_gate is None. Hủy ghi danh theo nguyên tắc an toàn fail-closed."
+            )
+            return EnrollmentFrameResult(
+                detection=detection,
+                is_aligned=is_aligned,
+                align_message="LỖI HỆ THỐNG: CHƯA KÍCH HOẠT KIỂM TRA THỰC THỂ SỐNG!",
+                liveness_score=0.0,
+            )
 
         # Cắt face_crop cho quality checker
         fh, fw = frame.shape[:2]
@@ -131,6 +168,8 @@ class EnrollmentWorker(QThread):
         face_crop = frame[y1:y2, x1:x2]
 
         # 4. Thẩm định chất lượng hình học & tư thế
+        if min_liveness is not None and hasattr(qc, "min_liveness"):
+            qc.min_liveness = float(min_liveness)
         report = qc.evaluate(
             bbox=detection.bbox,
             euler_angles=detection.euler_angles,
@@ -143,10 +182,10 @@ class EnrollmentWorker(QThread):
         vector = None
 
         # 5. Nếu đạt chuẩn chất lượng, trích xuất đặc trưng ArcFace
-        if report.is_passed and self.extractor is not None:
+        if report.is_passed and extractor is not None:
             try:
-                aligned_face = self.extractor.align_face(frame, detection.landmarks)
-                vector = self.extractor.extract_vector(aligned_face)
+                aligned_face = extractor.align_face(frame, detection.landmarks)
+                vector = extractor.extract_vector(aligned_face)
             except Exception as exc:
                 logger.warning("Lỗi trích xuất vector ArcFace trong EnrollmentWorker: %s", exc)
 
@@ -245,11 +284,16 @@ class EnrollmentWorker(QThread):
 
         threading.Thread(target=_run, daemon=True).start()
 
+    def start(self, priority: QThread.Priority = QThread.Priority.InheritPriority) -> None:
+        """Khởi chạy QThread và xóa cờ dừng trước khi luồng bắt đầu."""
+        self._stop_event.clear()
+        super().start(priority)
+
     def run(self) -> None:
         """Vòng lặp QThread tiếp nhận và xử lý frame từ camera."""
         self._is_running = True
         logger.info("EnrollmentWorker bắt đầu chạy trong nền.")
-        while self._is_running:
+        while self._is_running and not self._stop_event.is_set():
             try:
                 frame, target_pose, min_liveness = self._frame_queue.get(timeout=0.2)
                 res = self.process_frame(frame, target_pose, min_liveness)
@@ -259,9 +303,11 @@ class EnrollmentWorker(QThread):
             except Exception as exc:
                 logger.error("Lỗi ngoại lệ trong EnrollmentWorker.run: %s", exc)
 
+        self._is_running = False
         logger.info("EnrollmentWorker đã dừng an toàn.")
 
     def stop(self) -> None:
         """Dừng worker an toàn."""
         self._is_running = False
-        self.wait(1000)
+        self._stop_event.set()
+        self.wait(1500)

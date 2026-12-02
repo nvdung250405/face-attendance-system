@@ -85,7 +85,7 @@ class PinSecurityManager:
 
     def get_status(self, current_time: float | None = None) -> PinLockoutStatus:
         """Lấy trạng thái khóa hiện thời của bàn phím."""
-        now = current_time if current_time is not None else time.time()
+        now = current_time if current_time is not None else time.monotonic()
 
         if self.lockout_until_timestamp is not None:
             if now < self.lockout_until_timestamp:
@@ -108,7 +108,7 @@ class PinSecurityManager:
 
     def record_failure(self, current_time: float | None = None) -> PinLockoutStatus:
         """Ghi nhận một lần nhập sai mã PIN và kích hoạt khóa nếu đạt ngưỡng."""
-        now = current_time if current_time is not None else time.time()
+        now = current_time if current_time is not None else time.monotonic()
         self.failed_attempts += 1
         logger.warning("Nhập sai mã PIN lần thứ %d/%d", self.failed_attempts, self.max_attempts)
 

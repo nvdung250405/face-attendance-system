@@ -585,6 +585,37 @@ def test_stomp_worker_heartbeats_and_jitter():
         stomp.Connection = orig_conn
 
 
+def test_stomp_worker_enforces_tls_in_production(monkeypatch):
+    """F-08: Chặn kết nối STOMP không mã hóa tới máy chủ non-local trong môi trường Production."""
+    from unittest.mock import MagicMock
+
+    import stomp
+
+    import network.stomp_worker as stomp_mod
+    from config.settings import KioskConfig
+
+    prod_settings = KioskConfig(app_env="prod", kiosk_secret_token="test-prod-secret-2026")
+    monkeypatch.setattr(stomp_mod, "settings", prod_settings)
+
+    # 1. ws:// tới host non-local trong prod -> phải bị từ chối fail-closed
+    worker_plain = KioskStompWorker(ws_url="ws://api.example.com:8080/ws")
+    assert worker_plain._connect_stomp() is False
+
+    # 2. wss:// tới host non-local trong prod -> cho phép và cấu hình TLS
+    mock_conn_instance = MagicMock()
+    monkeypatch.setattr(stomp, "Connection", lambda *args, **kwargs: mock_conn_instance)
+    worker_tls = KioskStompWorker(ws_url="wss://api.example.com/ws")
+    assert worker_tls._connect_stomp() is True
+    mock_conn_instance.set_ssl.assert_called_once_with(for_hosts=[("api.example.com", 443)])
+
+    # 3. ws://localhost vẫn được phép (local loopback)
+    mock_conn_local = MagicMock()
+    monkeypatch.setattr(stomp, "Connection", lambda *args, **kwargs: mock_conn_local)
+    worker_local = KioskStompWorker(ws_url="ws://localhost:8080/ws")
+    assert worker_local._connect_stomp() is True
+    mock_conn_local.set_ssl.assert_not_called()
+
+
 def test_sync_03_batch_payload_includes_clock_drift():
     """SYNC-03: Gói tin batch sync truyền kèm clockDriftOffset."""
     from unittest.mock import MagicMock
@@ -641,3 +672,35 @@ def test_sync_04_health_check_failure_increments_fail_count(tmp_path):
 
     assert worker.fail_count == 1
     assert worker.calculate_backoff_delay(worker.fail_count) > worker.interval_seconds * 0.8
+
+
+def test_f06_http_client_sends_idempotency_key_header():
+    """F-06: Kiểm tra send_punch và sync_batch luôn đính kèm header Idempotency-Key."""
+    import uuid
+
+    seen_headers = []
+
+    def mock_handler(request: httpx.Request):
+        seen_headers.append(dict(request.headers))
+        return httpx.Response(200, json={"success": True, "data": {}})
+
+    client = httpx.Client(transport=httpx.MockTransport(mock_handler))
+    http_client = KioskHttpClient(client=client)
+
+    http_client.send_punch(employee_id=101)
+    http_client.send_punch(employee_id=102, idempotency_key="custom-key-102")
+    http_client.sync_batch(
+        [
+            {
+                "id": 1,
+                "employee_id": 101,
+                "punch_timestamp": "2026-12-02T08:00:00Z",
+                "idempotency_key": "11111111-1111-4111-8111-111111111111",
+            }
+        ]
+    )
+
+    assert len(seen_headers) == 3
+    uuid.UUID(seen_headers[0]["idempotency-key"])
+    assert seen_headers[1]["idempotency-key"] == "custom-key-102"
+    assert seen_headers[2]["idempotency-key"] == "11111111-1111-4111-8111-111111111111"

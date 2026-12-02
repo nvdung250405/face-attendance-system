@@ -39,13 +39,13 @@ Agent tra cứu trực tiếp file xử lý mà không cần tìm kiếm:
 ## 3. Lệnh Khởi Chạy & Tham Số Dòng Lệnh
 
 ```bash
-# 1. Khởi chạy chế độ phát triển (Dev Mode: Bật phím tắt mô phỏng Space, 0, 1)
+# 1. Khởi chạy chế độ phát triển (Dev Mode: Cửa sổ 9:16, bật phím tắt mô phỏng Space, 0, 1)
 python apps/kiosk-app/main.py --dev
 
 # 2. Khởi chạy không cần camera (Mô phỏng ảnh chụp bằng phím Space)
 python apps/kiosk-app/main.py --dev --no-camera
 
-# 3. Khởi chạy môi trường sản xuất (Production Clean)
+# 3. Khởi chạy môi trường sản xuất (Production Lockdown: Frameless FullScreen, bắt buộc KIOSK_SECRET_TOKEN riêng)
 python apps/kiosk-app/main.py --prod
 
 # 4. Chạy toàn bộ Unit Tests (Bắt buộc)
@@ -54,5 +54,17 @@ cd apps/kiosk-app && pytest
 # 5. Kiểm tra lỗi cú pháp và lint mã nguồn (Bắt buộc)
 cd apps/kiosk-app && ruff check .
 ```
+
+### Bảng Tham Số CLI (`main.py`)
+
+| Cờ dòng lệnh | Mô tả | Chế độ áp dụng |
+| :--- | :--- | :--- |
+| `--prod` | Bật chế độ Production Lockdown: toàn màn hình không viền (`FullScreen`, `WindowStaysOnTopHint`), khóa phím tắt thoát hệ điều hành, bắt buộc cấu hình `KIOSK_SECRET_TOKEN` khác mặc định và từ chối mọi cờ bypass. | Production |
+| `--dev` | Bật chế độ Development: hiển thị cửa sổ dọc 9:16 và kích hoạt các phím tắt kiểm thử (`Space`, `0`, `1`). | Development |
+| `--demo` | Bật chế độ Demo Development: tự động bật `--dev` và cho phép bỏ qua kiểm tra thực thể sống (`allow_no_liveness=True`) cùng các fallback mô phỏng nhanh. Bị từ chối khi chạy `--prod` hoặc `APP_ENV=prod`. | Development Only |
+| `--no-liveness` | Bỏ qua cổng kiểm tra thực thể sống MiniFASNet (`allow_no_liveness=True`) để kiểm thử nhanh trên máy phát triển. Bị từ chối khi chạy `--prod` hoặc `APP_ENV=prod`. | Development Only |
+| `--demo-enroll <EMP_ID>` | Tự động chụp và nạp khuôn mặt trước camera vào RAM Gallery cho mã nhân viên `EMP_ID` để kiểm thử nhận diện. Bị từ chối khi chạy `--prod` hoặc `APP_ENV=prod`. | Development Only |
+| `--liveness-threshold <FLOAT>` | Ghi đè ngưỡng điểm thực thể sống MiniFASNet (mặc định `0.85`). | Dev / Prod |
+| `--no-camera` | Không mở webcam vật lý (dùng để kiểm thử giao diện QML). | Dev / Prod |
 
 * **Phím tắt nhanh chế độ Dev:** `F1` (Trợ giúp), `F2` (Mở PIN Pad), `F3` (Đăng ký OTP), `Space` (Mô phỏng quét mặt thành công).

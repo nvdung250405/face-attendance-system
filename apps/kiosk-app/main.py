@@ -11,6 +11,7 @@ import argparse
 import platform
 import sys
 import threading
+from dataclasses import dataclass
 from pathlib import Path
 
 # Thêm thư mục src vào sys.path để hỗ trợ src-layout
@@ -20,12 +21,12 @@ if str(src_dir) not in sys.path:
 
 import cv2
 import numpy as np
-from PySide6.QtCore import QObject, QSize, QTimer, Slot
+from PySide6.QtCore import QEvent, QObject, QSize, Qt, QTimer, Slot
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtQml import QQmlApplicationEngine
 
 from config.logger import get_logger
-from config.settings import settings
+from config.settings import KioskConfig, settings
 from core.cooldown.cooldown_tracker import CooldownTracker
 from core.offline.sqlite_manager import SQLiteQueueManager
 from core.offline.sync_worker import OfflineSyncWorker
@@ -221,7 +222,109 @@ class DemoEnrollHandler(QObject):
             logger.warning("Lỗi trong quá trình demo-enroll: %s", exc)
 
 
-def parse_arguments() -> argparse.Namespace:
+@dataclass(frozen=True)
+class RuntimeConfig:
+    """Cấu hình thực thi sau khi phân giải CLI args và KioskConfig."""
+
+    is_prod_mode: bool
+    is_dev_mode: bool
+    allow_no_liveness: bool
+    demo_mode: bool
+    liveness_threshold: float
+    demo_enroll_id: int | None
+    no_camera: bool
+
+
+def build_runtime_config(
+    args: argparse.Namespace, config: KioskConfig = settings
+) -> RuntimeConfig:
+    """Phân giải cấu hình thực thi và thực thi cô lập nghiêm ngặt cho chế độ Production."""
+    env_arg = getattr(args, "env", None)
+    env_is_prod = bool(env_arg and env_arg.lower() in ("prod", "production"))
+    is_prod_mode = bool(getattr(args, "prod", False) or env_is_prod or config.is_production)
+
+    no_liveness_flag = bool(getattr(args, "no_liveness", False))
+    demo_flag = bool(getattr(args, "demo", False))
+    demo_enroll_id = getattr(args, "demo_enroll", None)
+
+    if is_prod_mode:
+        if no_liveness_flag or demo_flag or demo_enroll_id is not None:
+            raise SystemExit(
+                "SECURITY ERROR: --no-liveness, --demo, and --demo-enroll are forbidden in production mode!"
+            )
+        try:
+            config.validate_production_secret(force_prod=True)
+        except ValueError as exc:
+            raise SystemExit(f"SECURITY ERROR: {exc}") from exc
+
+        is_dev_mode = False
+        allow_no_liveness = False
+        demo_effective = False
+    else:
+        if getattr(args, "dev", False) or demo_flag:
+            is_dev_mode = True
+        elif env_arg:
+            is_dev_mode = env_arg.lower() in ("development", "dev")
+        else:
+            is_dev_mode = config.is_development
+
+        allow_no_liveness = bool(no_liveness_flag or demo_flag)
+        demo_effective = demo_flag
+
+    raw_threshold = getattr(args, "liveness_threshold", None)
+    effective_threshold = (
+        float(raw_threshold) if raw_threshold is not None else config.liveness_threshold
+    )
+
+    return RuntimeConfig(
+        is_prod_mode=is_prod_mode,
+        is_dev_mode=is_dev_mode,
+        allow_no_liveness=allow_no_liveness,
+        demo_mode=demo_effective,
+        liveness_threshold=effective_threshold,
+        demo_enroll_id=demo_enroll_id,
+        no_camera=bool(getattr(args, "no_camera", False)),
+    )
+
+
+class KioskLockdownEventFilter(QObject):
+    """Bộ lọc sự kiện Qt nhằm khóa phím tắt hệ điều hành và ngăn đóng cửa sổ ở chế độ --prod."""
+
+    def __init__(self, target_window: QObject, parent: QObject | None = None) -> None:
+        super().__init__(parent)
+        self._target_window = target_window
+        self._allow_close = False
+
+    def allow_shutdown(self) -> None:
+        """Cho phép đóng cửa sổ khi ứng dụng thực hiện thoát có kiểm soát."""
+        self._allow_close = True
+
+    def eventFilter(self, watched: QObject, event: QEvent) -> bool:
+        """Chặn sự kiện Close và các tổ hợp phím thoát hệ điều hành trong Production."""
+        etype = event.type()
+        if etype == QEvent.Type.Close and watched is self._target_window and not self._allow_close:
+            event.ignore()
+            return True
+
+        if etype in (QEvent.Type.KeyPress, QEvent.Type.ShortcutOverride):
+            key = event.key()
+            mods = event.modifiers()
+            alt_held = bool(mods & Qt.KeyboardModifier.AltModifier)
+            ctrl_held = bool(mods & Qt.KeyboardModifier.ControlModifier)
+            meta_held = bool(mods & Qt.KeyboardModifier.MetaModifier)
+
+            blocked_alt = alt_held and key in (Qt.Key.Key_F4, Qt.Key.Key_Tab, Qt.Key.Key_Escape)
+            blocked_ctrl = ctrl_held and key in (Qt.Key.Key_W, Qt.Key.Key_Q)
+            blocked_meta = meta_held or key in (Qt.Key.Key_Meta, Qt.Key.Key_Super_L, Qt.Key.Key_Super_R)
+
+            if blocked_alt or blocked_ctrl or blocked_meta:
+                event.accept()
+                return True
+
+        return super().eventFilter(watched, event)
+
+
+def parse_arguments(argv: list[str] | None = None) -> argparse.Namespace:
     """Xử lý các đối số dòng lệnh khi khởi chạy trạm Kiosk."""
     parser = argparse.ArgumentParser(description="Hệ thống Trạm Điểm danh Kiosk Desktop (FAS)")
     parser.add_argument(
@@ -269,7 +372,7 @@ def parse_arguments() -> argparse.Namespace:
         action="store_true",
         help="Khởi chạy ở Chế độ Demo phát triển (tắt kiểm tra liveness nghiêm ngặt, cho phép test mô phỏng nhanh)",
     )
-    return parser.parse_args()
+    return parser.parse_args(argv)
 
 
 def init_ai_pipeline(
@@ -346,20 +449,12 @@ def main() -> int:
         settings.camera_frame_height,
         settings.camera_fps,
     )
-    # Xác định môi trường vận hành (Production clean vs Development)
-    if args.prod:
-        is_dev_mode = False
-    elif args.dev or args.demo:
-        is_dev_mode = True
-    elif args.env:
-        is_dev_mode = args.env.lower() in ("development", "dev")
-    else:
-        is_dev_mode = settings.is_development
+    # Xác định cấu hình thực thi và thực thi cô lập nghiêm ngặt cho Production (F-03, F-04)
+    runtime = build_runtime_config(args, settings)
 
-    if args.demo:
-        args.no_liveness = True
+    if runtime.demo_mode:
         logger.info("Chế độ vận hành: [DEMO DEV] (Tự động bật --no-liveness để kiểm thử linh hoạt)")
-    elif is_dev_mode:
+    elif runtime.is_dev_mode:
         logger.info(
             "Chế độ vận hành: [DEVELOPMENT MODE] (Hiển thị công cụ thử nghiệm, phím tắt mô phỏng)"
         )
@@ -368,10 +463,10 @@ def main() -> int:
             "Chế độ vận hành: [PRODUCTION CLEAN] (Dữ liệu thực, giao diện sạch sẽ, kiểm soát sinh trắc chuẩn)"
         )
 
-    if args.no_liveness:
-        logger.info("Ngưỡng Liveness: [ĐÃ BỎ QUA (--no-liveness)]")
+    if runtime.allow_no_liveness:
+        logger.info("Ngưỡng Liveness: [ĐÃ BỎ QUA (--no-liveness / --demo)]")
     else:
-        logger.info("Ngưỡng Liveness: %.2f", settings.liveness_threshold)
+        logger.info("Ngưỡng Liveness: %.2f", runtime.liveness_threshold)
     logger.info("Ngưỡng Cosine:   %.2f", settings.cosine_similarity_threshold)
     logger.info("Thời gian chờ:   %d giây (Cooldown)", settings.cooldown_seconds)
 
@@ -392,8 +487,8 @@ def main() -> int:
 
     # 4. Nạp bộ 3 mô hình AI ONNX
     detector, liveness_gate, extractor = init_ai_pipeline(
-        enable_liveness=not args.no_liveness,
-        liveness_threshold=args.liveness_threshold,
+        enable_liveness=not runtime.allow_no_liveness,
+        liveness_threshold=runtime.liveness_threshold,
     )
 
     # 5. Khởi tạo tiến trình nền đồng bộ bù ngoại tuyến (chưa start — start SAU khi các signal
@@ -412,9 +507,12 @@ def main() -> int:
         detector=detector,
         extractor=extractor,
         liveness_gate=liveness_gate,
-        demo_mode=(is_dev_mode or args.demo),
+        demo_mode=runtime.demo_mode,
         async_mode=True,
     )
+    if getattr(enrollment_controller, "worker", None) is not None:
+        enrollment_controller.worker.allow_no_liveness = runtime.allow_no_liveness
+
     # 6a. Khởi tạo InferenceWorker để tách tính toán AI và SQLite WAL khỏi Main GUI Thread
     inference_worker = InferenceWorker(
         detector=detector,
@@ -424,6 +522,8 @@ def main() -> int:
         cooldown_tracker=cooldown_tracker,
         queue_manager=queue_manager,
         stability_threshold=8,
+        allow_no_liveness=runtime.allow_no_liveness,
+        demo_mode=runtime.demo_mode,
     )
     inference_worker.start()
 
@@ -439,17 +539,18 @@ def main() -> int:
         stability_threshold=8,
         enrollment_controller=enrollment_controller,
         pin_controller=pin_controller,
-        is_dev_mode=is_dev_mode,
+        is_dev_mode=runtime.is_dev_mode,
+        allow_no_liveness=runtime.allow_no_liveness,
+        demo_mode=runtime.demo_mode,
         inference_worker=inference_worker,
     )
 
-    # 6b. Nạp danh mục vector khuôn mặt từ Backend vào RAM Gallery khi khởi động
+    # 6b. Khởi tạo HTTP Client (tải Gallery RAM ở luồng nền sau khi hiển thị cửa sổ QML)
     http_client = KioskHttpClient(
         base_url=settings.backend_url,
         kiosk_id=settings.kiosk_id,
         secret_token=settings.kiosk_secret_token,
     )
-    _load_gallery_from_backend(http_client, gallery_matcher)
 
     # 6c. Khởi động luồng STOMP nạp nóng gallery (ADD/DELETE vector thời gian thực)
     stomp_worker = KioskStompWorker(gallery_matcher=gallery_matcher)
@@ -539,6 +640,7 @@ def main() -> int:
     engine.addImageProvider("camera", image_provider)
 
     context = engine.rootContext()
+    context.setContextProperty("isProdMode", runtime.is_prod_mode)
     context.setContextProperty("kioskViewModel", kiosk_view_model)
     context.setContextProperty("pinController", pin_controller)
     context.setContextProperty("enrollmentController", enrollment_controller)
@@ -554,36 +656,58 @@ def main() -> int:
         logger.error("Không thể nạp tệp giao diện QML tại %s", main_qml_path)
         return -1
 
-    # Cấu hình cửa sổ Kiosk gắn cứng chuẩn tỷ lệ dọc 9:16 vừa vặn màn hình (bỏ chế độ toàn màn hình)
     root_window = engine.rootObjects()[0]
-    primary_screen = app.primaryScreen()
-    if primary_screen:
-        avail = primary_screen.availableGeometry()
-        if avail.width() <= avail.height():
-            # Màn hình phần cứng Kiosk dọc thực tế (Portrait Stand: 1080x1920)
-            target_w = avail.width()
-            target_h = avail.height()
-            pos_x = avail.x()
-            pos_y = avail.y()
-        else:
-            # Màn hình ngang (Laptop / Desktop PC): Khóa cửa sổ dọc 9:16 chiếm ~92% chiều cao khả dụng
-            target_h = min(1920, int(avail.height() * 0.92))
-            target_w = int(target_h * (1080.0 / 1920.0))
-            pos_x = avail.x() + (avail.width() - target_w) // 2
-            pos_y = avail.y() + (avail.height() - target_h) // 2
+    lockdown_filter: KioskLockdownEventFilter | None = None
 
-        root_window.setGeometry(pos_x, pos_y, target_w, target_h)
-        # Gắn cứng kích thước cửa sổ cố định, không cho phép kéo dãn hay bung toàn màn hình
-        root_window.setMinimumSize(QSize(target_w, target_h))
-        root_window.setMaximumSize(QSize(target_w, target_h))
-        logger.info(
-            "Gắn cứng kích thước cửa sổ Kiosk chuẩn dọc 9:16: %dx%d (tọa độ: %d, %d)",
-            target_w,
-            target_h,
-            pos_x,
-            pos_y,
+    if runtime.is_prod_mode:
+        # Chế độ Production: Toàn màn hình không viền + luôn trên cùng + khóa phím tắt thoát (F-09)
+        root_window.setFlags(
+            Qt.WindowType.Window
+            | Qt.WindowType.FramelessWindowHint
+            | Qt.WindowType.WindowStaysOnTopHint
         )
-    root_window.show()
+        lockdown_filter = KioskLockdownEventFilter(target_window=root_window, parent=app)
+        app.installEventFilter(lockdown_filter)
+        app.aboutToQuit.connect(lockdown_filter.allow_shutdown)
+        root_window.showFullScreen()
+        logger.info(
+            "Đã kích hoạt chế độ Kiosk Lockdown (Frameless FullScreen + WindowStaysOnTopHint + OS Shortcut Guard)."
+        )
+    else:
+        # Chế độ Dev: Cửa sổ dọc 9:16 vừa vặn màn hình để tiện phát triển và kiểm thử
+        primary_screen = app.primaryScreen()
+        if primary_screen:
+            avail = primary_screen.availableGeometry()
+            if avail.width() <= avail.height():
+                target_w = avail.width()
+                target_h = avail.height()
+                pos_x = avail.x()
+                pos_y = avail.y()
+            else:
+                target_h = min(1920, int(avail.height() * 0.92))
+                target_w = int(target_h * (1080.0 / 1920.0))
+                pos_x = avail.x() + (avail.width() - target_w) // 2
+                pos_y = avail.y() + (avail.height() - target_h) // 2
+
+            root_window.setGeometry(pos_x, pos_y, target_w, target_h)
+            root_window.setMinimumSize(QSize(target_w, target_h))
+            root_window.setMaximumSize(QSize(target_w, target_h))
+            logger.info(
+                "Gắn cứng kích thước cửa sổ Kiosk chuẩn dọc 9:16 (Dev): %dx%d (tọa độ: %d, %d)",
+                target_w,
+                target_h,
+                pos_x,
+                pos_y,
+            )
+        root_window.show()
+
+    # Nạp danh mục vector khuôn mặt từ Backend ở luồng nền sau khi hiển thị cửa sổ (F-07)
+    threading.Thread(
+        target=_load_gallery_from_backend,
+        args=(http_client, gallery_matcher),
+        daemon=True,
+        name="startup-gallery-loader",
+    ).start()
 
     logger.info("-" * 60)
     logger.info("Giao diện Kiosk QML Desktop đã hiển thị thành công qua Scene Graph.")
@@ -593,10 +717,18 @@ def main() -> int:
     exit_code = app.exec()
 
     # 10. Dọn dẹp tài nguyên khi thoát
+    if lockdown_filter is not None:
+        lockdown_filter.allow_shutdown()
     if camera_worker is not None and camera_worker.isRunning():
         camera_worker.stop()
     if inference_worker.isRunning():
         inference_worker.stop()
+    if hasattr(enrollment_controller, "stop"):
+        enrollment_controller.stop()
+    elif hasattr(enrollment_controller, "shutdown"):
+        enrollment_controller.shutdown()
+    elif getattr(enrollment_controller, "worker", None) is not None and enrollment_controller.worker.isRunning():
+        enrollment_controller.worker.stop()
     if stomp_worker.isRunning():
         stomp_worker.stop()
     if sync_worker.isRunning():

@@ -109,8 +109,12 @@ class KioskConfig:
 
     def __post_init__(self) -> None:
         """Kiểm tra và cảnh báo bảo mật nếu KIOSK_SECRET_TOKEN chưa được thiết lập an toàn (FIND-SEC-004, SEC-04)."""
+        self.validate_production_secret(force_prod=False)
+
+    def validate_production_secret(self, force_prod: bool = False) -> None:
+        """Xác thực KIOSK_SECRET_TOKEN không dùng giá trị mặc định/rỗng ở môi trường Production."""
         if not self.kiosk_secret_token or self.is_default_secret:
-            if self.is_production:
+            if self.is_production or force_prod:
                 raise ValueError(
                     "CRITICAL SECURITY ERROR (SEC-04): KIOSK_SECRET_TOKEN cannot use DEFAULT_SECRET_TOKEN "
                     "or empty token in production mode!"

@@ -111,3 +111,26 @@ def test_pin_security_sqlite_persistence_across_restarts(tmp_path):
     mgr5 = PinSecurityManager(max_attempts=5, lockout_minutes=15, sqlite_manager=queue_mgr)
     assert mgr5.failed_attempts == 0
     assert mgr5.get_status(current_time=t0 + 901.0).is_locked is False
+
+
+def test_pin_security_uses_monotonic_clock_immune_to_wall_clock_rollback(monkeypatch):
+    """F-08: PinSecurityManager dùng time.monotonic() nên không bị qua mặt khi lùi đồng hồ hệ thống."""
+    import core.security.pin_security as pin_sec_mod
+
+    wall_now = 10_000.0
+    mono_now = 500.0
+    monkeypatch.setattr(pin_sec_mod.time, "time", lambda: wall_now)
+    monkeypatch.setattr(pin_sec_mod.time, "monotonic", lambda: mono_now)
+
+    manager = PinSecurityManager(max_attempts=2, lockout_minutes=5)
+    manager.record_failure()
+    st = manager.record_failure()
+    assert st.is_locked is True
+    assert st.remaining_seconds == 300
+
+    # Kẻ tấn công lùi đồng hồ OS (wall-clock) về quá khứ 1 giờ, monotonic vẫn tiến 10s
+    wall_now -= 3600.0
+    mono_now += 10.0
+    st_after = manager.get_status()
+    assert st_after.is_locked is True
+    assert st_after.remaining_seconds == 290

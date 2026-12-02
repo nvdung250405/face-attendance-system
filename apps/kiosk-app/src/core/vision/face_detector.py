@@ -6,6 +6,7 @@ Tài liệu tham chiếu:
 """
 
 import math
+import threading
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -125,7 +126,7 @@ class YuNetFaceDetector:
         score_threshold: float = 0.60,
         nms_threshold: float = 0.30,
         top_k: int = 5000,
-        min_face_size: int = 120,
+        min_face_size: int = 80,
         max_angle_deg: float = 15.0,
         input_size: tuple[int, int] = (320, 320),
         is_mirrored: bool = True,
@@ -137,7 +138,7 @@ class YuNetFaceDetector:
             score_threshold: Ngưỡng lọc độ tin cậy phát hiện (mặc định 0.60).
             nms_threshold: Ngưỡng loại trừ cực đại không liên tục NMS (mặc định 0.30).
             top_k: Số lượng khuôn mặt tối đa giữ lại trước NMS.
-            min_face_size: Kích thước cạnh tối thiểu của bounding box (mặc định 120 px).
+            min_face_size: Kích thước cạnh tối thiểu của bounding box (mặc định 80 px).
             max_angle_deg: Góc nghiêng tối đa cho phép của từng trục Euler (mặc định 15.0 độ).
             input_size: Kích thước đầu vào chuẩn cho suy luận YuNet (mặc định 320x320 px).
             is_mirrored: Khung hình camera đã được lật ngang (mirror mode) hay chưa (mặc định True).
@@ -150,6 +151,7 @@ class YuNetFaceDetector:
         self.max_angle_deg: float = max_angle_deg
         self.input_size: tuple[int, int] = input_size
         self.is_mirrored: bool = is_mirrored
+        self._lock = threading.Lock()
 
         if not self.model_path.exists():
             raise FileNotFoundError(
@@ -210,22 +212,37 @@ class YuNetFaceDetector:
         h, w = frame.shape[:2]
         target_w, target_h = self.input_size
 
-        # Resize khung hình sang độ phân giải suy luận YuNet chuẩn
+        # Letterbox giữ nguyên tỷ lệ khung hình trước khi đưa vào YuNet 320x320
         if (w, h) != (target_w, target_h):
-            det_frame = cv2.resize(frame, (target_w, target_h), interpolation=cv2.INTER_LINEAR)
-            scale_x = w / float(target_w)
-            scale_y = h / float(target_h)
+            scale = min(target_w / float(w), target_h / float(h))
+            resized_w = max(1, int(round(w * scale)))
+            resized_h = max(1, int(round(h * scale)))
+            resized = cv2.resize(frame, (resized_w, resized_h), interpolation=cv2.INTER_LINEAR)
+
+            pad_x = (target_w - resized_w) // 2
+            pad_y = (target_h - resized_h) // 2
+            det_frame = cv2.copyMakeBorder(
+                resized,
+                pad_y,
+                target_h - resized_h - pad_y,
+                pad_x,
+                target_w - resized_w - pad_x,
+                cv2.BORDER_CONSTANT,
+                value=(0, 0, 0),
+            )
         else:
             det_frame = frame
-            scale_x = 1.0
-            scale_y = 1.0
+            scale = 1.0
+            pad_x = 0
+            pad_y = 0
 
-        if self._current_input_size != (target_w, target_h):
-            self._current_input_size = (target_w, target_h)
-            self._detector.setInputSize((target_w, target_h))
+        # Bảo vệ cv2.FaceDetectorYN không an toàn đa luồng bằng Lock
+        with self._lock:
+            if self._current_input_size != (target_w, target_h):
+                self._current_input_size = (target_w, target_h)
+                self._detector.setInputSize((target_w, target_h))
 
-        # Thực thi suy luận phát hiện khuôn mặt qua YuNet
-        _, raw_faces = self._detector.detect(det_frame)
+            _, raw_faces = self._detector.detect(det_frame)
 
         if raw_faces is None or len(raw_faces) == 0:
             return []
@@ -234,23 +251,23 @@ class YuNetFaceDetector:
 
         for face_data in raw_faces:
             # face_data gồm 15 phần tử: [x, y, w, h, x1, y1, ..., x5, y5, score]
-            # Ánh xạ tọa độ từ det_frame ngược về tọa độ gốc của frame
-            x = int(face_data[0] * scale_x)
-            y = int(face_data[1] * scale_y)
-            bw = int(face_data[2] * scale_x)
-            bh = int(face_data[3] * scale_y)
+            # Ánh xạ tọa độ từ letterbox det_frame ngược về tọa độ gốc của frame
+            x = int(round((face_data[0] - pad_x) / scale))
+            y = int(round((face_data[1] - pad_y) / scale))
+            bw = int(round(face_data[2] / scale))
+            bh = int(round(face_data[3] / scale))
             score = float(face_data[14])
 
             # Trích xuất 5 điểm mốc đặc trưng (landmarks) và ánh xạ về tọa độ gốc
             landmarks = face_data[4:14].reshape((5, 2)).astype(np.float32)
-            landmarks[:, 0] *= scale_x
-            landmarks[:, 1] *= scale_y
+            landmarks[:, 0] = (landmarks[:, 0] - pad_x) / scale
+            landmarks[:, 1] = (landmarks[:, 1] - pad_y) / scale
 
             # Ước lượng góc xoay Euler
             angles = self._estimate_euler_angles(landmarks)
             yaw, pitch, roll = angles
 
-            # Kiểm chuẩn kích thước diện tích >= 120x120 px trên frame gốc
+            # Kiểm chuẩn kích thước diện tích >= min_face_size px trên frame gốc
             is_valid_size = (bw >= self.min_face_size) and (bh >= self.min_face_size)
 
             # Kiểm chuẩn góc quay <= 15 độ
