@@ -43,19 +43,20 @@ Agent tra cứu trực tiếp file view giao diện mà không cần tìm kiếm
 
 ## 3. Lệnh Khởi Chạy & Kiểm Thử Chuẩn
 
-Thực hiện từ thư mục `apps/web-portal/`:
+Thực hiện từ thư mục `apps/web-portal/`. Cấu hình môi trường đọc phân tầng từ `.env` ở root monorepo và ghi đè bởi `apps/web-portal/.env` (tham khảo [`.env.example`](.env.example)):
 
-### 3.1. Chế độ Phát triển Độc lập (Standalone UI Dev)
-Phát triển giao diện độc lập không phụ thuộc vào hạ tầng Backend hay Docker. Tự động kích hoạt mock server mô phỏng toàn bộ REST API và cung cấp tính năng Đăng nhập nhanh 1-click (Dev Mode Quick Login):
+### 3.1. Khởi chạy bằng `.env` (Khuyến nghị)
+Chỉnh trực tiếp `VITE_ENABLE_MOCK=true` (chạy độc lập không cần backend/Docker) hoặc `VITE_ENABLE_MOCK=false` (kết nối backend thực qua `VITE_BACKEND_TARGET`) trong `apps/web-portal/.env`, sau đó chỉ cần chạy:
 
 ```bash
-npm run dev:mock
+npm run dev
 ```
-* **Đặc điểm:** Không cần chạy Docker hay khởi động `fas-backend` / `fas-postgres`.
-* **Xác thực nhanh:** Trên trang đăng nhập xuất hiện các nút đăng nhập 1-click cho các vai trò (Admin / HR, Nhân viên, Cán bộ DPO) và thanh chuyển đổi vai trò nhanh trên giao diện quản trị.
+
+* Khi cần chạy nhanh chế độ mock mà không sửa `.env`, vẫn có thể dùng `npm run dev:mock` (`vite --mode mock` đọc từ `.env.mock`).
+* Khi `VITE_ENABLE_MOCK=true`: tự động kích hoạt mock server mô phỏng REST API và nút đăng nhập nhanh 1-click trên trang Login.
 
 ### 3.2. Chế độ Phát triển Tích hợp (Full-stack Integration Dev)
-Kết nối trực tiếp với backend Spring Boot và cơ sở dữ liệu PostgreSQL qua môi trường Docker Compose:
+Kết nối trực tiếp với backend Spring Boot và cơ sở dữ liệu PostgreSQL (`VITE_ENABLE_MOCK=false` trong `.env`):
 
 ```bash
 # Khởi động dịch vụ phụ trợ từ thư mục gốc
