@@ -257,9 +257,7 @@ class OfflineSyncWorker(QThread):
         if len(punches) == 1 and punches[0].get("idempotency_key"):
             batch_idempotency_key = str(punches[0]["idempotency_key"])
         else:
-            joined_keys = ",".join(
-                str(p.get("idempotency_key") or p.get("id")) for p in punches
-            )
+            joined_keys = ",".join(str(p.get("idempotency_key") or p.get("id")) for p in punches)
             batch_idempotency_key = str(uuid.uuid5(uuid.NAMESPACE_OID, joined_keys))
 
         payload = {

@@ -150,7 +150,9 @@ class PinController(QObject):
         """Xác nhận nộp mã PIN để xác thực."""
         with self._verify_lock:
             if self._is_verifying:
-                logger.warning("PinController: Bỏ qua yêu cầu submitPin() song song khi đang xác thực.")
+                logger.warning(
+                    "PinController: Bỏ qua yêu cầu submitPin() song song khi đang xác thực."
+                )
                 return
 
             self._check_lockout_status()

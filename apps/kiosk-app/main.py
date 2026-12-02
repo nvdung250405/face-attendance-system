@@ -235,9 +235,7 @@ class RuntimeConfig:
     no_camera: bool
 
 
-def build_runtime_config(
-    args: argparse.Namespace, config: KioskConfig = settings
-) -> RuntimeConfig:
+def build_runtime_config(args: argparse.Namespace, config: KioskConfig = settings) -> RuntimeConfig:
     """Phân giải cấu hình thực thi và thực thi cô lập nghiêm ngặt cho chế độ Production."""
     env_arg = getattr(args, "env", None)
     env_is_prod = bool(env_arg and env_arg.lower() in ("prod", "production"))
@@ -315,7 +313,11 @@ class KioskLockdownEventFilter(QObject):
 
             blocked_alt = alt_held and key in (Qt.Key.Key_F4, Qt.Key.Key_Tab, Qt.Key.Key_Escape)
             blocked_ctrl = ctrl_held and key in (Qt.Key.Key_W, Qt.Key.Key_Q)
-            blocked_meta = meta_held or key in (Qt.Key.Key_Meta, Qt.Key.Key_Super_L, Qt.Key.Key_Super_R)
+            blocked_meta = meta_held or key in (
+                Qt.Key.Key_Meta,
+                Qt.Key.Key_Super_L,
+                Qt.Key.Key_Super_R,
+            )
 
             if blocked_alt or blocked_ctrl or blocked_meta:
                 event.accept()
@@ -727,7 +729,10 @@ def main() -> int:
         enrollment_controller.stop()
     elif hasattr(enrollment_controller, "shutdown"):
         enrollment_controller.shutdown()
-    elif getattr(enrollment_controller, "worker", None) is not None and enrollment_controller.worker.isRunning():
+    elif (
+        getattr(enrollment_controller, "worker", None) is not None
+        and enrollment_controller.worker.isRunning()
+    ):
         enrollment_controller.worker.stop()
     if stomp_worker.isRunning():
         stomp_worker.stop()

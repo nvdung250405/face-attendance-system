@@ -681,7 +681,9 @@ class KioskViewModel(QObject):
             self._submit_db_task(_persist_async)
             punch_type = "AUTO"
         else:
-            last_punch = self.queue_manager.get_last_punch_type(emp_id) if self.queue_manager else None
+            last_punch = (
+                self.queue_manager.get_last_punch_type(emp_id) if self.queue_manager else None
+            )
             punch_type = "CHECK_OUT" if last_punch == "CHECK_IN" else "CHECK_IN"
             if self.queue_manager:
                 self.queue_manager.enqueue_punch(
