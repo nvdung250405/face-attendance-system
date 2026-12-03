@@ -1,0 +1,3214 @@
+# ==============================================================================
+# Overview: Hợp đồng Giao tiếp REST API (OpenAPI 3.0.3) cho Hệ thống Chấm công
+#   Khuôn mặt Doanh nghiệp (FAS).
+# inputs: [srs, architecture]
+# Traces: [FR-02][FR-03][FR-04][FR-05][FR-06][FR-07][FR-08][FR-09][FR-10][FR-11][FR-12][FR-13][FR-14][FR-15][FR-16][FR-17][FR-18][FR-19][FR-20][FR-21]
+# ==============================================================================
+openapi: 3.0.3
+info:
+  title: Enterprise Face Attendance System (FAS) API
+  version: 1.0.0
+  description: |
+    Overview: Hợp đồng giao tiếp REST API chuẩn OpenAPI 3.0.3 cho Hệ thống Chấm công Khuôn mặt Doanh nghiệp (FAS),
+    bao phủ xác thực JWT và thu hồi phiên, không gian tự phục vụ cá nhân (self-scoped), giao tiếp Edge Kiosk
+    phân vùng theo cơ sở (khuôn mặt, PIN trực tuyến/ngoại tuyến gắn thiết bị, đồng bộ lô lũy đẳng, DLQ, OTP 48h),
+    quản trị tổ chức/ca/lễ/phép, đánh giá công theo trục thời gian, giải trình, khóa kỳ lương, xuất Excel an toàn,
+    tuân thủ Luật 91/2025/QH15 & Nghị định 356/2025/NĐ-CP (DPO độc lập) và nhật ký kiểm toán bất biến.
+    inputs: [srs, architecture]
+    Traces: [FR-02][FR-03][FR-04][FR-05][FR-06][FR-07][FR-08][FR-09][FR-10][FR-11][FR-12][FR-13][FR-14][FR-15][FR-16][FR-17][FR-18][FR-19][FR-20][FR-21]
+  contact:
+    name: FAS Engineering Team
+    email: dev@fas.local
+  license:
+    name: Proprietary
+    url: https://fas.local/license
+
+servers:
+  - url: /
+    description: Base API Gateway Endpoint (TLS 1.2/1.3 in production)
+
+security:
+  - bearerAuth: []
+
+tags:
+  - name: Auth
+    description: Xác thực JWT, xoay vòng Refresh Token, đổi mật khẩu và hồ sơ phiên hiện tại [FR-19]
+  - name: Notifications
+    description: Thông báo trong ứng dụng theo phạm vi tài khoản cá nhân [FR-14]
+  - name: Employee Self-Service
+    description: Tự phục vụ cá nhân cho mọi vai trò đã xác thực (self-scoped) [FR-05][FR-06][FR-08][FR-09][FR-15]
+  - name: Edge Kiosk
+    description: Giao tiếp thiết bị Kiosk biên xác thực bằng X-Kiosk-Id + X-Kiosk-Secret [FR-02][FR-03][FR-04][FR-05][FR-06][FR-07][FR-20]
+  - name: Org & Calendar
+    description: Quản trị cơ sở, phòng ban, ca làm việc, phân ca, ngày lễ và nghỉ phép [FR-11][FR-12]
+  - name: Attendance & Payroll
+    description: Bảng điều khiển, công thủ công, giải trình, hàng đợi DLQ, kỳ lương và xuất báo cáo [FR-04][FR-13][FR-14][FR-15][FR-16][FR-17][FR-18]
+  - name: Users & Kiosks
+    description: Quản trị vòng đời nhân sự, RBAC/SoD, cụm Kiosk và nhật ký kiểm toán [FR-19][FR-20][FR-21]
+  - name: DPO Compliance
+    description: Cổng tuân thủ DPO (độc quyền ghi DSR; ADMIN chỉ đọc; lát cắt AuditLog tuân thủ) [FR-08][FR-09][FR-10][FR-21]
+
+paths:
+  # ============================================================================
+  # AUTH & NOTIFICATIONS
+  # ============================================================================
+  /api/v1/auth/login:
+    post:
+      tags: [Auth]
+      summary: Đăng nhập bằng email hoặc mã nhân viên và mật khẩu [FR-19]
+      operationId: login
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      responses:
+        '200':
+          description: Đăng nhập thành công, trả về Access Token JWT (15m) và Refresh Token (7d)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthTokenResponse'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /api/v1/auth/refresh:
+    post:
+      tags: [Auth]
+      summary: Làm mới Access Token và xoay vòng Refresh Token [FR-19]
+      operationId: refreshToken
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RefreshTokenRequest'
+      responses:
+        '200':
+          description: Cấp mới cặp Access Token / Refresh Token thành công
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthTokenResponse'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /api/v1/auth/logout:
+    post:
+      tags: [Auth]
+      summary: Đăng xuất và thu hồi Refresh Token hiện tại [FR-19]
+      operationId: logout
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RefreshTokenRequest'
+      responses:
+        '204':
+          description: Đăng xuất thành công
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /api/v1/auth/me:
+    get:
+      tags: [Auth]
+      summary: Lấy thông tin hồ sơ, vai trò và trạng thái sinh trắc học của tài khoản hiện tại [FR-19]
+      operationId: getCurrentUser
+      responses:
+        '200':
+          description: Thông tin tài khoản hiện tại
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserProfile'
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /api/v1/auth/change-password:
+    post:
+      tags: [Auth]
+      summary: Đổi mật khẩu cá nhân và thu hồi toàn bộ phiên hiện tại [FR-19]
+      operationId: changePassword
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChangePasswordRequest'
+      responses:
+        '204':
+          description: Đổi mật khẩu thành công, các phiên cũ đã bị thu hồi
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /api/v1/notifications:
+    get:
+      tags: [Notifications]
+      summary: Danh sách thông báo cá nhân có phân trang [FR-14]
+      operationId: listNotifications
+      parameters:
+        - name: unreadOnly
+          in: query
+          schema: { type: boolean, default: false }
+        - { $ref: '#/components/parameters/PageParam' }
+        - { $ref: '#/components/parameters/SizeParam' }
+      responses:
+        '200':
+          description: Danh sách thông báo phân trang
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/PageMeta'
+                  - type: object
+                    properties:
+                      content:
+                        type: array
+                        items: { $ref: '#/components/schemas/Notification' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /api/v1/notifications/unread-count:
+    get:
+      tags: [Notifications]
+      summary: Đếm số thông báo chưa đọc của tài khoản hiện tại [FR-14]
+      operationId: getUnreadNotificationCount
+      responses:
+        '200':
+          description: Số lượng thông báo chưa đọc
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [unreadCount]
+                properties:
+                  unreadCount: { type: integer, format: int64, example: 3 }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /api/v1/notifications/{id}/read:
+    patch:
+      tags: [Notifications]
+      summary: Đánh dấu một thông báo cá nhân là đã đọc [FR-14]
+      operationId: markNotificationRead
+      parameters:
+        - { $ref: '#/components/parameters/IdParam' }
+      responses:
+        '200':
+          description: Thông báo đã được đánh dấu đã đọc
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Notification' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/v1/notifications/read-all:
+    post:
+      tags: [Notifications]
+      summary: Đánh dấu toàn bộ thông báo cá nhân là đã đọc [FR-14]
+      operationId: markAllNotificationsRead
+      responses:
+        '204':
+          description: Đã đánh dấu toàn bộ thông báo là đã đọc
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  # ============================================================================
+  # EMPLOYEE SELF-SERVICE (ALL AUTHENTICATED ROLES, SELF-SCOPED)
+  # ============================================================================
+  /api/v1/employee/attendance:
+    get:
+      tags: [Employee Self-Service]
+      summary: Tra cứu danh sách lượt chấm công cá nhân [FR-15]
+      operationId: listMyAttendance
+      parameters:
+        - { $ref: '#/components/parameters/FromDateQuery' }
+        - { $ref: '#/components/parameters/ToDateQuery' }
+        - { $ref: '#/components/parameters/PageParam' }
+        - { $ref: '#/components/parameters/SizeParam' }
+        - { $ref: '#/components/parameters/SortParam' }
+      responses:
+        '200':
+          description: Danh sách bản ghi chấm công cá nhân
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/PageMeta'
+                  - type: object
+                    properties:
+                      content:
+                        type: array
+                        items: { $ref: '#/components/schemas/AttendanceLog' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /api/v1/employee/attendance/calendar:
+    get:
+      tags: [Employee Self-Service]
+      summary: Lịch công cá nhân theo tháng (bao gồm ON_LEAVE, HOLIDAY, REST_DAY, ABSENT) [FR-15]
+      operationId: getMyAttendanceCalendar
+      parameters:
+        - name: year
+          in: query
+          required: true
+          schema: { type: integer, minimum: 2020, maximum: 2100 }
+        - name: month
+          in: query
+          required: true
+          schema: { type: integer, minimum: 1, maximum: 12 }
+      responses:
+        '200':
+          description: Lịch công tổng hợp theo từng ngày trong tháng
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AttendanceCalendarResponse'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /api/v1/employee/excuse-requests:
+    get:
+      tags: [Employee Self-Service]
+      summary: Danh sách đơn giải trình cá nhân [FR-15]
+      operationId: listMyExcuseRequests
+      parameters:
+        - name: status
+          in: query
+          schema: { $ref: '#/components/schemas/ExcuseStatus' }
+        - { $ref: '#/components/parameters/PageParam' }
+        - { $ref: '#/components/parameters/SizeParam' }
+      responses:
+        '200':
+          description: Danh sách đơn giải trình cá nhân
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/PageMeta'
+                  - type: object
+                    properties:
+                      content:
+                        type: array
+                        items: { $ref: '#/components/schemas/ExcuseRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+    post:
+      tags: [Employee Self-Service]
+      summary: Gửi đơn giải trình sửa công (ADJUST_PUNCH) hoặc bổ sung lượt thiếu (MISSING_PUNCH) [FR-15]
+      operationId: createExcuseRequest
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateExcuseRequest' }
+      responses:
+        '201':
+          description: Tạo đơn giải trình thành công
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ExcuseRequest' }
+        '400':
+          description: Dữ liệu không hợp lệ hoặc quá hạn giải trình 30 ngày (VALIDATION_FAILED, EXCUSE_WINDOW_EXPIRED)
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '409':
+          description: Đã tồn tại đơn PENDING trùng lặp hoặc kỳ lương đã khóa (EXCUSE_ALREADY_PENDING, PERIOD_LOCKED)
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
+
+  /api/v1/employee/pin:
+    get:
+      tags: [Employee Self-Service]
+      summary: Xem trạng thái cấu hình và khóa mã PIN 6 chữ số cá nhân [FR-05]
+      operationId: getMyPinStatus
+      responses:
+        '200':
+          description: Trạng thái mã PIN cá nhân
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PinStatusResponse' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+    post:
+      tags: [Employee Self-Service]
+      summary: Thiết lập mới hoặc đổi mã PIN 6 chữ số cá nhân [FR-05]
+      operationId: setOrChangePin
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SetPinRequest' }
+      responses:
+        '200':
+          description: Cập nhật mã PIN thành công và kích hoạt đồng bộ lại bộ xác thực Kiosk
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PinStatusResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '423': { $ref: '#/components/responses/Locked' }
+
+  /api/v1/employee/pin/reset:
+    post:
+      tags: [Employee Self-Service]
+      summary: Tự đặt lại mã PIN sau khi xác thực lại mật khẩu tài khoản [FR-05]
+      operationId: resetMyPin
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SelfResetPinRequest' }
+      responses:
+        '200':
+          description: Đặt lại mã PIN thành công và gỡ bộ đếm sai
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PinStatusResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /api/v1/employee/consent:
+    post:
+      tags: [Employee Self-Service]
+      summary: Ký Chấp thuận có Thông tin (INITIAL_ENROLL hoặc RE_ENROLL) và nhận OTP 48 giờ [FR-06][FR-08]
+      operationId: submitBiometricConsent
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ConsentRequest' }
+      responses:
+        '201':
+          description: Ghi nhận bằng chứng chấp thuận và phát hành mã OTP 6 số hiệu lực 48 giờ
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/EnrollmentOtpResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/v1/employee/consent/withdraw:
+    post:
+      tags: [Employee Self-Service]
+      summary: Rút chấp thuận sinh trắc học, thu hồi mẫu Kiosk tức thì và lập lịch tiêu hủy 7 ngày [FR-08]
+      operationId: withdrawBiometricConsent
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                reason: { type: string, maxLength: 500 }
+      responses:
+        '200':
+          description: Đã rút chấp thuận và lập lịch xóa cứng trong 7 ngày
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ConsentWithdrawal' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/v1/employee/consent/withdrawal:
+    get:
+      tags: [Employee Self-Service]
+      summary: Xem trạng thái rút chấp thuận và mốc tiêu hủy dữ liệu 7 ngày cá nhân [FR-08]
+      operationId: getMyConsentWithdrawal
+      responses:
+        '200':
+          description: Thông tin bản ghi rút chấp thuận gần nhất
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ConsentWithdrawal' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/v1/employee/data-requests:
+    get:
+      tags: [Employee Self-Service]
+      summary: Danh sách Yêu cầu Chủ thể Dữ liệu (DSR) cá nhân [FR-09]
+      operationId: listMyDataRequests
+      parameters:
+        - { $ref: '#/components/parameters/PageParam' }
+        - { $ref: '#/components/parameters/SizeParam' }
+      responses:
+        '200':
+          description: Danh sách DSR cá nhân
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/PageMeta'
+                  - type: object
+                    properties:
+                      content:
+                        type: array
+                        items: { $ref: '#/components/schemas/DataSubjectRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+    post:
+      tags: [Employee Self-Service]
+      summary: Tạo Yêu cầu Chủ thể Dữ liệu (ACCESS, CORRECTION, ERASURE) kèm hạn SLA 72 giờ [FR-09]
+      operationId: createDataRequest
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateDsrRequest' }
+      responses:
+        '201':
+          description: Tạo DSR thành công
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DataSubjectRequest' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  # ============================================================================
+  # EDGE KIOSK (X-Kiosk-Id + X-Kiosk-Secret)
+  # ============================================================================
+  /api/v1/kiosk/health:
+    get:
+      tags: [Edge Kiosk]
+      summary: Thăm dò sức khỏe kết nối và giờ máy chủ cho Kiosk mỗi 10s [FR-20]
+      operationId: kioskHealth
+      security:
+        - kioskIdAuth: []
+          kioskSecretAuth: []
+      responses:
+        '200':
+          description: Máy chủ sẵn sàng
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, serverTime]
+                properties:
+                  status: { type: string, example: UP }
+                  serverTime: { type: string, format: date-time }
+        '401': { $ref: '#/components/responses/KioskUnauthorized' }
+
+  /api/v1/kiosk/ping:
+    post:
+      tags: [Edge Kiosk]
+      summary: Heartbeat Kiosk mỗi 60s, đồng bộ Offline Cache TTL và đối soát DLQ có biên [FR-04][FR-20]
+      operationId: kioskPing
+      security:
+        - kioskIdAuth: []
+          kioskSecretAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/KioskPingRequest' }
+      responses:
+        '200':
+          description: Ghi nhận heartbeat thành công và trả cấu hình/danh sách DLQ đã giải tỏa
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/KioskPingResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/KioskUnauthorized' }
+
+  /api/v1/kiosk/gallery:
+    get:
+      tags: [Edge Kiosk]
+      summary: Tải tập mẫu sinh trắc học phân vùng theo Site kèm watermark thu hồi đơn điệu [FR-02][FR-07]
+      operationId: getKioskGallery
+      security:
+        - kioskIdAuth: []
+          kioskSecretAuth: []
+      responses:
+        '200':
+          description: Tập mẫu 512D (Float32 chuẩn hóa L2) của cơ sở kèm watermark bền vững
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/KioskGalleryResponse' }
+        '401': { $ref: '#/components/responses/KioskUnauthorized' }
+
+  /api/v1/kiosk/pin-verifiers:
+    get:
+      tags: [Edge Kiosk]
+      summary: Tải kho xác thực PIN ngoại tuyến gắn thiết bị (unicast HTTPS) kèm watermark [FR-05]
+      operationId: getKioskPinVerifiers
+      security:
+        - kioskIdAuth: []
+          kioskSecretAuth: []
+      responses:
+        '200':
+          description: Danh sách bộ xác thực PIN mã hóa riêng cho thiết bị Kiosk gọi API
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/KioskPinVerifiersResponse' }
+        '401': { $ref: '#/components/responses/KioskUnauthorized' }
+
+  /api/v1/kiosk/dlq-resolutions:
+    get:
+      tags: [Edge Kiosk]
+      summary: Truy vấn bổ sung danh sách localRecordId DLQ đã được giải tỏa [FR-04]
+      operationId: getKioskDlqResolutions
+      security:
+        - kioskIdAuth: []
+          kioskSecretAuth: []
+      parameters:
+        - name: dlqResolutionCursor
+          in: query
+          description: Con trỏ thời gian/tuần tự từ lần đối soát trước
+          schema: { type: string }
+      responses:
+        '200':
+          description: Danh sách bản ghi DLQ đã được giải tỏa
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/KioskDlqResolutionsResponse' }
+        '401': { $ref: '#/components/responses/KioskUnauthorized' }
+
+  /api/v1/kiosk/punch:
+    post:
+      tags: [Edge Kiosk]
+      summary: Ghi nhận lượt chấm công khuôn mặt trực tuyến [FR-02][FR-03][FR-13]
+      operationId: kioskPunch
+      security:
+        - kioskIdAuth: []
+          kioskSecretAuth: []
+      parameters:
+        - { $ref: '#/components/parameters/IdempotencyKeyHeader' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/KioskPunchRequest' }
+      responses:
+        '200':
+          description: Chấm công thành công
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PunchResult' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/KioskUnauthorized' }
+        '409':
+          description: Trùng trong cửa sổ cooldown 120s hoặc kỳ lương đã khóa (COOLDOWN_ACTIVE, PERIOD_LOCKED)
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
+
+  /api/v1/kiosk/sync-batch:
+    post:
+      tags: [Edge Kiosk]
+      summary: Đồng bộ lô ngoại tuyến lũy đẳng (tối đa 50 bản ghi) kèm hậu kiểm PIN và DLQ [FR-04][FR-05][FR-13]
+      operationId: kioskSyncBatch
+      security:
+        - kioskIdAuth: []
+          kioskSecretAuth: []
+      parameters:
+        - { $ref: '#/components/parameters/IdempotencyKeyHeader' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/KioskSyncBatchRequest' }
+      responses:
+        '200':
+          description: Kết quả đồng bộ lô (phân tách syncedLocalIds và failedLocalIds đưa vào DLQ)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/KioskSyncBatchResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/KioskUnauthorized' }
+
+  /api/v1/kiosk/verify-pin:
+    post:
+      tags: [Edge Kiosk]
+      summary: Xác thực PIN 6 chữ số trực tuyến (hỗ trợ xuyên cơ sở) và ghi nhận chấm công [FR-03][FR-05][FR-13]
+      operationId: kioskVerifyPin
+      security:
+        - kioskIdAuth: []
+          kioskSecretAuth: []
+      parameters:
+        - { $ref: '#/components/parameters/IdempotencyKeyHeader' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/KioskVerifyPinRequest' }
+      responses:
+        '200':
+          description: Xác thực PIN và chấm công thành công
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PunchResult' }
+        '400':
+          description: Dữ liệu không hợp lệ hoặc mã PIN không đúng (VALIDATION_FAILED, PIN_INVALID)
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
+        '401': { $ref: '#/components/responses/KioskUnauthorized' }
+        '409':
+          description: Xung đột cooldown 120s hoặc kỳ lương đã khóa (COOLDOWN_ACTIVE, PERIOD_LOCKED)
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
+        '423':
+          description: Mã PIN đang bị khóa 15 phút sau 5 lần nhập sai liên tiếp (PIN_LOCKED)
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
+
+  /api/v1/kiosk/verify-otp:
+    post:
+      tags: [Edge Kiosk]
+      summary: Xác minh OTP 6 chữ số theo HMAC-SHA256(SERVER_PIN_PEPPER, otp) O(1) để mở phiên đăng ký 15 phút [FR-06]
+      operationId: kioskVerifyOtp
+      security:
+        - kioskIdAuth: []
+          kioskSecretAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/KioskVerifyOtpRequest' }
+      responses:
+        '200':
+          description: OTP hợp lệ, cấp sessionToken hiệu lực 15 phút
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/KioskVerifyOtpResponse' }
+        '400':
+          description: OTP không hợp lệ hoặc đã hết hạn (OTP_INVALID, OTP_EXPIRED, VALIDATION_FAILED)
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
+        '401': { $ref: '#/components/responses/KioskUnauthorized' }
+        '409':
+          description: OTP đã được sử dụng (OTP_ALREADY_USED)
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
+        '423':
+          description: Chức năng OTP trên Kiosk bị khóa 15 phút do sai 20 lần liên tiếp (OTP_LOCKED)
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
+
+  /api/v1/kiosk/enroll-face:
+    post:
+      tags: [Edge Kiosk]
+      summary: Nộp 3 vector 512D (FRONTAL, LEFT_TILT, RIGHT_TILT) để mã hóa AES-256-GCM và kích hoạt mẫu [FR-06][FR-07]
+      operationId: kioskEnrollFace
+      security:
+        - kioskIdAuth: []
+          kioskSecretAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/KioskEnrollFaceRequest' }
+      responses:
+        '200':
+          description: Lưu 3 mẫu mã hóa thành công (xóa cứng nguyên tử mẫu cũ nếu RE_ENROLL)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/KioskEnrollFaceResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/KioskUnauthorized' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  # ============================================================================
+  # ORG & CALENDAR (ADMIN / HR_MANAGER)
+  # ============================================================================
+  /api/v1/admin/sites:
+    get:
+      tags: [Org & Calendar]
+      summary: Danh sách cơ sở (Site) [FR-11]
+      operationId: listSites
+      parameters:
+        - name: activeOnly
+          in: query
+          schema: { type: boolean }
+      responses:
+        '200':
+          description: Danh sách cơ sở
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Site' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [Org & Calendar]
+      summary: Tạo cơ sở mới (độc quyền ADMIN) [FR-11]
+      operationId: createSite
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SiteRequest' }
+      responses:
+        '201':
+          description: Tạo cơ sở thành công
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Site' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/v1/admin/sites/{id}:
+    put:
+      tags: [Org & Calendar]
+      summary: Cập nhật toàn bộ thông tin cơ sở (độc quyền ADMIN) [FR-11]
+      operationId: updateSite
+      parameters:
+        - { $ref: '#/components/parameters/IdParam' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SiteRequest' }
+      responses:
+        '200':
+          description: Cập nhật cơ sở thành công
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Site' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+    patch:
+      tags: [Org & Calendar]
+      summary: Cập nhật một phần hoặc bật/tắt trạng thái hoạt động cơ sở (độc quyền ADMIN) [FR-11]
+      operationId: patchSite
+      parameters:
+        - { $ref: '#/components/parameters/IdParam' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SitePatchRequest' }
+      responses:
+        '200':
+          description: Cập nhật trạng thái cơ sở thành công
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Site' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/v1/admin/departments:
+    get:
+      tags: [Org & Calendar]
+      summary: Danh sách phòng ban [FR-11]
+      operationId: listDepartments
+      parameters:
+        - { $ref: '#/components/parameters/SiteIdQuery' }
+        - name: activeOnly
+          in: query
+          schema: { type: boolean }
+      responses:
+        '200':
+          description: Danh sách phòng ban
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Department' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [Org & Calendar]
+      summary: Tạo phòng ban mới (HR_MANAGER / ADMIN) [FR-11]
+      operationId: createDepartment
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/DepartmentRequest' }
+      responses:
+        '201':
+          description: Tạo phòng ban thành công
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Department' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/v1/admin/departments/{id}:
+    put:
+      tags: [Org & Calendar]
+      summary: Cập nhật toàn bộ thông tin phòng ban (HR_MANAGER / ADMIN) [FR-11]
+      operationId: updateDepartment
+      parameters:
+        - { $ref: '#/components/parameters/IdParam' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/DepartmentRequest' }
+      responses:
+        '200':
+          description: Cập nhật phòng ban thành công
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Department' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+    patch:
+      tags: [Org & Calendar]
+      summary: Cập nhật một phần hoặc bật/tắt phòng ban (HR_MANAGER / ADMIN) [FR-11]
+      operationId: patchDepartment
+      parameters:
+        - { $ref: '#/components/parameters/IdParam' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/DepartmentPatchRequest' }
+      responses:
+        '200':
+          description: Cập nhật phòng ban thành công
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Department' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/v1/admin/shifts:
+    get:
+      tags: [Org & Calendar]
+      summary: Danh sách mẫu ca làm việc [FR-11]
+      operationId: listShifts
+      parameters:
+        - name: activeOnly
+          in: query
+          schema: { type: boolean }
+      responses:
+        '200':
+          description: Danh sách ca làm việc
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Shift' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [Org & Calendar]
+      summary: Tạo mẫu ca làm việc mới (hỗ trợ ca qua đêm) [FR-11]
+      operationId: createShift
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ShiftRequest' }
+      responses:
+        '201':
+          description: Tạo ca làm việc thành công
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Shift' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/v1/admin/shifts/{id}:
+    put:
+      tags: [Org & Calendar]
+      summary: Cập nhật toàn bộ mẫu ca làm việc [FR-11]
+      operationId: updateShift
+      parameters:
+        - { $ref: '#/components/parameters/IdParam' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ShiftRequest' }
+      responses:
+        '200':
+          description: Cập nhật ca thành công
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Shift' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+    patch:
+      tags: [Org & Calendar]
+      summary: Cập nhật một phần hoặc vô hiệu hóa ca làm việc [FR-11]
+      operationId: patchShift
+      parameters:
+        - { $ref: '#/components/parameters/IdParam' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ShiftPatchRequest' }
+      responses:
+        '200':
+          description: Cập nhật ca thành công
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Shift' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: Không thể vô hiệu hóa ca đang được phân công (SHIFT_IN_USE)
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
+
+  /api/v1/admin/employee-shifts:
+    get:
+      tags: [Org & Calendar]
+      summary: Danh sách phân ca nhân viên có lọc và phân trang [FR-11]
+      operationId: listEmployeeShifts
+      parameters:
+        - name: userId
+          in: query
+          schema: { type: integer, format: int64 }
+        - name: shiftId
+          in: query
+          schema: { type: integer, format: int64 }
+        - { $ref: '#/components/parameters/SiteIdQuery' }
+        - { $ref: '#/components/parameters/PageParam' }
+        - { $ref: '#/components/parameters/SizeParam' }
+      responses:
+        '200':
+          description: Danh sách phân ca
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/PageMeta'
+                  - type: object
+                    properties:
+                      content:
+                        type: array
+                        items: { $ref: '#/components/schemas/EmployeeShift' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [Org & Calendar]
+      summary: Phân ca đơn lẻ cho nhân viên (chặn chồng chéo và kỳ lương LOCKED) [FR-11]
+      operationId: assignEmployeeShift
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/EmployeeShiftRequest' }
+      responses:
+        '201':
+          description: Phân ca thành công
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/EmployeeShift' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409':
+          description: Chồng chéo ngày phân ca hoặc chồng lấn kỳ lương LOCKED (SHIFT_OVERLAPPING, PERIOD_LOCKED)
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
+
+  /api/v1/admin/employee-shifts/batch:
+    post:
+      tags: [Org & Calendar]
+      summary: Phân ca hàng loạt nguyên tử (từ chối toàn bộ nếu bất kỳ nhân viên nào chồng chéo) [FR-11]
+      operationId: assignEmployeeShiftsBatch
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/BatchEmployeeShiftRequest' }
+      responses:
+        '201':
+          description: Phân ca hàng loạt thành công
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/EmployeeShift' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409':
+          description: Có nhân viên bị chồng chéo phân ca hoặc kỳ lương LOCKED (SHIFT_OVERLAPPING, PERIOD_LOCKED)
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
+
+  /api/v1/admin/employee-shifts/{id}:
+    delete:
+      tags: [Org & Calendar]
+      summary: Xóa/kết thúc phân ca (chặn nếu chồng lấn kỳ lương LOCKED) [FR-11]
+      operationId: deleteEmployeeShift
+      parameters:
+        - { $ref: '#/components/parameters/IdParam' }
+      responses:
+        '204':
+          description: Xóa phân ca thành công
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: Kỳ lương tương ứng đã khóa (PERIOD_LOCKED)
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
+
+  /api/v1/admin/holidays:
+    get:
+      tags: [Org & Calendar]
+      summary: Danh sách ngày nghỉ lễ theo năm/cơ sở [FR-12]
+      operationId: listHolidays
+      parameters:
+        - name: year
+          in: query
+          schema: { type: integer }
+        - { $ref: '#/components/parameters/SiteIdQuery' }
+      responses:
+        '200':
+          description: Danh sách ngày lễ
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Holiday' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [Org & Calendar]
+      summary: Tạo ngày nghỉ lễ mới (chặn nếu rơi vào kỳ lương LOCKED) [FR-12]
+      operationId: createHoliday
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/HolidayRequest' }
+      responses:
+        '201':
+          description: Tạo ngày lễ thành công
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Holiday' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409':
+          description: Trùng ngày lễ hoặc kỳ lương đã khóa (CONFLICT, PERIOD_LOCKED)
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
+
+  /api/v1/admin/holidays/{id}:
+    put:
+      tags: [Org & Calendar]
+      summary: Cập nhật ngày nghỉ lễ (chặn nếu rơi vào kỳ lương LOCKED) [FR-12]
+      operationId: updateHoliday
+      parameters:
+        - { $ref: '#/components/parameters/IdParam' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/HolidayRequest' }
+      responses:
+        '200':
+          description: Cập nhật ngày lễ thành công
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Holiday' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+    delete:
+      tags: [Org & Calendar]
+      summary: Vô hiệu hóa/xóa ngày nghỉ lễ (chặn nếu rơi vào kỳ lương LOCKED) [FR-12]
+      operationId: deleteHoliday
+      parameters:
+        - { $ref: '#/components/parameters/IdParam' }
+      responses:
+        '204':
+          description: Xóa ngày lễ thành công
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/v1/admin/leave-records:
+    get:
+      tags: [Org & Calendar]
+      summary: Danh sách bản ghi nghỉ phép có lọc và phân trang [FR-12]
+      operationId: listLeaveRecords
+      parameters:
+        - name: userId
+          in: query
+          schema: { type: integer, format: int64 }
+        - { $ref: '#/components/parameters/SiteIdQuery' }
+        - { $ref: '#/components/parameters/FromDateQuery' }
+        - { $ref: '#/components/parameters/ToDateQuery' }
+        - { $ref: '#/components/parameters/PageParam' }
+        - { $ref: '#/components/parameters/SizeParam' }
+      responses:
+        '200':
+          description: Danh sách bản ghi nghỉ phép
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/PageMeta'
+                  - type: object
+                    properties:
+                      content:
+                        type: array
+                        items: { $ref: '#/components/schemas/LeaveRecord' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [Org & Calendar]
+      summary: Ghi nhận nghỉ phép cho nhân viên khác (No Self-Approval, ADMIN dự phòng gắn cờ kiểm toán) [FR-12]
+      operationId: createLeaveRecord
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateLeaveRecordRequest' }
+      responses:
+        '201':
+          description: Tạo bản ghi nghỉ phép thành công
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LeaveRecord' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403':
+          description: Tự ghi nhận nghỉ phép cho chính mình hoặc thiếu quyền (SELF_APPROVAL_FORBIDDEN, ACCESS_DENIED)
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
+        '409':
+          description: Trùng khoảng ngày nghỉ hoặc kỳ lương LOCKED (CONFLICT, PERIOD_LOCKED)
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
+
+  /api/v1/admin/leave-records/{id}/cancel:
+    patch:
+      tags: [Org & Calendar]
+      summary: Hủy bản ghi nghỉ phép (No Self-Approval, chặn khi kỳ lương LOCKED) [FR-12]
+      operationId: cancelLeaveRecord
+      parameters:
+        - { $ref: '#/components/parameters/IdParam' }
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                reason: { type: string, maxLength: 500 }
+      responses:
+        '200':
+          description: Hủy bản ghi nghỉ phép thành công
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LeaveRecord' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  # ============================================================================
+  # HR/ADMIN ATTENDANCE, EXCUSES, DLQ, PAYROLL & REPORTS
+  # ============================================================================
+  /api/v1/admin/dashboard/summary:
+    get:
+      tags: [Attendance & Payroll]
+      summary: Chỉ số KPI tổng hợp bảng điều khiển chấm công trực tiếp [FR-14]
+      operationId: getDashboardSummary
+      parameters:
+        - name: date
+          in: query
+          schema: { type: string, format: date }
+        - { $ref: '#/components/parameters/SiteIdQuery' }
+        - { $ref: '#/components/parameters/DepartmentIdQuery' }
+      responses:
+        '200':
+          description: Tổng hợp KPI ngày công
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DashboardSummary' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /api/v1/admin/attendance:
+    get:
+      tags: [Attendance & Payroll]
+      summary: Tra cứu danh sách bản ghi chấm công toàn hệ thống [FR-13][FR-16]
+      operationId: listAdminAttendance
+      parameters:
+        - { $ref: '#/components/parameters/SiteIdQuery' }
+        - { $ref: '#/components/parameters/DepartmentIdQuery' }
+        - name: userId
+          in: query
+          schema: { type: integer, format: int64 }
+        - name: status
+          in: query
+          schema: { $ref: '#/components/schemas/AttendanceStatus' }
+        - name: captureSource
+          in: query
+          schema: { $ref: '#/components/schemas/CaptureSource' }
+        - { $ref: '#/components/parameters/FromDateQuery' }
+        - { $ref: '#/components/parameters/ToDateQuery' }
+        - { $ref: '#/components/parameters/PageParam' }
+        - { $ref: '#/components/parameters/SizeParam' }
+        - { $ref: '#/components/parameters/SortParam' }
+      responses:
+        '200':
+          description: Danh sách bản ghi chấm công phân trang
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/PageMeta'
+                  - type: object
+                    properties:
+                      content:
+                        type: array
+                        items: { $ref: '#/components/schemas/AttendanceLog' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [Attendance & Payroll]
+      summary: Bổ sung thủ công bản ghi chấm công (captureSource=HR_MANUAL, No Self-Approval) [FR-16]
+      operationId: createManualAttendance
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateManualAttendanceRequest' }
+      responses:
+        '201':
+          description: Tạo bản ghi chấm công thủ công, tái đánh giá chuỗi thời gian và ghi lịch sử
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AttendanceLog' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403':
+          description: Cấm tự tạo công cho chính mình (SELF_APPROVAL_FORBIDDEN)
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
+        '409':
+          description: Kỳ lương đã khóa hoặc trùng dấu thời gian (PERIOD_LOCKED, CONFLICT)
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
+
+  /api/v1/admin/attendance/{id}:
+    patch:
+      tags: [Attendance & Payroll]
+      summary: Điều chỉnh thủ công bản ghi chấm công kèm lý do bắt buộc (No Self-Approval) [FR-16]
+      operationId: patchAttendanceLog
+      parameters:
+        - { $ref: '#/components/parameters/IdParam' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UpdateAttendanceRequest' }
+      responses:
+        '200':
+          description: Cập nhật bản ghi chấm công thành công và ghi AttendanceModificationHistory
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AttendanceLog' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403':
+          description: Cấm tự sửa công của chính mình (SELF_APPROVAL_FORBIDDEN)
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: Kỳ lương gốc hoặc kỳ lương đích đang LOCKED (PERIOD_LOCKED)
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
+
+  /api/v1/admin/attendance/{id}/history:
+    get:
+      tags: [Attendance & Payroll]
+      summary: Tra cứu chuỗi lịch sử chỉnh sửa bất biến của một bản ghi công [FR-16]
+      operationId: getAttendanceModificationHistory
+      parameters:
+        - { $ref: '#/components/parameters/IdParam' }
+      responses:
+        '200':
+          description: Danh sách lịch sử chỉnh sửa bất biến
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/AttendanceModificationHistory' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/v1/admin/excuse-requests:
+    get:
+      tags: [Attendance & Payroll]
+      summary: Danh sách đơn giải trình cần xét duyệt [FR-15]
+      operationId: listAdminExcuseRequests
+      parameters:
+        - name: status
+          in: query
+          schema: { $ref: '#/components/schemas/ExcuseStatus' }
+        - { $ref: '#/components/parameters/SiteIdQuery' }
+        - { $ref: '#/components/parameters/DepartmentIdQuery' }
+        - { $ref: '#/components/parameters/PageParam' }
+        - { $ref: '#/components/parameters/SizeParam' }
+      responses:
+        '200':
+          description: Danh sách đơn giải trình
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/PageMeta'
+                  - type: object
+                    properties:
+                      content:
+                        type: array
+                        items: { $ref: '#/components/schemas/ExcuseRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /api/v1/admin/excuse-requests/{id}/approve:
+    post:
+      tags: [Attendance & Payroll]
+      summary: Phê duyệt đơn giải trình (No Self-Approval, kỳ lương OPEN, tái đánh giá chuỗi thời gian) [FR-15]
+      operationId: approveExcuseRequest
+      parameters:
+        - { $ref: '#/components/parameters/IdParam' }
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                note: { type: string, maxLength: 500 }
+      responses:
+        '200':
+          description: Phê duyệt thành công
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ExcuseRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403':
+          description: Cấm tự duyệt đơn giải trình của chính mình (SELF_APPROVAL_FORBIDDEN)
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: Đơn không ở trạng thái PENDING hoặc kỳ lương LOCKED (CONFLICT, PERIOD_LOCKED)
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
+
+  /api/v1/admin/excuse-requests/{id}/reject:
+    post:
+      tags: [Attendance & Payroll]
+      summary: Từ chối đơn giải trình kèm lý do bắt buộc (No Self-Approval, kỳ lương OPEN) [FR-15]
+      operationId: rejectExcuseRequest
+      parameters:
+        - { $ref: '#/components/parameters/IdParam' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [rejectionReason]
+              properties:
+                rejectionReason: { type: string, minLength: 3, maxLength: 500 }
+      responses:
+        '200':
+          description: Từ chối thành công
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ExcuseRequest' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/v1/admin/offline-sync-conflicts:
+    get:
+      tags: [Attendance & Payroll]
+      summary: Danh sách bản ghi lỗi đồng bộ ngoại tuyến (DLQ) [FR-04]
+      operationId: listOfflineSyncConflicts
+      parameters:
+        - name: status
+          in: query
+          schema: { $ref: '#/components/schemas/ConflictStatus' }
+        - name: kioskId
+          in: query
+          schema: { type: string, maxLength: 64 }
+        - { $ref: '#/components/parameters/SiteIdQuery' }
+        - { $ref: '#/components/parameters/PageParam' }
+        - { $ref: '#/components/parameters/SizeParam' }
+      responses:
+        '200':
+          description: Danh sách lỗi đồng bộ ngoại tuyến
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/PageMeta'
+                  - type: object
+                    properties:
+                      content:
+                        type: array
+                        items: { $ref: '#/components/schemas/OfflineSyncConflict' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /api/v1/admin/offline-sync-conflicts/{id}/resolve:
+    post:
+      tags: [Attendance & Payroll]
+      summary: Giải tỏa DLQ (RESOLVED_MANUAL hoặc DISMISSED; No Self-Approval, ghi AuditLog & History) [FR-04]
+      operationId: resolveOfflineSyncConflict
+      parameters:
+        - { $ref: '#/components/parameters/IdParam' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ResolveConflictRequest' }
+      responses:
+        '200':
+          description: Giải tỏa lỗi đồng bộ thành công
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OfflineSyncConflict' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403':
+          description: Vi phạm No Self-Approval hoặc SoD (SELF_APPROVAL_FORBIDDEN, SOD_VIOLATION)
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: Kỳ lương đang LOCKED khi chọn RESOLVED_MANUAL hoặc bản ghi đã được xử lý (PERIOD_LOCKED, CONFLICT)
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
+
+  /api/v1/admin/payroll-periods:
+    get:
+      tags: [Attendance & Payroll]
+      summary: Danh sách kỳ tính lương theo năm [FR-17]
+      operationId: listPayrollPeriods
+      parameters:
+        - name: year
+          in: query
+          schema: { type: integer, minimum: 2020, maximum: 2100 }
+      responses:
+        '200':
+          description: Danh sách kỳ tính lương
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/PayrollPeriod' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /api/v1/admin/payroll-periods/{period}:
+    get:
+      tags: [Attendance & Payroll]
+      summary: Chi tiết một kỳ tính lương (YYYY-MM) [FR-17]
+      operationId: getPayrollPeriod
+      parameters:
+        - { $ref: '#/components/parameters/PeriodParam' }
+      responses:
+        '200':
+          description: Chi tiết kỳ tính lương
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PayrollPeriod' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/v1/admin/payroll-periods/{period}/lock:
+    post:
+      tags: [Attendance & Payroll]
+      summary: Khóa kỳ tính lương (OPEN -> LOCKED, HR_MANAGER / ADMIN) [FR-17]
+      operationId: lockPayrollPeriod
+      parameters:
+        - { $ref: '#/components/parameters/PeriodParam' }
+      responses:
+        '200':
+          description: Đã khóa kỳ tính lương và gửi thông báo PAYROLL_PERIOD_LOCKED
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PayrollPeriod' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/v1/admin/payroll-periods/{period}/unlock:
+    post:
+      tags: [Attendance & Payroll]
+      summary: Mở khóa kỳ tính lương (LOCKED -> OPEN, độc quyền ADMIN kèm unlockReason) [FR-17]
+      operationId: unlockPayrollPeriod
+      parameters:
+        - { $ref: '#/components/parameters/PeriodParam' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [unlockReason]
+              properties:
+                unlockReason: { type: string, minLength: 5, maxLength: 500 }
+      responses:
+        '200':
+          description: Mở khóa kỳ tính lương thành công kèm ghi AuditLog
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PayrollPeriod' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403':
+          description: Chỉ ADMIN được mở khóa kỳ lương (SOD_VIOLATION, ACCESS_DENIED)
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/v1/admin/reports/export:
+    get:
+      tags: [Attendance & Payroll]
+      summary: Xuất báo cáo bảng công .xlsx an toàn (tối đa 5,000 dòng, lọc chống CWE-1236) [FR-18]
+      operationId: exportAttendanceReport
+      parameters:
+        - { $ref: '#/components/parameters/FromDateQuery' }
+        - { $ref: '#/components/parameters/ToDateQuery' }
+        - { $ref: '#/components/parameters/SiteIdQuery' }
+        - { $ref: '#/components/parameters/DepartmentIdQuery' }
+        - name: userId
+          in: query
+          schema: { type: integer, format: int64 }
+      responses:
+        '200':
+          description: Tệp Excel (.xlsx) đã làm sạch chống chèn công thức
+          content:
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+              schema:
+                type: string
+                format: binary
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  # ============================================================================
+  # USERS, KIOSKS & AUDIT LOGS
+  # ============================================================================
+  /api/v1/admin/employees:
+    get:
+      tags: [Users & Kiosks]
+      summary: Danh sách hồ sơ nhân sự có lọc và phân trang [FR-19]
+      operationId: listEmployees
+      parameters:
+        - name: search
+          in: query
+          schema: { type: string }
+        - { $ref: '#/components/parameters/SiteIdQuery' }
+        - { $ref: '#/components/parameters/DepartmentIdQuery' }
+        - name: employmentStatus
+          in: query
+          schema: { $ref: '#/components/schemas/EmploymentStatus' }
+        - name: biometricStatus
+          in: query
+          schema: { $ref: '#/components/schemas/BiometricStatus' }
+        - name: role
+          in: query
+          schema: { $ref: '#/components/schemas/Role' }
+        - { $ref: '#/components/parameters/PageParam' }
+        - { $ref: '#/components/parameters/SizeParam' }
+      responses:
+        '200':
+          description: Danh sách nhân sự phân trang
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/PageMeta'
+                  - type: object
+                    properties:
+                      content:
+                        type: array
+                        items: { $ref: '#/components/schemas/UserProfile' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [Users & Kiosks]
+      summary: Tạo hồ sơ nhân sự mới (ACTIVE, NOT_CONSENTED) [FR-19]
+      operationId: createEmployee
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateEmployeeRequest' }
+      responses:
+        '201':
+          description: Tạo nhân sự thành công
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/UserProfile' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/v1/admin/employees/{id}:
+    get:
+      tags: [Users & Kiosks]
+      summary: Chi tiết hồ sơ nhân sự [FR-19]
+      operationId: getEmployee
+      parameters:
+        - { $ref: '#/components/parameters/IdParam' }
+      responses:
+        '200':
+          description: Thông tin nhân sự
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/UserProfile' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    put:
+      tags: [Users & Kiosks]
+      summary: Cập nhật hồ sơ nhân sự, siteId/allowedSiteIds (tự động đồng bộ Kiosk) [FR-19]
+      operationId: updateEmployee
+      parameters:
+        - { $ref: '#/components/parameters/IdParam' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UpdateEmployeeRequest' }
+      responses:
+        '200':
+          description: Cập nhật nhân sự thành công
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/UserProfile' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/v1/admin/employees/{id}/status:
+    patch:
+      tags: [Users & Kiosks]
+      summary: Chuyển employmentStatus (HR chỉ cho EMPLOYEE; chặn tự khóa & chặn khóa ADMIN cuối cùng) [FR-19]
+      operationId: updateEmployeeStatus
+      parameters:
+        - { $ref: '#/components/parameters/IdParam' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UpdateEmploymentStatusRequest' }
+      responses:
+        '200':
+          description: Chuyển trạng thái nhân sự thành công và đồng bộ thu hồi/kích hoạt lại phiên & mẫu
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/UserProfile' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403':
+          description: Vi phạm ranh giới SoD hoặc tự khóa chính mình (SOD_VIOLATION, SELF_APPROVAL_FORBIDDEN)
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: Không thể khóa/nghỉ việc ADMIN ACTIVE cuối cùng hoặc kích hoạt lại từ TERMINATED (LAST_ADMIN_CANNOT_BE_DEMOTED, CONFLICT)
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
+
+  /api/v1/admin/users/{id}/role:
+    patch:
+      tags: [Users & Kiosks]
+      summary: Thay đổi vai trò RBAC (độc quyền ADMIN; chặn tự hạ cấp và hạ cấp ADMIN ACTIVE cuối cùng) [FR-19]
+      operationId: updateUserRole
+      parameters:
+        - { $ref: '#/components/parameters/IdParam' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [role]
+              properties:
+                role: { $ref: '#/components/schemas/Role' }
+      responses:
+        '200':
+          description: Cập nhật vai trò thành công và thu hồi phiên hiện tại
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/UserProfile' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403':
+          description: Chỉ ADMIN được đổi vai trò hoặc vi phạm SoD (SOD_VIOLATION, ACCESS_DENIED)
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: Không thể hạ cấp tài khoản ADMIN đang ACTIVE cuối cùng (LAST_ADMIN_CANNOT_BE_DEMOTED)
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
+
+  /api/v1/admin/employees/{id}/credentials/reset:
+    post:
+      tags: [Users & Kiosks]
+      summary: Đặt lại mật khẩu hoặc PIN cho nhân viên (HR_MANAGER chỉ được phép trên role=EMPLOYEE) [FR-05][FR-19]
+      operationId: resetEmployeeCredentials
+      parameters:
+        - { $ref: '#/components/parameters/IdParam' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ResetCredentialsRequest' }
+      responses:
+        '200':
+          description: Đặt lại thông tin xác thực thành công và thu hồi phiên hiện tại
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ResetCredentialsResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403':
+          description: HR_MANAGER cố đặt lại thông tin cho ADMIN/DPO/HR_MANAGER khác (SOD_VIOLATION)
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/v1/admin/kiosks:
+    get:
+      tags: [Users & Kiosks]
+      summary: Danh sách thiết bị Kiosk theo cơ sở và trạng thái trực tuyến (độc quyền ADMIN) [FR-20]
+      operationId: listKiosks
+      parameters:
+        - { $ref: '#/components/parameters/SiteIdQuery' }
+        - name: status
+          in: query
+          schema: { $ref: '#/components/schemas/KioskStatus' }
+      responses:
+        '200':
+          description: Danh sách thiết bị Kiosk
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Kiosk' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [Users & Kiosks]
+      summary: Đăng ký thiết bị Kiosk mới gắn Site và trả bí mật một lần duy nhất (độc quyền ADMIN) [FR-20]
+      operationId: createKiosk
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/KioskRequest' }
+      responses:
+        '201':
+          description: Tạo Kiosk thành công, trả kèm kioskSecret một lần duy nhất
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/KioskProvisionResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/v1/admin/kiosks/{id}:
+    put:
+      tags: [Users & Kiosks]
+      summary: Cập nhật cấu hình Kiosk (siteId, locationName, offlineCacheTtlHours, isActive) (độc quyền ADMIN) [FR-20]
+      operationId: updateKiosk
+      parameters:
+        - { $ref: '#/components/parameters/KioskIdParam' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/KioskUpdateRequest' }
+      responses:
+        '200':
+          description: Cập nhật Kiosk thành công
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Kiosk' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/v1/admin/kiosks/{id}/rotate-secret:
+    post:
+      tags: [Users & Kiosks]
+      summary: Xoay vòng bí mật X-Kiosk-Secret (ngắt phiên STOMP cũ tức thì, độc quyền ADMIN) [FR-20]
+      operationId: rotateKioskSecret
+      parameters:
+        - { $ref: '#/components/parameters/KioskIdParam' }
+      responses:
+        '200':
+          description: Xoay vòng bí mật thành công, trả secret mới một lần duy nhất
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/KioskProvisionResponse' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/v1/admin/audit-logs:
+    get:
+      tags: [Users & Kiosks]
+      summary: Tra cứu chỉ đọc toàn bộ nhật ký kiểm toán hệ thống (độc quyền ADMIN) [FR-21]
+      operationId: listAuditLogs
+      parameters:
+        - name: actorId
+          in: query
+          schema: { type: integer, format: int64 }
+        - name: action
+          in: query
+          schema: { type: string }
+        - name: entityType
+          in: query
+          schema: { type: string }
+        - name: entityId
+          in: query
+          schema: { type: string }
+        - name: from
+          in: query
+          schema: { type: string, format: date-time }
+        - name: to
+          in: query
+          schema: { type: string, format: date-time }
+        - { $ref: '#/components/parameters/PageParam' }
+        - { $ref: '#/components/parameters/SizeParam' }
+      responses:
+        '200':
+          description: Danh sách nhật ký kiểm toán phân trang
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/PageMeta'
+                  - type: object
+                    properties:
+                      content:
+                        type: array
+                        items: { $ref: '#/components/schemas/AuditLog' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  # ============================================================================
+  # DPO COMPLIANCE (DPO WRITE / ADMIN READ-ONLY)
+  # ============================================================================
+  /api/v1/dpo/consents:
+    get:
+      tags: [DPO Compliance]
+      summary: Danh sách bằng chứng Informed Consent (DPO / ADMIN chỉ đọc) [FR-08][FR-10]
+      operationId: listDpoConsents
+      parameters:
+        - name: userId
+          in: query
+          schema: { type: integer, format: int64 }
+        - name: consentVersion
+          in: query
+          schema: { type: string }
+        - { $ref: '#/components/parameters/PageParam' }
+        - { $ref: '#/components/parameters/SizeParam' }
+      responses:
+        '200':
+          description: Danh sách bằng chứng chấp thuận phân trang
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/PageMeta'
+                  - type: object
+                    properties:
+                      content:
+                        type: array
+                        items: { $ref: '#/components/schemas/ConsentRecord' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /api/v1/dpo/retention-schedule:
+    get:
+      tags: [DPO Compliance]
+      summary: Lịch tiêu hủy mẫu sinh trắc học sau 20 ngày nghỉ việc (DPO / ADMIN chỉ đọc) [FR-10]
+      operationId: listRetentionSchedule
+      parameters:
+        - { $ref: '#/components/parameters/PageParam' }
+        - { $ref: '#/components/parameters/SizeParam' }
+      responses:
+        '200':
+          description: Danh sách nhân viên nghỉ việc đang chờ xóa cứng dữ liệu sinh trắc học
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/PageMeta'
+                  - type: object
+                    properties:
+                      content:
+                        type: array
+                        items: { $ref: '#/components/schemas/RetentionScheduleItem' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /api/v1/dpo/consent-withdrawals:
+    get:
+      tags: [DPO Compliance]
+      summary: Danh sách rút chấp thuận và lịch tiêu hủy 7 ngày (DPO / ADMIN chỉ đọc) [FR-08][FR-10]
+      operationId: listConsentWithdrawals
+      parameters:
+        - name: pendingOnly
+          in: query
+          schema: { type: boolean, default: false }
+        - { $ref: '#/components/parameters/PageParam' }
+        - { $ref: '#/components/parameters/SizeParam' }
+      responses:
+        '200':
+          description: Danh sách rút chấp thuận phân trang
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/PageMeta'
+                  - type: object
+                    properties:
+                      content:
+                        type: array
+                        items: { $ref: '#/components/schemas/ConsentWithdrawal' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /api/v1/dpo/data-requests:
+    get:
+      tags: [DPO Compliance]
+      summary: Danh sách Yêu cầu Chủ thể Dữ liệu kèm hạn SLA 72 giờ (DPO / ADMIN chỉ đọc) [FR-09]
+      operationId: listDpoDataRequests
+      parameters:
+        - name: status
+          in: query
+          schema: { $ref: '#/components/schemas/DsrStatus' }
+        - name: requestType
+          in: query
+          schema: { $ref: '#/components/schemas/DsrType' }
+        - name: overdueOnly
+          in: query
+          schema: { type: boolean, default: false }
+        - { $ref: '#/components/parameters/PageParam' }
+        - { $ref: '#/components/parameters/SizeParam' }
+      responses:
+        '200':
+          description: Danh sách DSR phân trang
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/PageMeta'
+                  - type: object
+                    properties:
+                      content:
+                        type: array
+                        items: { $ref: '#/components/schemas/DataSubjectRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /api/v1/dpo/data-requests/{id}:
+    patch:
+      tags: [DPO Compliance]
+      summary: Cập nhật quyết định vòng đời DSR (độc quyền DPO; ERASURE->FULFILLED xóa cứng nguyên tử tức thì) [FR-09]
+      operationId: updateDpoDataRequest
+      parameters:
+        - { $ref: '#/components/parameters/IdParam' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UpdateDsrRequest' }
+      responses:
+        '200':
+          description: Cập nhật trạng thái DSR thành công
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DataSubjectRequest' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403':
+          description: Độc quyền DPO — ADMIN chỉ có quyền xem (SOD_VIOLATION)
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/v1/dpo/audit-logs:
+    get:
+      tags: [DPO Compliance]
+      summary: Lát cắt AuditLog tuân thủ chỉ đọc (CONSENT_*, DELETE_BIOMETRIC_DATA, DSR_*, BIOMETRIC_*) cho DPO/ADMIN [FR-21]
+      operationId: listDpoAuditLogs
+      parameters:
+        - name: action
+          in: query
+          description: Chỉ chấp nhận các hành động thuộc lát cắt tuân thủ (CONSENT_*, DELETE_BIOMETRIC_DATA, DSR_*, BIOMETRIC_*)
+          schema: { type: string }
+        - name: from
+          in: query
+          schema: { type: string, format: date-time }
+        - name: to
+          in: query
+          schema: { type: string, format: date-time }
+        - { $ref: '#/components/parameters/PageParam' }
+        - { $ref: '#/components/parameters/SizeParam' }
+      responses:
+        '200':
+          description: Danh sách nhật ký kiểm toán tuân thủ phân trang
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/PageMeta'
+                  - type: object
+                    properties:
+                      content:
+                        type: array
+                        items: { $ref: '#/components/schemas/AuditLog' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+# ==============================================================================
+# COMPONENTS
+# ==============================================================================
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Access Token JWT (HMAC-SHA256, TTL 15 phút) từ /api/v1/auth/login, lưu trên RAM trình duyệt.
+    kioskIdAuth:
+      type: apiKey
+      in: header
+      name: X-Kiosk-Id
+      description: Mã định danh thiết bị Kiosk Biên gắn với một Site.
+    kioskSecretAuth:
+      type: apiKey
+      in: header
+      name: X-Kiosk-Secret
+      description: Khóa bí mật của thiết bị Kiosk Biên (lưu băm một chiều tại Backend).
+
+  parameters:
+    IdParam:
+      name: id
+      in: path
+      required: true
+      schema: { type: integer, format: int64 }
+    KioskIdParam:
+      name: id
+      in: path
+      required: true
+      schema: { type: string, maxLength: 64 }
+    PeriodParam:
+      name: period
+      in: path
+      required: true
+      description: Kỳ tính lương theo định dạng YYYY-MM
+      schema: { type: string, pattern: '^\d{4}-(0[1-9]|1[0-2])$', example: '2026-12' }
+    PageParam:
+      name: page
+      in: query
+      schema: { type: integer, minimum: 0, default: 0 }
+    SizeParam:
+      name: size
+      in: query
+      schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+    SortParam:
+      name: sort
+      in: query
+      description: Sắp xếp theo trường, ví dụ punchTimestamp,desc
+      schema: { type: string }
+    SiteIdQuery:
+      name: siteId
+      in: query
+      schema: { type: integer, format: int64 }
+    DepartmentIdQuery:
+      name: departmentId
+      in: query
+      schema: { type: integer, format: int64 }
+    FromDateQuery:
+      name: fromDate
+      in: query
+      schema: { type: string, format: date }
+    ToDateQuery:
+      name: toDate
+      in: query
+      schema: { type: string, format: date }
+    IdempotencyKeyHeader:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: Khóa lũy đẳng UUIDv4 (đơn) hoặc UUIDv5 (lô)
+      schema: { type: string, format: uuid }
+
+  responses:
+    BadRequest:
+      description: Dữ liệu đầu vào không hợp lệ (RFC 9457 ProblemDetails / VALIDATION_FAILED)
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/ProblemDetails' }
+    Unauthorized:
+      description: Chưa xác thực, token hết hạn hoặc phiên đã bị thu hồi (UNAUTHORIZED)
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/ProblemDetails' }
+    KioskUnauthorized:
+      description: X-Kiosk-Id/X-Kiosk-Secret không hợp lệ hoặc Kiosk đã bị vô hiệu hóa (KIOSK_UNAUTHORIZED)
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/ProblemDetails' }
+    Forbidden:
+      description: Không đủ quyền truy cập, vi phạm SoD hoặc No Self-Approval (ACCESS_DENIED, SOD_VIOLATION, SELF_APPROVAL_FORBIDDEN)
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/ProblemDetails' }
+    NotFound:
+      description: Không tìm thấy tài nguyên yêu cầu (RESOURCE_NOT_FOUND)
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/ProblemDetails' }
+    Conflict:
+      description: Xung đột trạng thái nghiệp vụ (CONFLICT, PERIOD_LOCKED, COOLDOWN_ACTIVE, SHIFT_IN_USE, SHIFT_OVERLAPPING, EXCUSE_ALREADY_PENDING, LAST_ADMIN_CANNOT_BE_DEMOTED)
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/ProblemDetails' }
+    Locked:
+      description: Tài nguyên xác thực bị khóa tạm thời 15 phút (PIN_LOCKED hoặc OTP_LOCKED)
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/ProblemDetails' }
+
+  schemas:
+    # --------------------------------------------------------------------------
+    # Common & RFC 9457 Error Model
+    # --------------------------------------------------------------------------
+    ProblemDetails:
+      type: object
+      description: Phản hồi lỗi chuẩn RFC 9457 (application/problem+json)
+      required: [type, title, status, detail, code, timestamp]
+      properties:
+        type: { type: string, format: uri, example: https://fas.company.com/errors/validation-failed }
+        title: { type: string, example: Validation Failed }
+        status: { type: integer, format: int32, example: 400 }
+        detail: { type: string, example: Dữ liệu đầu vào không thỏa mãn ràng buộc. }
+        instance: { type: string, format: uri }
+        code:
+          type: string
+          enum:
+            - COOLDOWN_ACTIVE
+            - PERIOD_LOCKED
+            - SELF_APPROVAL_FORBIDDEN
+            - SOD_VIOLATION
+            - PIN_LOCKED
+            - PIN_INVALID
+            - OTP_LOCKED
+            - OTP_ALREADY_USED
+            - OTP_EXPIRED
+            - OTP_INVALID
+            - KIOSK_UNAUTHORIZED
+            - SHIFT_IN_USE
+            - SHIFT_OVERLAPPING
+            - EXCUSE_WINDOW_EXPIRED
+            - EXCUSE_ALREADY_PENDING
+            - LAST_ADMIN_CANNOT_BE_DEMOTED
+            - VALIDATION_FAILED
+            - UNAUTHORIZED
+            - ACCESS_DENIED
+            - RESOURCE_NOT_FOUND
+            - CONFLICT
+            - INTERNAL_SERVER_ERROR
+        timestamp: { type: string, format: date-time }
+        invalidParams:
+          type: array
+          items: { $ref: '#/components/schemas/InvalidParam' }
+
+    InvalidParam:
+      type: object
+      required: [field, reason]
+      properties:
+        field: { type: string }
+        reason: { type: string }
+
+    PageMeta:
+      type: object
+      required: [page, size, totalElements, totalPages, first, last]
+      properties:
+        page: { type: integer, format: int32 }
+        size: { type: integer, format: int32 }
+        totalElements: { type: integer, format: int64 }
+        totalPages: { type: integer, format: int32 }
+        first: { type: boolean }
+        last: { type: boolean }
+
+    # --------------------------------------------------------------------------
+    # Domain Enums
+    # --------------------------------------------------------------------------
+    Role:
+      type: string
+      enum: [EMPLOYEE, HR_MANAGER, DPO, ADMIN]
+    EmploymentStatus:
+      type: string
+      enum: [ACTIVE, SUSPENDED, TERMINATED]
+    BiometricStatus:
+      type: string
+      enum: [NOT_CONSENTED, CONSENTED_PENDING_ENROLL, ENROLLED, WITHDRAWN]
+    PoseType:
+      type: string
+      enum: [FRONTAL, LEFT_TILT, RIGHT_TILT]
+    SessionPurpose:
+      type: string
+      enum: [INITIAL_ENROLL, RE_ENROLL]
+    CaptureSource:
+      type: string
+      enum: [KIOSK_FACE, KIOSK_PIN, EXCUSE_APPROVED, HR_MANUAL]
+    PunchType:
+      type: string
+      enum: [CHECK_IN, CHECK_OUT]
+    AttendanceStatus:
+      type: string
+      enum: [ON_TIME, LATE, EARLY_LEAVE, OVERTIME, ANOMALOUS, INCOMPLETE]
+    CalendarDayStatus:
+      type: string
+      enum: [ON_TIME, LATE, EARLY_LEAVE, OVERTIME, ANOMALOUS, INCOMPLETE, ON_LEAVE, HOLIDAY, REST_DAY, ABSENT]
+    ExcuseType:
+      type: string
+      enum: [ADJUST_PUNCH, MISSING_PUNCH]
+    ExcuseStatus:
+      type: string
+      enum: [PENDING, APPROVED, REJECTED]
+    ConflictStatus:
+      type: string
+      enum: [OPEN, RESOLVED_MANUAL, DISMISSED]
+    PayrollPeriodStatus:
+      type: string
+      enum: [OPEN, LOCKED]
+    KioskStatus:
+      type: string
+      enum: [ACTIVE_ONLINE, ACTIVE_OFFLINE, INACTIVE]
+    DsrType:
+      type: string
+      enum: [ACCESS, CORRECTION, ERASURE]
+    DsrStatus:
+      type: string
+      enum: [RECEIVED, IN_PROGRESS, FULFILLED, REJECTED]
+    LeaveStatus:
+      type: string
+      enum: [ACTIVE, CANCELLED]
+    NotificationEventType:
+      type: string
+      enum:
+        - ACCOUNT_CREATED
+        - SESSION_REVOKED
+        - PIN_LOCKED
+        - EXCUSE_REQUEST_DECIDED
+        - CONSENT_WITHDRAWN
+        - PAYROLL_PERIOD_LOCKED
+        - DATA_REQUEST_UPDATED
+        - DSR_SLA_WARNING
+        - OFFLINE_SYNC_CONFLICT_RESOLVED
+
+    # --------------------------------------------------------------------------
+    # Auth & Notifications
+    # --------------------------------------------------------------------------
+    LoginRequest:
+      type: object
+      required: [identifier, password]
+      properties:
+        identifier: { type: string, description: Email hoặc mã nhân viên }
+        password: { type: string, format: password }
+
+    RefreshTokenRequest:
+      type: object
+      required: [refreshToken]
+      properties:
+        refreshToken: { type: string }
+
+    AuthTokenResponse:
+      type: object
+      required: [accessToken, refreshToken, tokenType, expiresInSeconds, user]
+      properties:
+        accessToken: { type: string }
+        refreshToken: { type: string }
+        tokenType: { type: string, example: Bearer }
+        expiresInSeconds: { type: integer, example: 900 }
+        user: { $ref: '#/components/schemas/UserProfile' }
+
+    ChangePasswordRequest:
+      type: object
+      required: [currentPassword, newPassword]
+      properties:
+        currentPassword: { type: string, format: password }
+        newPassword: { type: string, format: password, minLength: 8 }
+
+    Notification:
+      type: object
+      required: [id, userId, eventType, title, createdAt]
+      properties:
+        id: { type: integer, format: int64 }
+        userId: { type: integer, format: int64 }
+        eventType: { $ref: '#/components/schemas/NotificationEventType' }
+        title: { type: string }
+        body: { type: string, maxLength: 1000, nullable: true }
+        referenceType: { type: string, nullable: true }
+        referenceId: { type: string, maxLength: 64, nullable: true }
+        readAt: { type: string, format: date-time, nullable: true }
+        createdAt: { type: string, format: date-time }
+
+    # --------------------------------------------------------------------------
+    # User & Self-Service
+    # --------------------------------------------------------------------------
+    UserProfile:
+      type: object
+      required: [id, employeeCode, fullName, email, siteId, role, employmentStatus, biometricStatus]
+      properties:
+        id: { type: integer, format: int64 }
+        employeeCode: { type: string }
+        fullName: { type: string }
+        email: { type: string, format: email }
+        siteId: { type: integer, format: int64 }
+        allowedSiteIds:
+          type: array
+          items: { type: integer, format: int64 }
+        departmentId: { type: integer, format: int64, nullable: true }
+        role: { $ref: '#/components/schemas/Role' }
+        employmentStatus: { $ref: '#/components/schemas/EmploymentStatus' }
+        biometricStatus: { $ref: '#/components/schemas/BiometricStatus' }
+        terminatedDate: { type: string, format: date, nullable: true }
+        pinLockedUntil: { type: string, format: date-time, nullable: true }
+
+    PinStatusResponse:
+      type: object
+      required: [pinConfigured, isLocked]
+      properties:
+        pinConfigured: { type: boolean }
+        isLocked: { type: boolean }
+        pinLockedUntil: { type: string, format: date-time, nullable: true }
+        pinUpdatedAt: { type: string, format: date-time, nullable: true }
+
+    SetPinRequest:
+      type: object
+      required: [newPin]
+      properties:
+        currentPin: { type: string, pattern: '^\d{6}$', nullable: true }
+        newPin: { type: string, pattern: '^\d{6}$' }
+
+    SelfResetPinRequest:
+      type: object
+      required: [accountPassword, newPin]
+      properties:
+        accountPassword: { type: string, format: password }
+        newPin: { type: string, pattern: '^\d{6}$' }
+
+    ConsentRequest:
+      type: object
+      required: [consentVersion, sessionPurpose, readConfirmed]
+      properties:
+        consentVersion: { type: string, example: 'v1.0-2026' }
+        sessionPurpose: { $ref: '#/components/schemas/SessionPurpose' }
+        readConfirmed: { type: boolean, enum: [true] }
+
+    EnrollmentOtpResponse:
+      type: object
+      required: [enrollmentSessionId, otp, expiresAt, sessionPurpose, consentVersion]
+      properties:
+        enrollmentSessionId: { type: integer, format: int64 }
+        otp: { type: string, pattern: '^\d{6}$' }
+        expiresAt: { type: string, format: date-time }
+        sessionPurpose: { $ref: '#/components/schemas/SessionPurpose' }
+        consentVersion: { type: string }
+
+    ConsentWithdrawal:
+      type: object
+      required: [id, userId, withdrawnAt, biometricDisposalDueAt]
+      properties:
+        id: { type: integer, format: int64 }
+        userId: { type: integer, format: int64 }
+        withdrawnAt: { type: string, format: date-time }
+        biometricDisposalDueAt: { type: string, format: date-time }
+        processedAt: { type: string, format: date-time, nullable: true }
+
+    CreateDsrRequest:
+      type: object
+      required: [requestType, description]
+      properties:
+        requestType: { $ref: '#/components/schemas/DsrType' }
+        description: { type: string, minLength: 10, maxLength: 2000 }
+
+    DataSubjectRequest:
+      type: object
+      required: [id, userId, requestType, description, status, dueAt, createdAt]
+      properties:
+        id: { type: integer, format: int64 }
+        userId: { type: integer, format: int64 }
+        employeeCode: { type: string }
+        fullName: { type: string }
+        requestType: { $ref: '#/components/schemas/DsrType' }
+        description: { type: string }
+        status: { $ref: '#/components/schemas/DsrStatus' }
+        dueAt: { type: string, format: date-time }
+        isOverdue: { type: boolean }
+        reviewNote: { type: string, nullable: true }
+        handledBy: { type: integer, format: int64, nullable: true }
+        respondedAt: { type: string, format: date-time, nullable: true }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+
+    UpdateDsrRequest:
+      type: object
+      required: [status]
+      properties:
+        status: { $ref: '#/components/schemas/DsrStatus' }
+        reviewNote: { type: string, maxLength: 2000 }
+
+    # --------------------------------------------------------------------------
+    # Edge Kiosk
+    # --------------------------------------------------------------------------
+    KioskPingRequest:
+      type: object
+      properties:
+        appVersion: { type: string }
+        dlqCount: { type: integer, minimum: 0 }
+        clockSkewMs: { type: integer, format: int64 }
+        dlqResolutionCursor: { type: string, nullable: true }
+
+    KioskPingResponse:
+      type: object
+      required: [offlineCacheTtlHours, serverTime, resolvedLocalIds]
+      properties:
+        offlineCacheTtlHours: { type: integer, example: 24 }
+        serverTime: { type: string, format: date-time }
+        resolvedLocalIds:
+          type: array
+          items: { type: string }
+        nextDlqCursor: { type: string, nullable: true }
+
+    KioskDlqResolutionsResponse:
+      type: object
+      required: [resolvedLocalIds]
+      properties:
+        resolvedLocalIds:
+          type: array
+          items: { type: string }
+        nextDlqCursor: { type: string, nullable: true }
+
+    KioskGalleryTemplate:
+      type: object
+      required: [userId, employeeCode, fullName, poseType, vector]
+      properties:
+        userId: { type: integer, format: int64 }
+        employeeCode: { type: string }
+        fullName: { type: string }
+        poseType: { $ref: '#/components/schemas/PoseType' }
+        vector:
+          type: array
+          minItems: 512
+          maxItems: 512
+          items: { type: number, format: float }
+
+    KioskGalleryResponse:
+      type: object
+      required: [siteId, watermark, offlineCacheTtlHours, templates]
+      properties:
+        siteId: { type: integer, format: int64 }
+        watermark: { type: integer, format: int64, description: Mốc đơn điệu từ kiosk_sync_watermark_seq }
+        offlineCacheTtlHours: { type: integer }
+        templates:
+          type: array
+          items: { $ref: '#/components/schemas/KioskGalleryTemplate' }
+
+    KioskPinVerifierEntry:
+      type: object
+      required: [userId, employeeCode, fullName, userPinSalt, kioskVerifier, verifierPinUpdatedAt]
+      properties:
+        userId: { type: integer, format: int64 }
+        employeeCode: { type: string }
+        fullName: { type: string }
+        userPinSalt: { type: string, description: Salt Base64 của người dùng cho Argon2id }
+        kioskVerifier: { type: string, description: HMAC-SHA256(kiosk_device_key, base_kdf) dạng hex/base64 }
+        verifierPinUpdatedAt: { type: string, format: date-time }
+        pinLockedUntil: { type: string, format: date-time, nullable: true }
+
+    KioskPinVerifiersResponse:
+      type: object
+      required: [siteId, watermark, offlineCacheTtlHours, verifiers]
+      properties:
+        siteId: { type: integer, format: int64 }
+        watermark: { type: integer, format: int64, description: Mốc đơn điệu từ kiosk_sync_watermark_seq }
+        offlineCacheTtlHours: { type: integer }
+        verifiers:
+          type: array
+          items: { $ref: '#/components/schemas/KioskPinVerifierEntry' }
+
+    KioskPunchRequest:
+      type: object
+      required: [userId, punchTimestamp, captureSource]
+      properties:
+        userId: { type: integer, format: int64 }
+        punchTimestamp: { type: string, format: date-time }
+        captureSource:
+          type: string
+          enum: [KIOSK_FACE]
+        similarityScore: { type: number, format: float, minimum: 0, maximum: 1 }
+        livenessScore: { type: number, format: float, minimum: 0, maximum: 1 }
+
+    KioskVerifyPinRequest:
+      type: object
+      required: [employeeCode, pin, punchTimestamp]
+      properties:
+        employeeCode: { type: string }
+        pin: { type: string, pattern: '^\d{6}$' }
+        punchTimestamp: { type: string, format: date-time }
+
+    PunchResult:
+      type: object
+      required: [attendanceLogId, userId, employeeCode, fullName, punchType, status, punchTimestamp, workDate, siteTimezone]
+      properties:
+        attendanceLogId: { type: integer, format: int64 }
+        userId: { type: integer, format: int64 }
+        employeeCode: { type: string }
+        fullName: { type: string }
+        punchType: { $ref: '#/components/schemas/PunchType' }
+        status: { $ref: '#/components/schemas/AttendanceStatus' }
+        punchTimestamp: { type: string, format: date-time }
+        workDate: { type: string, format: date }
+        siteTimezone: { type: string, example: Asia/Ho_Chi_Minh }
+        lateMinutes: { type: integer }
+        overtimeMinutes: { type: integer }
+
+    KioskSyncBatchItem:
+      type: object
+      required: [localRecordId, idempotencyKey, userId, punchTimestamp, captureSource, siteTimezone]
+      properties:
+        localRecordId: { type: string, maxLength: 64 }
+        idempotencyKey: { type: string, format: uuid }
+        userId: { type: integer, format: int64 }
+        punchTimestamp: { type: string, format: date-time }
+        captureSource:
+          type: string
+          enum: [KIOSK_FACE, KIOSK_PIN]
+        siteTimezone: { type: string, example: Asia/Ho_Chi_Minh }
+        offlinePinVerified: { type: boolean, default: false }
+        verifierPinUpdatedAt: { type: string, format: date-time, nullable: true }
+        clockSkewMs: { type: integer, format: int64, nullable: true }
+
+    KioskSyncBatchRequest:
+      type: object
+      required: [records]
+      properties:
+        records:
+          type: array
+          minItems: 1
+          maxItems: 50
+          items: { $ref: '#/components/schemas/KioskSyncBatchItem' }
+
+    KioskSyncFailedItem:
+      type: object
+      required: [localRecordId, failureCode, failureDetail]
+      properties:
+        localRecordId: { type: string, maxLength: 64 }
+        failureCode: { type: string }
+        failureDetail: { type: string }
+
+    KioskSyncBatchResponse:
+      type: object
+      required: [syncedLocalIds, failedLocalIds]
+      properties:
+        syncedLocalIds:
+          type: array
+          items: { type: string }
+        failedLocalIds:
+          type: array
+          items: { $ref: '#/components/schemas/KioskSyncFailedItem' }
+
+    KioskVerifyOtpRequest:
+      type: object
+      required: [otp]
+      properties:
+        otp: { type: string, pattern: '^\d{6}$' }
+
+    KioskVerifyOtpResponse:
+      type: object
+      required: [sessionToken, expiresAt, enrollmentSessionId, userId, employeeCode, fullName, sessionPurpose]
+      properties:
+        sessionToken: { type: string }
+        expiresAt: { type: string, format: date-time }
+        enrollmentSessionId: { type: integer, format: int64 }
+        userId: { type: integer, format: int64 }
+        employeeCode: { type: string }
+        fullName: { type: string }
+        sessionPurpose: { $ref: '#/components/schemas/SessionPurpose' }
+
+    EnrollVectorItem:
+      type: object
+      required: [poseType, vector]
+      properties:
+        poseType: { $ref: '#/components/schemas/PoseType' }
+        vector:
+          type: array
+          minItems: 512
+          maxItems: 512
+          items: { type: number, format: float }
+
+    KioskEnrollFaceRequest:
+      type: object
+      required: [sessionToken, vectors]
+      properties:
+        sessionToken: { type: string }
+        vectors:
+          type: array
+          minItems: 3
+          maxItems: 3
+          items: { $ref: '#/components/schemas/EnrollVectorItem' }
+
+    KioskEnrollFaceResponse:
+      type: object
+      required: [userId, biometricStatus, enrolledAt]
+      properties:
+        userId: { type: integer, format: int64 }
+        biometricStatus: { $ref: '#/components/schemas/BiometricStatus' }
+        enrolledAt: { type: string, format: date-time }
+
+    # --------------------------------------------------------------------------
+    # Org & Calendar
+    # --------------------------------------------------------------------------
+    Site:
+      type: object
+      required: [id, siteCode, siteName, timezone, isActive]
+      properties:
+        id: { type: integer, format: int64 }
+        siteCode: { type: string }
+        siteName: { type: string }
+        timezone: { type: string, example: Asia/Ho_Chi_Minh }
+        isActive: { type: boolean }
+
+    SiteRequest:
+      type: object
+      required: [siteCode, siteName, timezone]
+      properties:
+        siteCode: { type: string, maxLength: 32 }
+        siteName: { type: string, maxLength: 120 }
+        timezone: { type: string, default: Asia/Ho_Chi_Minh }
+        isActive: { type: boolean, default: true }
+
+    SitePatchRequest:
+      type: object
+      properties:
+        siteName: { type: string, maxLength: 120 }
+        timezone: { type: string }
+        isActive: { type: boolean }
+
+    Department:
+      type: object
+      required: [id, departmentCode, departmentName, isActive]
+      properties:
+        id: { type: integer, format: int64 }
+        departmentCode: { type: string }
+        departmentName: { type: string }
+        siteId: { type: integer, format: int64, nullable: true }
+        isActive: { type: boolean }
+
+    DepartmentRequest:
+      type: object
+      required: [departmentCode, departmentName]
+      properties:
+        departmentCode: { type: string, maxLength: 32 }
+        departmentName: { type: string, maxLength: 120 }
+        siteId: { type: integer, format: int64, nullable: true }
+        isActive: { type: boolean, default: true }
+
+    DepartmentPatchRequest:
+      type: object
+      properties:
+        departmentName: { type: string, maxLength: 120 }
+        siteId: { type: integer, format: int64, nullable: true }
+        isActive: { type: boolean }
+
+    Shift:
+      type: object
+      required: [id, shiftCode, shiftName, startTime, endTime, workingDays, gracePeriodMinutes, maxPairingWindowHours, isOvernight, isActive]
+      properties:
+        id: { type: integer, format: int64 }
+        shiftCode: { type: string }
+        shiftName: { type: string }
+        startTime: { type: string, example: '08:00:00' }
+        endTime: { type: string, example: '17:00:00' }
+        workingDays:
+          type: array
+          items: { type: string, enum: [MON, TUE, WED, THU, FRI, SAT, SUN] }
+        gracePeriodMinutes: { type: integer, minimum: 0, maximum: 60 }
+        maxPairingWindowHours: { type: integer, minimum: 8, maximum: 20 }
+        isOvernight: { type: boolean }
+        isActive: { type: boolean }
+
+    ShiftRequest:
+      type: object
+      required: [shiftCode, shiftName, startTime, endTime, workingDays]
+      properties:
+        shiftCode: { type: string, maxLength: 32 }
+        shiftName: { type: string, maxLength: 64 }
+        startTime: { type: string, example: '08:00:00' }
+        endTime: { type: string, example: '17:00:00' }
+        workingDays:
+          type: array
+          minItems: 1
+          items: { type: string, enum: [MON, TUE, WED, THU, FRI, SAT, SUN] }
+        gracePeriodMinutes: { type: integer, minimum: 0, maximum: 60, default: 15 }
+        maxPairingWindowHours: { type: integer, minimum: 8, maximum: 20, default: 16 }
+        isOvernight: { type: boolean, default: false }
+        isActive: { type: boolean, default: true }
+
+    ShiftPatchRequest:
+      type: object
+      properties:
+        shiftName: { type: string, maxLength: 64 }
+        gracePeriodMinutes: { type: integer, minimum: 0, maximum: 60 }
+        maxPairingWindowHours: { type: integer, minimum: 8, maximum: 20 }
+        isActive: { type: boolean }
+
+    EmployeeShift:
+      type: object
+      required: [id, userId, shiftId, effectiveFrom]
+      properties:
+        id: { type: integer, format: int64 }
+        userId: { type: integer, format: int64 }
+        shiftId: { type: integer, format: int64 }
+        effectiveFrom: { type: string, format: date }
+        effectiveTo: { type: string, format: date, nullable: true }
+
+    EmployeeShiftRequest:
+      type: object
+      required: [userId, shiftId, effectiveFrom]
+      properties:
+        userId: { type: integer, format: int64 }
+        shiftId: { type: integer, format: int64 }
+        effectiveFrom: { type: string, format: date }
+        effectiveTo: { type: string, format: date, nullable: true }
+
+    BatchEmployeeShiftRequest:
+      type: object
+      required: [userIds, shiftId, effectiveFrom]
+      properties:
+        userIds:
+          type: array
+          minItems: 1
+          items: { type: integer, format: int64 }
+        shiftId: { type: integer, format: int64 }
+        effectiveFrom: { type: string, format: date }
+        effectiveTo: { type: string, format: date, nullable: true }
+
+    Holiday:
+      type: object
+      required: [id, holidayDate, name, isActive]
+      properties:
+        id: { type: integer, format: int64 }
+        siteId: { type: integer, format: int64, nullable: true }
+        holidayDate: { type: string, format: date }
+        name: { type: string }
+        isActive: { type: boolean }
+
+    HolidayRequest:
+      type: object
+      required: [holidayDate, name]
+      properties:
+        siteId: { type: integer, format: int64, nullable: true }
+        holidayDate: { type: string, format: date }
+        name: { type: string, maxLength: 120 }
+        isActive: { type: boolean, default: true }
+
+    LeaveRecord:
+      type: object
+      required: [id, userId, leaveType, startDate, endDate, status, recordedBy]
+      properties:
+        id: { type: integer, format: int64 }
+        userId: { type: integer, format: int64 }
+        leaveType: { type: string, example: ANNUAL_LEAVE }
+        startDate: { type: string, format: date }
+        endDate: { type: string, format: date }
+        note: { type: string, nullable: true }
+        status: { $ref: '#/components/schemas/LeaveStatus' }
+        recordedBy: { type: integer, format: int64 }
+
+    CreateLeaveRecordRequest:
+      type: object
+      required: [userId, leaveType, startDate, endDate]
+      properties:
+        userId: { type: integer, format: int64 }
+        leaveType: { type: string, maxLength: 32 }
+        startDate: { type: string, format: date }
+        endDate: { type: string, format: date }
+        note: { type: string, maxLength: 500 }
+
+    # --------------------------------------------------------------------------
+    # Attendance, Excuses, DLQ & Payroll
+    # --------------------------------------------------------------------------
+    DashboardSummary:
+      type: object
+      required: [date, totalActiveEmployees, checkedInCount, onTimeCount, lateCount, absentCount, onLeaveCount, incompleteCount, openDlqCount]
+      properties:
+        date: { type: string, format: date }
+        totalActiveEmployees: { type: integer }
+        checkedInCount: { type: integer }
+        onTimeCount: { type: integer }
+        lateCount: { type: integer }
+        absentCount: { type: integer }
+        onLeaveCount: { type: integer }
+        incompleteCount: { type: integer }
+        openDlqCount: { type: integer }
+
+    AttendanceLog:
+      type: object
+      required: [id, userId, captureSource, punchType, punchTimestamp, siteTimezone, workDate, status, lateMinutes, overtimeMinutes, isOfflineSync]
+      properties:
+        id: { type: integer, format: int64 }
+        userId: { type: integer, format: int64 }
+        employeeCode: { type: string }
+        fullName: { type: string }
+        siteId: { type: integer, format: int64, nullable: true }
+        departmentId: { type: integer, format: int64, nullable: true }
+        kioskId: { type: string, maxLength: 64, nullable: true }
+        captureSource: { $ref: '#/components/schemas/CaptureSource' }
+        punchType: { $ref: '#/components/schemas/PunchType' }
+        punchTimestamp: { type: string, format: date-time }
+        siteTimezone: { type: string, example: Asia/Ho_Chi_Minh }
+        workDate: { type: string, format: date }
+        status: { $ref: '#/components/schemas/AttendanceStatus' }
+        lateMinutes: { type: integer }
+        overtimeMinutes: { type: integer }
+        isOfflineSync: { type: boolean }
+
+    AttendanceCalendarDay:
+      type: object
+      required: [workDate, dayStatus]
+      properties:
+        workDate: { type: string, format: date }
+        dayStatus: { $ref: '#/components/schemas/CalendarDayStatus' }
+        checkInAt: { type: string, format: date-time, nullable: true }
+        checkOutAt: { type: string, format: date-time, nullable: true }
+        lateMinutes: { type: integer }
+        overtimeMinutes: { type: integer }
+        holidayName: { type: string, nullable: true }
+        leaveType: { type: string, nullable: true }
+
+    AttendanceCalendarResponse:
+      type: object
+      required: [year, month, days]
+      properties:
+        year: { type: integer }
+        month: { type: integer }
+        days:
+          type: array
+          items: { $ref: '#/components/schemas/AttendanceCalendarDay' }
+
+    CreateManualAttendanceRequest:
+      type: object
+      required: [userId, punchType, punchTimestamp, reason]
+      properties:
+        userId: { type: integer, format: int64 }
+        punchType: { $ref: '#/components/schemas/PunchType' }
+        punchTimestamp: { type: string, format: date-time }
+        reason: { type: string, minLength: 5, maxLength: 500 }
+
+    UpdateAttendanceRequest:
+      type: object
+      required: [reason]
+      properties:
+        punchTimestamp: { type: string, format: date-time }
+        punchType: { $ref: '#/components/schemas/PunchType' }
+        status: { $ref: '#/components/schemas/AttendanceStatus' }
+        reason: { type: string, minLength: 5, maxLength: 500 }
+
+    AttendanceModificationHistory:
+      type: object
+      required: [id, attendanceLogId, updatedTimestamp, updatedStatus, modifiedBy, reason, modifiedAt]
+      properties:
+        id: { type: integer, format: int64 }
+        attendanceLogId: { type: integer, format: int64 }
+        originalTimestamp: { type: string, format: date-time, nullable: true }
+        updatedTimestamp: { type: string, format: date-time }
+        originalStatus:
+          allOf:
+            - $ref: '#/components/schemas/AttendanceStatus'
+          nullable: true
+        updatedStatus: { $ref: '#/components/schemas/AttendanceStatus' }
+        modifiedBy: { type: integer, format: int64 }
+        reason: { type: string }
+        modifiedAt: { type: string, format: date-time }
+
+    CreateExcuseRequest:
+      type: object
+      required: [excuseType, targetDate, punchType, reason]
+      properties:
+        excuseType: { $ref: '#/components/schemas/ExcuseType' }
+        attendanceLogId: { type: integer, format: int64, nullable: true, description: Bắt buộc khi ADJUST_PUNCH; null khi MISSING_PUNCH }
+        targetDate: { type: string, format: date }
+        punchType: { $ref: '#/components/schemas/PunchType' }
+        requestedPunchTimestamp: { type: string, format: date-time, nullable: true, description: Bắt buộc khi MISSING_PUNCH }
+        reason: { type: string, minLength: 5, maxLength: 1000 }
+
+    ExcuseRequest:
+      type: object
+      required: [id, userId, excuseType, targetDate, punchType, reason, status, createdAt]
+      properties:
+        id: { type: integer, format: int64 }
+        userId: { type: integer, format: int64 }
+        employeeCode: { type: string }
+        fullName: { type: string }
+        excuseType: { $ref: '#/components/schemas/ExcuseType' }
+        attendanceLogId: { type: integer, format: int64, nullable: true }
+        targetDate: { type: string, format: date }
+        punchType: { $ref: '#/components/schemas/PunchType' }
+        requestedPunchTimestamp: { type: string, format: date-time, nullable: true }
+        reason: { type: string }
+        status: { $ref: '#/components/schemas/ExcuseStatus' }
+        rejectionReason: { type: string, nullable: true }
+        decidedBy: { type: integer, format: int64, nullable: true }
+        decidedAt: { type: string, format: date-time, nullable: true }
+        createdAt: { type: string, format: date-time }
+
+    OfflineSyncConflict:
+      type: object
+      required: [id, kioskId, localRecordId, userId, punchTimestamp, captureSource, failureCode, status, createdAt]
+      properties:
+        id: { type: integer, format: int64 }
+        kioskId: { type: string, maxLength: 64 }
+        localRecordId: { type: string, maxLength: 64 }
+        userId: { type: integer, format: int64 }
+        employeeCode: { type: string }
+        fullName: { type: string }
+        punchTimestamp: { type: string, format: date-time }
+        captureSource:
+          type: string
+          enum: [KIOSK_FACE, KIOSK_PIN]
+        failureCode: { type: string }
+        failureDetail: { type: string, nullable: true }
+        status: { $ref: '#/components/schemas/ConflictStatus' }
+        resolvedBy: { type: integer, format: int64, nullable: true }
+        resolvedAt: { type: string, format: date-time, nullable: true }
+        resolutionNote: { type: string, nullable: true }
+        createdAt: { type: string, format: date-time }
+
+    ResolveConflictRequest:
+      type: object
+      required: [resolution, resolutionNote]
+      properties:
+        resolution:
+          type: string
+          enum: [RESOLVED_MANUAL, DISMISSED]
+        resolutionNote: { type: string, minLength: 5, maxLength: 1000 }
+        overridePunchTimestamp: { type: string, format: date-time, nullable: true }
+
+    PayrollPeriod:
+      type: object
+      required: [id, periodYear, periodMonth, status]
+      properties:
+        id: { type: integer, format: int64 }
+        periodYear: { type: integer }
+        periodMonth: { type: integer }
+        status: { $ref: '#/components/schemas/PayrollPeriodStatus' }
+        lockedBy: { type: integer, format: int64, nullable: true }
+        lockedAt: { type: string, format: date-time, nullable: true }
+        unlockedBy: { type: integer, format: int64, nullable: true }
+        unlockedAt: { type: string, format: date-time, nullable: true }
+        unlockReason: { type: string, nullable: true }
+
+    # --------------------------------------------------------------------------
+    # Users, Kiosks, Audit & DPO
+    # --------------------------------------------------------------------------
+    CreateEmployeeRequest:
+      type: object
+      required: [employeeCode, fullName, email, siteId, initialPassword]
+      properties:
+        employeeCode: { type: string, maxLength: 32 }
+        fullName: { type: string, maxLength: 120 }
+        email: { type: string, format: email }
+        siteId: { type: integer, format: int64 }
+        allowedSiteIds:
+          type: array
+          items: { type: integer, format: int64 }
+        departmentId: { type: integer, format: int64, nullable: true }
+        initialPassword: { type: string, format: password, minLength: 8 }
+
+    UpdateEmployeeRequest:
+      type: object
+      required: [fullName, email, siteId]
+      properties:
+        fullName: { type: string, maxLength: 120 }
+        email: { type: string, format: email }
+        siteId: { type: integer, format: int64 }
+        allowedSiteIds:
+          type: array
+          items: { type: integer, format: int64 }
+        departmentId: { type: integer, format: int64, nullable: true }
+
+    UpdateEmploymentStatusRequest:
+      type: object
+      required: [employmentStatus]
+      properties:
+        employmentStatus: { $ref: '#/components/schemas/EmploymentStatus' }
+        terminatedDate: { type: string, format: date, nullable: true, description: Bắt buộc khi chuyển TERMINATED }
+        reason: { type: string, maxLength: 500 }
+
+    ResetCredentialsRequest:
+      type: object
+      required: [resetType]
+      properties:
+        resetType:
+          type: string
+          enum: [PASSWORD, PIN, BOTH]
+        newPassword: { type: string, format: password, minLength: 8 }
+        newPin: { type: string, pattern: '^\d{6}$' }
+
+    ResetCredentialsResponse:
+      type: object
+      required: [userId, resetType, sessionsRevoked]
+      properties:
+        userId: { type: integer, format: int64 }
+        resetType: { type: string }
+        sessionsRevoked: { type: boolean }
+
+    Kiosk:
+      type: object
+      required: [id, siteId, locationName, isActive, status, offlineCacheTtlHours]
+      properties:
+        id: { type: string, maxLength: 64 }
+        siteId: { type: integer, format: int64 }
+        locationName: { type: string }
+        isActive: { type: boolean }
+        status: { $ref: '#/components/schemas/KioskStatus' }
+        lastPingAt: { type: string, format: date-time, nullable: true }
+        offlineCacheTtlHours: { type: integer, minimum: 1, maximum: 168 }
+
+    KioskRequest:
+      type: object
+      required: [siteId, locationName]
+      properties:
+        siteId: { type: integer, format: int64 }
+        locationName: { type: string, maxLength: 120 }
+        offlineCacheTtlHours: { type: integer, minimum: 1, maximum: 168, default: 24 }
+
+    KioskUpdateRequest:
+      type: object
+      required: [siteId, locationName, isActive, offlineCacheTtlHours]
+      properties:
+        siteId: { type: integer, format: int64 }
+        locationName: { type: string, maxLength: 120 }
+        isActive: { type: boolean }
+        offlineCacheTtlHours: { type: integer, minimum: 1, maximum: 168 }
+
+    KioskProvisionResponse:
+      type: object
+      required: [kiosk, kioskSecret]
+      properties:
+        kiosk: { $ref: '#/components/schemas/Kiosk' }
+        kioskSecret: { type: string, description: Bí mật hiển thị một lần duy nhất cho ADMIN }
+
+    AuditLog:
+      type: object
+      required: [id, action, entityType, isFallbackOverride, createdAt]
+      properties:
+        id: { type: integer, format: int64 }
+        actorId: { type: integer, format: int64, nullable: true }
+        actorEmail: { type: string, nullable: true }
+        action: { type: string }
+        entityType: { type: string }
+        entityId: { type: string, nullable: true }
+        beforeState: { type: object, additionalProperties: true, nullable: true }
+        afterState: { type: object, additionalProperties: true, nullable: true }
+        ipAddress: { type: string, nullable: true }
+        isFallbackOverride: { type: boolean }
+        createdAt: { type: string, format: date-time }
+
+    ConsentRecord:
+      type: object
+      required: [id, userId, employeeCode, fullName, sessionPurpose, consentVersion, consentSignedAt]
+      properties:
+        id: { type: integer, format: int64 }
+        userId: { type: integer, format: int64 }
+        employeeCode: { type: string }
+        fullName: { type: string }
+        sessionPurpose: { $ref: '#/components/schemas/SessionPurpose' }
+        consentVersion: { type: string }
+        consentSignedAt: { type: string, format: date-time }
+        clientIp: { type: string, nullable: true }
+
+    RetentionScheduleItem:
+      type: object
+      required: [userId, employeeCode, fullName, terminatedDate, purgeDueDate, activeTemplatesCount]
+      properties:
+        userId: { type: integer, format: int64 }
+        employeeCode: { type: string }
+        fullName: { type: string }
+        terminatedDate: { type: string, format: date }
+        purgeDueDate: { type: string, format: date }
+        activeTemplatesCount: { type: integer }

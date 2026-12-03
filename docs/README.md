@@ -1,77 +1,132 @@
-# Cổng Tài Liệu Vòng Đời Kỹ Nghệ SDLC (`docs/`)
+---
+status: approved
+owner: Governance Lead
+inputs: []
+---
 
-> **Cấp độ không gian:** Cấp 2 (Documentation Hub - Zero-Hop Subspace Index)  
-> **Không gian cha:** [`README.md`](../README.md) (Thư mục Gốc)  
-> **Trách nhiệm cốt lõi:** Quản lý tập trung toàn bộ tài liệu kỹ nghệ phần mềm của hệ thống FAS theo mô hình Metadata 2 cấp độ. Toàn bộ tài liệu chuẩn hóa 100% định dạng Markdown (`.md`), liên kết trực tiếp tới các tài liệu toàn cục và 8 lát cắt tính năng cục bộ trong 1 bước nhảy (1 hop).
+# Trung tâm Tài liệu SDLC
+
+## Overview
+
+- **Phạm vi:** Quản trị hệ thống tài liệu SDLC của Hệ thống Điểm danh Khuôn mặt Doanh nghiệp (FAS): yêu cầu sản phẩm, đặc tả yêu cầu phần mềm, kiến trúc, bản ghi quyết định kiến trúc (ADR) và hợp đồng giao tiếp.
+- **Độc lập triển khai:** Mọi tài liệu trong `docs/` không tham chiếu đường dẫn mã nguồn, tệp mã nguồn hay tên lớp/ký hiệu nội bộ. Mọi đồng bộ giữa các phân hệ đi qua thư mục hợp đồng `design/contracts/`.
+- **Sơ đồ dạng mã:** Mọi sơ đồ dùng khối mã `mermaid` trong Markdown; không lưu tệp ảnh nhị phân.
+- **Phạm vi liên kết:** Tài liệu trong `docs/` chỉ liên kết tới tài liệu khác trong `docs/`.
 
 ---
 
-## 1. Cấu Trúc Tài Liệu Tinh Gọn (3-Pillar Documentation Layout)
+## TOC
 
-```text
-docs/
-├── README.md                          # Hub điều hướng tài liệu cấp 2 (Subspace Hub)
-│
-├── analysis/                          # [GLOBAL] YÊU CẦU & MỤC TIÊU HỆ THỐNG
-│   ├── business-goals.md              # Bài toán thực tế, rủi ro pháp lý & mục tiêu chiến lược
-│   ├── prd.md                         # Yêu cầu sản phẩm (Product Requirements Document)
-│   ├── srs.md                         # Đặc tả kỹ thuật lượng hóa (22 FR & 10 NFR)
-│   └── rtm.md                         # Ma trận truy vết hai chiều (Requirements Traceability Matrix)
-│
-├── design/                            # [GLOBAL] THIẾT KẾ KIẾN TRÚC & HẠ TẦNG KỸ THUẬT
-│   ├── architecture.md                # Kiến trúc tổng thể C4, phân luồng đa dịch vụ
-│   ├── api.md                         # Chuẩn giao tiếp REST API, RFC 9457 & WebSocket STOMP
-│   ├── database.md                    # Hạ tầng PostgreSQL 16, Flyway, Pool HikariCP & H2 test
-│   ├── ui.md                          # UI Design System: Tailwind CSS v4 tokens, QML touch kiosk
-│   ├── security.md                    # Mô hình đe dọa STRIDE-A, 4 bất biến an ninh sinh trắc học
-│   └── adr/                           # Danh mục 5 bản ghi quyết định kiến trúc cốt lõi
-│       ├── ADR-001-zero-photo-upload-multi-pose.md
-│       ├── ADR-002-edge-sqlite-wal-offline-sync.md
-│       ├── ADR-003-central-aes-256-gcm-crypto.md
-│       ├── ADR-004-stomp-websocket-realtime-feed.md
-│       └── ADR-005-pin-fallback-and-lockout.md
-│
-└── features/                          # [LOCAL] 8 LÁT CẮT TÍNH NĂNG CỤC BỘ (100% LEAN & FLAT)
-    ├── FEAT-001-attend/spec.md        # Điểm danh khuôn mặt, MiniFASNet liveness & Cooldown 120s
-    ├── FEAT-002-comply/spec.md        # Quyền chủ thể dữ liệu, rút consent & tiêu hủy 20 ngày
-    ├── FEAT-003-enroll/spec.md        # Đăng ký mẫu khuôn mặt Edge 512D ArcFace tại Kiosk
-    ├── FEAT-004-excuse/spec.md        # Đơn giải trình công & quy trình phê duyệt
-    ├── FEAT-005-fallback/spec.md      # Điểm danh dự phòng bằng mã PIN / QR ảo
-    ├── FEAT-006-monitor/spec.md       # Giám sát sĩ số trực tiếp Web Dashboard qua WebSocket STOMP <= 200ms
-    ├── FEAT-007-offline/spec.md       # [Subsystem Resilience] Lưu đệm ngoại tuyến SQLite WAL & Đồng bộ mạng LAN
-    └── FEAT-008-shift/spec.md         # Quản trị ca kíp, phân ca linh hoạt & đánh giá punch
+| Tài liệu | Mục đích | Chủ sở hữu |
+| :--- | :--- | :--- |
+| [`analysis/prd.md`](analysis/prd.md) | Yêu cầu sản phẩm (`PR`), KPI, chân dung người dùng, phạm vi, giả định, ràng buộc và rủi ro sản phẩm | Product Owner |
+| [`analysis/srs.md`](analysis/srs.md) | Đặc tả yêu cầu phần mềm (`FR`, `NFR`), từ điển thuật ngữ, mô hình miền, vòng đời dữ liệu và RBAC | System Analyst |
+| [`design/architecture.md`](design/architecture.md) | Kiến trúc hệ thống: góc nhìn logic, kỹ thuật, bảo mật, xuyên suốt và rủi ro kỹ thuật | System Architect |
+| [`design/contracts/openapi.yaml`](design/contracts/openapi.yaml) | Hợp đồng REST API giữa Kiosk, Web Portal và Backend | System Architect |
+| [`design/contracts/schema.sql`](design/contracts/schema.sql) | Lược đồ vật lý cơ sở dữ liệu quan hệ trung tâm | System Architect |
+| [`design/contracts/ui-ux.yaml`](design/contracts/ui-ux.yaml) | Hợp đồng giao diện: luồng màn hình và trạng thái tương tác | System Architect |
+| [`design/contracts/stomp-websocket.yaml`](design/contracts/stomp-websocket.yaml) | Biến thể có lý do: hợp đồng thời gian thực WebSocket STOMP 1.2 | System Architect |
+| [`design/adr/ADR-0001-zero-photo-upload-multi-pose.md`](design/adr/ADR-0001-zero-photo-upload-multi-pose.md) | Xử lý sinh trắc học tại biên không tải ảnh thô, đăng ký & đăng ký lại đa góc | System Architect |
+| [`design/adr/ADR-0002-edge-sqlite-wal-offline-sync.md`](design/adr/ADR-0002-edge-sqlite-wal-offline-sync.md) | Hàng đợi ngoại tuyến SQLite WAL, đồng bộ lô lũy đẳng, DLQ & giới hạn TTL bộ đệm | System Architect |
+| [`design/adr/ADR-0003-central-aes-256-gcm-crypto.md`](design/adr/ADR-0003-central-aes-256-gcm-crypto.md) | Mã hóa AES-256-GCM, vòng đời mẫu sinh trắc học & giới hạn tuân thủ | System Architect |
+| [`design/adr/ADR-0004-stomp-websocket-realtime-feed.md`](design/adr/ADR-0004-stomp-websocket-realtime-feed.md) | Truyền sự kiện thời gian thực qua WebSocket STOMP 1.2 phân vùng theo cơ sở | System Architect |
+| [`design/adr/ADR-0005-pin-fallback-and-lockout.md`](design/adr/ADR-0005-pin-fallback-and-lockout.md) | Chấm công PIN 6 chữ số dự phòng (trực tuyến xuyên cơ sở & ngoại tuyến gắn thiết bị) | System Architect |
+| [`design/adr/ADR-0006-timeline-attendance-evaluation-and-incomplete-sweep.md`](design/adr/ADR-0006-timeline-attendance-evaluation-and-incomplete-sweep.md) | Đánh giá công theo trục thời gian, khóa tuần tự & quét quá hạn `INCOMPLETE` | System Architect |
+| [`design/adr/ADR-0007-decoupled-lifecycle-sod-and-no-self-approval.md`](design/adr/ADR-0007-decoupled-lifecycle-sod-and-no-self-approval.md) | Tách vòng đời nhân sự/sinh trắc học, thực thi SoD & chống tự phê duyệt tại lõi | System Architect |
+
+---
+
+## ID
+
+Mã định danh ổn định, duy nhất toàn hệ thống. Chỉ bốn họ mã sau được phép tồn tại trong `docs/`; không được tạo họ mã khác.
+
+| Tiền tố | Ý nghĩa | Ví dụ | Định nghĩa tại |
+| :--- | :--- | :--- | :--- |
+| `PR` | Yêu cầu sản phẩm | `PR-01` | `analysis/prd.md` |
+| `FR` | Yêu cầu chức năng | `FR-01` | `analysis/srs.md` |
+| `NFR` | Yêu cầu phi chức năng | `NFR-01` | `analysis/srs.md` |
+| `ADR` | Bản ghi quyết định kiến trúc | `ADR-0001` | `design/adr/ADR-0001..0007` |
+
+---
+
+## Frontmatter
+
+Mọi tệp Markdown trong `docs/` bắt đầu bằng khối YAML frontmatter gồm ba khóa:
+
+```yaml
+---
+status: draft | approved | deprecated      # ADR: proposed | accepted | deprecated | superseded
+owner: <vai trò chịu trách nhiệm>
+inputs: [<token tài liệu đầu vào>]
+---
 ```
 
----
+- **`status`:** Tài liệu thường dùng `draft` | `approved` | `deprecated`. ADR dùng `proposed` | `accepted` | `deprecated` | `superseded`.
+- **`owner`:** `Product Owner` cho prd, `System Analyst` cho srs, `System Architect` cho architecture, hợp đồng và ADR, `Governance Lead` cho README.
+- **`inputs`:** Dùng đúng các token ngắn `prd`, `srs`, `architecture`, `openapi`, không dùng đường dẫn.
 
-## 2. Bảng Tra Cứu Toàn Cục (Global Analysis & Design Index)
-
-| Nhu cầu tra cứu | Tài liệu cần đọc | Cấp độ |
-| :--- | :--- | :---: |
-| **Tìm hiểu bài toán, bối cảnh kinh doanh & ROI** | [`analysis/business-goals.md`](analysis/business-goals.md) | Global |
-| **Đọc yêu cầu sản phẩm, tác nhân & Epics** | [`analysis/prd.md`](analysis/prd.md) | Global |
-| **Tra cứu yêu cầu chức năng (FR) & phi chức năng (NFR)** | [`analysis/srs.md`](analysis/srs.md) | Global |
-| **Tra cứu ma trận liên kết SRS $\leftrightarrow$ Feature** | [`analysis/rtm.md`](analysis/rtm.md) | Global |
-| **Xem kiến trúc hệ thống tổng thể & phân tầng** | [`design/architecture.md`](design/architecture.md) | Global |
-| **Xem chuẩn thiết kế REST API, RFC 9457 & STOMP** | [`design/api.md`](design/api.md) | Global |
-| **Xem thiết kế CSDL Postgres 16, Flyway & Pool** | [`design/database.md`](design/database.md) | Global |
-| **Xem hệ thống UI Design Tokens & Touch Ergonomics** | [`design/ui.md`](design/ui.md) | Global |
-| **Xem mô hình an ninh STRIDE & Bất biến sinh trắc** | [`design/security.md`](design/security.md) | Global |
-| **Tra cứu 5 quyết định kiến trúc quan trọng** | [`design/adr/`](design/adr/) | Global |
+| Tài liệu | `inputs` |
+| :--- | :--- |
+| prd | `[]` |
+| srs | `[prd]` |
+| architecture | `[srs, prd]` |
+| openapi.yaml, schema.sql, stomp-websocket.yaml | `[srs, architecture]` |
+| ui-ux.yaml | `[prd, srs, openapi]` |
+| ADR | các tài liệu bị ảnh hưởng (ví dụ `[architecture]`) |
+| README | `[]` |
 
 ---
 
-## 3. Danh Mục 8 Lát Cắt Tính Năng Cục Bộ (`docs/features/`)
+## Documentation Rules
 
-Truy cập trực tiếp trong 1 hop tới đặc tả chi tiết của từng tính năng:
+### References to inputs only
 
-| Mã Feature | Tên Tính Năng | Phân Hệ Tác Động | Tệp Đặc Tả Cốt Lõi |
-| :--- | :--- | :---: | :--- |
-| **`FEAT-001-attend`** | Điểm danh khuôn mặt, MiniFASNet liveness & Cooldown 120s | Backend $\leftrightarrow$ Kiosk | [`features/FEAT-001-attend/spec.md`](features/FEAT-001-attend/spec.md) |
-| **`FEAT-002-comply`** | Quyền chủ thể dữ liệu, Rút consent & Tiêu hủy 20 ngày (Nghị định 356) | Backend $\leftrightarrow$ Web | [`features/FEAT-002-comply/spec.md`](features/FEAT-002-comply/spec.md) |
-| **`FEAT-003-enroll`** | Đăng ký khuôn mặt đa tư thế Guided Multi-Pose (ArcFace 512D) | Kiosk $\leftrightarrow$ Backend | [`features/FEAT-003-enroll/spec.md`](features/FEAT-003-enroll/spec.md) |
-| **`FEAT-004-excuse`** | Nộp đơn giải trình công trực tuyến & Quy trình phê duyệt Quản lý | Backend $\leftrightarrow$ Web | [`features/FEAT-004-excuse/spec.md`](features/FEAT-004-excuse/spec.md) |
-| **`FEAT-005-fallback`** | Bàn phím số PIN Pad ảo & Cơ chế điểm danh dự phòng khi lỗi camera | Kiosk $\leftrightarrow$ Backend $\leftrightarrow$ Web | [`features/FEAT-005-fallback/spec.md`](features/FEAT-005-fallback/spec.md) |
-| **`FEAT-006-monitor`** | Giám sát sĩ số trực tiếp Web Dashboard qua WebSocket STOMP $\le 200\text{ ms}$ | Web $\leftrightarrow$ Backend | [`features/FEAT-006-monitor/spec.md`](features/FEAT-006-monitor/spec.md) |
-| **`FEAT-007-offline`** | [Subsystem Resilience] Lưu đệm ngoại tuyến SQLite WAL & Đồng bộ mạng LAN | Kiosk $\leftrightarrow$ Backend | [`features/FEAT-007-offline/spec.md`](features/FEAT-007-offline/spec.md) |
-| **`FEAT-008-shift`** | Quản trị ca kíp, phân ca linh hoạt & Logic đánh giá điểm danh ca | Backend $\leftrightarrow$ Web | [`features/FEAT-008-shift/spec.md`](features/FEAT-008-shift/spec.md) |
+- Mỗi tài liệu chỉ được trích dẫn các tài liệu đã khai báo trong `inputs` của chính nó. Tài liệu cấp trên không tham chiếu ngược xuống tài liệu cấp dưới.
+- Không có ngoại lệ cho ADR: ADR trích dẫn architecture, còn architecture không bao giờ trích dẫn ADR.
+- Mọi `FR` và `NFR` truy xuất về `PR`; các hợp đồng truy xuất về srs và architecture theo bảng `inputs` ở trên.
+
+```mermaid
+flowchart TD
+    prd --> srs
+    prd --> architecture
+    srs --> architecture
+    srs --> openapi["openapi.yaml"]
+    architecture --> openapi
+    srs --> schema["schema.sql"]
+    architecture --> schema
+    srs --> stomp["stomp-websocket.yaml"]
+    architecture --> stomp
+    prd --> uiux["ui-ux.yaml"]
+    srs --> uiux
+    openapi --> uiux
+    affected["Các tài liệu bị ảnh hưởng"] --> adr["ADR-0001..0007"]
+```
+
+### Ownership
+
+| Vai trò | Trách nhiệm |
+| :--- | :--- |
+| **Governance Lead** | Cấu trúc `docs/`, quy ước định danh, chuẩn frontmatter, tính nhất quán truy xuất (README) |
+| **Product Owner** | Tầm nhìn, KPI, phạm vi, chân dung người dùng, `PR` và rủi ro sản phẩm (prd) |
+| **System Analyst** | Thuật ngữ, `FR`/`NFR`, mô hình miền, vòng đời dữ liệu, phân quyền (srs) |
+| **System Architect** | Kiến trúc, rủi ro kỹ thuật, ADR và hợp đồng giao tiếp |
+
+### Split Policy
+
+- Mặc định mỗi vai trò một tệp. Khi một tài liệu vượt `30` `FR` hoặc khoảng `800` dòng, tách thành thư mục theo miền nghiệp vụ.
+- Khi tách, `inputs` và mã định danh đi theo từng miền, không làm đứt chuỗi truy xuất về prd.
+
+### Contract Variants
+
+| Hợp đồng | Trạng thái | Mục đích |
+| :--- | :--- | :--- |
+| `openapi.yaml` | Bắt buộc | Hợp đồng REST API |
+| `schema.sql` | Bắt buộc | Lược đồ cơ sở dữ liệu |
+| `ui-ux.yaml` | Bắt buộc | Hợp đồng giao diện |
+| `stomp-websocket.yaml` | Biến thể duy nhất được phép | Hợp đồng thời gian thực kiểu AsyncAPI, vì OpenAPI không mô tả được STOMP |
+
+Ba hợp đồng `openapi.yaml`, `schema.sql`, `ui-ux.yaml` là bắt buộc; `stomp-websocket.yaml` là biến thể duy nhất được phê duyệt. Không cho phép tồn tại `data-contract.json` hay `contracts/README.md`.
+
+### Language and heading rule
+
+- Tiêu đề mục viết bằng tiếng Anh; nội dung viết bằng tiếng Việt.

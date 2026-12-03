@@ -1,0 +1,402 @@
+# ==============================================================================
+# Overview: Hợp đồng Giao tiếp Thời gian thực Tập trung (STOMP 1.2 qua WebSocket).
+#   Đặc tả các điểm cuối kết nối, cơ chế nhịp tim (heartbeat 10s/10s), sổ đăng ký
+#   phiên chủ động kèm ngắt kết nối cưỡng bức, phân quyền kênh SUBSCRIBE theo cơ sở
+#   và cấu trúc payload JSON giữa Central Backend, Web Portal và Edge Kiosk.
+# inputs: [srs, architecture]
+# Traces: [FR-05][FR-07][FR-08][FR-09][FR-14][FR-19][FR-20]
+# ==============================================================================
+
+protocol: "STOMP"
+version: "1.2"
+transport: "WebSocket"
+endpoint: "/ws-attendance"
+endpoints:
+  - path: "/ws"
+    transport: "WebSocket / SockJS"
+    client: "Edge Kiosk (STOMP Client)"
+    description: "Điểm cuối STOMP qua WebSocket chuẩn (production bắt buộc wss://) ưu tiên cho trạm Edge Kiosk xác thực bằng X-Kiosk-Id và X-Kiosk-Secret."
+  - path: "/ws-attendance"
+    transport: "WebSocket / SockJS"
+    client: "Web Portal (Browser Client)"
+    description: "Điểm cuối STOMP qua WebSocket và SockJS fallback (production bắt buộc wss://) cho Cổng Web Portal xác thực bằng Bearer JWT."
+
+info:
+  title: "Enterprise Face Attendance Realtime STOMP Interface"
+  description: |
+    Overview: Đặc tả giao tiếp thời gian thực STOMP 1.2 qua WebSocket cho luồng
+    giám sát chấm công trực tiếp theo cơ sở/phòng ban, thông báo hoàn tất đăng ký
+    khuôn mặt 3 góc gắn phiên người dùng (không lộ OTP thô), phân phối vector sinh
+    trắc học và tín hiệu thu hồi theo phân vùng Site tới độc quyền Edge Kiosk
+    (tuyệt đối không truyền hash PIN qua STOMP), theo dõi trạng thái cụm Kiosk và
+    cưỡng bức ngắt phiên khi thu hồi quyền truy cập.
+    inputs: [srs, architecture]
+    Traces: [FR-05][FR-07][FR-08][FR-09][FR-14][FR-19][FR-20]
+  version: "2.0.0"
+
+connection:
+  heartbeat:
+    client_send_interval_ms: 10000
+    server_send_interval_ms: 10000
+  headers:
+    connect:
+      required:
+        - "accept-version"
+        - "host"
+      optional:
+        - "Authorization"   # Bearer JWT token cho phiên Web Portal (kiểm tra token_version & revocation cache)
+        - "X-Kiosk-Id"      # Mã định danh trạm Kiosk trong kết nối STOMP của Kiosk
+        - "X-Kiosk-Secret"  # Khóa bí mật xác thực trạm Kiosk (ROLE_KIOSK, đối chiếu BCrypt)
+  security:
+    type: "composite_jwt_or_kiosk_secret"
+    passcode_header: "Authorization"
+    kiosk_id_header: "X-Kiosk-Id"
+    kiosk_secret_header: "X-Kiosk-Secret"
+    production_tls_required: true
+  active_session_registry:
+    description: >
+      Central Backend duy trì sổ đăng ký phiên STOMP WebSocket đang hoạt động được
+      đánh chỉ mục theo userId (phiên Web Portal) và kioskId (phiên Edge Kiosk).
+      Khi phát sinh sự kiện thu hồi bảo mật, Backend gửi khung ERROR tương ứng và
+      đóng cưỡng bức kết nối WebSocket tức thì mà không chờ hết hạn JWT hay heartbeat.
+    index_keys:
+      - "userId"
+      - "kioskId"
+    forced_disconnect_triggers:
+      - trigger: "SESSION_REVOKED"
+        scope: "userId"
+        description: "Thu hồi phiên khi người dùng đổi/đặt lại mật khẩu, đăng xuất, bị chuyển SUSPENDED/TERMINATED hoặc tăng users.token_version."
+      - trigger: "ROLE_CHANGED"
+        scope: "userId"
+        description: "Thu hồi và ngắt cưỡng bức mọi phiên Web đang mở ngay khi ADMIN thay đổi vai trò RBAC của người dùng."
+      - trigger: "KIOSK_DEACTIVATED"
+        scope: "kioskId"
+        description: "Ngắt cưỡng bức tức thì kết nối STOMP của Kiosk khi ADMIN chuyển kiosks.is_active = false."
+      - trigger: "KIOSK_SECRET_ROTATED"
+        scope: "kioskId"
+        description: "Ngắt cưỡng bức tức thì kết nối STOMP đang dùng khóa cũ khi ADMIN xoay vòng X-Kiosk-Secret; Kiosk phải kết nối lại bằng khóa mới."
+
+destinations:
+  # Kênh phát sóng từ Server -> Client
+  outbound:
+    - address: "/topic/live-attendance"
+      summary: "[FR-14] Luồng phát sóng sự kiện điểm danh hợp lệ theo thời gian thực tới Bảng điều khiển Web Portal"
+      command: "SUBSCRIBE"
+      ack_mode: "auto"
+      security:
+        roles: ["ROLE_HR_MANAGER", "ROLE_ADMIN"]
+        description: "Chỉ cho phép phiên đăng nhập có vai trò HR_MANAGER hoặc ADMIN. Chặn ROLE_EMPLOYEE, ROLE_DPO và ROLE_KIOSK."
+      message_payload:
+        $ref: "#/components/schemas/LiveAttendanceEvent"
+
+    - address: "/topic/kiosk-gallery/{siteId}"
+      summary: "[FR-07][FR-19] Phân phối cập nhật vector 512D và tín hiệu thu hồi theo phân vùng Site tới độc quyền Edge Kiosk"
+      command: "SUBSCRIBE"
+      ack_mode: "auto"
+      security:
+        roles: ["ROLE_KIOSK"]
+        site_binding: "principal.siteId == {siteId}"
+        description: >
+          ĐỘC QUYỀN cho thiết bị Edge Kiosk đã xác thực (ROLE_KIOSK, is_active = true)
+          thuộc đúng cơ sở {siteId}. Loại bỏ hoàn toàn ROLE_ADMIN và mọi phiên trình duyệt
+          nhằm bảo đảm vector đặc trưng 512D bản rõ không bao giờ bị phát tán ra Web Portal.
+          TUYỆT ĐỐI KHÔNG truyền hash/verifier PIN qua kênh STOMP dùng chung này; khi nhận
+          PIN_VERIFIER_SYNC_REQUIRED, từng Kiosk tự kéo bộ xác thực PIN gắn khóa thiết bị
+          qua HTTPS unicast GET /api/v1/kiosk/pin-verifiers.
+      message_payload:
+        $ref: "#/components/schemas/GalleryUpdateEvent"
+
+    - address: "/user/queue/enrollment"
+      summary: "[FR-07] Kênh riêng theo người dùng thông báo hoàn tất đăng ký hoặc đăng ký lại khuôn mặt 3 góc"
+      command: "SUBSCRIBE"
+      ack_mode: "auto"
+      security:
+        authorization: "Mọi người dùng Web đã xác thực (ROLE_EMPLOYEE, ROLE_HR_MANAGER, ROLE_DPO, ROLE_ADMIN); Spring định tuyến nghiêm ngặt theo Principal (session.userId == principal.userId). Từ chối ROLE_KIOSK."
+        description: "Kênh duy nhất (chuẩn hóa 1:1 theo architecture.md và ADR-0004) cho thông báo hoàn tất đăng ký khuôn mặt mà không đưa mã OTP thô vào tên đích STOMP hay payload."
+      message_payload:
+        $ref: "#/components/schemas/EnrollmentSuccessEvent"
+
+    - address: "/topic/kiosk-status"
+      summary: "[FR-20] Phát sóng trạng thái trực tuyến/ngoại tuyến/vô hiệu hóa của cụm Edge Kiosk"
+      command: "SUBSCRIBE"
+      ack_mode: "auto"
+      security:
+        roles: ["ROLE_ADMIN"]
+        description: "Chỉ dành cho quản trị viên hệ thống (ROLE_ADMIN) giám sát đội thiết bị Kiosk."
+      message_payload:
+        $ref: "#/components/schemas/KioskStatusEvent"
+
+  # Xử lý lỗi giao thức STOMP
+  error:
+    command: "ERROR"
+    headers:
+      required:
+        - "message"
+    payload:
+      $ref: "#/components/schemas/StompErrorPayload"
+
+components:
+  schemas:
+    LiveAttendanceEvent:
+      type: "object"
+      required:
+        - "eventType"
+        - "recordId"
+        - "employeeId"
+        - "employeeCode"
+        - "fullName"
+        - "siteId"
+        - "punchTimestamp"
+        - "siteTimezone"
+        - "workDate"
+        - "punchType"
+        - "captureSource"
+        - "status"
+        - "lateMinutes"
+        - "overtimeMinutes"
+        - "isOfflineSync"
+      properties:
+        eventType:
+          type: "string"
+          example: "ATTENDANCE_PUNCHED"
+        recordId:
+          type: "integer"
+          format: "int64"
+          example: 98232
+        employeeId:
+          type: "integer"
+          format: "int64"
+          example: 1048
+        employeeCode:
+          type: "string"
+          example: "EMP-00128"
+        fullName:
+          type: "string"
+          example: "Nguyen Van A"
+        siteId:
+          type: "integer"
+          format: "int64"
+          description: "Mã định danh cơ sở (Site) để bảng điều khiển lọc trực tiếp; lấy từ kiosk.site_id khi captureSource là KIOSK_FACE/KIOSK_PIN, fallback sang user.site_id khi captureSource là EXCUSE_APPROVED/HR_MANUAL."
+          example: 1
+        departmentId:
+          type: "integer"
+          format: "int64"
+          nullable: true
+          description: "Mã định danh phòng ban (Department) để bảng điều khiển lọc trực tiếp"
+          example: 12
+        departmentName:
+          type: "string"
+          nullable: true
+          example: "Ky thuat & R&D"
+        punchTimestamp:
+          type: "string"
+          format: "date-time"
+          example: "2026-10-13T08:47:00.000+07:00"
+        siteTimezone:
+          type: "string"
+          example: "Asia/Ho_Chi_Minh"
+        workDate:
+          type: "string"
+          format: "date"
+          example: "2026-10-13"
+        punchType:
+          type: "string"
+          enum: ["CHECK_IN", "CHECK_OUT"]
+          example: "CHECK_IN"
+        captureSource:
+          type: "string"
+          enum: ["KIOSK_FACE", "KIOSK_PIN", "EXCUSE_APPROVED", "HR_MANUAL"]
+          example: "KIOSK_FACE"
+        status:
+          type: "string"
+          enum: ["ON_TIME", "LATE", "EARLY_LEAVE", "OVERTIME", "ANOMALOUS", "INCOMPLETE"]
+          example: "ON_TIME"
+        lateMinutes:
+          type: "integer"
+          format: "int32"
+          example: 0
+        overtimeMinutes:
+          type: "integer"
+          format: "int32"
+          example: 0
+        kioskId:
+          type: "string"
+          nullable: true
+          description: "Mã trạm Kiosk; chỉ có thể null khi captureSource là EXCUSE_APPROVED hoặc HR_MANUAL"
+          example: "KSK-HCM-01"
+        isOfflineSync:
+          type: "boolean"
+          example: false
+
+    EnrollmentSuccessEvent:
+      type: "object"
+      description: "Sự kiện hoàn tất đăng ký/đăng ký lại khuôn mặt 3 góc. Không bao giờ chứa mã OTP thô."
+      required:
+        - "status"
+        - "enrollmentSessionId"
+        - "sessionPurpose"
+        - "employeeId"
+        - "templateCount"
+        - "poses"
+        - "activatedAt"
+      properties:
+        status:
+          type: "string"
+          enum: ["ENROLLMENT_SUCCESS"]
+          example: "ENROLLMENT_SUCCESS"
+        enrollmentSessionId:
+          type: "integer"
+          format: "int64"
+          example: 4091
+        sessionPurpose:
+          type: "string"
+          enum: ["INITIAL_ENROLL", "RE_ENROLL"]
+          example: "INITIAL_ENROLL"
+        employeeId:
+          type: "integer"
+          format: "int64"
+          example: 1048
+        employeeCode:
+          type: "string"
+          example: "EMP-00128"
+        fullName:
+          type: "string"
+          example: "Nguyen Van A"
+        templateCount:
+          type: "integer"
+          example: 3
+        poses:
+          type: "array"
+          items:
+            type: "string"
+            enum: ["FRONTAL", "LEFT_TILT", "RIGHT_TILT"]
+        message:
+          type: "string"
+          example: "Đăng ký khuôn mặt 3 góc thành công"
+        activatedAt:
+          type: "string"
+          format: "date-time"
+          example: "2026-10-13T08:45:00.000+07:00"
+
+    GalleryUpdateEvent:
+      type: "object"
+      description: >
+        Sự kiện đồng bộ tập mẫu sinh trắc học và tín hiệu vòng đời PIN phân vùng theo Site.
+        KHÔNG BAO GIỜ chứa bản băm PIN (PIN verifier hash); đối với PIN_VERIFIER_SYNC_REQUIRED,
+        Kiosk kéo bộ xác thực gắn khóa thiết bị qua HTTPS unicast GET /api/v1/kiosk/pin-verifiers.
+      required:
+        - "action"
+        - "siteId"
+        - "employeeId"
+        - "watermark"
+        - "updatedAt"
+      properties:
+        action:
+          type: "string"
+          enum:
+            - "UPSERT_VECTOR"
+            - "DELETE_VECTOR"
+            - "PIN_VERIFIER_INVALIDATED"
+            - "PIN_VERIFIER_SYNC_REQUIRED"
+          example: "UPSERT_VECTOR"
+        siteId:
+          type: "integer"
+          format: "int64"
+          description: "Cơ sở mục tiêu khớp với phân vùng /topic/kiosk-gallery/{siteId}"
+          example: 1
+        employeeId:
+          type: "integer"
+          format: "int64"
+          example: 1048
+        watermark:
+          type: "integer"
+          format: "int64"
+          description: "Mốc tuần tự đơn điệu bền vững lấy từ PostgreSQL SEQUENCE kiosk_sync_watermark_seq để chống gói HTTP đồng bộ toàn phần ghi đè lệnh thu hồi mới hơn."
+          example: 15824
+        employeeCode:
+          type: "string"
+          description: "Mã nhân viên (có mặt khi action là UPSERT_VECTOR)"
+          example: "EMP-00128"
+        fullName:
+          type: "string"
+          description: "Họ tên nhân viên (có mặt khi action là UPSERT_VECTOR)"
+          example: "Nguyen Van A"
+        templates:
+          type: "array"
+          description: "Danh sách 3 mẫu khuôn mặt đa tư thế kèm vector 512 chiều chuẩn hóa L2 (chỉ có khi action là UPSERT_VECTOR)"
+          items:
+            type: "object"
+            required:
+              - "poseType"
+              - "vector512"
+            properties:
+              poseType:
+                type: "string"
+                enum: ["FRONTAL", "LEFT_TILT", "RIGHT_TILT"]
+                example: "FRONTAL"
+              vector512:
+                type: "array"
+                items:
+                  type: "number"
+                  format: "float"
+                minItems: 512
+                maxItems: 512
+        reason:
+          type: "string"
+          description: "Lý do thu hồi/đồng bộ (ví dụ: rút chấp thuận, TERMINATED, SUSPENDED, chuyển Site, đổi/khóa PIN)"
+          example: "Thu hồi chấp thuận sinh trắc theo Nghị định 356/2025/NĐ-CP"
+        updatedAt:
+          type: "string"
+          format: "date-time"
+          example: "2026-10-13T08:45:00.000+07:00"
+
+    KioskStatusEvent:
+      type: "object"
+      required:
+        - "kioskId"
+        - "siteId"
+        - "status"
+      properties:
+        kioskId:
+          type: "string"
+          example: "KSK-HCM-01"
+        siteId:
+          type: "integer"
+          format: "int64"
+          example: 1
+        status:
+          type: "string"
+          enum: ["ACTIVE_ONLINE", "ACTIVE_OFFLINE", "INACTIVE"]
+          description: "ACTIVE_ONLINE: nhận ping trong 5 phút gần nhất; ACTIVE_OFFLINE: is_active=true nhưng mất ping > 5 phút; INACTIVE: is_active=false."
+          example: "ACTIVE_ONLINE"
+        lastPingAt:
+          type: "string"
+          format: "date-time"
+          nullable: true
+          example: "2026-10-13T08:45:00.000+07:00"
+        dlqCount:
+          type: "integer"
+          format: "int32"
+          nullable: true
+          description: "Số bản ghi lỗi đồng bộ cục bộ (FAILED_DLQ) đang mở do Kiosk báo cáo gần nhất"
+          example: 0
+
+    StompErrorPayload:
+      type: "object"
+      required:
+        - "code"
+        - "description"
+      properties:
+        code:
+          type: "string"
+          enum:
+            - "UNAUTHORIZED_TOPIC"
+            - "FORBIDDEN_SITE_SCOPE"
+            - "SESSION_REVOKED"
+            - "ROLE_CHANGED"
+            - "KIOSK_DEACTIVATED"
+            - "KIOSK_SECRET_ROTATED"
+          example: "UNAUTHORIZED_TOPIC"
+        description:
+          type: "string"
+          example: "Client không có quyền đăng ký (SUBSCRIBE) kênh STOMP được yêu cầu hoặc phiên đã bị thu hồi cưỡng bức."
