@@ -222,7 +222,7 @@ jobs:
         if: always()
         with:
           name: Backend Test Results
-          path: apps/backend-service/target/*-reports/*.xml
+          path: apps/backend-service/target/*-reports/TEST-*.xml
           reporter: java-junit
 
   # ----------------------------------------------------------------------------
