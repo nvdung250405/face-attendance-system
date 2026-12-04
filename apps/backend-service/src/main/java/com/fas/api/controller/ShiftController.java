@@ -1,6 +1,5 @@
 package com.fas.api.controller;
 
-import com.fas.api.dto.ApiResponse;
 import com.fas.api.dto.request.CreateShiftRequest;
 import com.fas.api.dto.request.UpdateShiftRequest;
 import com.fas.api.dto.response.ShiftResponse;
@@ -8,15 +7,21 @@ import com.fas.service.ShiftManagementService;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
-import org.springframework.web.bind.annotation.*;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.ResponseStatus;
+import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
 
 /**
- * REST Controller Quản lý Danh mục Ca làm việc
- * (APD-BE-013, API-BE-023, FR-BE-013, BLD-BE-027, TASK-BE-032).
- *
- * <p>Yêu cầu quyền: {@code HR_MANAGER} hoặc {@code ADMIN}.
+ * REST controller for managing shift definitions.
  */
 @RestController
 @RequestMapping("/api/v1/admin/shifts")
@@ -30,84 +35,70 @@ public class ShiftController {
     }
 
     /**
-     * Khởi tạo ca làm việc mới trong danh mục (POST /api/v1/admin/shifts - API-BE-023).
-     *
-     * @param request dữ liệu khởi tạo ca
-     * @return kết quả khởi tạo ca làm việc kèm mã 201 Created
+     * Creates a new shift definition ({@code POST /api/v1/admin/shifts}).
      */
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
-    public ApiResponse<ShiftResponse> createShift(@Valid @RequestBody CreateShiftRequest request) {
-        ShiftResponse response = shiftManagementService.createShift(request);
-        return ApiResponse.ok("SHIFT_CREATED", "Khởi tạo ca làm việc thành công", response);
+    public ShiftResponse createShift(@Valid @RequestBody CreateShiftRequest request) {
+        return shiftManagementService.createShift(request);
     }
 
     /**
-     * Cập nhật thông tin ca làm việc hiện có (PATCH /api/v1/admin/shifts/{id} - API-BE-023).
-     *
-     * @param id      mã định danh ca làm việc
-     * @param request dữ liệu cập nhật ca
-     * @return kết quả cập nhật ca kèm mã 200 OK
+     * Replaces an existing shift definition ({@code PUT /api/v1/admin/shifts/{id}}).
+     */
+    @PutMapping("/{id}")
+    @ResponseStatus(HttpStatus.OK)
+    public ShiftResponse replaceShift(
+            @PathVariable("id") Long id,
+            @Valid @RequestBody UpdateShiftRequest request) {
+        return shiftManagementService.replaceShift(id, request);
+    }
+
+    /**
+     * Partially updates an existing shift definition ({@code PATCH /api/v1/admin/shifts/{id}}).
      */
     @PatchMapping("/{id}")
     @ResponseStatus(HttpStatus.OK)
-    public ApiResponse<ShiftResponse> updateShift(
+    public ShiftResponse updateShift(
             @PathVariable("id") Long id,
             @Valid @RequestBody UpdateShiftRequest request) {
-        ShiftResponse response = shiftManagementService.updateShift(id, request);
-        return ApiResponse.ok("SHIFT_UPDATED", "Cập nhật ca làm việc thành công", response);
+        return shiftManagementService.updateShift(id, request);
     }
 
     /**
-     * Tra cứu danh sách toàn bộ ca làm việc (GET /api/v1/admin/shifts).
-     *
-     * @param activeOnly cờ chỉ lấy ca đang hoạt động (tùy chọn)
-     * @return danh sách ca làm việc kèm mã 200 OK
+     * Lists shift definitions optionally filtered to active-only ({@code GET /api/v1/admin/shifts}).
      */
     @GetMapping
     @ResponseStatus(HttpStatus.OK)
-    public ApiResponse<List<ShiftResponse>> getAllShifts(
+    public List<ShiftResponse> getAllShifts(
             @RequestParam(name = "activeOnly", required = false) Boolean activeOnly) {
-        List<ShiftResponse> response = shiftManagementService.getAllShifts(activeOnly);
-        return ApiResponse.ok("SHIFT_LIST_FETCHED", "Lấy danh sách ca làm việc thành công", response);
+        return shiftManagementService.getAllShifts(activeOnly);
     }
 
     /**
-     * Tra cứu chi tiết một ca làm việc theo ID (GET /api/v1/admin/shifts/{id}).
-     *
-     * @param id mã định danh ca làm việc
-     * @return thông tin chi tiết ca kèm mã 200 OK
+     * Retrieves a single shift definition ({@code GET /api/v1/admin/shifts/{id}}).
      */
     @GetMapping("/{id}")
     @ResponseStatus(HttpStatus.OK)
-    public ApiResponse<ShiftResponse> getShiftById(@PathVariable("id") Long id) {
-        ShiftResponse response = shiftManagementService.getShift(id);
-        return ApiResponse.ok("SHIFT_FETCHED", "Lấy chi tiết ca làm việc thành công", response);
+    public ShiftResponse getShiftById(@PathVariable("id") Long id) {
+        return shiftManagementService.getShift(id);
     }
 
     /**
-     * Vô hiệu hóa một ca làm việc (POST /api/v1/admin/shifts/{id}/deactivate).
-     *
-     * @param id mã định danh ca làm việc
-     * @return kết quả sau khi vô hiệu hóa kèm mã 200 OK
+     * Deactivates a shift if not currently assigned ({@code POST /api/v1/admin/shifts/{id}/deactivate}).
      */
     @PostMapping("/{id}/deactivate")
     @ResponseStatus(HttpStatus.OK)
-    public ApiResponse<ShiftResponse> deactivateShift(@PathVariable("id") Long id) {
-        ShiftResponse response = shiftManagementService.deactivateShift(id);
-        return ApiResponse.ok("SHIFT_DEACTIVATED", "Vô hiệu hóa ca làm việc thành công", response);
+    public ShiftResponse deactivateShift(@PathVariable("id") Long id) {
+        return shiftManagementService.deactivateShift(id);
     }
 
     /**
-     * Kích hoạt lại ca làm việc đã bị vô hiệu hóa (POST /api/v1/admin/shifts/{id}/activate).
-     *
-     * @param id mã định danh ca làm việc
-     * @return kết quả sau khi kích hoạt lại kèm mã 200 OK
+     * Re-activates a shift ({@code POST /api/v1/admin/shifts/{id}/activate}).
      */
     @PostMapping("/{id}/activate")
     @ResponseStatus(HttpStatus.OK)
-    public ApiResponse<ShiftResponse> activateShift(@PathVariable("id") Long id) {
-        ShiftResponse response = shiftManagementService.activateShift(id);
-        return ApiResponse.ok("SHIFT_ACTIVATED", "Kích hoạt ca làm việc thành công", response);
+    public ShiftResponse activateShift(@PathVariable("id") Long id) {
+        return shiftManagementService.activateShift(id);
     }
 }

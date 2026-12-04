@@ -1,6 +1,5 @@
 package com.fas.api.controller;
 
-import com.fas.api.dto.ApiResponse;
 import com.fas.api.dto.request.CreateEmployeeRequest;
 import com.fas.api.dto.request.UpdateEmployeeRequest;
 import com.fas.api.dto.request.UpdateEmployeeStatusRequest;
@@ -10,7 +9,15 @@ import com.fas.service.AccountManagementService;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
-import org.springframework.web.bind.annotation.*;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.ResponseStatus;
+import org.springframework.web.bind.annotation.RestController;
 
 /**
  * REST Controller Quản lý Hồ sơ & Vòng đời Nhân sự dành cho HR/Admin
@@ -30,47 +37,56 @@ public class AdminEmployeeController {
     }
 
     /**
-     * Khởi tạo hồ sơ nhân sự kèm tài khoản đăng nhập và mật khẩu tạm (POST /api/v1/admin/employees - API-BE-017).
+     * Tra cứu chi tiết hồ sơ nhân sự theo ID (GET /api/v1/admin/employees/{id}).
+     *
+     * @param id mã định danh nhân viên
+     * @return hồ sơ chi tiết nhân sự kèm mã HTTP 200 OK
+     */
+    @GetMapping("/{id}")
+    @ResponseStatus(HttpStatus.OK)
+    public EmployeeItem getEmployeeById(@PathVariable("id") Long id) {
+        return accountManagementService.getEmployeeById(id);
+    }
+
+    /**
+     * Khởi tạo hồ sơ nhân sự kèm tài khoản đăng nhập (POST /api/v1/admin/employees - API-BE-017).
      *
      * @param request dữ liệu khởi tạo hồ sơ nhân sự
-     * @return kết quả khởi tạo kèm mật khẩu tạm (hiển thị duy nhất một lần) với mã HTTP 201 Created
+     * @return kết quả khởi tạo kèm mật khẩu tạm (nếu tự sinh) với mã HTTP 201 Created
      */
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
-    public ApiResponse<CreateEmployeeResponse> createEmployee(@Valid @RequestBody CreateEmployeeRequest request) {
-        CreateEmployeeResponse response = accountManagementService.createEmployee(request);
-        return ApiResponse.ok("EMPLOYEE_CREATED", "Khởi tạo hồ sơ nhân sự thành công", response);
+    public CreateEmployeeResponse createEmployee(@Valid @RequestBody CreateEmployeeRequest request) {
+        return accountManagementService.createEmployee(request);
     }
 
     /**
-     * Cập nhật thông tin hồ sơ nhân sự (PATCH /api/v1/admin/employees/{id} - API-BE-018).
+     * Cập nhật thông tin hồ sơ nhân sự (PUT/PATCH /api/v1/admin/employees/{id} - API-BE-018).
      *
      * @param id      mã định danh nhân viên cần cập nhật
-     * @param request dữ liệu cập nhật hồ sơ (họ tên, email, phòng ban, vai trò)
+     * @param request dữ liệu cập nhật hồ sơ
      * @return hồ sơ nhân viên sau cập nhật kèm mã HTTP 200 OK
      */
-    @PatchMapping("/{id}")
+    @PutMapping("/{id}")
     @ResponseStatus(HttpStatus.OK)
-    public ApiResponse<EmployeeItem> updateEmployeeProfile(
+    public EmployeeItem updateEmployeeProfile(
             @PathVariable("id") Long id,
             @Valid @RequestBody UpdateEmployeeRequest request) {
-        EmployeeItem response = accountManagementService.updateEmployeeProfile(id, request);
-        return ApiResponse.ok("EMPLOYEE_UPDATED", "Cập nhật hồ sơ nhân sự thành công", response);
+        return accountManagementService.updateEmployeeProfile(id, request);
     }
 
     /**
-     * Vô hiệu hóa hoặc phục hồi trạng thái công tác của nhân sự (PATCH /api/v1/admin/employees/{id}/status - API-BE-019).
+     * Vô hiệu hóa hoặc phục hồi trạng thái công tác của nhân sự (PATCH /api/v1/admin/employees/{id}/status).
      *
      * @param id      mã định danh nhân viên
-     * @param request dữ liệu trạng thái mới và lý do thay đổi
+     * @param request dữ liệu trạng thái mới, ngày thôi việc (nếu có) và lý do thay đổi
      * @return hồ sơ nhân viên sau khi cập nhật trạng thái kèm mã HTTP 200 OK
      */
     @PatchMapping("/{id}/status")
     @ResponseStatus(HttpStatus.OK)
-    public ApiResponse<EmployeeItem> updateEmployeeStatus(
+    public EmployeeItem updateEmployeeStatus(
             @PathVariable("id") Long id,
             @Valid @RequestBody UpdateEmployeeStatusRequest request) {
-        EmployeeItem response = accountManagementService.updateEmployeeStatus(id, request);
-        return ApiResponse.ok("EMPLOYEE_STATUS_UPDATED", "Cập nhật trạng thái nhân sự thành công", response);
+        return accountManagementService.updateEmployeeStatus(id, request);
     }
 }

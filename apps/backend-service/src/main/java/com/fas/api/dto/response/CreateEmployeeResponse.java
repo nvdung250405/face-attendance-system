@@ -1,33 +1,68 @@
 package com.fas.api.dto.response;
 
+import com.fas.data.enums.BiometricStatus;
 import com.fas.data.enums.EmployeeStatus;
+import com.fas.data.enums.EmploymentStatus;
 import com.fas.data.enums.Role;
+import com.fasterxml.jackson.annotation.JsonInclude;
+import com.fasterxml.jackson.annotation.JsonProperty;
 
 import java.time.OffsetDateTime;
+import java.util.List;
 
 /**
- * Phản hồi khởi tạo hồ sơ nhân sự kèm mật khẩu tạm dùng một lần
- * ({@code POST /api/v1/admin/employees} - API-BE-017, APD-BE-007, FR-BE-010, FR-BE-011).
+ * Phản hồi khởi tạo hồ sơ nhân sự ({@code POST /api/v1/admin/employees}).
  *
  * @param employeeId        mã định danh nhân viên
  * @param employeeCode      mã nhân viên
  * @param fullName          họ tên nhân viên
  * @param email             email doanh nghiệp
+ * @param siteId            cơ sở chính
+ * @param allowedSiteIds    danh sách cơ sở bổ sung
+ * @param departmentId      mã phòng ban
  * @param role              vai trò phân quyền
- * @param status            trạng thái hồ sơ ban đầu (mặc định PENDING_CONSENT)
- * @param department        phòng ban công tác
- * @param temporaryPassword mật khẩu tạm ngẫu nhiên do hệ thống sinh (hiển thị duy nhất một lần)
+ * @param status            trạng thái hồ sơ (ACTIVE)
+ * @param employmentStatus  trạng thái công tác độc lập (ACTIVE)
+ * @param biometricStatus   trạng thái sinh trắc độc lập (NOT_CONSENTED)
+ * @param department        tên phòng ban công tác
+ * @param temporaryPassword mật khẩu tạm nếu được hệ thống tự sinh
  * @param createdAt         mốc thời gian tạo hồ sơ
  */
+@JsonInclude(JsonInclude.Include.NON_NULL)
 public record CreateEmployeeResponse(
         Long employeeId,
         String employeeCode,
         String fullName,
         String email,
+        Long siteId,
+        List<Long> allowedSiteIds,
+        Long departmentId,
         Role role,
         EmployeeStatus status,
+        EmploymentStatus employmentStatus,
+        BiometricStatus biometricStatus,
         String department,
         String temporaryPassword,
         OffsetDateTime createdAt
 ) {
+
+    public CreateEmployeeResponse(
+            Long employeeId,
+            String employeeCode,
+            String fullName,
+            String email,
+            Role role,
+            EmployeeStatus status,
+            String department,
+            String temporaryPassword,
+            OffsetDateTime createdAt) {
+        this(employeeId, employeeCode, fullName, email, null, List.of(), null,
+                role, status, EmploymentStatus.ACTIVE, BiometricStatus.NOT_CONSENTED,
+                department, temporaryPassword, createdAt);
+    }
+
+    @JsonProperty("id")
+    public Long id() {
+        return employeeId;
+    }
 }

@@ -1,6 +1,5 @@
 package com.fas.api.controller;
 
-import com.fas.api.dto.ApiResponse;
 import com.fas.api.dto.PageResponse;
 import com.fas.api.dto.request.AuditLogFilterCriteria;
 import com.fas.api.dto.response.AuditLogItemResponse;
@@ -39,11 +38,10 @@ public class AuditLogController {
      */
     @GetMapping
     @ResponseStatus(HttpStatus.OK)
-    public ApiResponse<PageResponse<AuditLogItemResponse>> getAuditLogs(
+    public PageResponse<AuditLogItemResponse> getAuditLogs(
             @Valid @ModelAttribute AuditLogFilterCriteria criteria,
             @PageableDefault(size = 20, sort = "createdAt", direction = Sort.Direction.DESC) Pageable pageable
     ) {
-        PageResponse<AuditLogItemResponse> response = auditQueryService.queryAuditLogs(criteria, pageable);
-        return ApiResponse.ok("AUDIT_LOGS_FETCHED", "Tra cứu nhật ký kiểm toán thành công", response);
+        return auditQueryService.queryAuditLogs(criteria, pageable);
     }
 }

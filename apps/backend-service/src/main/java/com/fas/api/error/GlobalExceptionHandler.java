@@ -4,6 +4,9 @@ import com.fas.api.dto.ApiResponse;
 import com.fas.common.error.ApiErrorCode;
 import com.fas.common.error.ApiException;
 import jakarta.servlet.http.HttpServletRequest;
+import jakarta.validation.ConstraintViolation;
+import jakarta.validation.ConstraintViolationException;
+import jakarta.validation.Path;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
@@ -90,6 +93,32 @@ public class GlobalExceptionHandler {
                 invalidParams.add(new InvalidParam(ex.getMethod().getName(), error.getDefaultMessage())));
 
         return problemDetail(ApiErrorCode.VALIDATION_FAILED, INVALID_PARAMS_DETAIL, invalidParams, request);
+    }
+
+    /**
+     * Xử lý vi phạm ràng buộc Bean Validation khai báo trực tiếp trên controller gắn {@code @Validated}.
+     */
+    @ExceptionHandler(ConstraintViolationException.class)
+    public ProblemDetail handleConstraintViolation(ConstraintViolationException ex, HttpServletRequest request) {
+        List<InvalidParam> invalidParams = new ArrayList<>();
+        for (ConstraintViolation<?> violation : ex.getConstraintViolations()) {
+            String fieldName = extractLeafParameterName(violation.getPropertyPath());
+            invalidParams.add(new InvalidParam(fieldName, violation.getMessage()));
+        }
+        return problemDetail(ApiErrorCode.VALIDATION_FAILED, INVALID_PARAMS_DETAIL, invalidParams, request);
+    }
+
+    private String extractLeafParameterName(Path propertyPath) {
+        String leaf = "param";
+        if (propertyPath == null) {
+            return leaf;
+        }
+        for (Path.Node node : propertyPath) {
+            if (node.getName() != null && !node.getName().isBlank()) {
+                leaf = node.getName();
+            }
+        }
+        return leaf;
     }
 
     /**
