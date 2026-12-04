@@ -137,7 +137,7 @@
 		<dependency>
 			<groupId>org.bouncycastle</groupId>
 			<artifactId>bcprov-jdk18on</artifactId>
-			<version>1.80</version>
+			<version>1.85</version>
 		</dependency>
 
 		<!-- H2 in-memory database cho Unit/Integration Testing (pinned to 2.3.232 to avoid check constraint session bug in 2.4.240 #4292) -->

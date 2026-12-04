@@ -2595,7 +2595,7 @@ components:
         employeeCode: { type: string }
         fullName: { type: string }
         userPinSalt: { type: string, description: Salt Base64 của người dùng cho Argon2id }
-        kioskVerifier: { type: string, description: HMAC-SHA256(kiosk_device_key, base_kdf) dạng hex/base64 }
+        kioskVerifier: { type: string, description: "HMAC-SHA256(kiosk_device_key, base_kdf) dạng hex/base64" }
         verifierPinUpdatedAt: { type: string, format: date-time }
         pinLockedUntil: { type: string, format: date-time, nullable: true }
 
