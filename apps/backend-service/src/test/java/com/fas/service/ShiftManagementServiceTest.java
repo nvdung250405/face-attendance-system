@@ -3,7 +3,6 @@ package com.fas.service;
 import com.fas.api.dto.request.AssignShiftRequest;
 import com.fas.api.dto.request.BatchAssignShiftRequest;
 import com.fas.api.dto.request.CreateShiftRequest;
-import com.fas.api.dto.response.BatchAssignShiftResponse;
 import com.fas.api.dto.request.UpdateShiftRequest;
 import com.fas.api.dto.response.EmployeeShiftResponse;
 import com.fas.api.dto.response.ShiftEvaluationResult;
@@ -26,6 +25,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.mockito.junit.jupiter.MockitoSettings;
+import org.mockito.quality.Strictness;
 
 import java.time.LocalDate;
 import java.time.LocalTime;
@@ -42,6 +43,7 @@ import static org.mockito.Mockito.*;
  * Bộ kiểm thử đơn vị cho ShiftManagementService (SOL-BE-017, FR-BE-013, DATA-BE-017, DD-BE-017, BLD-BE-024, TASK-BE-029).
  */
 @ExtendWith(MockitoExtension.class)
+@MockitoSettings(strictness = Strictness.LENIENT)
 class ShiftManagementServiceTest {
 
     @Mock
@@ -559,16 +561,62 @@ class ShiftManagementServiceTest {
                     LocalDate.of(2026, 11, 15)
             );
 
-            BatchAssignShiftResponse response = shiftService.assignShiftBatch(request);
+            assertThatThrownBy(() -> shiftService.assignShiftBatchAtomic(request))
+                    .isInstanceOf(ApiException.class)
+                    .hasMessageContaining("chồng lấn với phân ca");
 
-            assertThat(response.total()).isEqualTo(2);
-            assertThat(response.successCount()).isEqualTo(1);
-            assertThat(response.failedCount()).isEqualTo(1);
-            assertThat(response.successfulAssignments()).hasSize(1);
-            assertThat(response.successfulAssignments().get(0).employeeCode()).isEqualTo("NV-101");
-            assertThat(response.failures()).hasSize(1);
-            assertThat(response.failures().get(0).employeeCode()).isEqualTo("NV-102");
-            assertThat(response.failures().get(0).reason()).contains("Chồng lấn với ca");
+            verify(employeeShiftRepository, never()).saveAll(any());
+        }
+
+        @Test
+        @DisplayName("Phân ca hàng loạt nguyên tử thành công trả về đầy đủ danh sách EmployeeShiftResponse")
+        void assignShiftBatchAtomic_AllValid_ReturnsAllSaved() {
+            Shift shift = Shift.builder()
+                    .id(1L)
+                    .shiftCode("CA-SANG")
+                    .shiftName("Ca Sáng")
+                    .isActive(true)
+                    .build();
+
+            User user1 = User.builder()
+                    .id(101L)
+                    .employeeCode("NV-101")
+                    .fullName("Nguyễn Văn A")
+                    .status(EmployeeStatus.ACTIVE)
+                    .build();
+            User user2 = User.builder()
+                    .id(102L)
+                    .employeeCode("NV-102")
+                    .fullName("Trần Văn B")
+                    .status(EmployeeStatus.ACTIVE)
+                    .build();
+
+            when(shiftRepository.findById(1L)).thenReturn(Optional.of(shift));
+            when(userRepository.findById(101L)).thenReturn(Optional.of(user1));
+            when(userRepository.findById(102L)).thenReturn(Optional.of(user2));
+            when(employeeShiftRepository.findByUserId(101L)).thenReturn(Collections.emptyList());
+            when(employeeShiftRepository.findByUserId(102L)).thenReturn(Collections.emptyList());
+            when(employeeShiftRepository.saveAll(any())).thenAnswer(invocation -> {
+                @SuppressWarnings("unchecked")
+                List<EmployeeShift> list = invocation.getArgument(0);
+                long idSeq = 501L;
+                for (EmployeeShift es : list) {
+                    es.setId(idSeq++);
+                }
+                return list;
+            });
+
+            BatchAssignShiftRequest request = new BatchAssignShiftRequest(
+                    List.of(101L, 102L),
+                    1L,
+                    LocalDate.of(2026, 11, 1),
+                    LocalDate.of(2026, 11, 15)
+            );
+
+            List<EmployeeShiftResponse> result = shiftService.assignShiftBatchAtomic(request);
+            assertThat(result).hasSize(2);
+            assertThat(result.get(0).employeeCode()).isEqualTo("NV-101");
+            assertThat(result.get(1).employeeCode()).isEqualTo("NV-102");
         }
 
         @Test
@@ -590,7 +638,7 @@ class ShiftManagementServiceTest {
                     LocalDate.of(2026, 11, 30)
             );
 
-            assertThatThrownBy(() -> shiftService.assignShiftBatch(request))
+            assertThatThrownBy(() -> shiftService.assignShiftBatchAtomic(request))
                     .isInstanceOf(ApiException.class)
                     .hasMessageContaining("Không thể phân ca đã bị vô hiệu hóa");
         }
@@ -713,6 +761,63 @@ class ShiftManagementServiceTest {
 
             assertThat(result.status()).isEqualTo(AttendanceStatus.LATE);
             assertThat(result.lateMinutes()).isEqualTo(20L);
+        }
+
+        @Test
+        @DisplayName("CHECK_IN qua nửa đêm (D+1 00:10) thuộc ca đêm D (23:45-07:00, ân hạn 15p) -> LATE 25 phút")
+        void evaluatePunch_CrossMidnightCheckInOnNextDay_EvaluatesAgainstPreviousDayOvernightShift() {
+            LocalDate dayD = LocalDate.of(2026, 10, 8);
+            LocalDate dayDPlus1 = LocalDate.of(2026, 10, 9);
+            Shift nightShift = Shift.builder()
+                    .id(51L)
+                    .shiftCode("CA-DEM-2345")
+                    .startTime(LocalTime.of(23, 45))
+                    .endTime(LocalTime.of(7, 0))
+                    .gracePeriodMinutes(15)
+                    .isOvernight(true)
+                    .build();
+
+            EmployeeShift yesterdayAssignment = EmployeeShift.builder().shift(nightShift).build();
+            when(employeeShiftRepository.findActiveShiftForUser(1042L, dayD))
+                    .thenReturn(Optional.of(yesterdayAssignment));
+
+            ShiftEvaluationResult result = shiftService.evaluatePunch(1042L, dayDPlus1, LocalTime.of(0, 10));
+
+            assertThat(result.status()).isEqualTo(AttendanceStatus.LATE);
+            assertThat(result.lateMinutes()).isEqualTo(25L);
+            assertThat(result.shiftCode()).isEqualTo("CA-DEM-2345");
+        }
+
+        @Test
+        @DisplayName("resolveCheckOutShift ưu tiên ca qua đêm D-1 khi giờ ra ca < endTime của ca D-1")
+        void resolveCheckOutShift_PrefersYesterdayOvernightWhenBeforeEndTime() {
+            LocalDate dayD = LocalDate.of(2026, 10, 8);
+            LocalDate dayDPlus1 = LocalDate.of(2026, 10, 9);
+            Shift nightShift = Shift.builder()
+                    .id(52L)
+                    .shiftCode("CA-DEM")
+                    .startTime(LocalTime.of(22, 0))
+                    .endTime(LocalTime.of(6, 0))
+                    .isOvernight(true)
+                    .build();
+            Shift dayShift = Shift.builder()
+                    .id(53L)
+                    .shiftCode("CA-NGAY")
+                    .startTime(LocalTime.of(8, 0))
+                    .endTime(LocalTime.of(17, 0))
+                    .isOvernight(false)
+                    .build();
+
+            when(employeeShiftRepository.findActiveShiftForUser(1042L, dayD))
+                    .thenReturn(Optional.of(EmployeeShift.builder().shift(nightShift).build()));
+            when(employeeShiftRepository.findActiveShiftForUser(1042L, dayDPlus1))
+                    .thenReturn(Optional.of(EmployeeShift.builder().shift(dayShift).build()));
+
+            Optional<Shift> resolved = ShiftManagementService.resolveCheckOutShift(
+                    shiftService, 1042L, dayDPlus1, LocalTime.of(5, 50));
+
+            assertThat(resolved).isPresent();
+            assertThat(resolved.get().getShiftCode()).isEqualTo("CA-DEM");
         }
     }
 }

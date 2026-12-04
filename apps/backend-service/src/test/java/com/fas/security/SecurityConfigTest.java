@@ -62,9 +62,13 @@ class SecurityConfigTest {
     }
 
     @Test
-    @DisplayName("SEC-005: Endpoint /api/v1/auth/logout yêu cầu xác thực JWT Token")
+    @DisplayName("SEC-005: Endpoint /api/v1/auth/logout, /me, /change-password yêu cầu xác thực JWT Token")
     void logoutEndpointShouldRequireAuthentication() throws Exception {
         mockMvc.perform(post("/api/v1/auth/logout"))
+                .andExpect(status().isUnauthorized());
+        mockMvc.perform(get("/api/v1/auth/me"))
+                .andExpect(status().isUnauthorized());
+        mockMvc.perform(post("/api/v1/auth/change-password"))
                 .andExpect(status().isUnauthorized());
     }
 

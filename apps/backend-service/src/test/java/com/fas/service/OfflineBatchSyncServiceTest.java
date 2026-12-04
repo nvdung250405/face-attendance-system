@@ -3,20 +3,27 @@ package com.fas.service;
 import com.fas.api.dto.request.KioskSyncBatchRequest;
 import com.fas.api.dto.request.OfflinePunchRecord;
 import com.fas.api.dto.response.BatchSyncResult;
+import com.fas.api.dto.response.BatchSyncResult.KioskSyncFailedItem;
 import com.fas.api.dto.response.ShiftEvaluationResult;
 import com.fas.common.error.ApiErrorCode;
 import com.fas.common.error.ApiException;
 import com.fas.data.entity.AttendanceLog;
 import com.fas.data.entity.Kiosk;
+import com.fas.data.entity.OfflineSyncConflict;
 import com.fas.data.entity.Shift;
 import com.fas.data.entity.User;
 import com.fas.data.enums.AttendanceStatus;
+import com.fas.data.enums.CaptureSource;
 import com.fas.data.enums.EmployeeStatus;
+import com.fas.data.enums.OfflineSyncConflictStatus;
 import com.fas.data.enums.PunchType;
 import com.fas.data.enums.Role;
+import org.springframework.data.jpa.domain.Specification;
 import com.fas.data.repository.AttendanceLogRepository;
 import com.fas.data.repository.KioskRepository;
+import com.fas.data.repository.OfflineSyncConflictRepository;
 import com.fas.data.repository.UserRepository;
+import com.fas.service.cache.CooldownManager;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -25,7 +32,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.data.domain.PageImpl;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.math.BigDecimal;
 import java.time.Clock;
@@ -65,7 +72,7 @@ class OfflineBatchSyncServiceTest {
         @Mock
         private ShiftManagementService shiftManagementService;
 
-        private final Instant fixedInstant = Instant.parse("2026-10-11T10:00:00Z");
+        private final Instant fixedInstant = Instant.parse("2026-10-11T12:00:00Z");
         private final Clock fixedClock = Clock.fixed(fixedInstant, ZoneId.of("UTC"));
 
         private OfflineBatchSyncService batchSyncService;
@@ -224,7 +231,8 @@ class OfflineBatchSyncServiceTest {
                                 fiftyRecords.add(createRecord(i, i, 8, 0));
                         }
 
-                        when(attendanceLogRepository.batchInsertOfflineLogs(anyList())).thenReturn(50);
+                        when(attendanceLogRepository.save(any(AttendanceLog.class)))
+                                        .thenAnswer(inv -> inv.getArgument(0));
 
                         KioskSyncBatchRequest request = new KioskSyncBatchRequest(fiftyRecords);
                         BatchSyncResult result = batchSyncService.processOfflineBatch("KIOSK-01", request);
@@ -234,12 +242,10 @@ class OfflineBatchSyncServiceTest {
                         assertThat(result.syncedLocalIds()).hasSize(50);
                         assertThat(result.failedLocalIds()).isEmpty();
 
-                        // Kiểm tra các trường dữ liệu được gán vào AttendanceLog
-                        @SuppressWarnings("unchecked")
-                        ArgumentCaptor<List<AttendanceLog>> captor = ArgumentCaptor.forClass(List.class);
-                        verify(attendanceLogRepository).batchInsertOfflineLogs(captor.capture());
+                        ArgumentCaptor<AttendanceLog> captor = ArgumentCaptor.forClass(AttendanceLog.class);
+                        verify(attendanceLogRepository, times(50)).save(captor.capture());
 
-                        List<AttendanceLog> savedLogs = captor.getValue();
+                        List<AttendanceLog> savedLogs = captor.getAllValues();
                         assertThat(savedLogs).hasSize(50);
                         assertThat(savedLogs.get(0).getIsOfflineSync()).isTrue();
                         assertThat(savedLogs.get(0).getKiosk().getId()).isEqualTo("KIOSK-01");
@@ -252,17 +258,13 @@ class OfflineBatchSyncServiceTest {
         class IdempotencyAndInvalidUserTests {
 
                 @Test
-                @DisplayName("Bỏ qua bản ghi trùng lặp khóa tự nhiên (user_id, punch_timestamp, punch_type) và đưa vào failedLocalIds")
+                @DisplayName("Bỏ qua bản ghi trùng lặp khóa tự nhiên (user_id, punch_timestamp, punch_type) và đánh dấu đã đồng bộ (idempotency)")
                 void processOfflineBatch_duplicateRecord_skipped() {
                         when(kioskRepository.findById("KIOSK-01")).thenReturn(Optional.of(sampleKiosk));
                         when(userRepository.findById(100L)).thenReturn(Optional.of(sampleUser));
-                        when(attendanceLogRepository.findFirstByUserIdAndPunchTimestampBetweenOrderByPunchTimestampDesc(
-                                        eq(100L), any(), any()))
-                                        .thenReturn(Optional.empty());
 
                         // Giả lập bản ghi localQueueId = 1 đã tồn tại trong CSDL
-                        when(attendanceLogRepository.existsByUserIdAndPunchTimestampAndPunchType(eq(100L), any(),
-                                        eq(PunchType.CHECK_IN)))
+                        when(attendanceLogRepository.existsByUserIdAndPunchTimestamp(eq(100L), any()))
                                         .thenReturn(true);
 
                         OfflinePunchRecord duplicateRecord = createRecord(1L, 100L, 8, 0);
@@ -270,10 +272,10 @@ class OfflineBatchSyncServiceTest {
 
                         BatchSyncResult result = batchSyncService.processOfflineBatch("KIOSK-01", request);
 
-                        assertThat(result.syncedCount()).isEqualTo(0);
-                        assertThat(result.syncedLocalIds()).isEmpty();
-                        assertThat(result.failedLocalIds()).containsExactly(1L);
-                        verify(attendanceLogRepository, never()).batchInsertOfflineLogs(anyList());
+                        assertThat(result.syncedCount()).isEqualTo(1);
+                        assertThat(result.syncedLocalIds()).containsExactly("1");
+                        assertThat(result.failedLocalIds()).isEmpty();
+                        verify(attendanceLogRepository, never()).save(any(AttendanceLog.class));
                 }
 
                 @Test
@@ -305,8 +307,10 @@ class OfflineBatchSyncServiceTest {
                         BatchSyncResult result = batchSyncService.processOfflineBatch("KIOSK-01", request);
 
                         assertThat(result.syncedCount()).isEqualTo(1);
-                        assertThat(result.syncedLocalIds()).containsExactly(3L);
-                        assertThat(result.failedLocalIds()).containsExactly(1L, 2L);
+                        assertThat(result.syncedLocalIds()).containsExactly("3");
+                        assertThat(result.failedLocalIds())
+                                        .extracting(KioskSyncFailedItem::localRecordId)
+                                        .containsExactlyInAnyOrder("1", "2");
                 }
         }
 
@@ -337,6 +341,8 @@ class OfflineBatchSyncServiceTest {
                         when(shiftManagementService.findActiveShiftForUser(eq(100L), any()))
                                         .thenReturn(Optional.of(activeShift));
 
+                        when(attendanceLogRepository.save(any(AttendanceLog.class))).thenAnswer(i -> i.getArgument(0));
+
                         // Bản ghi 1 lúc 08:00 (Check in), bản ghi 2 lúc 17:05 (Check out)
                         OfflinePunchRecord punchMorning = createRecord(101L, 100L, 8, 0);
                         OfflinePunchRecord punchEvening = createRecord(102L, 100L, 17, 5);
@@ -346,11 +352,10 @@ class OfflineBatchSyncServiceTest {
 
                         assertThat(result.syncedCount()).isEqualTo(2);
 
-                        @SuppressWarnings("unchecked")
-                        ArgumentCaptor<List<AttendanceLog>> captor = ArgumentCaptor.forClass(List.class);
-                        verify(attendanceLogRepository).batchInsertOfflineLogs(captor.capture());
+                        ArgumentCaptor<AttendanceLog> captor = ArgumentCaptor.forClass(AttendanceLog.class);
+                        verify(attendanceLogRepository, times(2)).save(captor.capture());
 
-                        List<AttendanceLog> savedLogs = captor.getValue();
+                        List<AttendanceLog> savedLogs = captor.getAllValues();
                         assertThat(savedLogs).hasSize(2);
                         assertThat(savedLogs.get(0).getPunchType()).isEqualTo(PunchType.CHECK_IN);
                         assertThat(savedLogs.get(0).getStatus()).isEqualTo(AttendanceStatus.ON_TIME);
@@ -363,6 +368,7 @@ class OfflineBatchSyncServiceTest {
                 void processOfflineBatch_checkOutEarly_assignedEarlyLeave() {
                         when(kioskRepository.findById("KIOSK-01")).thenReturn(Optional.of(sampleKiosk));
                         when(userRepository.findById(100L)).thenReturn(Optional.of(sampleUser));
+                        when(attendanceLogRepository.save(any(AttendanceLog.class))).thenAnswer(i -> i.getArgument(0));
 
                         // Đã có bản ghi CHECK_IN trong ngày -> lượt tiếp theo là CHECK_OUT
                         AttendanceLog checkInLog = AttendanceLog.builder().punchType(PunchType.CHECK_IN).build();
@@ -385,11 +391,10 @@ class OfflineBatchSyncServiceTest {
 
                         assertThat(result.syncedCount()).isEqualTo(1);
 
-                        @SuppressWarnings("unchecked")
-                        ArgumentCaptor<List<AttendanceLog>> captor = ArgumentCaptor.forClass(List.class);
-                        verify(attendanceLogRepository).batchInsertOfflineLogs(captor.capture());
+                        ArgumentCaptor<AttendanceLog> captor = ArgumentCaptor.forClass(AttendanceLog.class);
+                        verify(attendanceLogRepository).save(captor.capture());
 
-                        AttendanceLog savedLog = captor.getValue().get(0);
+                        AttendanceLog savedLog = captor.getValue();
                         assertThat(savedLog.getPunchType()).isEqualTo(PunchType.CHECK_OUT);
                         assertThat(savedLog.getStatus()).isEqualTo(AttendanceStatus.EARLY_LEAVE);
                 }
@@ -429,13 +434,17 @@ class OfflineBatchSyncServiceTest {
                                         "VERIFICATION_FACE",
                                         BigDecimal.valueOf(0.95));
 
+                        when(attendanceLogRepository.save(any(AttendanceLog.class))).thenAnswer(i -> i.getArgument(0));
                         KioskSyncBatchRequest request = new KioskSyncBatchRequest(List.of(punch1, punch2));
 
                         BatchSyncResult result = batchSyncService.processOfflineBatch("KIOSK-01", request);
 
                         assertThat(result.syncedCount()).isEqualTo(1);
-                        assertThat(result.syncedLocalIds()).containsExactly(1L);
-                        assertThat(result.failedLocalIds()).containsExactly(2L);
+                        assertThat(result.syncedLocalIds()).containsExactly("1");
+                        assertThat(result.failedLocalIds())
+                                        .extracting(KioskSyncFailedItem::localRecordId)
+                                        .containsExactly("2");
+                        assertThat(result.failedLocalIds().get(0).failureCode()).isEqualTo("COOLDOWN_ACTIVE");
                 }
 
                 @Test
@@ -451,6 +460,7 @@ class OfflineBatchSyncServiceTest {
                                         .status(EmployeeStatus.ACTIVE)
                                         .build();
                         when(userRepository.findById(100L)).thenReturn(Optional.of(user));
+                        when(attendanceLogRepository.save(any(AttendanceLog.class))).thenAnswer(i -> i.getArgument(0));
 
                         Shift shift = Shift.builder()
                                         .id(1L)
@@ -475,20 +485,17 @@ class OfflineBatchSyncServiceTest {
 
                         assertThat(result.syncedCount()).isEqualTo(1);
 
-                        @SuppressWarnings("unchecked")
-                        ArgumentCaptor<List<AttendanceLog>> captor = ArgumentCaptor.forClass(List.class);
-                        verify(attendanceLogRepository).batchInsertOfflineLogs(captor.capture());
+                        ArgumentCaptor<AttendanceLog> captor = ArgumentCaptor.forClass(AttendanceLog.class);
+                        verify(attendanceLogRepository).save(captor.capture());
 
-                        AttendanceLog saved = captor.getValue().get(0);
+                        AttendanceLog saved = captor.getValue();
                         assertThat(saved.getStatus()).isEqualTo(AttendanceStatus.OVERTIME);
                         assertThat(saved.getOvertimeMinutes()).isEqualTo(30);
                 }
 
                 @Test
-                @DisplayName("Bắt DataIntegrityViolationException khi batch insert và chuyển sang lưu từng bản ghi")
-                void processOfflineBatch_DataIntegrityViolationFallback_Handled() {
-                        batchSyncService.clearCooldownBuffer();
-
+                @DisplayName("Lưu bản ghi đơn lẻ từng lượt qua save() trong REQUIRES_NEW transaction")
+                void processOfflineBatch_SavePerRecord_Success() {
                         when(kioskRepository.findById("KIOSK-01")).thenReturn(Optional.of(sampleKiosk));
 
                         User user = User.builder()
@@ -504,15 +511,316 @@ class OfflineBatchSyncServiceTest {
                         OfflinePunchRecord record = createRecord(5L, 100L, 8, 0);
                         KioskSyncBatchRequest request = new KioskSyncBatchRequest(List.of(record));
 
-                        doThrow(new org.springframework.dao.DataIntegrityViolationException("Unique constraint violation"))
-                                        .when(attendanceLogRepository).batchInsertOfflineLogs(any());
                         when(attendanceLogRepository.save(any(AttendanceLog.class))).thenAnswer(i -> i.getArgument(0));
 
                         BatchSyncResult result = batchSyncService.processOfflineBatch("KIOSK-01", request);
 
                         assertThat(result.syncedCount()).isEqualTo(1);
-                        assertThat(result.syncedLocalIds()).contains(5L);
+                        assertThat(result.syncedLocalIds()).contains("5");
                         verify(attendanceLogRepository).save(any(AttendanceLog.class));
+                }
+
+                @Test
+                @DisplayName("Bản ghi thuộc kỳ công đã chốt (PERIOD_LOCKED) -> Đưa vào failedLocalIds và ghi DLQ")
+                void processOfflineBatch_LockedPeriod_RoutedToFailedLocalIds() {
+                        PayrollPeriodService mockPayrollPeriodService = mock(PayrollPeriodService.class);
+                        OfflineSyncConflictRepository conflictRepo = mock(OfflineSyncConflictRepository.class);
+                        UserAdvisoryLockService advisoryLockService = mock(UserAdvisoryLockService.class);
+                        TimelineEngine mockTimelineEngine = mock(TimelineEngine.class);
+                        CooldownManager mockCooldownManager = mock(CooldownManager.class);
+                        when(mockCooldownManager.getCooldownSeconds()).thenReturn(120L);
+
+                        OfflineBatchSyncService serviceWithPayroll = new OfflineBatchSyncService(
+                                        attendanceLogRepository,
+                                        kioskRepository,
+                                        userRepository,
+                                        shiftManagementService,
+                                        mockPayrollPeriodService,
+                                        conflictRepo,
+                                        advisoryLockService,
+                                        mockTimelineEngine,
+                                        mockCooldownManager,
+                                        (TransactionTemplate) null,
+                                        fixedClock);
+
+                        when(kioskRepository.findById("KIOSK-01")).thenReturn(Optional.of(sampleKiosk));
+                        when(userRepository.findById(100L)).thenReturn(Optional.of(sampleUser));
+
+                        OfflinePunchRecord lockedRecord = createRecord(21L, 100L, 8, 0);
+                        doThrow(new ApiException(ApiErrorCode.PERIOD_LOCKED, "Kỳ công đã chốt"))
+                                        .when(mockPayrollPeriodService)
+                                        .assertPeriodNotLocked(eq(lockedRecord.punchTimestamp().toInstant()), any(ZoneId.class));
+
+                        BatchSyncResult result = serviceWithPayroll.processOfflineBatch(
+                                        "KIOSK-01", new KioskSyncBatchRequest(List.of(lockedRecord)));
+
+                        assertThat(result.syncedCount()).isEqualTo(0);
+                        assertThat(result.failedLocalIds())
+                                        .extracting(KioskSyncFailedItem::localRecordId)
+                                        .containsExactly("21");
+                        verify(advisoryLockService).lockForUser(100L);
+                        verify(conflictRepo).save(argThat(c ->
+                                "21".equals(c.getLocalRecordId())
+                                        && "PERIOD_LOCKED".equals(c.getFailureCode())
+                                        && c.getStatus() == OfflineSyncConflictStatus.OPEN));
+                        verify(attendanceLogRepository, never()).save(any(AttendanceLog.class));
+                }
+
+                @Test
+                @DisplayName("Offline PIN đang trong cửa sổ khóa hoặc verifier lỗi thời -> đưa vào DLQ")
+                void processOfflineBatch_OfflinePinPostVerification_RoutesConflictsToDlq() {
+                        OfflineSyncConflictRepository conflictRepo = mock(OfflineSyncConflictRepository.class);
+                        UserAdvisoryLockService advisoryLockService = mock(UserAdvisoryLockService.class);
+                        OfflineBatchSyncService pinService = new OfflineBatchSyncService(
+                                        attendanceLogRepository,
+                                        kioskRepository,
+                                        userRepository,
+                                        shiftManagementService,
+                                        null,
+                                        conflictRepo,
+                                        advisoryLockService,
+                                        null,
+                                        null,
+                                        (TransactionTemplate) null,
+                                        fixedClock);
+
+                        Instant pinLockedAt = Instant.parse("2026-10-11T01:00:00Z");
+                        Instant pinUpdatedAt = Instant.parse("2026-10-11T02:00:00Z");
+                        User lockedUser = User.builder()
+                                        .id(100L)
+                                        .employeeCode("NV-100")
+                                        .status(EmployeeStatus.ACTIVE)
+                                        .pinLockedAt(pinLockedAt)
+                                        .pinUpdatedAt(pinUpdatedAt)
+                                        .build();
+
+                        when(kioskRepository.findById("KIOSK-01")).thenReturn(Optional.of(sampleKiosk));
+                        when(userRepository.findById(100L)).thenReturn(Optional.of(lockedUser));
+
+                        OfflinePunchRecord lockedPinPunch = new OfflinePunchRecord(
+                                        "pin-1", null, null, 100L,
+                                        OffsetDateTime.parse("2026-10-11T01:05:00Z"),
+                                        "VERIFICATION_PIN", null, true,
+                                        OffsetDateTime.parse("2026-10-11T00:00:00Z"), 0L, null);
+
+                        OfflinePunchRecord staleVerifierPunch = new OfflinePunchRecord(
+                                        "pin-2", null, null, 100L,
+                                        OffsetDateTime.parse("2026-10-11T03:00:00Z"),
+                                        "VERIFICATION_PIN", null, true,
+                                        OffsetDateTime.parse("2026-10-11T01:30:00Z"), 0L, null);
+
+                        BatchSyncResult result = pinService.processOfflineBatch(
+                                        "KIOSK-01", new KioskSyncBatchRequest(List.of(lockedPinPunch, staleVerifierPunch)));
+
+                        assertThat(result.syncedCount()).isEqualTo(0);
+                        assertThat(result.failedLocalIds())
+                                        .extracting(KioskSyncFailedItem::failureCode)
+                                        .containsExactly("OFFLINE_PIN_LOCKED", "STALE_OFFLINE_PIN_VERIFIER");
+                        verify(conflictRepo, times(2)).save(any(OfflineSyncConflict.class));
+                }
+
+                @Test
+                @DisplayName("Lô offline ca qua đêm (CHECK_IN D 22:00 và CHECK_OUT D+1 06:00) -> Phân loại đúng CHECK_IN và CHECK_OUT")
+                void processOfflineBatch_OvernightCrossMidnightInSameBatch_ClassifiesCheckOutCorrectly() {
+                        Clock postNightClock = Clock.fixed(Instant.parse("2026-10-12T01:00:00Z"), ZoneId.of("UTC"));
+                        OfflineBatchSyncService overnightService = new OfflineBatchSyncService(
+                                        attendanceLogRepository,
+                                        kioskRepository,
+                                        userRepository,
+                                        shiftManagementService,
+                                        null,
+                                        postNightClock);
+
+                        when(kioskRepository.findById("KIOSK-01")).thenReturn(Optional.of(sampleKiosk));
+                        when(userRepository.findById(100L)).thenReturn(Optional.of(sampleUser));
+                        when(attendanceLogRepository.save(any(AttendanceLog.class))).thenAnswer(i -> i.getArgument(0));
+                        when(attendanceLogRepository.findFirstByUserIdAndPunchTimestampBetweenOrderByPunchTimestampDesc(
+                                        eq(100L), any(), any()))
+                                        .thenReturn(Optional.empty());
+
+                        Shift nightShift = Shift.builder()
+                                        .id(10L)
+                                        .shiftCode("CA-DEM")
+                                        .startTime(LocalTime.of(22, 0))
+                                        .endTime(LocalTime.of(6, 0))
+                                        .isOvernight(true)
+                                        .build();
+                        when(shiftManagementService.evaluatePunch(eq(100L), eq(LocalDate.of(2026, 10, 10)),
+                                        eq(LocalTime.of(22, 0))))
+                                        .thenReturn(ShiftEvaluationResult.onTime(10L, "CA-DEM", LocalTime.of(22, 0), 15));
+                        when(shiftManagementService.findActiveShiftForUser(eq(100L), eq(LocalDate.of(2026, 10, 10))))
+                                        .thenReturn(Optional.of(nightShift));
+
+                        OfflinePunchRecord checkInNight = new OfflinePunchRecord(
+                                        31L, 100L,
+                                        OffsetDateTime.of(2026, 10, 10, 22, 0, 0, 0, ZoneOffset.ofHours(7)),
+                                        "VERIFICATION_FACE", BigDecimal.valueOf(0.95));
+                        OfflinePunchRecord checkOutMorning = new OfflinePunchRecord(
+                                        32L, 100L,
+                                        OffsetDateTime.of(2026, 10, 11, 6, 0, 0, 0, ZoneOffset.ofHours(7)),
+                                        "VERIFICATION_FACE", BigDecimal.valueOf(0.95));
+
+                        BatchSyncResult result = overnightService.processOfflineBatch(
+                                        "KIOSK-01", new KioskSyncBatchRequest(List.of(checkInNight, checkOutMorning)));
+
+                        assertThat(result.syncedCount()).isEqualTo(2);
+
+                        ArgumentCaptor<AttendanceLog> captor = ArgumentCaptor.forClass(AttendanceLog.class);
+                        verify(attendanceLogRepository, times(2)).save(captor.capture());
+                        List<AttendanceLog> savedLogs = captor.getAllValues();
+                        assertThat(savedLogs).hasSize(2);
+                        assertThat(savedLogs.get(0).getPunchType()).isEqualTo(PunchType.CHECK_IN);
+                        assertThat(savedLogs.get(1).getPunchType()).isEqualTo(PunchType.CHECK_OUT);
+                        assertThat(savedLogs.get(1).getStatus()).isEqualTo(AttendanceStatus.ON_TIME);
+                }
+
+                @Test
+                @DisplayName("Idempotency qua header/item key, conflict DLQ đã tồn tại (OPEN vs RESOLVED_MANUAL), future timestamp, invalid timezone và userId <= 0")
+                @SuppressWarnings("unchecked")
+                void processOfflineBatch_DlqIdempotencyFutureInvalidTimezoneAndInvalidUserId() {
+                        OfflineSyncConflictRepository conflictRepo = mock(OfflineSyncConflictRepository.class);
+                        UserAdvisoryLockService advisoryLockService = mock(UserAdvisoryLockService.class);
+                        TimelineEngine mockTimelineEngine = mock(TimelineEngine.class);
+                        CooldownManager mockCooldownManager = mock(CooldownManager.class);
+                        when(mockCooldownManager.getCooldownSeconds()).thenReturn(120L);
+
+                        OfflineBatchSyncService fullService = new OfflineBatchSyncService(
+                                        attendanceLogRepository,
+                                        kioskRepository,
+                                        userRepository,
+                                        shiftManagementService,
+                                        null,
+                                        conflictRepo,
+                                        advisoryLockService,
+                                        mockTimelineEngine,
+                                        mockCooldownManager,
+                                        (TransactionTemplate) null,
+                                        fixedClock);
+
+                        when(kioskRepository.findById("KIOSK-01")).thenReturn(Optional.of(sampleKiosk));
+                        when(userRepository.findById(100L)).thenReturn(Optional.of(sampleUser));
+
+                        // 1. Invalid userId <= 0
+                        OfflinePunchRecord invalidUserRec = createRecord(900L, 0L, 8, 0);
+
+                        // 2. Invalid timezone
+                        OfflinePunchRecord badTzRec = new OfflinePunchRecord(
+                                        "bad-tz", null, null, 100L,
+                                        OffsetDateTime.of(2026, 10, 11, 8, 0, 0, 0, ZoneOffset.ofHours(7)),
+                                        "VERIFICATION_FACE", "Invalid/Timezone",
+                                        false, null, 0L, BigDecimal.valueOf(0.95));
+
+                        // 3. Idempotency key already exists in DB
+                        OfflinePunchRecord idempKeyRec = new OfflinePunchRecord(
+                                        "idemp-1", null, "key-1", 100L,
+                                        OffsetDateTime.of(2026, 10, 11, 8, 5, 0, 0, ZoneOffset.ofHours(7)),
+                                        "VERIFICATION_FACE", "Asia/Ho_Chi_Minh",
+                                        false, null, 0L, BigDecimal.valueOf(0.95));
+                        when(attendanceLogRepository.existsByUserIdAndPunchTimestamp(eq(100L), any())).thenReturn(false);
+                        when(attendanceLogRepository.findAll(any(Specification.class)))
+                                        .thenReturn(List.of(AttendanceLog.builder().id(1L).build()))
+                                        .thenReturn(Collections.emptyList());
+
+                        // 4. Existing OPEN conflict -> returned as failed without re-saving
+                        OfflinePunchRecord openConflictRec = createRecord(901L, 100L, 8, 10);
+                        lenient().when(conflictRepo.findByKioskIdAndLocalRecordId("KIOSK-01", "bad-tz"))
+                                        .thenReturn(Optional.empty());
+                        lenient().when(conflictRepo.findByKioskIdAndLocalRecordId("KIOSK-01", "future-1"))
+                                        .thenReturn(Optional.empty());
+                        lenient().when(conflictRepo.findByKioskIdAndLocalRecordId("KIOSK-01", "901"))
+                                        .thenReturn(Optional.of(OfflineSyncConflict.builder()
+                                                        .status(OfflineSyncConflictStatus.OPEN)
+                                                        .failureCode("PERIOD_LOCKED")
+                                                        .failureDetail("Locked")
+                                                        .build()));
+
+                        // 5. Existing RESOLVED_MANUAL conflict -> idempotent synced
+                        OfflinePunchRecord resolvedConflictRec = createRecord(902L, 100L, 8, 15);
+                        lenient().when(conflictRepo.findByKioskIdAndLocalRecordId("KIOSK-01", "902"))
+                                        .thenReturn(Optional.of(OfflineSyncConflict.builder()
+                                                        .status(OfflineSyncConflictStatus.RESOLVED_MANUAL)
+                                                        .failureCode("PERIOD_LOCKED")
+                                                        .build()));
+
+                        // 6. Future timestamp (> fixedInstant + 2m) -> FUTURE_TIMESTAMP DLQ
+                        OfflinePunchRecord futureRec = new OfflinePunchRecord(
+                                        "future-1", null, null, 100L,
+                                        OffsetDateTime.ofInstant(fixedInstant.plusSeconds(300), ZoneOffset.UTC),
+                                        "VERIFICATION_FACE", "Asia/Ho_Chi_Minh",
+                                        false, null, 0L, BigDecimal.valueOf(0.95));
+
+                        BatchSyncResult result = fullService.processOfflineBatch(
+                                        "KIOSK-01",
+                                        new KioskSyncBatchRequest(List.of(
+                                                        invalidUserRec, badTzRec, idempKeyRec,
+                                                        openConflictRec, resolvedConflictRec, futureRec)),
+                                        "hdr-key");
+
+                        assertThat(result.syncedCount()).isEqualTo(2);
+                        assertThat(result.syncedLocalIds()).containsExactlyInAnyOrder("idemp-1", "902");
+                        assertThat(result.failedLocalIds())
+                                        .extracting(KioskSyncFailedItem::failureCode)
+                                        .containsExactlyInAnyOrder(
+                                                        "VALIDATION_FAILED",
+                                                        "INVALID_TIMEZONE",
+                                                        "PERIOD_LOCKED",
+                                                        "FUTURE_TIMESTAMP");
+                        verify(conflictRepo, times(2)).save(any(OfflineSyncConflict.class));
+                }
+
+                @Test
+                @DisplayName("Offline PIN hợp lệ được chấp nhận, lưu KIOSK_PIN, gọi TimelineEngine và CooldownManager")
+                void processOfflineBatch_ValidOfflinePin_SucceedsAndTriggersTimelineAndCooldown() {
+                        OfflineSyncConflictRepository conflictRepo = mock(OfflineSyncConflictRepository.class);
+                        UserAdvisoryLockService advisoryLockService = mock(UserAdvisoryLockService.class);
+                        TimelineEngine mockTimelineEngine = mock(TimelineEngine.class);
+                        CooldownManager mockCooldownManager = mock(CooldownManager.class);
+                        when(mockCooldownManager.getCooldownSeconds()).thenReturn(120L);
+
+                        OfflineBatchSyncService pinService = new OfflineBatchSyncService(
+                                        attendanceLogRepository,
+                                        kioskRepository,
+                                        userRepository,
+                                        shiftManagementService,
+                                        null,
+                                        conflictRepo,
+                                        advisoryLockService,
+                                        mockTimelineEngine,
+                                        mockCooldownManager,
+                                        (TransactionTemplate) null,
+                                        fixedClock);
+
+                        User pinUser = User.builder()
+                                        .id(100L)
+                                        .employeeCode("NV-100")
+                                        .status(EmployeeStatus.ACTIVE)
+                                        .pinUpdatedAt(Instant.parse("2026-10-10T00:00:00Z"))
+                                        .build();
+
+                        when(kioskRepository.findById("KIOSK-01")).thenReturn(Optional.of(sampleKiosk));
+                        when(userRepository.findById(100L)).thenReturn(Optional.of(pinUser));
+                        when(shiftManagementService.evaluatePunch(eq(100L), any(), any()))
+                                        .thenReturn(ShiftEvaluationResult.onTime(1L, "CA-HC", LocalTime.of(8, 0), 15));
+                        when(attendanceLogRepository.save(any(AttendanceLog.class))).thenAnswer(i -> i.getArgument(0));
+
+                        OfflinePunchRecord validPinPunch = new OfflinePunchRecord(
+                                        "pin-ok", null, null, 100L,
+                                        OffsetDateTime.parse("2026-10-11T08:00:00+07:00"),
+                                        "VERIFICATION_PIN", "Asia/Ho_Chi_Minh", true,
+                                        OffsetDateTime.parse("2026-10-10T01:00:00Z"), 0L, null);
+
+                        BatchSyncResult result = pinService.processOfflineBatch(
+                                        "KIOSK-01", new KioskSyncBatchRequest(List.of(validPinPunch)));
+
+                        assertThat(result.syncedCount()).isEqualTo(1);
+                        ArgumentCaptor<AttendanceLog> captor = ArgumentCaptor.forClass(AttendanceLog.class);
+                        verify(attendanceLogRepository).save(captor.capture());
+                        assertThat(captor.getValue().getCaptureSource()).isEqualTo(CaptureSource.KIOSK_PIN);
+                        assertThat(captor.getValue().getOfflinePinVerified()).isTrue();
+                        verify(mockTimelineEngine).reevaluate(eq(100L), eq(LocalDate.of(2026, 10, 11)), any(ZoneId.class));
+                        verify(mockCooldownManager).recordPunchAfterCommit(
+                                        eq(100L), eq(LocalDate.of(2026, 10, 11)), any(Instant.class),
+                                        eq(PunchType.CHECK_IN), eq("KIOSK-01"));
                 }
         }
 

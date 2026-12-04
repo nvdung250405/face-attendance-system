@@ -2,6 +2,7 @@ package com.fas.security.jwt;
 
 import com.fas.data.entity.User;
 import com.fas.data.enums.EmployeeStatus;
+import com.fas.data.enums.EmploymentStatus;
 import com.fas.data.enums.Role;
 import com.fas.data.repository.UserRepository;
 import jakarta.servlet.FilterChain;
@@ -68,9 +69,17 @@ class JwtAuthenticationFilterTest {
         when(request.getHeader("Authorization")).thenReturn("Bearer " + token);
         when(tokenProvider.validateToken(token)).thenReturn(true);
         when(tokenProvider.getUsernameFromToken(token)).thenReturn(email);
+        when(tokenProvider.getTokenVersionFromToken(token)).thenReturn(1);
         lenient().when(tokenProvider.getRoleFromToken(token)).thenReturn("EMPLOYEE");
 
-        User activeUser = User.builder().id(100L).email(email).status(EmployeeStatus.ACTIVE).role(Role.EMPLOYEE).build();
+        User activeUser = User.builder()
+                .id(100L)
+                .email(email)
+                .status(EmployeeStatus.ACTIVE)
+                .employmentStatus(EmploymentStatus.ACTIVE)
+                .tokenVersion(1)
+                .role(Role.EMPLOYEE)
+                .build();
         when(userRepository.findByEmail(email)).thenReturn(Optional.of(activeUser));
 
         // When
@@ -80,6 +89,44 @@ class JwtAuthenticationFilterTest {
         assertThat(SecurityContextHolder.getContext().getAuthentication()).isNotNull();
         assertThat(SecurityContextHolder.getContext().getAuthentication().getName()).isEqualTo(email);
         verify(filterChain).doFilter(request, response);
+    }
+
+    @Test
+    @DisplayName("Wave1: Từ chối token khi token_version không khớp và hỗ trợ xóa cache tức thì")
+    void doFilterInternal_TokenVersionMismatchAndCacheEviction() throws ServletException, IOException {
+        String token = "valid-jwt-token-v1";
+        String email = "versioned@fas.com";
+
+        when(request.getHeader("Authorization")).thenReturn("Bearer " + token);
+        when(tokenProvider.validateToken(token)).thenReturn(true);
+        when(tokenProvider.getUsernameFromToken(token)).thenReturn(email);
+        when(tokenProvider.getTokenVersionFromToken(token)).thenReturn(1);
+
+        User userV1 = User.builder()
+                .id(103L)
+                .email(email)
+                .status(EmployeeStatus.ACTIVE)
+                .employmentStatus(EmploymentStatus.ACTIVE)
+                .tokenVersion(1)
+                .role(Role.EMPLOYEE)
+                .build();
+        User userV2 = User.builder()
+                .id(103L)
+                .email(email)
+                .status(EmployeeStatus.ACTIVE)
+                .employmentStatus(EmploymentStatus.ACTIVE)
+                .tokenVersion(2)
+                .role(Role.EMPLOYEE)
+                .build();
+        when(userRepository.findByEmail(email)).thenReturn(Optional.of(userV1), Optional.of(userV2));
+
+        filter.doFilterInternal(request, response, filterChain);
+        assertThat(SecurityContextHolder.getContext().getAuthentication()).isNotNull();
+
+        SecurityContextHolder.clearContext();
+        filter.evictTokenVersionCache(email);
+        filter.doFilterInternal(request, response, filterChain);
+        assertThat(SecurityContextHolder.getContext().getAuthentication()).isNull();
     }
 
     @Test

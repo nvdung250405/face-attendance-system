@@ -19,6 +19,8 @@ public interface EnrollmentSessionRepository extends JpaRepository<EnrollmentSes
 
     Optional<EnrollmentSession> findByOtpHashAndIsUsedFalseAndExpiresAtAfter(String otpHash, Instant now);
 
+    Optional<EnrollmentSession> findByOtpLookupHashAndIsUsedFalseAndExpiresAtAfter(String otpLookupHash, Instant now);
+
     List<EnrollmentSession> findByUserIdAndIsUsedFalse(Long userId);
 
     List<EnrollmentSession> findByUserIdAndIsUsedFalseAndExpiresAtAfter(Long userId, Instant now);

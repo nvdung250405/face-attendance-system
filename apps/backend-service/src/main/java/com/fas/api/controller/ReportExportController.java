@@ -89,7 +89,7 @@ public class ReportExportController {
             String[] headers = {
                     "STT", "Mã nhân viên", "Họ và tên", "Phòng ban",
                     "Thời gian điểm danh", "Loại điểm danh", "Trạng thái",
-                    "Đi muộn (phút)", "Trạm Kiosk", "Phương thức"
+                    "Đi muộn (phút)", "Tăng ca (phút)", "Trạm Kiosk", "Phương thức"
             };
 
             Row headerRow = sheet.createRow(0);
@@ -112,8 +112,9 @@ public class ReportExportController {
                 row.createCell(5).setCellValue(item.punchType() != null ? item.punchType().name() : "");
                 row.createCell(6).setCellValue(item.status() != null ? item.status().name() : "");
                 row.createCell(7).setCellValue(item.lateMinutes());
-                row.createCell(8).setCellValue(sanitizeFormula(item.kioskId()));
-                row.createCell(9).setCellValue(item.verificationMethod() != null ? item.verificationMethod().name() : "");
+                row.createCell(8).setCellValue(item.overtimeMinutes());
+                row.createCell(9).setCellValue(sanitizeFormula(item.kioskId()));
+                row.createCell(10).setCellValue(item.verificationMethod() != null ? item.verificationMethod().name() : "");
             }
 
             // Tự động căn chỉnh độ rộng cột cơ bản
@@ -139,7 +140,8 @@ public class ReportExportController {
         if (value == null) {
             return "";
         }
-        if (value.startsWith("=") || value.startsWith("+") || value.startsWith("-") || value.startsWith("@")) {
+        if (value.startsWith("=") || value.startsWith("+") || value.startsWith("-")
+                || value.startsWith("@") || value.startsWith("\t") || value.startsWith("\r")) {
             return "'" + value;
         }
         return value;

@@ -5,10 +5,12 @@ import com.fas.api.dto.request.UpdateEmployeeRequest;
 import com.fas.api.dto.request.UpdateEmployeeStatusRequest;
 import com.fas.api.dto.response.CreateEmployeeResponse;
 import com.fas.api.dto.response.EmployeeItem;
+import com.fas.api.error.GlobalExceptionHandler;
 import com.fas.common.error.ApiErrorCode;
 import com.fas.common.error.ApiException;
-import com.fas.api.error.GlobalExceptionHandler;
+import com.fas.data.enums.BiometricStatus;
 import com.fas.data.enums.EmployeeStatus;
+import com.fas.data.enums.EmploymentStatus;
 import com.fas.data.enums.Role;
 import com.fas.service.AccountManagementService;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -24,14 +26,20 @@ import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
+import java.time.LocalDate;
 import java.time.OffsetDateTime;
 
 import static org.hamcrest.Matchers.containsString;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.*;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -65,7 +73,7 @@ class AdminEmployeeControllerTest {
     class CreateEmployeeTests {
 
         @Test
-        @DisplayName("Khởi tạo hồ sơ thành công trả về 201 Created kèm temporaryPassword hiển thị một lần")
+        @DisplayName("Khởi tạo hồ sơ thành công trả về 201 Created với ACTIVE + NOT_CONSENTED")
         void createEmployee_Success_Returns201() throws Exception {
             CreateEmployeeRequest request = new CreateEmployeeRequest(
                     "NV-1042", "Ngô Văn Dũng", "dung.nv@company.com", "Phòng Kỹ thuật", Role.EMPLOYEE
@@ -73,7 +81,7 @@ class AdminEmployeeControllerTest {
 
             CreateEmployeeResponse response = new CreateEmployeeResponse(
                     1042L, "NV-1042", "Ngô Văn Dũng", "dung.nv@company.com",
-                    Role.EMPLOYEE, EmployeeStatus.PENDING_CONSENT, "Phòng Kỹ thuật",
+                    Role.EMPLOYEE, EmployeeStatus.ACTIVE, "Phòng Kỹ thuật",
                     "TempPass@123", OffsetDateTime.parse("2026-10-11T08:00:00+07:00")
             );
 
@@ -84,13 +92,13 @@ class AdminEmployeeControllerTest {
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(objectMapper.writeValueAsString(request)))
                     .andExpect(status().isCreated())
-                    .andExpect(jsonPath("$.success").value(true))
-                    .andExpect(jsonPath("$.code").value("EMPLOYEE_CREATED"))
-                    .andExpect(jsonPath("$.data.employeeId").value(1042))
-                    .andExpect(jsonPath("$.data.employeeCode").value("NV-1042"))
-                    .andExpect(jsonPath("$.data.fullName").value("Ngô Văn Dũng"))
-                    .andExpect(jsonPath("$.data.temporaryPassword").value("TempPass@123"))
-                    .andExpect(jsonPath("$.data.status").value("PENDING_CONSENT"));
+                    .andExpect(jsonPath("$.employeeId").value(1042))
+                    .andExpect(jsonPath("$.employeeCode").value("NV-1042"))
+                    .andExpect(jsonPath("$.fullName").value("Ngô Văn Dũng"))
+                    .andExpect(jsonPath("$.temporaryPassword").value("TempPass@123"))
+                    .andExpect(jsonPath("$.status").value("ACTIVE"))
+                    .andExpect(jsonPath("$.employmentStatus").value("ACTIVE"))
+                    .andExpect(jsonPath("$.biometricStatus").value("NOT_CONSENTED"));
 
             verify(accountManagementService).createEmployee(any(CreateEmployeeRequest.class));
         }
@@ -104,7 +112,7 @@ class AdminEmployeeControllerTest {
 
             CreateEmployeeResponse response = new CreateEmployeeResponse(
                     1042L, "EMP-ENG-260001", "Ngô Văn Dũng", "dung.nv@company.com",
-                    Role.EMPLOYEE, EmployeeStatus.PENDING_CONSENT, "Phòng Kỹ thuật",
+                    Role.EMPLOYEE, EmployeeStatus.ACTIVE, "Phòng Kỹ thuật",
                     "TempPass@123", OffsetDateTime.parse("2026-10-11T08:00:00+07:00")
             );
 
@@ -115,8 +123,7 @@ class AdminEmployeeControllerTest {
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(objectMapper.writeValueAsString(request)))
                     .andExpect(status().isCreated())
-                    .andExpect(jsonPath("$.success").value(true))
-                    .andExpect(jsonPath("$.data.employeeCode").value("EMP-ENG-260001"));
+                    .andExpect(jsonPath("$.employeeCode").value("EMP-ENG-260001"));
 
             verify(accountManagementService).createEmployee(any(CreateEmployeeRequest.class));
         }
@@ -176,16 +183,14 @@ class AdminEmployeeControllerTest {
             when(accountManagementService.updateEmployeeProfile(eq(1042L), any(UpdateEmployeeRequest.class)))
                     .thenReturn(response);
 
-            mockMvc.perform(patch("/api/v1/admin/employees/1042")
+            mockMvc.perform(put("/api/v1/admin/employees/1042")
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(objectMapper.writeValueAsString(request)))
                     .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.success").value(true))
-                    .andExpect(jsonPath("$.code").value("EMPLOYEE_UPDATED"))
-                    .andExpect(jsonPath("$.data.id").value(1042))
-                    .andExpect(jsonPath("$.data.fullName").value("Ngô Văn Dũng (Mới)"))
-                    .andExpect(jsonPath("$.data.department").value("Phòng R&D"))
-                    .andExpect(jsonPath("$.data.role").value("HR_MANAGER"));
+                    .andExpect(jsonPath("$.id").value(1042))
+                    .andExpect(jsonPath("$.fullName").value("Ngô Văn Dũng (Mới)"))
+                    .andExpect(jsonPath("$.department").value("Phòng R&D"))
+                    .andExpect(jsonPath("$.role").value("HR_MANAGER"));
 
             verify(accountManagementService).updateEmployeeProfile(eq(1042L), any(UpdateEmployeeRequest.class));
         }
@@ -200,7 +205,7 @@ class AdminEmployeeControllerTest {
             when(accountManagementService.updateEmployeeProfile(eq(9999L), any(UpdateEmployeeRequest.class)))
                     .thenThrow(new ApiException(ApiErrorCode.EMPLOYEE_NOT_FOUND, "Không tìm thấy nhân viên ID=9999"));
 
-            mockMvc.perform(patch("/api/v1/admin/employees/9999")
+            mockMvc.perform(put("/api/v1/admin/employees/9999")
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(objectMapper.writeValueAsString(request)))
                     .andExpect(status().isNotFound())
@@ -217,7 +222,7 @@ class AdminEmployeeControllerTest {
             when(accountManagementService.updateEmployeeProfile(eq(1042L), any(UpdateEmployeeRequest.class)))
                     .thenThrow(new ApiException(ApiErrorCode.EMPLOYEE_ALREADY_EXISTS, "Email đã tồn tại: existing@company.com"));
 
-            mockMvc.perform(patch("/api/v1/admin/employees/1042")
+            mockMvc.perform(put("/api/v1/admin/employees/1042")
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(objectMapper.writeValueAsString(request)))
                     .andExpect(status().isConflict())
@@ -231,7 +236,7 @@ class AdminEmployeeControllerTest {
                     null, "not-an-email", null, null
             );
 
-            mockMvc.perform(patch("/api/v1/admin/employees/1042")
+            mockMvc.perform(put("/api/v1/admin/employees/1042")
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(objectMapper.writeValueAsString(request)))
                     .andExpect(status().isBadRequest())
@@ -265,10 +270,8 @@ class AdminEmployeeControllerTest {
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(objectMapper.writeValueAsString(request)))
                     .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.success").value(true))
-                    .andExpect(jsonPath("$.code").value("EMPLOYEE_STATUS_UPDATED"))
-                    .andExpect(jsonPath("$.data.id").value(1042))
-                    .andExpect(jsonPath("$.data.status").value("TERMINATED"));
+                    .andExpect(jsonPath("$.id").value(1042))
+                    .andExpect(jsonPath("$.status").value("TERMINATED"));
 
             verify(accountManagementService).updateEmployeeStatus(eq(1042L), any(UpdateEmployeeStatusRequest.class));
         }
@@ -294,7 +297,7 @@ class AdminEmployeeControllerTest {
         @DisplayName("Trạng thái để trống khi gọi cập nhật -> trả về 400 Bad Request VALIDATION_FAILED")
         void updateEmployeeStatus_NullStatus_Returns400() throws Exception {
             UpdateEmployeeStatusRequest request = new UpdateEmployeeStatusRequest(
-                    null, "Thiếu trạng thái"
+                    (EmployeeStatus) null, "Thiếu trạng thái"
             );
 
             mockMvc.perform(patch("/api/v1/admin/employees/1042/status")
@@ -304,6 +307,70 @@ class AdminEmployeeControllerTest {
                     .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
 
             verify(accountManagementService, never()).updateEmployeeStatus(any(), any());
+        }
+
+        @Test
+        @DisplayName("Cập nhật trạng thái theo payload employmentStatus + terminatedDate trả về 200 OK")
+        void updateEmployeeStatus_WithEmploymentStatusPayload_Returns200() throws Exception {
+            UpdateEmployeeStatusRequest request = new UpdateEmployeeStatusRequest(
+                    EmploymentStatus.TERMINATED, LocalDate.of(2026, 10, 15), "Nghỉ việc"
+            );
+            EmployeeItem response = new EmployeeItem(
+                    1042L, "NV-1042", "Ngô Văn Dũng", "dung.nv@company.com",
+                    "Phòng Kỹ thuật", Role.EMPLOYEE, EmployeeStatus.TERMINATED,
+                    false, false, OffsetDateTime.parse("2026-10-11T08:00:00+07:00")
+            );
+            when(accountManagementService.updateEmployeeStatus(eq(1042L), any(UpdateEmployeeStatusRequest.class)))
+                    .thenReturn(response);
+
+            mockMvc.perform(patch("/api/v1/admin/employees/1042/status")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(objectMapper.writeValueAsString(request)))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.employmentStatus").value("TERMINATED"));
+        }
+    }
+
+    @Nested
+    @DisplayName("4. Chi tiết & PUT hồ sơ nhân sự (GET/PUT /api/v1/admin/employees/{id})")
+    class GetAndPutEmployeeTests {
+
+        @Test
+        @DisplayName("GET /api/v1/admin/employees/{id} trả về 200 OK")
+        void getEmployeeById_Returns200() throws Exception {
+            EmployeeItem response = new EmployeeItem(
+                    1042L, "NV-1042", "Ngô Văn Dũng", "dung.nv@company.com",
+                    1L, java.util.List.of(1L), 10L, "Phòng Kỹ thuật", Role.EMPLOYEE,
+                    EmployeeStatus.ACTIVE, EmploymentStatus.ACTIVE, BiometricStatus.ENROLLED,
+                    null, null, true, true, OffsetDateTime.parse("2026-10-11T08:00:00+07:00")
+            );
+            when(accountManagementService.getEmployeeById(1042L)).thenReturn(response);
+
+            mockMvc.perform(get("/api/v1/admin/employees/1042"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.siteId").value(1))
+                    .andExpect(jsonPath("$.biometricStatus").value("ENROLLED"));
+        }
+
+        @Test
+        @DisplayName("PUT /api/v1/admin/employees/{id} trả về 200 OK")
+        void putEmployeeProfile_Returns200() throws Exception {
+            UpdateEmployeeRequest request = new UpdateEmployeeRequest(
+                    "Ngô Văn Dũng", "dung.nv@company.com", "Kỹ thuật", Role.EMPLOYEE
+            );
+            EmployeeItem response = new EmployeeItem(
+                    1042L, "NV-1042", "Ngô Văn Dũng", "dung.nv@company.com",
+                    "Kỹ thuật", Role.EMPLOYEE, EmployeeStatus.ACTIVE,
+                    false, false, OffsetDateTime.parse("2026-10-11T08:00:00+07:00")
+            );
+            when(accountManagementService.updateEmployeeProfile(eq(1042L), any(UpdateEmployeeRequest.class)))
+                    .thenReturn(response);
+
+            mockMvc.perform(put("/api/v1/admin/employees/1042")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(objectMapper.writeValueAsString(request)))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.id").value(1042));
         }
     }
 }

@@ -1,8 +1,10 @@
 package com.fas.data.crypto;
 
+import com.fas.data.enums.PoseType;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
+import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -137,6 +139,66 @@ class BiometricCryptoServiceTest {
         assertThatThrownBy(() -> service.decryptVector(payload.cipherText(), new byte[8]))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("IV");
+    }
+
+    @Test
+    @DisplayName("Wave1: Mã hóa/giải mã vector với AAD (userId:poseType) và keyVersion")
+    void encryptAndDecryptVectorWithAad() {
+        float[] original = normalizedVector();
+
+        BiometricCryptoService.EncryptedVector payload = service.encryptVector(original, 42L, PoseType.LEFT_TILT);
+        assertThat(payload.keyVersion()).isEqualTo(BiometricCryptoService.CURRENT_KEY_VERSION);
+
+        float[] restored = service.decryptVector(
+                payload.cipherText(), payload.iv(), 42L, PoseType.LEFT_TILT, payload.keyVersion());
+        assertThat(restored).isEqualTo(original);
+
+        assertThatThrownBy(() -> service.decryptVector(
+                payload.cipherText(), payload.iv(), 43L, PoseType.LEFT_TILT))
+                .isInstanceOf(IllegalStateException.class);
+
+        assertThatThrownBy(() -> service.decryptVector(
+                payload.cipherText(), payload.iv(), 42L, PoseType.RIGHT_TILT))
+                .isInstanceOf(IllegalStateException.class);
+
+        assertThatThrownBy(() -> service.decryptVector(
+                payload.cipherText(), payload.iv(), 42L, PoseType.LEFT_TILT, (short) 99))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("key version");
+    }
+
+    @Test
+    @DisplayName("Wave1: Argon2id PIN KDF, AES-GCM PIN KDF AAD và HKDF-SHA256 offline device key")
+    void pinKdfAndHkdfSubkeysWork() {
+        byte[] salt = service.generateRandomBytes(16);
+        byte[] baseKdf = service.derivePinBaseKdf("123456".toCharArray(), salt);
+        assertThat(baseKdf).hasSize(32);
+
+        byte[] sameKdf = service.derivePinBaseKdf("123456".toCharArray(), salt);
+        assertThat(sameKdf).isEqualTo(baseKdf);
+
+        BiometricCryptoService.EncryptedPayload encrypted = service.encryptPinKdf(baseKdf, 7L);
+        assertThat(encrypted.nonce()).hasSize(12);
+        assertThat(encrypted.keyVersion()).isEqualTo((short) 1);
+
+        byte[] decrypted = service.decryptPinKdf(
+                encrypted.cipherText(), encrypted.nonce(), 7L, encrypted.keyVersion());
+        assertThat(decrypted).isEqualTo(baseKdf);
+
+        assertThatThrownBy(() -> service.decryptPinKdf(
+                encrypted.cipherText(), encrypted.nonce(), 8L, encrypted.keyVersion()))
+                .isInstanceOf(IllegalStateException.class);
+
+        byte[] devKey1 = service.deriveOfflinePinDeviceKey("secret-kiosk-1", "KIOSK-HQ-01");
+        byte[] devKey2 = service.deriveOfflinePinDeviceKey("secret-kiosk-1", "KIOSK-HQ-02");
+        byte[] hmac = service.hmacSha256(devKey1, baseKdf);
+        assertThat(devKey1).hasSize(32);
+        assertThat(devKey1).isNotEqualTo(devKey2);
+        assertThat(hmac).hasSize(32);
+        assertThat(service.constantTimeEquals(hmac, service.hmacSha256(devKey1, baseKdf))).isTrue();
+        assertThat(service.deriveHkdfSha256(
+                "ikm".getBytes(StandardCharsets.UTF_8), null,
+                BiometricCryptoService.INFO_BIOMETRIC_V1.getBytes(StandardCharsets.UTF_8), 32)).hasSize(32);
     }
 
     /** Vector 512D chuẩn hóa L2 = 1.0 giống dữ liệu ArcFace thực tế. */

@@ -1,31 +1,34 @@
 package com.fas.api.controller;
 
-import com.fas.api.dto.ApiResponse;
 import com.fas.api.dto.PageResponse;
+import com.fas.api.dto.attendance.AttendanceCalendarResponse;
 import com.fas.api.dto.response.AttendanceLogItem;
-import com.fas.api.dto.response.PersonalAttendanceResponse;
-import com.fas.common.error.ApiErrorCode;
-import com.fas.common.error.ApiException;
 import com.fas.security.CurrentUserService;
 import com.fas.service.EmployeeAttendanceQueryService;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.web.PageableDefault;
+import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
-import org.springframework.util.StringUtils;
-import org.springframework.web.bind.annotation.*;
+import org.springframework.validation.annotation.Validated;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.ResponseStatus;
+import org.springframework.web.bind.annotation.RestController;
 
 import java.security.Principal;
 import java.time.LocalDate;
 
 /**
- * REST Controller Tra cứu Lịch sử Chấm công Tự phục vụ của Nhân viên
- * (APD-BE-002, API-BE-009, FR-BE-008, FR-BE-025, BLD-BE-007, TASK-BE-020).
- *
- * <p>Yêu cầu xác thực: Người dùng đã đăng nhập hệ thống (mọi vai trò hợp lệ).</p>
+ * Self-service REST controller for authenticated employees to query personal attendance logs
+ * and monthly attendance calendars.
  */
+@Validated
 @RestController
 @RequestMapping("/api/v1/employee/attendance")
 @PreAuthorize("isAuthenticated()")
@@ -42,57 +45,50 @@ public class AttendanceEmployeeController {
     }
 
     /**
-     * Tra cứu lịch sử chấm công tổng hợp theo tháng của chính nhân viên (GET /api/v1/employee/attendance - API-BE-009).
-     *
-     * @param month        tháng cần tra cứu (1-12, mặc định là tháng hiện tại)
-     * @param year         năm cần tra cứu (mặc định là năm hiện tại)
-     * @param principal    thông tin người dùng hiện tại từ Security Context
-     * @param headerUserId mã định danh nhân viên dự phòng từ header (phục vụ test)
-     * @return bảng công cá nhân tổng hợp theo tháng kèm HTTP 200 OK
+     * Queries paginated personal attendance logs ({@code GET /api/v1/employee/attendance}).
      */
     @GetMapping
     @ResponseStatus(HttpStatus.OK)
-    public ApiResponse<PersonalAttendanceResponse> getMonthlyPersonalAttendance(
-            @RequestParam(name = "month", required = false) Integer month,
-            @RequestParam(name = "year", required = false) Integer year,
+    public PageResponse<AttendanceLogItem> listMyAttendance(
+            @RequestParam(name = "fromDate", required = false)
+            @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fromDate,
+            @RequestParam(name = "toDate", required = false)
+            @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate toDate,
+            @PageableDefault(size = 20, sort = "punchTimestamp", direction = Sort.Direction.DESC) Pageable pageable,
             Principal principal) {
-
         Long userId = currentUserService.getCurrentUserId(principal);
-
-        LocalDate now = LocalDate.now(ApiResponse.VIETNAM_ZONE);
-        int targetMonth = (month != null) ? month : now.getMonthValue();
-        int targetYear = (year != null) ? year : now.getYear();
-
-        PersonalAttendanceResponse response = employeeAttendanceQueryService
-                .getMonthlyPersonalAttendance(userId, targetYear, targetMonth);
-
-        return ApiResponse.ok("PERSONAL_ATTENDANCE_FETCHED", "Tra cứu lịch sử điểm danh cá nhân thành công", response);
+        Page<AttendanceLogItem> page = employeeAttendanceQueryService
+                .getPersonalAttendanceLogs(userId, fromDate, toDate, pageable);
+        return PageResponse.from(page);
     }
 
     /**
-     * Tra cứu danh sách các lượt chấm công chi tiết phân trang của chính nhân viên (GET /api/v1/employee/attendance/logs).
-     *
-     * @param year         năm cần lọc (tùy chọn)
-     * @param month        tháng cần lọc (tùy chọn)
-     * @param pageable     thông số phân trang và sắp xếp
-     * @param principal    thông tin người dùng hiện tại
-     * @param headerUserId mã định danh nhân viên dự phòng từ header
-     * @return danh sách các lượt chấm công phân trang kèm HTTP 200 OK
+     * Returns monthly attendance calendar ({@code GET /api/v1/employee/attendance/calendar})
+     * with precedence {@code ON_LEAVE -> HOLIDAY -> REST_DAY -> ABSENT}.
+     */
+    @GetMapping("/calendar")
+    @ResponseStatus(HttpStatus.OK)
+    public AttendanceCalendarResponse getMyAttendanceCalendar(
+            @RequestParam(name = "year") @Min(2020) @Max(2100) int year,
+            @RequestParam(name = "month") @Min(1) @Max(12) int month,
+            Principal principal) {
+        Long userId = currentUserService.getCurrentUserId(principal);
+        return employeeAttendanceQueryService.getMonthlyAttendanceCalendar(userId, year, month);
+    }
+
+    /**
+     * Legacy alias for paginated personal attendance logs ({@code GET /api/v1/employee/attendance/logs}).
      */
     @GetMapping("/logs")
     @ResponseStatus(HttpStatus.OK)
-    public ApiResponse<PageResponse<AttendanceLogItem>> getPersonalAttendanceLogs(
+    public PageResponse<AttendanceLogItem> getPersonalAttendanceLogs(
             @RequestParam(name = "year", required = false) Integer year,
             @RequestParam(name = "month", required = false) Integer month,
             @PageableDefault(size = 20, sort = "punchTimestamp", direction = Sort.Direction.DESC) Pageable pageable,
             Principal principal) {
-
         Long userId = currentUserService.getCurrentUserId(principal);
-
         Page<AttendanceLogItem> page = employeeAttendanceQueryService
                 .getPersonalAttendanceLogs(userId, year, month, pageable);
-
-        return ApiResponse.ok("PERSONAL_LOGS_FETCHED", "Tra cứu danh sách lượt chấm công thành công", PageResponse.from(page));
+        return PageResponse.from(page);
     }
-
 }

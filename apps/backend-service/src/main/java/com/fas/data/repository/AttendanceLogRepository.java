@@ -44,6 +44,9 @@ public interface AttendanceLogRepository extends JpaRepository<AttendanceLog, Lo
     boolean existsByUserIdAndPunchTimestamp(
             Long userId, Instant punchTimestamp);
 
+    boolean existsByUserIdAndPunchTimestampBetweenAndPunchType(
+            Long userId, Instant start, Instant end, PunchType punchType);
+
     @org.springframework.data.jpa.repository.Query("SELECT COUNT(DISTINCT a.user.id) FROM AttendanceLog a WHERE a.punchTimestamp >= :start AND a.punchTimestamp < :end")
     long countDistinctUserByPunchTimestampBetween(
             @org.springframework.data.repository.query.Param("start") Instant start,

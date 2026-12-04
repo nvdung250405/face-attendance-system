@@ -1,6 +1,8 @@
 package com.fas.api.controller;
 
-import com.fas.api.dto.ApiResponse;
+import com.fas.api.dto.kiosk.KioskDlqResolutionsResponse;
+import com.fas.api.dto.kiosk.KioskPingRequest;
+import com.fas.api.dto.kiosk.KioskPingResponse;
 import com.fas.api.dto.request.KioskEnrollFaceRequest;
 import com.fas.api.dto.request.KioskPunchRequest;
 import com.fas.api.dto.request.KioskSyncBatchRequest;
@@ -10,13 +12,17 @@ import com.fas.api.dto.response.EnrollmentResult;
 import com.fas.api.dto.response.GalleryResponse;
 import com.fas.api.dto.response.OtpVerificationResult;
 import com.fas.api.dto.response.PunchResult;
+import com.fas.api.websocket.StompEventBroadcaster;
 import com.fas.data.entity.Kiosk;
 import com.fas.security.kiosk.KioskAuthService;
 import com.fas.service.AttendanceService;
 import com.fas.service.EnrollmentService;
+import com.fas.service.KioskAdminService;
 import com.fas.service.OfflineBatchSyncService;
+import com.fas.service.OfflineSyncConflictService;
 import jakarta.validation.Valid;
-import java.util.Map;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.util.StringUtils;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -24,191 +30,217 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.time.Instant;
+import java.time.OffsetDateTime;
+import java.time.ZoneId;
+import java.util.List;
+import java.util.Map;
+
 /**
- * REST Controller Tiếp nhận Giao dịch Trạm Kiosk
- * (APD-BE-001, API-BE-003..007, API-BE-045, APD-BE-006, BLD-BE-006, TASK-BE-019, TASK-BE-044).
- *
- * <p>Cung cấp các endpoint phục vụ nghiệp vụ Kiosk:
- * <ul>
- *   <li>{@code GET /api/v1/kiosk/health}: Kiểm tra trạng thái kết nối & sẵn sàng phục vụ của Backend</li>
- *   <li>{@code POST /api/v1/kiosk/punch}: Ghi nhận lượt điểm danh trực tiếp</li>
- *   <li>{@code POST /api/v1/kiosk/sync-batch}: Đồng bộ bù các lượt quẹt ngoại tuyến</li>
- *   <li>{@code GET /api/v1/kiosk/gallery}: Tải toàn bộ danh mục vector ArcFace 512D nạp RAM</li>
- *   <li>{@code POST /api/v1/kiosk/verify-otp}: Thẩm định mã OTP kích hoạt đăng ký mặt mới</li>
- *   <li>{@code POST /api/v1/kiosk/enroll-face}: Nạp mẫu vector 512D mới và kích hoạt nhân sự</li>
- * </ul>
- *
- * <p>Mọi endpoint nghiệp vụ (trừ {@code /health}) đều yêu cầu cặp header {@code X-Kiosk-Id} +
- * {@code X-Kiosk-Secret} và được thẩm định qua {@link KioskAuthService}.</p>
+ * REST controller handling authenticated Edge Kiosk attendance, heartbeat, gallery,
+ * batch synchronization, DLQ acknowledgment, and enrollment requests.
  */
+@Slf4j
 @RestController
 @RequestMapping("/api/v1/kiosk")
 public class KioskAttendanceController {
+
+    private static final int DEFAULT_OFFLINE_CACHE_TTL_HOURS = 24;
+    private static final ZoneId VIETNAM_ZONE = ZoneId.of("Asia/Ho_Chi_Minh");
 
     private final AttendanceService attendanceService;
     private final OfflineBatchSyncService offlineBatchSyncService;
     private final EnrollmentService enrollmentService;
     private final KioskAuthService kioskAuthService;
+    private final StompEventBroadcaster stompEventBroadcaster;
+    private final KioskAdminService kioskAdminService;
+    private final OfflineSyncConflictService offlineSyncConflictService;
+
+    @Autowired
+    public KioskAttendanceController(
+            AttendanceService attendanceService,
+            OfflineBatchSyncService offlineBatchSyncService,
+            EnrollmentService enrollmentService,
+            KioskAuthService kioskAuthService,
+            StompEventBroadcaster stompEventBroadcaster,
+            KioskAdminService kioskAdminService,
+            OfflineSyncConflictService offlineSyncConflictService) {
+        this.attendanceService = attendanceService;
+        this.offlineBatchSyncService = offlineBatchSyncService;
+        this.enrollmentService = enrollmentService;
+        this.kioskAuthService = kioskAuthService;
+        this.stompEventBroadcaster = stompEventBroadcaster;
+        this.kioskAdminService = kioskAdminService;
+        this.offlineSyncConflictService = offlineSyncConflictService;
+    }
+
+    public KioskAttendanceController(
+            AttendanceService attendanceService,
+            OfflineBatchSyncService offlineBatchSyncService,
+            EnrollmentService enrollmentService,
+            KioskAuthService kioskAuthService,
+            StompEventBroadcaster stompEventBroadcaster) {
+        this(attendanceService, offlineBatchSyncService, enrollmentService,
+                kioskAuthService, stompEventBroadcaster, null, null);
+    }
 
     public KioskAttendanceController(
             AttendanceService attendanceService,
             OfflineBatchSyncService offlineBatchSyncService,
             EnrollmentService enrollmentService,
             KioskAuthService kioskAuthService) {
-        this.attendanceService = attendanceService;
-        this.offlineBatchSyncService = offlineBatchSyncService;
-        this.enrollmentService = enrollmentService;
-        this.kioskAuthService = kioskAuthService;
+        this(attendanceService, offlineBatchSyncService, enrollmentService,
+                kioskAuthService, null, null, null);
     }
 
     /**
-     * Kiểm tra trạng thái hoạt động của Backend cho trạm Kiosk
-     * (GET /api/v1/kiosk/health - APD-BE-001, API-BE-045, TASK-BE-044).
-     *
-     * @param kioskId mã định danh trạm Kiosk tùy chọn trong header {@code X-Kiosk-Id}
-     * @param kioskSecret mã bí mật trạm Kiosk tùy chọn trong header {@code X-Kiosk-Secret}
-     * @return trạng thái hoạt động với mã HTTP 200 OK
+     * Kiosk health & server-clock check ({@code GET /api/v1/kiosk/health}),
+     * requiring valid {@code X-Kiosk-Id} + {@code X-Kiosk-Secret}.
      */
     @GetMapping("/health")
     @ResponseStatus(HttpStatus.OK)
-    public ApiResponse<Map<String, String>> checkHealth(
+    public Map<String, Object> checkHealth(
             @RequestHeader(value = "X-Kiosk-Id", required = false) String kioskId,
             @RequestHeader(value = "X-Kiosk-Secret", required = false) String kioskSecret) {
-        if (StringUtils.hasText(kioskId) && StringUtils.hasText(kioskSecret)) {
-            try {
-                validateKiosk(kioskId, kioskSecret);
-            } catch (Exception ignored) {
-                // Giữ endpoint health luôn mở phục vụ kiểm tra kết nối mạng
-            }
-        }
-        return ApiResponse.ok("HEALTHY", "Kiosk attendance service is operational", Map.of("status", "UP"));
+        validateKiosk(kioskId, kioskSecret);
+        return Map.of("status", "UP", "serverTime", Instant.now().toString());
     }
 
     /**
-     * Nhịp tim Kiosk gửi định kỳ để duy trì trạng thái trực tuyến
-     * (POST /api/v1/kiosk/ping - FR-BE-017, DATA-BE-019).
-     *
-     * @param kioskId mã định danh trạm Kiosk trong header {@code X-Kiosk-Id}
-     * @param kioskSecret mã bí mật trạm Kiosk trong header {@code X-Kiosk-Secret}
-     * @return trạng thái kết nối trạm với mã HTTP 200 OK
+     * Kiosk 60s heartbeat returning {@code offlineCacheTtlHours}, {@code serverTime},
+     * and bounded {@code resolvedLocalIds} from the DLQ cursor ({@code POST /api/v1/kiosk/ping}).
      */
     @PostMapping("/ping")
     @ResponseStatus(HttpStatus.OK)
-    public ApiResponse<Map<String, Object>> ping(
+    public KioskPingResponse ping(
             @RequestHeader("X-Kiosk-Id") String kioskId,
-            @RequestHeader(value = "X-Kiosk-Secret", required = false) String kioskSecret) {
+            @RequestHeader(value = "X-Kiosk-Secret", required = false) String kioskSecret,
+            @Valid @RequestBody(required = false) KioskPingRequest request) {
         Kiosk kiosk = validateKiosk(kioskId, kioskSecret);
-        return ApiResponse.ok("PONG", "Nhịp tim Kiosk đã được ghi nhận", Map.of(
-                "kioskId", kiosk.getId(),
-                "status", "ONLINE",
-                "lastPingAt", kiosk.getLastPingAt() != null ? kiosk.getLastPingAt().toString() : ""
-        ));
+        Instant now = Instant.now();
+        Instant lastPingInstant = kiosk.getLastPingAt() != null ? kiosk.getLastPingAt() : now;
+        OffsetDateTime lastPingAt = OffsetDateTime.ofInstant(lastPingInstant, VIETNAM_ZONE);
+
+        if (stompEventBroadcaster != null) {
+            try {
+                stompEventBroadcaster.broadcastKioskStatus(kiosk.getId(), "ONLINE", lastPingAt);
+            } catch (Exception ex) {
+                log.warn("Failed to broadcast kiosk status for '{}': {}", kiosk.getId(), ex.getMessage());
+            }
+        }
+
+        String cursor = request != null ? request.dlqResolutionCursor() : null;
+        KioskDlqResolutionsResponse dlq = offlineSyncConflictService != null
+                ? offlineSyncConflictService.getResolvedLocalIdsForKiosk(kiosk.getId(), cursor)
+                : new KioskDlqResolutionsResponse(List.of(), cursor);
+
+        int ttlHours = kiosk.getOfflineCacheTtlHours() != null
+                ? kiosk.getOfflineCacheTtlHours()
+                : DEFAULT_OFFLINE_CACHE_TTL_HOURS;
+
+        return new KioskPingResponse(
+                kiosk.getId(),
+                "ONLINE",
+                lastPingAt,
+                ttlHours,
+                now,
+                dlq.resolvedLocalIds(),
+                dlq.nextDlqCursor());
     }
 
     /**
-     * Ghi nhận lượt điểm danh trực tiếp từ trạm Kiosk
-     * (POST /api/v1/kiosk/punch - APD-BE-001, API-BE-003).
-     *
-     * @param kioskId mã định danh trạm Kiosk trong header {@code X-Kiosk-Id}
-     * @param kioskSecret mã bí mật trạm Kiosk trong header {@code X-Kiosk-Secret}
-     * @param request dữ liệu lượt quét thẻ/mặt từ Kiosk
-     * @return kết quả lượt điểm danh với mã HTTP 200 OK
+     * Pulls resolved DLQ local record IDs after {@code dlqResolutionCursor}
+     * ({@code GET /api/v1/kiosk/dlq-resolutions}).
+     */
+    @GetMapping("/dlq-resolutions")
+    @ResponseStatus(HttpStatus.OK)
+    public KioskDlqResolutionsResponse getDlqResolutions(
+            @RequestHeader("X-Kiosk-Id") String kioskId,
+            @RequestHeader(value = "X-Kiosk-Secret", required = false) String kioskSecret,
+            @RequestParam(name = "dlqResolutionCursor", required = false) String dlqResolutionCursor) {
+        Kiosk kiosk = validateKiosk(kioskId, kioskSecret);
+        return offlineSyncConflictService != null
+                ? offlineSyncConflictService.getResolvedLocalIdsForKiosk(kiosk.getId(), dlqResolutionCursor)
+                : new KioskDlqResolutionsResponse(List.of(), dlqResolutionCursor);
+    }
+
+    /**
+     * Records a single online kiosk punch ({@code POST /api/v1/kiosk/punch}) with optional {@code Idempotency-Key}.
      */
     @PostMapping("/punch")
     @ResponseStatus(HttpStatus.OK)
-    public ApiResponse<PunchResult> recordPunch(
+    public PunchResult recordPunch(
             @RequestHeader("X-Kiosk-Id") String kioskId,
             @RequestHeader(value = "X-Kiosk-Secret", required = false) String kioskSecret,
+            @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
             @Valid @RequestBody KioskPunchRequest request) {
         validateKiosk(kioskId, kioskSecret);
-        PunchResult result = attendanceService.recordPunch(kioskId, request);
-        return ApiResponse.ok("PUNCH_RECORDED", "Ghi nhận điểm danh thành công", result);
+        return StringUtils.hasText(idempotencyKey)
+                ? attendanceService.recordPunch(kioskId, request, idempotencyKey)
+                : attendanceService.recordPunch(kioskId, request);
     }
 
     /**
-     * Đồng bộ bù gói lô điểm danh ngoại tuyến khi trạm Kiosk khôi phục mạng
-     * (POST /api/v1/kiosk/sync-batch - APD-BE-001, API-BE-004).
-     *
-     * @param kioskId mã định danh trạm Kiosk trong header {@code X-Kiosk-Id}
-     * @param kioskSecret mã bí mật trạm Kiosk trong header {@code X-Kiosk-Secret}
-     * @param request gói lô tối đa 50 bản ghi quẹt ngoại tuyến
-     * @return kết quả số bản ghi đã đồng bộ với mã HTTP 200 OK
+     * Synchronizes up to 50 offline punch records ({@code POST /api/v1/kiosk/sync-batch}).
      */
     @PostMapping("/sync-batch")
     @ResponseStatus(HttpStatus.OK)
-    public ApiResponse<BatchSyncResult> syncBatch(
+    public BatchSyncResult syncBatch(
             @RequestHeader("X-Kiosk-Id") String kioskId,
             @RequestHeader(value = "X-Kiosk-Secret", required = false) String kioskSecret,
+            @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
             @Valid @RequestBody KioskSyncBatchRequest request) {
         validateKiosk(kioskId, kioskSecret);
-        BatchSyncResult result = offlineBatchSyncService.processOfflineBatch(kioskId, request);
-        return ApiResponse.ok("BATCH_SYNCED", "Đồng bộ thành công " + result.syncedCount() + " bản ghi", result);
+        return StringUtils.hasText(idempotencyKey)
+                ? offlineBatchSyncService.processOfflineBatch(kioskId, request, idempotencyKey)
+                : offlineBatchSyncService.processOfflineBatch(kioskId, request);
     }
 
     /**
-     * Lấy toàn bộ danh mục vector ArcFace 512D đã giải mã của nhân viên ACTIVE để Kiosk nạp RAM
-     * (GET /api/v1/kiosk/gallery - APD-BE-001, API-BE-005).
-     *
-     * @param kioskId mã định danh trạm Kiosk trong header {@code X-Kiosk-Id}
-     * @param kioskSecret mã bí mật trạm Kiosk trong header {@code X-Kiosk-Secret}
-     * @return danh mục vector kèm phiên bản với mã HTTP 200 OK
+     * Fetches the site-partitioned 512D biometric gallery with monotonic watermark and cache TTL.
      */
     @GetMapping("/gallery")
     @ResponseStatus(HttpStatus.OK)
-    public ApiResponse<GalleryResponse> getGallery(
+    public GalleryResponse getGallery(
             @RequestHeader("X-Kiosk-Id") String kioskId,
             @RequestHeader(value = "X-Kiosk-Secret", required = false) String kioskSecret) {
-        validateKiosk(kioskId, kioskSecret);
-        GalleryResponse response = enrollmentService.getGallery();
-        return ApiResponse.ok("GALLERY_FETCHED", "Lấy danh mục vector thành công", response);
+        Kiosk kiosk = validateKiosk(kioskId, kioskSecret);
+        GalleryResponse base = enrollmentService.getGallery();
+        return kioskAdminService != null
+                ? kioskAdminService.enrichGalleryForKiosk(kiosk, base)
+                : base;
     }
 
     /**
-     * Thẩm định mã OTP 6 số để mở khóa camera quét khuôn mặt tại Kiosk
-     * (POST /api/v1/kiosk/verify-otp - APD-BE-001, API-BE-006).
-     *
-     * @param kioskId mã định danh trạm Kiosk trong header {@code X-Kiosk-Id}
-     * @param kioskSecret mã bí mật trạm Kiosk trong header {@code X-Kiosk-Secret}
-     * @param request mã OTP
-     * @return token phiên tạm thời và thông tin nhân sự với mã HTTP 200 OK
+     * Verifies a 6-digit enrollment OTP at a kiosk ({@code POST /api/v1/kiosk/verify-otp}).
      */
     @PostMapping("/verify-otp")
     @ResponseStatus(HttpStatus.OK)
-    public ApiResponse<OtpVerificationResult> verifyOtp(
+    public OtpVerificationResult verifyOtp(
             @RequestHeader("X-Kiosk-Id") String kioskId,
             @RequestHeader(value = "X-Kiosk-Secret", required = false) String kioskSecret,
             @Valid @RequestBody KioskVerifyOtpRequest request) {
         validateKiosk(kioskId, kioskSecret);
-        OtpVerificationResult result = enrollmentService.verifyOtp(kioskId, request);
-        return ApiResponse.ok("OTP_VERIFIED", "Xác thực mã OTP thành công", result);
+        return enrollmentService.verifyOtp(kioskId, request);
     }
 
     /**
-     * Nạp vector ArcFace 512D mới kèm OTP/sessionToken và kích hoạt nhân sự
-     * (POST /api/v1/kiosk/enroll-face - APD-BE-001, API-BE-007).
-     *
-     * @param kioskId mã định danh trạm Kiosk trong header {@code X-Kiosk-Id}
-     * @param kioskSecret mã bí mật trạm Kiosk trong header {@code X-Kiosk-Secret}
-     * @param request dữ liệu vector 512 chiều, OTP, sessionToken
-     * @return kết quả kích hoạt mẫu sinh trắc học với mã HTTP 200 OK
+     * Enrolls 3 face pose vectors at a kiosk ({@code POST /api/v1/kiosk/enroll-face}).
      */
     @PostMapping("/enroll-face")
     @ResponseStatus(HttpStatus.OK)
-    public ApiResponse<EnrollmentResult> enrollFace(
+    public EnrollmentResult enrollFace(
             @RequestHeader("X-Kiosk-Id") String kioskId,
             @RequestHeader(value = "X-Kiosk-Secret", required = false) String kioskSecret,
             @Valid @RequestBody KioskEnrollFaceRequest request) {
         validateKiosk(kioskId, kioskSecret);
-        EnrollmentResult result = enrollmentService.enrollFace(kioskId, request);
-        return ApiResponse.ok("FACE_ENROLLED", "Đăng ký khuôn mặt thành công", result);
+        return enrollmentService.enrollFace(kioskId, request);
     }
 
-    /**
-     * Thẩm định cặp header {@code X-Kiosk-Id} + {@code X-Kiosk-Secret} qua {@link KioskAuthService}.
-     */
     private Kiosk validateKiosk(String headerKioskId, String kioskSecret) {
         return kioskAuthService.authenticate(headerKioskId, kioskSecret);
     }

@@ -4,13 +4,20 @@ import com.fas.api.dto.request.KioskVerifyPinRequest;
 import com.fas.api.dto.request.PinChangeRequest;
 import com.fas.api.dto.request.PinResetRequest;
 import com.fas.api.dto.request.PinSetupRequest;
+import com.fas.api.dto.response.KioskPinVerifiersResponse;
 import com.fas.api.dto.response.PinOperationResult;
 import com.fas.api.dto.response.PinVerificationResult;
 import com.fas.common.error.ApiErrorCode;
 import com.fas.common.error.ApiException;
+import com.fas.data.crypto.BiometricCryptoService;
+import com.fas.data.entity.Kiosk;
+import com.fas.data.entity.Site;
 import com.fas.data.entity.User;
 import com.fas.data.enums.EmployeeStatus;
+import com.fas.data.enums.EmploymentStatus;
+import com.fas.data.enums.NotificationEventType;
 import com.fas.data.enums.Role;
+import com.fas.data.repository.BiometricTemplateRepository;
 import com.fas.data.repository.UserRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -20,10 +27,14 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.transaction.annotation.Transactional;
 
+import java.lang.reflect.Method;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -42,13 +53,16 @@ class PinServiceTest {
     @Mock
     private PasswordEncoder passwordEncoder;
 
+    @Mock
+    private NotificationService notificationService;
+
     private PinService pinService;
 
     private User sampleUser;
 
     @BeforeEach
     void setUp() {
-        pinService = new PinService(userRepository, passwordEncoder);
+        pinService = new PinService(userRepository, passwordEncoder, notificationService);
 
         sampleUser = User.builder()
                 .id(1042L)
@@ -339,6 +353,7 @@ class PinServiceTest {
             assertThat(sampleUser.getPinLockedUntil()).isNull();
             assertThat(sampleUser.getPinFailedAttempts()).isEqualTo(4);
             verify(userRepository, atLeastOnce()).save(sampleUser);
+            verifyNoInteractions(notificationService);
         }
 
         @Test
@@ -368,6 +383,13 @@ class PinServiceTest {
             assertThat(sampleUser.getPinLockedUntil()).isAfter(Instant.now().plus(14, ChronoUnit.MINUTES));
             assertThat(sampleUser.getPinFailedAttempts()).isZero();
             verify(userRepository, atLeastOnce()).save(sampleUser);
+            verify(notificationService, times(1)).createNotification(
+                    eq(1042L),
+                    eq(NotificationEventType.PIN_LOCKED),
+                    anyString(),
+                    anyString(),
+                    eq("USER"),
+                    eq("1042"));
         }
 
         @Test
@@ -462,6 +484,152 @@ class PinServiceTest {
 
             sampleUser.setPinLockedUntil(null);
             assertThat(pinService.isPinLocked(1042L)).isFalse();
+        }
+    }
+
+    @Nested
+    @DisplayName("6. PIN Vault Argon2id + Offline Edge Verifiers & Transaction Boundaries (ADR-0005)")
+    class PinVaultAndOfflineVerifiersTests {
+
+        private static final String TEST_MASTER_KEY_HEX =
+                "9f8e7d6c5b4a3a2b1c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f1a2b";
+        private static final String TEST_PEPPER = "test-pin-pepper-2026";
+
+        @Mock
+        private BiometricTemplateRepository biometricTemplateRepository;
+
+        private BiometricCryptoService cryptoService;
+        private PinService vaultPinService;
+
+        @BeforeEach
+        void initVault() {
+            cryptoService = new BiometricCryptoService(TEST_MASTER_KEY_HEX);
+            vaultPinService = new PinService(
+                    userRepository,
+                    passwordEncoder,
+                    notificationService,
+                    cryptoService,
+                    biometricTemplateRepository,
+                    null,
+                    TEST_PEPPER);
+        }
+
+        @Test
+        @DisplayName("Argon2id methods must NOT be @Transactional so DB connections are never held during hashing")
+        void pinHashingMethods_AreNotAnnotatedTransactional() throws NoSuchMethodException {
+            List<Method> methods = List.of(
+                    PinService.class.getMethod("setupPin", Long.class, String.class, String.class),
+                    PinService.class.getMethod("changePin", Long.class, String.class, String.class, String.class),
+                    PinService.class.getMethod("resetPinWithPassword", Long.class, String.class, String.class),
+                    PinService.class.getMethod("verifyPin", String.class, String.class)
+            );
+            for (Method method : methods) {
+                assertThat(method.isAnnotationPresent(Transactional.class))
+                        .as("Method %s must NOT have @Transactional", method.getName())
+                        .isFalse();
+            }
+        }
+
+        @Test
+        @DisplayName("setupPin lưu đủ 6 cột PIN vault và verifyPin xác thực thành công qua Argon2id + HMAC")
+        void setupAndVerifyPin_PersistsVaultColumnsAndVerifiesViaArgon2id() {
+            when(userRepository.findById(1042L)).thenReturn(Optional.of(sampleUser));
+            when(userRepository.findByEmployeeCode("NV-1042")).thenReturn(Optional.of(sampleUser));
+            when(passwordEncoder.encode("246810")).thenReturn("$2a$12$encoded");
+            when(userRepository.save(any(User.class))).thenAnswer(inv -> inv.getArgument(0));
+
+            PinOperationResult setupResult = vaultPinService.setupPin(1042L, "246810", "246810");
+
+            assertThat(setupResult.pinConfigured()).isTrue();
+            assertThat(setupResult.isLocked()).isFalse();
+            assertThat(setupResult.pinUpdatedAt()).isNotNull();
+            assertThat(sampleUser.getUserPinSalt()).hasSize(16);
+            assertThat(sampleUser.getPinVerifierHash()).hasSize(32);
+            assertThat(sampleUser.getEncryptedPinKdf()).isNotEmpty();
+            assertThat(sampleUser.getPinKdfNonce()).hasSize(12);
+            assertThat(sampleUser.getPinKeyVersion()).isEqualTo((short) 1);
+            assertThat(sampleUser.getPinUpdatedAt()).isNotNull();
+
+            PinVerificationResult verified = vaultPinService.verifyPin("NV-1042", "246810");
+            assertThat(verified.employeeId()).isEqualTo(1042L);
+
+            assertThatThrownBy(() -> vaultPinService.verifyPin("NV-1042", "000000"))
+                    .isInstanceOf(ApiException.class)
+                    .extracting("errorCode")
+                    .isEqualTo(ApiErrorCode.PIN_INVALID);
+        }
+
+        @Test
+        @DisplayName("getKioskPinVerifiers lọc theo site/allowedSites, giải mã base KDF và dẫn xuất verifier gắn Kiosk")
+        void getKioskPinVerifiers_FiltersBySiteAndDerivesDeviceBoundVerifier() {
+            Site hqSite = Site.builder().id(1L).siteCode("SITE-HQ").siteName("HQ").build();
+            Site hcmSite = Site.builder().id(2L).siteCode("SITE-HCM").siteName("HCM").build();
+
+            User hqUser = User.builder()
+                    .id(10L)
+                    .employeeCode("NV-0010")
+                    .fullName("HQ User")
+                    .email("hq@fas.com")
+                    .passwordHash("pwd")
+                    .status(EmployeeStatus.PENDING_CONSENT)
+                    .employmentStatus(EmploymentStatus.ACTIVE)
+                    .site(hqSite)
+                    .build();
+
+            User roamingUser = User.builder()
+                    .id(11L)
+                    .employeeCode("NV-0011")
+                    .fullName("Roaming User")
+                    .email("roam@fas.com")
+                    .passwordHash("pwd")
+                    .status(EmployeeStatus.ACTIVE)
+                    .employmentStatus(EmploymentStatus.ACTIVE)
+                    .site(hcmSite)
+                    .allowedSites(Set.of(hqSite))
+                    .build();
+
+            User otherSiteUser = User.builder()
+                    .id(12L)
+                    .employeeCode("NV-0012")
+                    .fullName("Other User")
+                    .email("other@fas.com")
+                    .passwordHash("pwd")
+                    .status(EmployeeStatus.ACTIVE)
+                    .employmentStatus(EmploymentStatus.ACTIVE)
+                    .site(hcmSite)
+                    .build();
+
+            when(userRepository.findById(10L)).thenReturn(Optional.of(hqUser));
+            when(userRepository.findById(11L)).thenReturn(Optional.of(roamingUser));
+            when(userRepository.findById(12L)).thenReturn(Optional.of(otherSiteUser));
+            when(passwordEncoder.encode(anyString())).thenReturn("$2a$12$encoded");
+            when(userRepository.save(any(User.class))).thenAnswer(inv -> inv.getArgument(0));
+
+            vaultPinService.setupPin(10L, "111222", "111222");
+            vaultPinService.setupPin(11L, "333444", "333444");
+            vaultPinService.setupPin(12L, "555666", "555666");
+
+            Kiosk hqKiosk = Kiosk.builder()
+                    .id("KIOSK-HQ-01")
+                    .site(hqSite)
+                    .offlineCacheTtlHours(24)
+                    .isActive(true)
+                    .build();
+
+            when(userRepository.findAll()).thenReturn(List.of(hqUser, roamingUser, otherSiteUser));
+            when(biometricTemplateRepository.nextSyncWatermark()).thenReturn(42L);
+
+            KioskPinVerifiersResponse response = vaultPinService.getKioskPinVerifiers(hqKiosk, "kiosk-secret-xyz");
+
+            assertThat(response.siteId()).isEqualTo(1L);
+            assertThat(response.watermark()).isEqualTo(42L);
+            assertThat(response.offlineCacheTtlHours()).isEqualTo(24);
+            assertThat(response.verifiers()).hasSize(2);
+            assertThat(response.verifiers())
+                    .extracting(v -> v.employeeCode())
+                    .containsExactlyInAnyOrder("NV-0010", "NV-0011");
+            assertThat(response.verifiers().get(0).pinVerifier()).hasSize(64);
+            assertThat(response.verifiers().get(0).userPinSalt()).isNotBlank();
         }
     }
 }

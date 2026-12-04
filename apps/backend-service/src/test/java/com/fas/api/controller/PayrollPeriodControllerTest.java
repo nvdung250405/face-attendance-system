@@ -15,8 +15,6 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.data.domain.PageImpl;
-import org.springframework.data.domain.PageRequest;
 import org.springframework.data.web.PageableHandlerMethodArgumentResolver;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
@@ -26,7 +24,6 @@ import java.time.Instant;
 import java.util.List;
 
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -71,18 +68,17 @@ class PayrollPeriodControllerTest {
     }
 
     @Test
-    @DisplayName("Lấy danh sách kỳ công -> trả về 200 OK phân trang")
+    @DisplayName("Lấy danh sách kỳ công -> trả về 200 OK")
     void getPayrollPeriods_Success() throws Exception {
-        when(payrollPeriodService.getPayrollPeriods(eq(2026), any()))
-                .thenReturn(new PageImpl<>(List.of(sampleResponse), PageRequest.of(0, 20), 1));
+        when(payrollPeriodService.listPayrollPeriods(2026))
+                .thenReturn(List.of(sampleResponse));
 
         mockMvc.perform(get("/api/v1/admin/payroll-periods?year=2026"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.success").value(true))
-                .andExpect(jsonPath("$.code").value("PAYROLL_PERIODS_FETCHED"))
-                .andExpect(jsonPath("$.data.content[0].periodYear").value(2026));
+                .andExpect(jsonPath("$[0].periodYear").value(2026))
+                .andExpect(jsonPath("$[0].lockedBy").value(100L));
 
-        verify(payrollPeriodService).getPayrollPeriods(eq(2026), any());
+        verify(payrollPeriodService).listPayrollPeriods(2026);
     }
 
     @Test
@@ -92,9 +88,7 @@ class PayrollPeriodControllerTest {
 
         mockMvc.perform(get("/api/v1/admin/payroll-periods/2026-10"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.success").value(true))
-                .andExpect(jsonPath("$.code").value("PAYROLL_PERIOD_FETCHED"))
-                .andExpect(jsonPath("$.data.periodMonth").value(10));
+                .andExpect(jsonPath("$.periodMonth").value(10));
 
         verify(payrollPeriodService).getPayrollPeriod(2026, 10);
     }
@@ -109,8 +103,7 @@ class PayrollPeriodControllerTest {
         mockMvc.perform(post("/api/v1/admin/payroll-periods/2026-10/lock")
                         .principal(() -> "admin@company.com"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.success").value(true))
-                .andExpect(jsonPath("$.code").value("PAYROLL_PERIOD_LOCKED"));
+                .andExpect(jsonPath("$.status").value("LOCKED"));
 
         verify(payrollPeriodService).lockPeriod(2026, 10, 100L);
     }
@@ -135,9 +128,7 @@ class PayrollPeriodControllerTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.success").value(true))
-                .andExpect(jsonPath("$.code").value("PAYROLL_PERIOD_UNLOCKED"))
-                .andExpect(jsonPath("$.data.status").value("OPEN"));
+                .andExpect(jsonPath("$.status").value("OPEN"));
 
         verify(payrollPeriodService).unlockPeriod(2026, 10, 100L, "Điều chỉnh lỗi kỹ thuật");
     }

@@ -1,13 +1,11 @@
 package com.fas.api.controller;
 
-import com.fas.api.dto.ApiResponse;
 import com.fas.api.dto.PageResponse;
 import com.fas.api.dto.request.CreateDataSubjectRequest;
 import com.fas.api.dto.request.UpdateDataSubjectRequest;
 import com.fas.api.dto.response.DataSubjectRequestResponse;
-import com.fas.common.error.ApiErrorCode;
-import com.fas.common.error.ApiException;
 import com.fas.data.enums.DataSubjectRequestStatus;
+import com.fas.data.enums.DataSubjectRequestType;
 import com.fas.security.CurrentUserService;
 import com.fas.service.DataSubjectRequestService;
 import jakarta.validation.Valid;
@@ -16,7 +14,6 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.data.web.PageableDefault;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
-import org.springframework.util.StringUtils;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -31,7 +28,7 @@ import java.security.Principal;
 
 /**
  * REST Controller Tiếp nhận & Xử lý Yêu cầu Quyền Chủ thể Dữ liệu Cá nhân
- * (APD-BE-024, API-BE-042, FR-BE-022, DATA-BE-024, BLD-BE-034, TASK-BE-039).
+ * (APD-BE-024, API-BE-042, FR-BE-022, DATA-BE-024, ADR-0007).
  */
 @RestController
 @RequestMapping("/api/v1")
@@ -47,102 +44,62 @@ public class DataSubjectRequestController {
         this.currentUserService = currentUserService;
     }
 
-    /**
-     * Nhân viên gửi yêu cầu truy cập hoặc chỉnh sửa dữ liệu cá nhân
-     * (POST /api/v1/employee/data-requests - API-BE-042).
-     *
-     * @param request        nội dung yêu cầu gồm loại yêu cầu và chi tiết
-     * @param principal      thông tin người dùng đang thực hiện
-     * @param explicitUserId mã định danh người dùng từ header (nếu có)
-     * @return kết quả tạo yêu cầu với mã HTTP 201 Created
-     */
     @PostMapping("/employee/data-requests")
     @ResponseStatus(HttpStatus.CREATED)
     @PreAuthorize("isAuthenticated()")
-    public ApiResponse<DataSubjectRequestResponse> createRequest(
+    public DataSubjectRequestResponse createRequest(
             @Valid @RequestBody CreateDataSubjectRequest request,
             Principal principal) {
         Long userId = currentUserService.getCurrentUserId(principal);
-        DataSubjectRequestResponse response = dataSubjectRequestService.createRequest(userId, request);
-        return ApiResponse.ok("DATA_REQUEST_CREATED", "Gửi yêu cầu dữ liệu cá nhân thành công", response);
+        return dataSubjectRequestService.createRequest(userId, request);
     }
 
-    /**
-     * Nhân viên tra cứu danh sách các yêu cầu dữ liệu cá nhân của chính mình
-     * (GET /api/v1/employee/data-requests - API-BE-042).
-     *
-     * @param pageable       thông số phân trang
-     * @param principal      thông tin người dùng đang thực hiện
-     * @param explicitUserId mã định danh người dùng từ header (nếu có)
-     * @return danh sách yêu cầu dữ liệu cá nhân
-     */
     @GetMapping("/employee/data-requests")
     @ResponseStatus(HttpStatus.OK)
     @PreAuthorize("isAuthenticated()")
-    public ApiResponse<PageResponse<DataSubjectRequestResponse>> getMyRequests(
+    public PageResponse<DataSubjectRequestResponse> getMyRequests(
             @PageableDefault(size = 20) Pageable pageable,
             Principal principal) {
         Long userId = currentUserService.getCurrentUserId(principal);
         Page<DataSubjectRequestResponse> requests = dataSubjectRequestService.getRequestsByUser(userId, pageable);
-        return ApiResponse.ok("DATA_REQUESTS_FETCHED", "Tra cứu yêu cầu dữ liệu cá nhân thành công", PageResponse.from(requests));
+        return PageResponse.from(requests);
     }
 
-    /**
-     * Nhân viên tra cứu chi tiết một yêu cầu dữ liệu cá nhân.
-     *
-     * @param id        định danh yêu cầu
-     * @param principal thông tin người dùng đang thực hiện
-     * @return chi tiết yêu cầu
-     */
     @GetMapping("/employee/data-requests/{id}")
     @ResponseStatus(HttpStatus.OK)
     @PreAuthorize("isAuthenticated()")
-    public ApiResponse<DataSubjectRequestResponse> getMyRequestDetail(
+    public DataSubjectRequestResponse getMyRequestDetail(
             @PathVariable("id") Long id,
             Principal principal) {
         Long userId = currentUserService.getCurrentUserId(principal);
-        DataSubjectRequestResponse response = dataSubjectRequestService.getRequestByIdForUser(id, userId);
-        return ApiResponse.ok("DATA_REQUEST_FETCHED", "Tra cứu chi tiết yêu cầu thành công", response);
+        return dataSubjectRequestService.getRequestByIdForUser(id, userId);
     }
 
-    /**
-     * Cán bộ DPO tra cứu toàn bộ danh sách yêu cầu dữ liệu cá nhân để xử lý
-     * (GET /api/v1/dpo/data-requests - API-BE-042).
-     *
-     * @param status   bộ lọc theo trạng thái yêu cầu (tùy chọn)
-     * @param pageable thông số phân trang
-     * @return danh sách yêu cầu dữ liệu cá nhân phân trang
-     */
     @GetMapping("/dpo/data-requests")
     @ResponseStatus(HttpStatus.OK)
     @PreAuthorize("hasAnyRole('DPO', 'ADMIN')")
-    public ApiResponse<PageResponse<DataSubjectRequestResponse>> getDpoRequests(
+    public PageResponse<DataSubjectRequestResponse> getDpoRequests(
             @RequestParam(name = "status", required = false) DataSubjectRequestStatus status,
+            @RequestParam(name = "requestType", required = false) DataSubjectRequestType requestType,
+            @RequestParam(name = "overdueOnly", required = false) Boolean overdueOnly,
             @PageableDefault(size = 20) Pageable pageable) {
-        Page<DataSubjectRequestResponse> requests = dataSubjectRequestService.getAllRequests(status, pageable);
-        return ApiResponse.ok("DPO_REQUESTS_FETCHED", "Tra cứu danh sách yêu cầu DPO thành công", PageResponse.from(requests));
+        Page<DataSubjectRequestResponse> requests = (requestType == null && !Boolean.TRUE.equals(overdueOnly))
+                ? dataSubjectRequestService.getAllRequests(status, pageable)
+                : dataSubjectRequestService.getAllRequests(status, requestType, overdueOnly, pageable);
+        return PageResponse.from(requests);
     }
 
     /**
-     * Cán bộ DPO cập nhật trạng thái xử lý và gửi phản hồi cho yêu cầu
-     * (PATCH /api/v1/dpo/data-requests/{id} - API-BE-042).
-     *
-     * @param id             định danh yêu cầu
-     * @param request        nội dung cập nhật trạng thái và phản hồi
-     * @param principal      thông tin cán bộ DPO thực hiện
-     * @param explicitUserId mã định danh người dùng từ header (nếu có)
-     * @return kết quả sau khi cập nhật
+     * Cán bộ DPO cập nhật trạng thái xử lý và gửi phản hồi cho yêu cầu (độc quyền DPO - ADR-0007).
      */
     @PatchMapping("/dpo/data-requests/{id}")
     @ResponseStatus(HttpStatus.OK)
-    @PreAuthorize("hasAnyRole('DPO', 'ADMIN')")
-    public ApiResponse<DataSubjectRequestResponse> updateRequestStatus(
+    @PreAuthorize("hasRole('DPO')")
+    public DataSubjectRequestResponse updateRequestStatus(
             @PathVariable("id") Long id,
             @Valid @RequestBody UpdateDataSubjectRequest request,
             Principal principal) {
         Long dpoUserId = currentUserService.getCurrentUserId(principal);
-        DataSubjectRequestResponse response = dataSubjectRequestService.updateRequestStatus(id, dpoUserId, request);
-        return ApiResponse.ok("DATA_REQUEST_UPDATED", "Cập nhật yêu cầu dữ liệu cá nhân thành công", response);
+        return dataSubjectRequestService.updateRequestStatus(id, dpoUserId, request);
     }
-
 }

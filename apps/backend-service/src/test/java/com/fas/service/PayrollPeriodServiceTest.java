@@ -21,6 +21,7 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 
 import java.time.Clock;
 import java.time.Instant;
@@ -84,7 +85,7 @@ class PayrollPeriodServiceTest {
         @DisplayName("Chốt kỳ công mới chưa tồn tại thành công và ghi AuditLog")
         void lockPeriod_newPeriod_success() {
             when(userRepository.findById(10L)).thenReturn(Optional.of(hrManager));
-            when(payrollPeriodRepository.findByPeriodYearAndPeriodMonth(2026, 9)).thenReturn(Optional.empty());
+            when(payrollPeriodRepository.findForUpdateByPeriodYearAndPeriodMonth(2026, 9)).thenReturn(Optional.empty());
             when(payrollPeriodRepository.save(any(PayrollPeriod.class))).thenAnswer(inv -> {
                 PayrollPeriod p = inv.getArgument(0);
                 p.setId(100L);
@@ -97,7 +98,7 @@ class PayrollPeriodServiceTest {
             assertThat(response.periodYear()).isEqualTo(2026);
             assertThat(response.periodMonth()).isEqualTo(9);
             assertThat(response.status()).isEqualTo(PayrollPeriodStatus.LOCKED);
-            assertThat(response.lockedById()).isEqualTo(10L);
+            assertThat(response.lockedBy()).isEqualTo(10L);
             assertThat(response.lockedAt()).isEqualTo(fixedInstant);
 
             verify(payrollPeriodRepository).save(any(PayrollPeriod.class));
@@ -119,6 +120,28 @@ class PayrollPeriodServiceTest {
                     .isInstanceOf(ApiException.class)
                     .satisfies(e -> assertThat(((ApiException) e).getErrorCode()).isEqualTo(ApiErrorCode.VALIDATION_FAILED));
         }
+
+        @Test
+        @DisplayName("Ném 409 CONFLICT khi chốt lại kỳ công đang LOCKED và EMPLOYEE_NOT_FOUND khi user không tồn tại")
+        void lockPeriod_alreadyLockedOrUnknownUser_throwsException() {
+            when(userRepository.findById(999L)).thenReturn(Optional.empty());
+            assertThatThrownBy(() -> periodService.lockPeriod(2026, 9, 999L))
+                    .isInstanceOf(ApiException.class)
+                    .satisfies(e -> assertThat(((ApiException) e).getErrorCode())
+                            .isEqualTo(ApiErrorCode.EMPLOYEE_NOT_FOUND));
+
+            PayrollPeriod alreadyLocked = PayrollPeriod.builder()
+                    .id(100L).periodYear(2026).periodMonth(9).status(PayrollPeriodStatus.LOCKED).build();
+            when(userRepository.findById(10L)).thenReturn(Optional.of(hrManager));
+            when(payrollPeriodRepository.findForUpdateByPeriodYearAndPeriodMonth(2026, 9))
+                    .thenReturn(Optional.of(alreadyLocked));
+
+            assertThatThrownBy(() -> periodService.lockPeriod(2026, 9, 10L))
+                    .isInstanceOf(ApiException.class)
+                    .satisfies(e -> assertThat(((ApiException) e).getErrorCode())
+                            .isEqualTo(ApiErrorCode.CONFLICT));
+            verify(payrollPeriodRepository, never()).save(any());
+        }
     }
 
     @Nested
@@ -138,13 +161,13 @@ class PayrollPeriodServiceTest {
                     .build();
 
             when(userRepository.findById(1L)).thenReturn(Optional.of(adminUser));
-            when(payrollPeriodRepository.findByPeriodYearAndPeriodMonth(2026, 9)).thenReturn(Optional.of(locked));
+            when(payrollPeriodRepository.findForUpdateByPeriodYearAndPeriodMonth(2026, 9)).thenReturn(Optional.of(locked));
             when(payrollPeriodRepository.save(any(PayrollPeriod.class))).thenAnswer(inv -> inv.getArgument(0));
 
             PayrollPeriodResponse response = periodService.unlockPeriod(2026, 9, 1L, "Cần bổ sung tăng ca ngày cuối tháng");
 
             assertThat(response.status()).isEqualTo(PayrollPeriodStatus.OPEN);
-            assertThat(response.unlockedById()).isEqualTo(1L);
+            assertThat(response.unlockedBy()).isEqualTo(1L);
             assertThat(response.unlockReason()).isEqualTo("Cần bổ sung tăng ca ngày cuối tháng");
             assertThat(response.unlockedAt()).isEqualTo(fixedInstant);
 
@@ -168,11 +191,32 @@ class PayrollPeriodServiceTest {
         @DisplayName("Ném lỗi RESOURCE_NOT_FOUND nếu kỳ công chưa từng tồn tại")
         void unlockPeriod_notFound_throwsException() {
             when(userRepository.findById(1L)).thenReturn(Optional.of(adminUser));
-            when(payrollPeriodRepository.findByPeriodYearAndPeriodMonth(2026, 8)).thenReturn(Optional.empty());
+            when(payrollPeriodRepository.findForUpdateByPeriodYearAndPeriodMonth(2026, 8)).thenReturn(Optional.empty());
 
             assertThatThrownBy(() -> periodService.unlockPeriod(2026, 8, 1L, "Lý do hợp lệ"))
                     .isInstanceOf(ApiException.class)
                     .satisfies(e -> assertThat(((ApiException) e).getErrorCode()).isEqualTo(ApiErrorCode.RESOURCE_NOT_FOUND));
+        }
+
+        @Test
+        @DisplayName("Ném 409 CONFLICT khi mở khóa kỳ công đang OPEN và EMPLOYEE_NOT_FOUND khi actor không tồn tại")
+        void unlockPeriod_alreadyOpenOrUnknownActor_throwsException() {
+            when(userRepository.findById(999L)).thenReturn(Optional.empty());
+            assertThatThrownBy(() -> periodService.unlockPeriod(2026, 9, 999L, "Lý do"))
+                    .isInstanceOf(ApiException.class)
+                    .satisfies(e -> assertThat(((ApiException) e).getErrorCode())
+                            .isEqualTo(ApiErrorCode.EMPLOYEE_NOT_FOUND));
+
+            PayrollPeriod openPeriod = PayrollPeriod.builder()
+                    .id(101L).periodYear(2026).periodMonth(9).status(PayrollPeriodStatus.OPEN).build();
+            when(userRepository.findById(1L)).thenReturn(Optional.of(adminUser));
+            when(payrollPeriodRepository.findForUpdateByPeriodYearAndPeriodMonth(2026, 9))
+                    .thenReturn(Optional.of(openPeriod));
+
+            assertThatThrownBy(() -> periodService.unlockPeriod(2026, 9, 1L, "Lý do"))
+                    .isInstanceOf(ApiException.class)
+                    .satisfies(e -> assertThat(((ApiException) e).getErrorCode())
+                            .isEqualTo(ApiErrorCode.CONFLICT));
         }
     }
 
@@ -189,7 +233,7 @@ class PayrollPeriodServiceTest {
                     .status(PayrollPeriodStatus.LOCKED)
                     .build();
 
-            when(payrollPeriodRepository.findByPeriodYearAndPeriodMonth(2026, 9)).thenReturn(Optional.of(locked));
+            when(payrollPeriodRepository.findForShareByPeriodYearAndPeriodMonth(2026, 9)).thenReturn(Optional.of(locked));
 
             assertThatThrownBy(() -> periodService.assertPeriodNotLocked(2026, 9))
                     .isInstanceOf(ApiException.class)
@@ -210,11 +254,34 @@ class PayrollPeriodServiceTest {
                     .status(PayrollPeriodStatus.OPEN)
                     .build();
 
-            when(payrollPeriodRepository.findByPeriodYearAndPeriodMonth(2026, 10)).thenReturn(Optional.of(openPeriod));
-            when(payrollPeriodRepository.findByPeriodYearAndPeriodMonth(2026, 11)).thenReturn(Optional.empty());
+            when(payrollPeriodRepository.findForShareByPeriodYearAndPeriodMonth(2026, 10)).thenReturn(Optional.of(openPeriod));
+            when(payrollPeriodRepository.findForShareByPeriodYearAndPeriodMonth(2026, 11)).thenReturn(Optional.empty());
 
             assertThatCode(() -> periodService.assertPeriodNotLocked(2026, 10)).doesNotThrowAnyException();
             assertThatCode(() -> periodService.assertPeriodNotLocked(LocalDate.of(2026, 11, 1))).doesNotThrowAnyException();
+        }
+
+        @Test
+        @DisplayName("assertPeriodNotLocked(Instant, ZoneId) và isPeriodLocked xử lý đúng ranh giới múi giờ")
+        void assertPeriodNotLocked_instantWithTimezoneBoundary_andIsPeriodLocked() {
+            PayrollPeriod octLocked = PayrollPeriod.builder()
+                    .periodYear(2026).periodMonth(10).status(PayrollPeriodStatus.LOCKED).build();
+            when(payrollPeriodRepository.findForShareByPeriodYearAndPeriodMonth(2026, 10))
+                    .thenReturn(Optional.of(octLocked));
+            when(payrollPeriodRepository.findByPeriodYearAndPeriodMonth(2026, 10))
+                    .thenReturn(Optional.of(octLocked));
+            when(payrollPeriodRepository.findByPeriodYearAndPeriodMonth(2026, 11))
+                    .thenReturn(Optional.empty());
+
+            // 2026-09-30T18:00:00Z = 2026-10-01 01:00 Asia/Ho_Chi_Minh -> kỳ 10/2026
+            Instant boundaryInstant = Instant.parse("2026-09-30T18:00:00Z");
+            assertThatThrownBy(() -> periodService.assertPeriodNotLocked(boundaryInstant))
+                    .isInstanceOf(ApiException.class)
+                    .satisfies(e -> assertThat(((ApiException) e).getErrorCode())
+                            .isEqualTo(ApiErrorCode.PERIOD_LOCKED));
+
+            assertThat(periodService.isPeriodLocked(2026, 10)).isTrue();
+            assertThat(periodService.isPeriodLocked(2026, 11)).isFalse();
         }
     }
 
@@ -234,6 +301,35 @@ class PayrollPeriodServiceTest {
 
             assertThat(result.getTotalElements()).isEqualTo(1);
             assertThat(result.getContent().get(0).periodMonth()).isEqualTo(1);
+        }
+
+        @Test
+        @DisplayName("getPayrollPeriod, getPayrollPeriods(null) và listPayrollPeriods(year/null)")
+        void getAndListPayrollPeriods_allBranches() {
+            PayrollPeriod jan = PayrollPeriod.builder().id(1L).periodYear(2026).periodMonth(1).status(PayrollPeriodStatus.LOCKED).build();
+            PayrollPeriod mar = PayrollPeriod.builder().id(2L).periodYear(2026).periodMonth(3).status(PayrollPeriodStatus.OPEN).build();
+
+            when(payrollPeriodRepository.findByPeriodYearAndPeriodMonth(2026, 1)).thenReturn(Optional.of(jan));
+            when(payrollPeriodRepository.findByPeriodYearAndPeriodMonth(2026, 2)).thenReturn(Optional.empty());
+
+            assertThat(periodService.getPayrollPeriod(2026, 1).periodMonth()).isEqualTo(1);
+            assertThatThrownBy(() -> periodService.getPayrollPeriod(2026, 2))
+                    .isInstanceOf(ApiException.class)
+                    .satisfies(e -> assertThat(((ApiException) e).getErrorCode())
+                            .isEqualTo(ApiErrorCode.RESOURCE_NOT_FOUND));
+
+            Pageable pageable = PageRequest.of(0, 10);
+            when(payrollPeriodRepository.findAll(pageable)).thenReturn(new PageImpl<>(List.of(jan, mar), pageable, 2));
+            assertThat(periodService.getPayrollPeriods(null, pageable).getTotalElements()).isEqualTo(2);
+
+            when(payrollPeriodRepository.findByPeriodYear(2026, Pageable.unpaged()))
+                    .thenReturn(new PageImpl<>(List.of(jan, mar)));
+            List<PayrollPeriodResponse> byYear = periodService.listPayrollPeriods(2026);
+            assertThat(byYear).extracting(PayrollPeriodResponse::periodMonth).containsExactly(3, 1);
+
+            when(payrollPeriodRepository.findAll(any(Sort.class))).thenReturn(List.of(mar, jan));
+            List<PayrollPeriodResponse> all = periodService.listPayrollPeriods(null);
+            assertThat(all).hasSize(2);
         }
     }
 }

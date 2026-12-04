@@ -6,23 +6,32 @@ import com.fas.data.enums.PayrollPeriodStatus;
 import java.time.Instant;
 
 /**
- * Phản hồi chi tiết Kỳ công (DATA-BE-021, FR-BE-021, API-BE-039..040).
+ * Response DTO representing a monthly payroll period.
  */
 public record PayrollPeriodResponse(
         Long id,
         Integer periodYear,
         Integer periodMonth,
         PayrollPeriodStatus status,
-        Long lockedById,
+        Long lockedBy,
         String lockedByName,
         Instant lockedAt,
-        Long unlockedById,
+        Long unlockedBy,
         String unlockedByName,
         Instant unlockedAt,
         String unlockReason,
         Instant createdAt,
         Instant updatedAt
 ) {
+
+    public Long lockedById() {
+        return lockedBy;
+    }
+
+    public Long unlockedById() {
+        return unlockedBy;
+    }
+
     public static PayrollPeriodResponse fromEntity(PayrollPeriod entity) {
         Long lockedById = entity.getLockedBy() != null ? entity.getLockedBy().getId() : null;
         String lockedByName = entity.getLockedBy() != null ? entity.getLockedBy().getFullName() : null;

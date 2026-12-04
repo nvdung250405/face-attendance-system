@@ -136,25 +136,24 @@ public class BiometricCleanupExecutor {
         for (ConsentWithdrawal withdrawal : dueWithdrawals) {
             User user = withdrawal.getUser();
             if (user != null) {
-                List<BiometricTemplate> templates = biometricTemplateRepository.findByUserId(user.getId());
-                if (!templates.isEmpty()) {
-                    List<Long> templateIds = templates.stream().map(BiometricTemplate::getId).toList();
-                    biometricTemplateRepository.deleteByUserId(user.getId());
-
+                Long userId = user.getId();
+                String employeeCode = user.getEmployeeCode();
+                int deletedCount = biometricTemplateRepository.deleteByUserIdAndIsActiveFalseAndCreatedAtLessThanEqual(
+                        userId, withdrawal.getWithdrawnAt());
+                if (deletedCount > 0) {
                     Map<String, Object> beforeState = Map.of(
-                            "userId", user.getId(),
-                            "employeeCode", user.getEmployeeCode(),
+                            "userId", userId,
+                            "employeeCode", employeeCode,
                             "withdrawalId", withdrawal.getId(),
                             "withdrawnAt", withdrawal.getWithdrawnAt().toString(),
                             "biometricDisposalDueAt", withdrawal.getBiometricDisposalDueAt().toString(),
-                            "deletedTemplatesCount", templates.size(),
-                            "deletedTemplateIds", templateIds,
+                            "deletedTemplatesCount", deletedCount,
                             "reason", "CONSENT_WITHDRAWAL_DUE"
                     );
 
-                    recordAuditLog(user.getId(), beforeState);
-                    log.info("Đã xóa vĩnh viễn {} mẫu sinh trắc cho yêu cầu rút consent ID={}, user ID={}.",
-                            templates.size(), withdrawal.getId(), user.getId());
+                    recordAuditLog(userId, beforeState);
+                    log.info("Đã xóa vĩnh viễn {} mẫu sinh trắc cũ cho yêu cầu rút consent ID={}, user ID={}.",
+                            deletedCount, withdrawal.getId(), userId);
                 }
             }
 

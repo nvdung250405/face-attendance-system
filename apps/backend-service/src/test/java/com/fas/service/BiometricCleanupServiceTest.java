@@ -195,7 +195,7 @@ class BiometricCleanupServiceTest {
     }
 
     @Test
-    @DisplayName("TST-BE-017-05: Tiêu hủy dữ liệu cho yêu cầu rút Consent đã đến hạn (7 ngày)")
+    @DisplayName("TST-BE-017-05: Tiêu hủy dữ liệu cho yêu cầu rút Consent đã đến hạn (7 ngày) bằng xóa cứng có điều kiện")
     void cleanupWithdrawnConsents_whenDue_deletesTemplatesAndMarksProcessed() {
         User user = User.builder()
                 .id(104L)
@@ -207,32 +207,27 @@ class BiometricCleanupServiceTest {
                 .role(Role.EMPLOYEE)
                 .build();
 
+        Instant withdrawnAt = now.minus(8, ChronoUnit.DAYS);
         ConsentWithdrawal withdrawal = ConsentWithdrawal.builder()
                 .id(1L)
                 .user(user)
                 .clientIp("192.168.1.100")
-                .withdrawnAt(now.minus(8, ChronoUnit.DAYS))
+                .withdrawnAt(withdrawnAt)
                 .biometricDisposalDueAt(now.minus(1, ChronoUnit.DAYS))
                 .processedAt(null)
                 .build();
 
-        BiometricTemplate template = BiometricTemplate.builder()
-                .id(504L)
-                .user(user)
-                .encryptedVector(new byte[2048])
-                .encryptionIv(new byte[12])
-                .build();
-
         when(consentWithdrawalRepository.findByProcessedAtIsNullAndBiometricDisposalDueAtLessThanEqual(now))
                 .thenReturn(List.of(withdrawal));
-        when(biometricTemplateRepository.findByUserId(104L))
-                .thenReturn(List.of(template));
+        when(biometricTemplateRepository.deleteByUserIdAndIsActiveFalseAndCreatedAtLessThanEqual(104L, withdrawnAt))
+                .thenReturn(1);
 
         int processed = cleanupService.cleanupWithdrawnConsents(now);
 
         assertThat(processed).isEqualTo(1);
         assertThat(withdrawal.getProcessedAt()).isEqualTo(now);
-        verify(biometricTemplateRepository).deleteByUserId(104L);
+        verify(biometricTemplateRepository).deleteByUserIdAndIsActiveFalseAndCreatedAtLessThanEqual(104L, withdrawnAt);
+        verify(biometricTemplateRepository, never()).deleteByUserId(104L);
         verify(consentWithdrawalRepository).save(withdrawal);
 
         ArgumentCaptor<AuditLog> auditCaptor = ArgumentCaptor.forClass(AuditLog.class);
@@ -240,6 +235,16 @@ class BiometricCleanupServiceTest {
         AuditLog audit = auditCaptor.getValue();
         assertThat(audit.getAction()).isEqualTo("DELETE_BIOMETRIC_DATA");
         assertThat(audit.getBeforeState()).contains("CONSENT_WITHDRAWAL_DUE");
+    }
+
+    @Test
+    @DisplayName("Wave 2B: Cron chạy định kỳ mỗi giờ (0 0 * * * ?)")
+    void runScheduledCleanup_UsesHourlyCron() throws NoSuchMethodException {
+        org.springframework.scheduling.annotation.Scheduled scheduled =
+                BiometricCleanupService.class.getMethod("runScheduledCleanup")
+                        .getAnnotation(org.springframework.scheduling.annotation.Scheduled.class);
+        assertThat(scheduled).isNotNull();
+        assertThat(scheduled.cron()).isEqualTo("${fas.scheduler.biometric-cleanup.cron:0 0 * * * ?}");
     }
 
     @Test

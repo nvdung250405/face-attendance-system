@@ -1,27 +1,30 @@
 package com.fas.api.controller;
 
-import com.fas.api.dto.ApiResponse;
-import com.fas.api.dto.PageResponse;
+import com.fas.api.dto.kiosk.KioskProvisionResponse;
 import com.fas.api.dto.request.RegisterKioskRequest;
 import com.fas.api.dto.request.UpdateKioskRequest;
 import com.fas.api.dto.response.KioskHealthResponse;
 import com.fas.api.dto.response.KioskItemResponse;
-import com.fas.api.dto.response.RegisterKioskResponse;
-import com.fas.api.dto.response.RotateKioskTokenResponse;
+import com.fas.data.enums.KioskStatus;
 import com.fas.service.KioskAdminService;
 import jakarta.validation.Valid;
-import org.springframework.data.domain.Pageable;
-import org.springframework.data.domain.Sort;
-import org.springframework.data.web.PageableDefault;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
-import org.springframework.web.bind.annotation.*;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.ResponseStatus;
+import org.springframework.web.bind.annotation.RestController;
+
+import java.util.List;
 
 /**
- * REST Controller Quản trị Trạm Kiosk dành cho Quản trị viên
- * (APD-BE-018, API-BE-032, API-BE-033, API-BE-034, FR-BE-017, BLD-BE-029, TASK-BE-034).
- *
- * <p>Yêu cầu vai trò: {@code ADMIN}.</p>
+ * REST controller for Edge Kiosk fleet administration (exclusive to {@code ADMIN}).
  */
 @RestController
 @RequestMapping("/api/v1/admin/kiosks")
@@ -35,92 +38,71 @@ public class KioskAdminController {
     }
 
     /**
-     * Đăng ký trạm Kiosk mới kèm Secret Token hiển thị duy nhất một lần
-     * (POST /api/v1/admin/kiosks - API-BE-032).
-     *
-     * @param request dữ liệu đăng ký trạm
-     * @return thông tin trạm kèm mã bí mật chưa băm với mã HTTP 201 Created
+     * Provisions a new kiosk device and returns its one-time {@code kioskSecret}.
      */
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
-    public ApiResponse<RegisterKioskResponse> registerKiosk(@Valid @RequestBody RegisterKioskRequest request) {
-        RegisterKioskResponse response = kioskAdminService.registerKiosk(request);
-        return ApiResponse.ok("KIOSK_REGISTERED", "Đăng ký trạm Kiosk thành công", response);
+    public KioskProvisionResponse registerKiosk(@Valid @RequestBody RegisterKioskRequest request) {
+        return kioskAdminService.registerKioskProvision(request);
     }
 
     /**
-     * Tra cứu danh sách các trạm Kiosk có phân trang
-     * (GET /api/v1/admin/kiosks - API-BE-032).
-     *
-     * @param pageable thông số phân trang và sắp xếp
-     * @return danh sách trạm Kiosk phân trang kèm HTTP 200 OK
+     * Lists kiosks optionally filtered by {@code siteId} and {@code status}.
      */
     @GetMapping
     @ResponseStatus(HttpStatus.OK)
-    public ApiResponse<PageResponse<KioskItemResponse>> listKiosks(
-            @PageableDefault(size = 20, sort = "createdAt", direction = Sort.Direction.DESC) Pageable pageable
-    ) {
-        PageResponse<KioskItemResponse> response = kioskAdminService.listKiosks(pageable);
-        return ApiResponse.ok("KIOSKS_FETCHED", "Lấy danh sách trạm Kiosk thành công", response);
+    public List<KioskItemResponse> listKiosks(
+            @RequestParam(name = "siteId", required = false) Long siteId,
+            @RequestParam(name = "status", required = false) KioskStatus status) {
+        return kioskAdminService.listKiosks(siteId, status);
     }
 
     /**
-     * Lấy thông tin chi tiết một trạm Kiosk theo định danh
-     * (GET /api/v1/admin/kiosks/{id}).
-     *
-     * @param id mã định danh trạm Kiosk
-     * @return thông tin chi tiết trạm kèm HTTP 200 OK
+     * Retrieves details of a single kiosk by ID.
      */
     @GetMapping("/{id}")
     @ResponseStatus(HttpStatus.OK)
-    public ApiResponse<KioskItemResponse> getKioskById(@PathVariable("id") String id) {
-        KioskItemResponse response = kioskAdminService.getKioskById(id);
-        return ApiResponse.ok("KIOSK_FETCHED", "Lấy thông tin trạm Kiosk thành công", response);
+    public KioskItemResponse getKioskById(@PathVariable("id") String id) {
+        return kioskAdminService.getKioskById(id);
     }
 
     /**
-     * Cập nhật thông tin hoặc vô hiệu hóa trạm Kiosk
-     * (PATCH /api/v1/admin/kiosks/{id} - API-BE-033).
-     *
-     * @param id      mã định danh trạm Kiosk
-     * @param request dữ liệu cập nhật
-     * @return thông tin trạm sau cập nhật kèm HTTP 200 OK
+     * Updates a kiosk configuration via {@code PUT /api/v1/admin/kiosks/{id}}.
+     */
+    @PutMapping("/{id}")
+    @ResponseStatus(HttpStatus.OK)
+    public KioskItemResponse replaceKiosk(
+            @PathVariable("id") String id,
+            @Valid @RequestBody UpdateKioskRequest request) {
+        return kioskAdminService.updateKiosk(id, request);
+    }
+
+    /**
+     * Updates a kiosk configuration via {@code PATCH /api/v1/admin/kiosks/{id}}.
      */
     @PatchMapping("/{id}")
     @ResponseStatus(HttpStatus.OK)
-    public ApiResponse<KioskItemResponse> updateKiosk(
+    public KioskItemResponse updateKiosk(
             @PathVariable("id") String id,
-            @Valid @RequestBody UpdateKioskRequest request
-    ) {
-        KioskItemResponse response = kioskAdminService.updateKiosk(id, request);
-        return ApiResponse.ok("KIOSK_UPDATED", "Cập nhật trạm Kiosk thành công", response);
+            @Valid @RequestBody UpdateKioskRequest request) {
+        return kioskAdminService.updateKiosk(id, request);
     }
 
     /**
-     * Đổi Secret Token cho trạm Kiosk (token cũ lập tức bị vô hiệu hóa)
-     * (POST /api/v1/admin/kiosks/{id}/rotate-secret - API-BE-033).
-     *
-     * @param id mã định danh trạm Kiosk
-     * @return khóa bí mật mới hiển thị một lần duy nhất kèm HTTP 200 OK
+     * Rotates the kiosk secret and returns {@link KioskProvisionResponse}.
      */
     @PostMapping("/{id}/rotate-secret")
     @ResponseStatus(HttpStatus.OK)
-    public ApiResponse<RotateKioskTokenResponse> rotateSecretToken(@PathVariable("id") String id) {
-        RotateKioskTokenResponse response = kioskAdminService.rotateSecretToken(id);
-        return ApiResponse.ok("KIOSK_TOKEN_ROTATED", "Đổi Secret Token trạm Kiosk thành công", response);
+    public KioskProvisionResponse rotateSecretToken(@PathVariable("id") String id) {
+        return kioskAdminService.rotateSecretProvision(id);
     }
 
     /**
-     * Lấy trạng thái sức khỏe và kết nối của trạm Kiosk
-     * (GET /api/v1/admin/kiosks/{id}/health - API-BE-034).
-     *
-     * @param id mã định danh trạm Kiosk
-     * @return trạng thái sức khỏe kèm HTTP 200 OK
+     * Retrieves kiosk connectivity health and staleness warnings.
      */
     @GetMapping("/{id}/health")
     @ResponseStatus(HttpStatus.OK)
-    public ApiResponse<KioskHealthResponse> getKioskHealth(@PathVariable("id") String id) {
-        KioskHealthResponse response = kioskAdminService.getKioskHealth(id);
-        return ApiResponse.ok("KIOSK_HEALTH_FETCHED", "Lấy trạng thái kết nối trạm Kiosk thành công", response);
+    public KioskHealthResponse getKioskHealth(@PathVariable("id") String id) {
+        return kioskAdminService.getKioskHealth(id);
     }
 }

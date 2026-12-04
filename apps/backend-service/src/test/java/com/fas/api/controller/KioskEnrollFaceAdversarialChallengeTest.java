@@ -634,11 +634,9 @@ public class KioskEnrollFaceAdversarialChallengeTest {
                                         .contentType(MediaType.APPLICATION_JSON)
                                         .content(objectMapper.writeValueAsString(request)))
                                         .andExpect(status().isOk())
-                                        .andExpect(jsonPath("$.success").value(true))
-                                        .andExpect(jsonPath("$.code").value("FACE_ENROLLED"))
-                                        .andExpect(jsonPath("$.data.employeeId").value(1042))
-                                        .andExpect(jsonPath("$.data.templateCount").value(1))
-                                        .andExpect(jsonPath("$.data.poses[0]").value("FRONTAL"));
+                                        .andExpect(jsonPath("$.employeeId").value(1042))
+                                        .andExpect(jsonPath("$.templateCount").value(1))
+                                        .andExpect(jsonPath("$.poses[0]").value("FRONTAL"));
                 }
 
                 @Test
@@ -653,7 +651,10 @@ public class KioskEnrollFaceAdversarialChallengeTest {
 
                         byte[] fakeCiphertext = new byte[2064];
                         byte[] fakeIv = new byte[12];
-                        when(biometricCryptoService.encryptVector(any(float[].class)))
+                        when(biometricCryptoService.encryptVector(
+                                        any(float[].class),
+                                        org.mockito.ArgumentMatchers.anyLong(),
+                                        any(PoseType.class)))
                                         .thenReturn(new BiometricCryptoService.EncryptedVector(fakeCiphertext, fakeIv));
                         when(biometricTemplateRepository.deactivateAllByUserId(1042L)).thenReturn(0);
                         when(biometricTemplateRepository.save(any(BiometricTemplate.class))).thenAnswer(inv -> {
@@ -671,7 +672,10 @@ public class KioskEnrollFaceAdversarialChallengeTest {
                         assertThat(result.status()).isEqualTo(EmployeeStatus.ACTIVE);
 
                         verify(biometricTemplateRepository).deactivateAllByUserId(1042L);
-                        verify(biometricCryptoService, times(1)).encryptVector(any(float[].class));
+                        verify(biometricCryptoService, times(1)).encryptVector(
+                                        any(float[].class),
+                                        org.mockito.ArgumentMatchers.anyLong(),
+                                        any(PoseType.class));
                         verify(biometricTemplateRepository, times(1))
                                         .save(argThat(bt -> bt.getPoseType() == PoseType.FRONTAL));
                 }

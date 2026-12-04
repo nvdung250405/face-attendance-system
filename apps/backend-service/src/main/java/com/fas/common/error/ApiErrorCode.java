@@ -11,10 +11,14 @@ import java.util.Locale;
 public enum ApiErrorCode {
 
     AUTH_INVALID_CREDENTIALS(HttpStatus.UNAUTHORIZED, "Đăng nhập thất bại"),
+    UNAUTHORIZED(HttpStatus.UNAUTHORIZED, "Chưa xác thực"),
     TOKEN_EXPIRED(HttpStatus.UNAUTHORIZED, "Token hết hạn"),
     KIOSK_UNAUTHORIZED(HttpStatus.UNAUTHORIZED, "Trạm Kiosk chưa cấp phép"),
     ACCESS_DENIED(HttpStatus.FORBIDDEN, "Không đủ quyền"),
+    SELF_APPROVAL_FORBIDDEN(HttpStatus.FORBIDDEN, "Không được tự phê duyệt thao tác cho chính mình"),
+    SOD_VIOLATION(HttpStatus.FORBIDDEN, "Vi phạm nguyên tắc tách biệt nhiệm vụ"),
     VALIDATION_FAILED(HttpStatus.BAD_REQUEST, "Dữ liệu không hợp lệ"),
+    CONFLICT(HttpStatus.CONFLICT, "Xung đột trạng thái dữ liệu"),
     DATA_INTEGRITY_VIOLATION(HttpStatus.BAD_REQUEST, "Lỗi toàn vẹn dữ liệu"),
     INVALID_VECTOR_DIMENSION(HttpStatus.BAD_REQUEST, "Sai kích thước vector"),
     INVALID_TEMPLATE_SET(HttpStatus.BAD_REQUEST, "Bộ mẫu đa tư thế không hợp lệ hoặc thiếu tư thế chuẩn"),
@@ -28,7 +32,7 @@ public enum ApiErrorCode {
     KIOSK_NOT_FOUND(HttpStatus.NOT_FOUND, "Không tìm thấy trạm Kiosk"),
     KIOSK_ALREADY_EXISTS(HttpStatus.CONFLICT, "Mã trạm Kiosk đã tồn tại"),
     RESOURCE_NOT_FOUND(HttpStatus.NOT_FOUND, "Không tìm thấy tài nguyên"),
-    PIN_INVALID(HttpStatus.UNAUTHORIZED, "Mã PIN không đúng"),
+    PIN_INVALID(HttpStatus.BAD_REQUEST, "Mã PIN không đúng"),
     PIN_LOCKED(HttpStatus.LOCKED, "Mã PIN đang bị khóa"),
     SHIFT_OVERLAPPING(HttpStatus.CONFLICT, "Khoảng thời gian phân ca bị chồng lấn"),
     SHIFT_IN_USE(HttpStatus.CONFLICT, "Ca làm việc đang được phân công"),

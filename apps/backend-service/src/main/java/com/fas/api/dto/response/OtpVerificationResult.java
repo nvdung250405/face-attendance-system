@@ -1,5 +1,7 @@
 package com.fas.api.dto.response;
 
+import com.fasterxml.jackson.annotation.JsonGetter;
+
 /**
  * Kết quả thẩm định mã OTP kích hoạt tại trạm Kiosk
  * ({@code POST /api/v1/kiosk/verify-otp} - APD-BE-001).
@@ -16,4 +18,12 @@ public record OtpVerificationResult(
         String employeeCode,
         String fullName,
         String department) {
+
+    /**
+     * OpenAPI {@code KioskVerifyOtpResponse.userId} alias.
+     */
+    @JsonGetter("userId")
+    public Long userId() {
+        return employeeId;
+    }
 }

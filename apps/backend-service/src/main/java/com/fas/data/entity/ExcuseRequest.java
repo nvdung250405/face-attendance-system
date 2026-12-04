@@ -1,10 +1,29 @@
 package com.fas.data.entity;
 
 import com.fas.data.enums.ExcuseRequestStatus;
-import jakarta.persistence.*;
-import lombok.*;
+import com.fas.data.enums.ExcuseType;
+import com.fas.data.enums.PunchType;
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
+import jakarta.persistence.FetchType;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
+import jakarta.persistence.Id;
+import jakarta.persistence.JoinColumn;
+import jakarta.persistence.ManyToOne;
+import jakarta.persistence.PrePersist;
+import jakarta.persistence.PreUpdate;
+import jakarta.persistence.Table;
+import lombok.AllArgsConstructor;
+import lombok.Builder;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
+import lombok.Setter;
 
 import java.time.Instant;
+import java.time.LocalDate;
 
 /**
  * Thực thể Đơn giải trình công (DATA-BE-018 - excuse_requests, DTD-BE-009).
@@ -29,10 +48,23 @@ public class ExcuseRequest {
     @JoinColumn(name = "user_id", nullable = false)
     private User user;
 
+    @Enumerated(EnumType.STRING)
+    @Column(name = "excuse_type", nullable = false, length = 32)
+    @Builder.Default
+    private ExcuseType excuseType = ExcuseType.ADJUST_PUNCH;
+
     /** Bản ghi điểm danh mà đơn xin điều chỉnh; null khi đơn không gắn với lượt chấm nào. */
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "attendance_log_id")
     private AttendanceLog attendanceLog;
+
+    @Column(name = "target_date")
+    private LocalDate targetDate;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "punch_type", nullable = false, length = 16)
+    @Builder.Default
+    private PunchType punchType = PunchType.CHECK_IN;
 
     @Column(nullable = false, length = 500)
     private String reason;
@@ -71,6 +103,12 @@ public class ExcuseRequest {
         }
         if (updatedAt == null) {
             updatedAt = now;
+        }
+        if (excuseType == null) {
+            excuseType = ExcuseType.ADJUST_PUNCH;
+        }
+        if (punchType == null) {
+            punchType = PunchType.CHECK_IN;
         }
     }
 

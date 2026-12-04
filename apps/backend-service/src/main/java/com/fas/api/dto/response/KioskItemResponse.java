@@ -1,23 +1,43 @@
 package com.fas.api.dto.response;
 
+import com.fas.data.enums.KioskStatus;
+
 import java.time.Instant;
 
 /**
- * Thông tin tổng hợp của trạm Kiosk trong danh sách quản trị (API-BE-032, FR-BE-017).
- *
- * @param id           mã định danh trạm
- * @param locationName tên địa điểm / khu vực đặt trạm
- * @param isActive     trạng thái kích hoạt
- * @param lastPingAt   thời điểm ping gần nhất
- * @param createdAt    thời điểm tạo trạm
- * @param isOnline     trạng thái trực tuyến (ping trong vòng 5 phút)
+ * Kiosk metadata and connectivity status DTO.
  */
 public record KioskItemResponse(
         String id,
+        Long siteId,
         String locationName,
         Boolean isActive,
+        KioskStatus status,
         Instant lastPingAt,
+        Integer offlineCacheTtlHours,
         Instant createdAt,
         boolean isOnline
 ) {
+
+    public KioskItemResponse(
+            String id,
+            String locationName,
+            Boolean isActive,
+            Instant lastPingAt,
+            Instant createdAt,
+            boolean isOnline) {
+        this(
+                id,
+                null,
+                locationName,
+                isActive,
+                !Boolean.TRUE.equals(isActive)
+                        ? KioskStatus.INACTIVE
+                        : (isOnline ? KioskStatus.ACTIVE_ONLINE : KioskStatus.ACTIVE_OFFLINE),
+                lastPingAt,
+                24,
+                createdAt,
+                isOnline
+        );
+    }
 }

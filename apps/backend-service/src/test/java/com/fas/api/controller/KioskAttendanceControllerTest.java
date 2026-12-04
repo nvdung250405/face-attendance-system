@@ -1,5 +1,7 @@
 package com.fas.api.controller;
 
+import com.fas.api.dto.kiosk.KioskDlqResolutionsResponse;
+import com.fas.api.dto.kiosk.KioskPingRequest;
 import com.fas.api.dto.request.KioskEnrollFaceRequest;
 import com.fas.api.dto.request.KioskPunchRequest;
 import com.fas.api.dto.request.KioskSyncBatchRequest;
@@ -12,6 +14,7 @@ import com.fas.api.dto.response.GalleryItem;
 import com.fas.api.dto.response.GalleryResponse;
 import com.fas.api.dto.response.OtpVerificationResult;
 import com.fas.api.dto.response.PunchResult;
+import com.fas.api.websocket.StompEventBroadcaster;
 import com.fas.common.error.ApiErrorCode;
 import com.fas.common.error.ApiException;
 import com.fas.api.error.GlobalExceptionHandler;
@@ -22,7 +25,9 @@ import com.fas.data.enums.PunchType;
 import com.fas.security.kiosk.KioskAuthService;
 import com.fas.service.AttendanceService;
 import com.fas.service.EnrollmentService;
+import com.fas.service.KioskAdminService;
 import com.fas.service.OfflineBatchSyncService;
+import com.fas.service.OfflineSyncConflictService;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import org.junit.jupiter.api.BeforeEach;
@@ -75,6 +80,15 @@ class KioskAttendanceControllerTest {
     @Mock
     private KioskAuthService kioskAuthService;
 
+    @Mock
+    private StompEventBroadcaster stompEventBroadcaster;
+
+    @Mock
+    private KioskAdminService kioskAdminService;
+
+    @Mock
+    private OfflineSyncConflictService offlineSyncConflictService;
+
     @InjectMocks
     private KioskAttendanceController kioskAttendanceController;
 
@@ -99,29 +113,73 @@ class KioskAttendanceControllerTest {
     class KioskHealthTests {
 
         @Test
-        @DisplayName("Kiểm tra sức khỏe trạm Kiosk thành công -> trả về 200 OK HEALTHY status UP")
+        @DisplayName("Kiểm tra sức khỏe trạm Kiosk thành công -> trả về 200 OK HEALTHY status UP và serverTime")
         void checkHealth_Success_Returns200() throws Exception {
-            mockMvc.perform(get("/api/v1/kiosk/health"))
+            when(kioskAuthService.authenticate("KIOSK-HN-01", KIOSK_SECRET)).thenReturn(activeKiosk);
+
+            mockMvc.perform(get("/api/v1/kiosk/health")
+                            .header("X-Kiosk-Id", "KIOSK-HN-01")
+                            .header("X-Kiosk-Secret", KIOSK_SECRET))
                     .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.success").value(true))
-                    .andExpect(jsonPath("$.code").value("HEALTHY"))
-                    .andExpect(jsonPath("$.data.status").value("UP"));
+                    .andExpect(jsonPath("$.status").value("UP"))
+                    .andExpect(jsonPath("$.serverTime").isNotEmpty());
         }
 
         @Test
-        @DisplayName("Nhịp tim Kiosk thành công (POST /api/v1/kiosk/ping) -> trả về 200 OK PONG status ONLINE")
+        @DisplayName("Kiểm tra sức khỏe trạm Kiosk thiếu secret -> trả về 401 KIOSK_UNAUTHORIZED")
+        void checkHealth_Unauthorized_Returns401() throws Exception {
+            when(kioskAuthService.authenticate(null, null))
+                    .thenThrow(new ApiException(ApiErrorCode.KIOSK_UNAUTHORIZED, "Thiếu thông tin xác thực"));
+
+            mockMvc.perform(get("/api/v1/kiosk/health"))
+                    .andExpect(status().isUnauthorized())
+                    .andExpect(jsonPath("$.code").value("KIOSK_UNAUTHORIZED"));
+        }
+
+        @Test
+        @DisplayName("Nhịp tim Kiosk thành công (POST /api/v1/kiosk/ping) -> trả về 200 OK PONG kèm TTL và DLQ đã giải tỏa")
         void ping_Success_Returns200() throws Exception {
+            activeKiosk.setLastPingAt(java.time.Instant.parse("2026-10-13T01:45:00Z"));
+            activeKiosk.setOfflineCacheTtlHours(48);
             when(kioskAuthService.authenticate(eq("KIOSK-HN-01"), eq("valid-secret")))
                     .thenReturn(activeKiosk);
+            when(offlineSyncConflictService.getResolvedLocalIdsForKiosk("KIOSK-HN-01", "cursor-0"))
+                    .thenReturn(new KioskDlqResolutionsResponse(List.of("local-10"), "cursor-1"));
+
+            KioskPingRequest pingRequest = new KioskPingRequest("2.1.0", 3, 120L, "cursor-0");
 
             mockMvc.perform(post("/api/v1/kiosk/ping")
                             .header("X-Kiosk-Id", "KIOSK-HN-01")
-                            .header("X-Kiosk-Secret", "valid-secret"))
+                            .header("X-Kiosk-Secret", "valid-secret")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(objectMapper.writeValueAsString(pingRequest)))
                     .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.success").value(true))
-                    .andExpect(jsonPath("$.code").value("PONG"))
-                    .andExpect(jsonPath("$.data.status").value("ONLINE"))
-                    .andExpect(jsonPath("$.data.kioskId").value("KIOSK-HN-01"));
+                    .andExpect(jsonPath("$.status").value("ONLINE"))
+                    .andExpect(jsonPath("$.kioskId").value("KIOSK-HN-01"))
+                    .andExpect(jsonPath("$.offlineCacheTtlHours").value(48))
+                    .andExpect(jsonPath("$.resolvedLocalIds[0]").value("local-10"))
+                    .andExpect(jsonPath("$.nextDlqCursor").value("cursor-1"));
+
+            verify(stompEventBroadcaster).broadcastKioskStatus(
+                    eq("KIOSK-HN-01"),
+                    eq("ONLINE"),
+                    any(OffsetDateTime.class));
+        }
+
+        @Test
+        @DisplayName("Kéo danh sách DLQ đã giải tỏa (GET /api/v1/kiosk/dlq-resolutions) -> trả về 200 OK")
+        void getDlqResolutions_Success_Returns200() throws Exception {
+            when(kioskAuthService.authenticate("KIOSK-HN-01", KIOSK_SECRET)).thenReturn(activeKiosk);
+            when(offlineSyncConflictService.getResolvedLocalIdsForKiosk("KIOSK-HN-01", "c-1"))
+                    .thenReturn(new KioskDlqResolutionsResponse(List.of("rec-1", "rec-2"), "c-2"));
+
+            mockMvc.perform(get("/api/v1/kiosk/dlq-resolutions")
+                            .header("X-Kiosk-Id", "KIOSK-HN-01")
+                            .header("X-Kiosk-Secret", KIOSK_SECRET)
+                            .param("dlqResolutionCursor", "c-1"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.resolvedLocalIds[0]").value("rec-1"))
+                    .andExpect(jsonPath("$.nextDlqCursor").value("c-2"));
         }
     }
 
@@ -161,15 +219,12 @@ class KioskAttendanceControllerTest {
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(objectMapper.writeValueAsString(request)))
                     .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.success").value(true))
-                    .andExpect(jsonPath("$.code").value("PUNCH_RECORDED"))
-                    .andExpect(jsonPath("$.message").value("Ghi nhận điểm danh thành công"))
-                    .andExpect(jsonPath("$.data.recordId").value(9812))
-                    .andExpect(jsonPath("$.data.employeeId").value(1042))
-                    .andExpect(jsonPath("$.data.employeeCode").value("NV-1042"))
-                    .andExpect(jsonPath("$.data.fullName").value("Ngô Văn Dũng"))
-                    .andExpect(jsonPath("$.data.punchType").value("CHECK_IN"))
-                    .andExpect(jsonPath("$.data.status").value("ON_TIME"));
+                    .andExpect(jsonPath("$.recordId").value(9812))
+                    .andExpect(jsonPath("$.employeeId").value(1042))
+                    .andExpect(jsonPath("$.employeeCode").value("NV-1042"))
+                    .andExpect(jsonPath("$.fullName").value("Ngô Văn Dũng"))
+                    .andExpect(jsonPath("$.punchType").value("CHECK_IN"))
+                    .andExpect(jsonPath("$.status").value("ON_TIME"));
 
             verify(attendanceService).recordPunch(eq("KIOSK-HN-01"), any(KioskPunchRequest.class));
         }
@@ -323,7 +378,7 @@ class KioskAttendanceControllerTest {
             OfflinePunchRecord rec2 = new OfflinePunchRecord(102L, 1045L, OffsetDateTime.now(), "VERIFICATION_PIN", null);
             KioskSyncBatchRequest request = new KioskSyncBatchRequest(List.of(rec1, rec2));
 
-            BatchSyncResult result = new BatchSyncResult(2, List.of(101L, 102L), List.of());
+            BatchSyncResult result = new BatchSyncResult(2, List.of("101", "102"), List.of());
 
             when(kioskAuthService.authenticate("KIOSK-HN-01", KIOSK_SECRET)).thenReturn(activeKiosk);
             when(offlineBatchSyncService.processOfflineBatch(eq("KIOSK-HN-01"), any(KioskSyncBatchRequest.class))).thenReturn(result);
@@ -334,11 +389,9 @@ class KioskAttendanceControllerTest {
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(objectMapper.writeValueAsString(request)))
                     .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.success").value(true))
-                    .andExpect(jsonPath("$.code").value("BATCH_SYNCED"))
-                    .andExpect(jsonPath("$.data.syncedCount").value(2))
-                    .andExpect(jsonPath("$.data.syncedLocalIds[0]").value(101))
-                    .andExpect(jsonPath("$.data.syncedLocalIds[1]").value(102));
+                    .andExpect(jsonPath("$.syncedCount").value(2))
+                    .andExpect(jsonPath("$.syncedLocalIds[0]").value("101"))
+                    .andExpect(jsonPath("$.syncedLocalIds[1]").value("102"));
 
             verify(offlineBatchSyncService).processOfflineBatch(eq("KIOSK-HN-01"), any(KioskSyncBatchRequest.class));
         }
@@ -401,17 +454,16 @@ class KioskAttendanceControllerTest {
 
             when(kioskAuthService.authenticate("KIOSK-HN-01", KIOSK_SECRET)).thenReturn(activeKiosk);
             when(enrollmentService.getGallery()).thenReturn(response);
+            when(kioskAdminService.enrichGalleryForKiosk(activeKiosk, response)).thenReturn(response);
 
             mockMvc.perform(get("/api/v1/kiosk/gallery")
                             .header("X-Kiosk-Id", "KIOSK-HN-01")
                             .header("X-Kiosk-Secret", KIOSK_SECRET))
                     .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.success").value(true))
-                    .andExpect(jsonPath("$.code").value("GALLERY_FETCHED"))
-                    .andExpect(jsonPath("$.data.galleryVersion").value(18))
-                    .andExpect(jsonPath("$.data.totalCount").value(1))
-                    .andExpect(jsonPath("$.data.items[0].employeeCode").value("NV-1042"))
-                    .andExpect(jsonPath("$.data.items[0].poseType").value("FRONTAL"));
+                    .andExpect(jsonPath("$.galleryVersion").value(18))
+                    .andExpect(jsonPath("$.totalCount").value(1))
+                    .andExpect(jsonPath("$.items[0].employeeCode").value("NV-1042"))
+                    .andExpect(jsonPath("$.items[0].poseType").value("FRONTAL"));
 
             verify(enrollmentService).getGallery();
         }
@@ -429,15 +481,16 @@ class KioskAttendanceControllerTest {
 
             when(kioskAuthService.authenticate("KIOSK-HN-01", KIOSK_SECRET)).thenReturn(activeKiosk);
             when(enrollmentService.getGallery()).thenReturn(response);
+            when(kioskAdminService.enrichGalleryForKiosk(activeKiosk, response)).thenReturn(response);
 
             mockMvc.perform(get("/api/v1/kiosk/gallery")
                             .header("X-Kiosk-Id", "KIOSK-HN-01")
                             .header("X-Kiosk-Secret", KIOSK_SECRET))
                     .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.data.totalCount").value(3))
-                    .andExpect(jsonPath("$.data.items[0].poseType").value("FRONTAL"))
-                    .andExpect(jsonPath("$.data.items[1].poseType").value("LEFT_TILT"))
-                    .andExpect(jsonPath("$.data.items[2].poseType").value("RIGHT_TILT"));
+                    .andExpect(jsonPath("$.totalCount").value(3))
+                    .andExpect(jsonPath("$.items[0].poseType").value("FRONTAL"))
+                    .andExpect(jsonPath("$.items[1].poseType").value("LEFT_TILT"))
+                    .andExpect(jsonPath("$.items[2].poseType").value("RIGHT_TILT"));
         }
 
         @Test
@@ -507,10 +560,9 @@ class KioskAttendanceControllerTest {
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(objectMapper.writeValueAsString(request)))
                     .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.success").value(true))
-                    .andExpect(jsonPath("$.code").value("OTP_VERIFIED"))
-                    .andExpect(jsonPath("$.data.sessionToken").value("token123"))
-                    .andExpect(jsonPath("$.data.employeeCode").value("NV-1042"));
+                    .andExpect(jsonPath("$.sessionToken").value("token123"))
+                    .andExpect(jsonPath("$.userId").value(1042))
+                    .andExpect(jsonPath("$.employeeCode").value("NV-1042"));
 
             verify(enrollmentService).verifyOtp(eq("KIOSK-HN-01"), any(KioskVerifyOtpRequest.class));
         }
@@ -568,10 +620,10 @@ class KioskAttendanceControllerTest {
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(objectMapper.writeValueAsString(request)))
                     .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.success").value(true))
-                    .andExpect(jsonPath("$.code").value("FACE_ENROLLED"))
-                    .andExpect(jsonPath("$.data.employeeId").value(1042))
-                    .andExpect(jsonPath("$.data.status").value("ACTIVE"));
+                    .andExpect(jsonPath("$.employeeId").value(1042))
+                    .andExpect(jsonPath("$.userId").value(1042))
+                    .andExpect(jsonPath("$.biometricStatus").value("ENROLLED"))
+                    .andExpect(jsonPath("$.status").value("ACTIVE"));
 
             verify(enrollmentService).enrollFace(eq("KIOSK-HN-01"), any(KioskEnrollFaceRequest.class));
         }
@@ -661,11 +713,9 @@ class KioskAttendanceControllerTest {
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(objectMapper.writeValueAsString(request)))
                     .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.success").value(true))
-                    .andExpect(jsonPath("$.code").value("FACE_ENROLLED"))
-                    .andExpect(jsonPath("$.data.employeeId").value(1042))
-                    .andExpect(jsonPath("$.data.templateCount").value(3))
-                    .andExpect(jsonPath("$.data.poses").isArray());
+                    .andExpect(jsonPath("$.employeeId").value(1042))
+                    .andExpect(jsonPath("$.templateCount").value(3))
+                    .andExpect(jsonPath("$.poses").isArray());
         }
 
         @Test
