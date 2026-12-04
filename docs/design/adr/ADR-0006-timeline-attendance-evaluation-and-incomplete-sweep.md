@@ -9,7 +9,7 @@ inputs:
 
 # ADR-0006: Đánh giá Công theo Trục thời gian (Timeline Re-evaluation), Khóa Tuần tự & Quét Quá hạn `INCOMPLETE`
 
-**Truy vết:** `PR-08`, `PR-09`, `PR-11`, `PR-12`, `FR-11`, `FR-12`, `FR-13`, `FR-15`, `FR-16`, `NFR-09`, `NFR-13`
+**Truy vết:** `PR-08`, `PR-09`, `PR-11`, `PR-12`, `PR-13`, `FR-11`, `FR-12`, `FR-13`, `FR-15`, `FR-16`, `FR-17`, `NFR-09`, `NFR-13`, `NFR-15`
 
 ## Context and Problem Statement
 
@@ -33,7 +33,7 @@ inputs:
 3. **Tái đánh giá chuỗi thời gian (`Timeline Re-evaluation`), Cooldown DB & Khóa đồng thời:**
    - Mọi luồng ghi/sửa/bổ sung/đồng bộ đến trễ trong `TimelineEngine`, luồng giải quyết `OfflineSyncConflict` (`RESOLVED_MANUAL`) và `IncompleteSweepScheduler` đều lấy khóa tư vấn giao dịch PostgreSQL `pg_advisory_xact_lock(user_id)` (riêng `sync-batch` dùng lớp điều phối phi giao dịch, nhóm bản ghi theo `user_id ASC` và mở một giao dịch độc lập riêng cho từng `user_id` giữ đúng 1 khóa để triệt tiêu hoàn toàn deadlock đa nhân viên).
    - Bên trong `pg_advisory_xact_lock(user_id)`, Backend cưỡng chế **cooldown `120 s` có thẩm quyền ngay trên cơ sở dữ liệu** (`ABS(punch_timestamp - existing.punch_timestamp) < 120s`; bộ đệm Caffeine chỉ đóng vai trò fast-path sau commit).
-   - Để chống tranh chấp giữa ghi công và chốt/mở khóa kỳ lương, mọi giao dịch ghi công thực hiện **`SELECT ... FROM payroll_periods ... FOR SHARE`** (từ chối nếu `LOCKED`), đối xứng với **`SELECT ... FROM payroll_periods ... FOR UPDATE`** khi khóa/mở khóa kỳ lương.
+   - Để chống tranh chấp giữa ghi công và chốt/mở khóa kỳ lương, mọi giao dịch ghi công thực hiện **`SELECT ... FROM payroll_periods ... FOR SHARE`** (từ chối nếu `LOCKED`), đối xứng với **`SELECT ... FROM payroll_periods ... FOR UPDATE`** khi khóa/mở khóa kỳ lương. Ngay dưới khóa `FOR UPDATE` khi khóa kỳ lương (`OPEN -> LOCKED`, `FR-17`), Backend bắt buộc đếm nguyên tử 3 nhóm tồn đọng trong kỳ (`ExcuseRequest` ở trạng thái `PENDING`, `AttendanceLog` ở trạng thái `INCOMPLETE`, `OfflineSyncConflict` ở trạng thái `OPEN`); nếu bất kỳ nhóm nào `> 0`, hệ thống từ chối khóa bằng `409 PAYROLL_PERIOD_UNRESOLVED_ITEMS` kèm `{pendingExcuses, incompleteLogs, openConflicts}` để triệt tiêu hoàn toàn khe hở TOCTOU trước khi chốt công.
    - Sau khi sắp xếp lại toàn bộ lượt chấm trong cùng `work_date` (và ca qua đêm liền kề) theo `punch_timestamp` tăng dần, hệ thống tái phân loại `CHECK_IN`/`CHECK_OUT` và tái tính trạng thái (`ON_TIME`, `LATE`, `EARLY_LEAVE`, `OVERTIME` làm tròn `15 phút`). Khi xuất hiện **`> 2` lượt chấm trong cùng ca/ngày `work_date`**, lượt đầu tiên (`CHECK_IN`) và lượt cuối cùng (`CHECK_OUT`) giữ nguyên đánh giá công của ca, còn các lượt trung gian hoặc lượt lẻ dư được gắn cờ **`ANOMALOUS`** để HR rà soát.
 4. **Tổng hợp lịch không chấm công:** Thứ tự ưu tiên chuẩn `ON_LEAVE` (`LeaveRecord`) -> `HOLIDAY` (`Holiday`) -> `REST_DAY` (`Shift.working_days`) -> `ABSENT`.
 

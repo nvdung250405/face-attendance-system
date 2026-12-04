@@ -2,7 +2,7 @@
 # Overview: Hợp đồng Giao tiếp REST API (OpenAPI 3.0.3) cho Hệ thống Chấm công
 #   Khuôn mặt Doanh nghiệp (FAS).
 # inputs: [srs, architecture]
-# Traces: [FR-02][FR-03][FR-04][FR-05][FR-06][FR-07][FR-08][FR-09][FR-10][FR-11][FR-12][FR-13][FR-14][FR-15][FR-16][FR-17][FR-18][FR-19][FR-20][FR-21]
+# Traces: [FR-02][FR-03][FR-04][FR-05][FR-06][FR-07][FR-08][FR-09][FR-10][FR-11][FR-12][FR-13][FR-14][FR-15][FR-16][FR-17][FR-18][FR-19][FR-20][FR-21][FR-22][FR-23]
 # ==============================================================================
 openapi: 3.0.3
 info:
@@ -15,7 +15,7 @@ info:
     quản trị tổ chức/ca/lễ/phép, đánh giá công theo trục thời gian, giải trình, khóa kỳ lương, xuất Excel an toàn,
     tuân thủ Luật 91/2025/QH15 & Nghị định 356/2025/NĐ-CP (DPO độc lập) và nhật ký kiểm toán bất biến.
     inputs: [srs, architecture]
-    Traces: [FR-02][FR-03][FR-04][FR-05][FR-06][FR-07][FR-08][FR-09][FR-10][FR-11][FR-12][FR-13][FR-14][FR-15][FR-16][FR-17][FR-18][FR-19][FR-20][FR-21]
+    Traces: [FR-02][FR-03][FR-04][FR-05][FR-06][FR-07][FR-08][FR-09][FR-10][FR-11][FR-12][FR-13][FR-14][FR-15][FR-16][FR-17][FR-18][FR-19][FR-20][FR-21][FR-22][FR-23]
   contact:
     name: FAS Engineering Team
     email: dev@fas.local
@@ -143,6 +143,62 @@ paths:
           description: Đổi mật khẩu thành công, các phiên cũ đã bị thu hồi
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /api/v1/auth/forgot-password:
+    post:
+      tags: [Auth]
+      summary: Yêu cầu gửi liên kết tự đặt lại mật khẩu hoặc kích hoạt tài khoản qua email nội bộ [FR-23]
+      description: >
+        Điểm cuối công khai, áp dụng giới hạn 5 yêu cầu/giờ theo email (chuẩn hóa lowercase) và theo IP.
+        Luôn trả 202 Accepted trung tính với thời gian hằng số (gửi SMTP bất đồng bộ trên Virtual Thread)
+        để chống dò tài khoản và timing side-channel.
+      operationId: requestPasswordReset
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ForgotPasswordRequest'
+      responses:
+        '202':
+          description: Đã tiếp nhận yêu cầu (phản hồi trung tính không tiết lộ sự tồn tại của email)
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [message]
+                properties:
+                  message:
+                    type: string
+                    example: Nếu email hợp lệ và tài khoản đang hoạt động, liên kết đặt lại mật khẩu đã được gửi.
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+
+  /api/v1/auth/reset-password:
+    post:
+      tags: [Auth]
+      summary: Xác nhận token một lần (TTL 15 phút) để đặt mật khẩu mới và thu hồi toàn bộ phiên [FR-23]
+      description: >
+        Áp dụng cho cả luồng quên mật khẩu lẫn kích hoạt mật khẩu lần đầu của tài khoản nhập hàng loạt.
+        Tiêu thụ token nguyên tử (dùng 1 lần), tăng token_version, thu hồi toàn bộ refresh_tokens và ngắt
+        cưỡng bức mọi phiên STOMP trong <= 1 giây kèm AuditLog.
+      operationId: resetPassword
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ResetPasswordRequest'
+      responses:
+        '204':
+          description: Đặt lại mật khẩu thành công và đã thu hồi toàn bộ phiên hiện có
+        '400':
+          description: Token không hợp lệ/đã hết hạn/đã sử dụng (RESET_TOKEN_INVALID_OR_EXPIRED) hoặc mật khẩu mới không đạt chính sách (VALIDATION_FAILED)
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
 
   /api/v1/notifications:
     get:
@@ -1573,7 +1629,11 @@ paths:
   /api/v1/admin/payroll-periods/{period}/lock:
     post:
       tags: [Attendance & Payroll]
-      summary: Khóa kỳ tính lương (OPEN -> LOCKED, HR_MANAGER / ADMIN) [FR-17]
+      summary: Khóa kỳ tính lương (OPEN -> LOCKED, HR_MANAGER / ADMIN, chặn nếu còn tồn đọng) [FR-17]
+      description: >
+        Thực thi dưới khóa FOR UPDATE trên payroll_periods. Nếu còn bất kỳ ExcuseRequest (PENDING),
+        AttendanceLog (INCOMPLETE) hoặc OfflineSyncConflict (OPEN) nào trong kỳ, trả về 409 với mã
+        PAYROLL_PERIOD_UNRESOLVED_ITEMS kèm số lượng tồn đọng theo từng nhóm.
       operationId: lockPayrollPeriod
       parameters:
         - { $ref: '#/components/parameters/PeriodParam' }
@@ -1585,7 +1645,14 @@ paths:
               schema: { $ref: '#/components/schemas/PayrollPeriod' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
-        '409': { $ref: '#/components/responses/Conflict' }
+        '409':
+          description: Kỳ đã bị khóa trước đó (PERIOD_LOCKED) hoặc còn mục tồn đọng chưa giải quyết (PAYROLL_PERIOD_UNRESOLVED_ITEMS)
+          content:
+            application/problem+json:
+              schema:
+                oneOf:
+                  - $ref: '#/components/schemas/PayrollPeriodUnresolvedItemsProblem'
+                  - $ref: '#/components/schemas/ProblemDetails'
 
   /api/v1/admin/payroll-periods/{period}/unlock:
     post:
@@ -1702,6 +1769,42 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/v1/admin/employees/import:
+    post:
+      tags: [Users & Kiosks]
+      summary: Nhập hàng loạt hồ sơ nhân sự từ tệp .xlsx hoặc .csv (<= 1,000 dòng, all-or-nothing) [FR-22]
+      description: >
+        Tải lên tệp .xlsx/.csv (<= 5 MB, <= 1,000 dòng dữ liệu). Kiểm định toàn bộ ở Pha 1 ngoài giao dịch DB;
+        HR_MANAGER chỉ được phép nhập các dòng có role == EMPLOYEE (vi phạm trả 403 SOD_VIOLATION).
+        Pha 2 chèn lô nguyên tử trong 1 giao dịch ACID với password_hash = NULL (nhân viên tự kích hoạt qua FR-23)
+        và ghi AuditLog (BULK_IMPORT_EMPLOYEES).
+      operationId: bulkImportEmployees
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file:
+                  type: string
+                  format: binary
+                  description: Tệp .xlsx hoặc .csv tối đa 5 MB và tối đa 1,000 dòng dữ liệu
+      responses:
+        '201':
+          description: Nhập hàng loạt thành công toàn bộ tệp (all-or-nothing)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/BulkImportEmployeesResponse' }
+        '400':
+          description: Tệp sai định dạng, vượt quá 5 MB / 1,000 dòng hoặc có lỗi dữ liệu từng dòng (VALIDATION_FAILED kèm rowErrors)
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/BulkImportValidationProblem' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
 
   /api/v1/admin/employees/{id}:
     get:
@@ -2239,12 +2342,17 @@ components:
         application/problem+json:
           schema: { $ref: '#/components/schemas/ProblemDetails' }
     Conflict:
-      description: Xung đột trạng thái nghiệp vụ (CONFLICT, PERIOD_LOCKED, COOLDOWN_ACTIVE, SHIFT_IN_USE, SHIFT_OVERLAPPING, EXCUSE_ALREADY_PENDING, LAST_ADMIN_CANNOT_BE_DEMOTED)
+      description: Xung đột trạng thái nghiệp vụ (CONFLICT, PERIOD_LOCKED, PAYROLL_PERIOD_UNRESOLVED_ITEMS, COOLDOWN_ACTIVE, SHIFT_IN_USE, SHIFT_OVERLAPPING, EXCUSE_ALREADY_PENDING, LAST_ADMIN_CANNOT_BE_DEMOTED)
       content:
         application/problem+json:
           schema: { $ref: '#/components/schemas/ProblemDetails' }
     Locked:
       description: Tài nguyên xác thực bị khóa tạm thời 15 phút (PIN_LOCKED hoặc OTP_LOCKED)
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/ProblemDetails' }
+    TooManyRequests:
+      description: Vượt quá giới hạn tần suất yêu cầu (RATE_LIMITED, ví dụ 5 yêu cầu/giờ theo email/IP)
       content:
         application/problem+json:
           schema: { $ref: '#/components/schemas/ProblemDetails' }
@@ -3212,3 +3320,51 @@ components:
         terminatedDate: { type: string, format: date }
         purgeDueDate: { type: string, format: date }
         activeTemplatesCount: { type: integer }
+
+    ForgotPasswordRequest:
+      type: object
+      required: [email]
+      properties:
+        email: { type: string, format: email, maxLength: 128 }
+
+    ResetPasswordRequest:
+      type: object
+      required: [token, newPassword]
+      properties:
+        token: { type: string, minLength: 32, maxLength: 128 }
+        newPassword: { type: string, format: password, minLength: 8, maxLength: 128 }
+
+    BulkImportEmployeesResponse:
+      type: object
+      required: [importedCount, fileName, importedAt]
+      properties:
+        importedCount: { type: integer, minimum: 1, maximum: 1000 }
+        fileName: { type: string }
+        importedAt: { type: string, format: date-time }
+
+    BulkImportRowError:
+      type: object
+      required: [rowNumber, field, reason]
+      properties:
+        rowNumber: { type: integer, minimum: 1 }
+        field: { type: string }
+        reason: { type: string }
+
+    BulkImportValidationProblem:
+      allOf:
+        - $ref: '#/components/schemas/ProblemDetails'
+        - type: object
+          properties:
+            rowErrors:
+              type: array
+              items: { $ref: '#/components/schemas/BulkImportRowError' }
+
+    PayrollPeriodUnresolvedItemsProblem:
+      allOf:
+        - $ref: '#/components/schemas/ProblemDetails'
+        - type: object
+          required: [pendingExcuses, incompleteLogs, openConflicts]
+          properties:
+            pendingExcuses: { type: integer, minimum: 0 }
+            incompleteLogs: { type: integer, minimum: 0 }
+            openConflicts: { type: integer, minimum: 0 }

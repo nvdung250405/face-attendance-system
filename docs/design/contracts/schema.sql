@@ -7,7 +7,7 @@
 --   đơn giải trình, hàng đợi lỗi đồng bộ (DLQ), kỳ lương, thông báo, nhật ký kiểm
 --   toán bất biến và các bảng tuân thủ Luật 91/2025/QH15 & Nghị định 356/2025/NĐ-CP.
 -- inputs: [srs, architecture]
--- Traces: [FR-02][FR-03][FR-04][FR-05][FR-06][FR-07][FR-08][FR-09][FR-10][FR-11][FR-12][FR-13][FR-14][FR-15][FR-16][FR-17][FR-18][FR-19][FR-20][FR-21]
+-- Traces: [FR-02][FR-03][FR-04][FR-05][FR-06][FR-07][FR-08][FR-09][FR-10][FR-11][FR-12][FR-13][FR-14][FR-15][FR-16][FR-17][FR-18][FR-19][FR-20][FR-21][FR-22][FR-23]
 -- ==============================================================================
 
 -- 0. Persistent Monotonic Revocation Watermark Sequence [FR-07][FR-19][FR-20]
@@ -40,13 +40,13 @@ CREATE TABLE IF NOT EXISTS departments (
 CREATE INDEX IF NOT EXISTS idx_departments_site ON departments(site_id);
 CREATE INDEX IF NOT EXISTS idx_departments_active ON departments(is_active);
 
--- 3. Users & Employee Identities (Decoupled Employment & Biometric Lifecycle + PIN Vault Material) [FR-05][FR-08][FR-10][FR-19]
+-- 3. Users & Employee Identities (Decoupled Employment & Biometric Lifecycle + PIN Vault Material) [FR-05][FR-08][FR-10][FR-19][FR-22][FR-23]
 CREATE TABLE IF NOT EXISTS users (
     id BIGSERIAL PRIMARY KEY,
     employee_code VARCHAR(32) NOT NULL UNIQUE,
     full_name VARCHAR(128) NOT NULL,
     email VARCHAR(128) NOT NULL UNIQUE,
-    password_hash VARCHAR(255) NOT NULL,
+    password_hash VARCHAR(255), -- NULL khi tạo mới qua nhập hàng loạt [FR-22]; kích hoạt qua luồng tự đặt mật khẩu [FR-23]
     site_id BIGINT NOT NULL REFERENCES sites(id) ON DELETE RESTRICT,
     department_id BIGINT REFERENCES departments(id) ON DELETE SET NULL,
     role VARCHAR(32) NOT NULL DEFAULT 'EMPLOYEE',
@@ -305,6 +305,7 @@ CREATE INDEX IF NOT EXISTS idx_excuse_user_status ON excuse_requests(user_id, st
 CREATE INDEX IF NOT EXISTS idx_excuse_status_created ON excuse_requests(status, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_excuse_attendance_log ON excuse_requests(attendance_log_id);
 CREATE INDEX IF NOT EXISTS idx_excuse_target_date ON excuse_requests(user_id, target_date);
+CREATE INDEX IF NOT EXISTS idx_excuse_pending_target_date ON excuse_requests(target_date) WHERE status = 'PENDING';
 CREATE INDEX IF NOT EXISTS idx_excuse_decided_by ON excuse_requests(decided_by);
 
 -- 15. Offline Sync Conflicts (DLQ Quarantine & Audited Resolution) [FR-04][FR-05][FR-17]
@@ -330,6 +331,7 @@ CREATE TABLE IF NOT EXISTS offline_sync_conflicts (
 );
 
 CREATE INDEX IF NOT EXISTS idx_offline_conflicts_status_created ON offline_sync_conflicts(status, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_offline_conflicts_open_punch_time ON offline_sync_conflicts(punch_timestamp) WHERE status = 'OPEN';
 CREATE INDEX IF NOT EXISTS idx_offline_conflicts_kiosk_status ON offline_sync_conflicts(kiosk_id, status, resolved_at);
 CREATE INDEX IF NOT EXISTS idx_offline_conflicts_user ON offline_sync_conflicts(user_id, created_at DESC);
 
@@ -456,3 +458,18 @@ CREATE TABLE IF NOT EXISTS notifications (
 CREATE INDEX IF NOT EXISTS idx_notifications_user_read ON notifications(user_id, read_at);
 CREATE INDEX IF NOT EXISTS idx_notifications_user_unread ON notifications(user_id, created_at DESC) WHERE read_at IS NULL;
 CREATE INDEX IF NOT EXISTS idx_notifications_user_created ON notifications(user_id, created_at DESC);
+
+-- 22. One-Time Password Reset & Account Activation Tokens (HMAC-SHA256, 15-Minute TTL) [FR-23]
+CREATE TABLE IF NOT EXISTS password_reset_tokens (
+    id BIGSERIAL PRIMARY KEY,
+    user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    token_hash VARCHAR(64) NOT NULL UNIQUE,
+    expires_at TIMESTAMPTZ NOT NULL,
+    used_at TIMESTAMPTZ,
+    requested_ip VARCHAR(45),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT chk_password_reset_expires CHECK (expires_at > created_at)
+);
+
+CREATE INDEX IF NOT EXISTS idx_password_reset_user_active ON password_reset_tokens(user_id, created_at DESC) WHERE used_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_password_reset_expires ON password_reset_tokens(expires_at);

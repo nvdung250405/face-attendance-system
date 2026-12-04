@@ -31,8 +31,9 @@ inputs: []
 | [`design/adr/ADR-0003-central-aes-256-gcm-crypto.md`](design/adr/ADR-0003-central-aes-256-gcm-crypto.md) | Mã hóa AES-256-GCM, vòng đời mẫu sinh trắc học & giới hạn tuân thủ | System Architect |
 | [`design/adr/ADR-0004-stomp-websocket-realtime-feed.md`](design/adr/ADR-0004-stomp-websocket-realtime-feed.md) | Truyền sự kiện thời gian thực qua WebSocket STOMP 1.2 phân vùng theo cơ sở | System Architect |
 | [`design/adr/ADR-0005-pin-fallback-and-lockout.md`](design/adr/ADR-0005-pin-fallback-and-lockout.md) | Chấm công PIN 6 chữ số dự phòng (trực tuyến xuyên cơ sở & ngoại tuyến gắn thiết bị) | System Architect |
-| [`design/adr/ADR-0006-timeline-attendance-evaluation-and-incomplete-sweep.md`](design/adr/ADR-0006-timeline-attendance-evaluation-and-incomplete-sweep.md) | Đánh giá công theo trục thời gian, khóa tuần tự & quét quá hạn `INCOMPLETE` | System Architect |
+| [`design/adr/ADR-0006-timeline-attendance-evaluation-and-incomplete-sweep.md`](design/adr/ADR-0006-timeline-attendance-evaluation-and-incomplete-sweep.md) | Đánh giá công theo trục thời gian, khóa tuần tự, chặn khóa kỳ & quét quá hạn `INCOMPLETE` | System Architect |
 | [`design/adr/ADR-0007-decoupled-lifecycle-sod-and-no-self-approval.md`](design/adr/ADR-0007-decoupled-lifecycle-sod-and-no-self-approval.md) | Tách vòng đời nhân sự/sinh trắc học, thực thi SoD & chống tự phê duyệt tại lõi | System Architect |
+| [`design/adr/ADR-0008-bulk-import-bootstrap-and-password-reset.md`](design/adr/ADR-0008-bulk-import-bootstrap-and-password-reset.md) | Nhập hàng loạt không mật khẩu sẵn, khởi tạo `ADMIN` qua env & đặt lại mật khẩu SMTP bất đồng bộ | System Architect |
 
 ---
 
@@ -45,7 +46,7 @@ Mã định danh ổn định, duy nhất toàn hệ thống. Chỉ bốn họ m
 | `PR` | Yêu cầu sản phẩm | `PR-01` | `analysis/prd.md` |
 | `FR` | Yêu cầu chức năng | `FR-01` | `analysis/srs.md` |
 | `NFR` | Yêu cầu phi chức năng | `NFR-01` | `analysis/srs.md` |
-| `ADR` | Bản ghi quyết định kiến trúc | `ADR-0001` | `design/adr/ADR-0001..0007` |
+| `ADR` | Bản ghi quyết định kiến trúc | `ADR-0001` | `design/adr/ADR-0001..0008` |
 
 ---
 
@@ -99,7 +100,7 @@ flowchart TD
     prd --> uiux["ui-ux.yaml"]
     srs --> uiux
     openapi --> uiux
-    affected["Các tài liệu bị ảnh hưởng"] --> adr["ADR-0001..0007"]
+    affected["Các tài liệu bị ảnh hưởng"] --> adr["ADR-0001..0008"]
 ```
 
 ### Ownership

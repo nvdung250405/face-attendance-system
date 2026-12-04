@@ -37,6 +37,8 @@ meta:
     - "[FR-19]"
     - "[FR-20]"
     - "[FR-21]"
+    - "[FR-22]"
+    - "[FR-23]"
 
 navigation:
   web_portal:
@@ -55,6 +57,14 @@ navigation:
         behavior: "Chuyển hướng hợp nhất tới /admin/compliance"
     routes:
       - path: "/login"
+        access: "PUBLIC_ONLY"
+        roles: []
+        screen_id: "UI-01"
+      - path: "/forgot-password"
+        access: "PUBLIC_ONLY"
+        roles: []
+        screen_id: "UI-01"
+      - path: "/reset-password"
         access: "PUBLIC_ONLY"
         roles: []
         screen_id: "UI-01"
@@ -184,16 +194,19 @@ navigation:
 
 screens:
   - id: "UI-01"
-    name: "Đăng nhập Cổng Web"
+    name: "Đăng nhập, Quên mật khẩu & Đặt lại mật khẩu Cổng Web"
     surface: "web-portal"
-    route: "/login"
+    route: "/login | /forgot-password | /reset-password"
     roles: ["PUBLIC"]
-    traces: ["[FR-19]"]
-    states: ["idle", "submitting", "VALIDATION_FAILED", "UNAUTHORIZED", "account_locked", "redirecting"]
-    components: ["Card", "Input", "Button", "Toast"]
+    traces: ["[FR-19]", "[FR-23]"]
+    description: "Hỗ trợ đăng nhập JWT, yêu cầu gửi liên kết tự đặt lại mật khẩu / kích hoạt tài khoản qua email nội bộ (phản hồi trung tính, giới hạn 5 yêu cầu/giờ) và đặt mật khẩu mới bằng token một lần TTL 15 phút."
+    states: ["idle", "submitting", "forgot_password_form", "reset_email_sent", "reset_password_form", "VALIDATION_FAILED", "UNAUTHORIZED", "RATE_LIMITED", "RESET_TOKEN_INVALID_OR_EXPIRED", "account_locked", "redirecting"]
+    components: ["Card", "Input", "Button", "Toast", "ForgotPasswordForm", "ResetPasswordForm"]
     api_operations:
       - "POST /api/v1/auth/login"
       - "POST /api/v1/auth/refresh"
+      - "POST /api/v1/auth/forgot-password"
+      - "POST /api/v1/auth/reset-password"
 
   - id: "UI-02"
     name: "Bảng điều khiển Chấm công Trực tiếp"
@@ -227,17 +240,18 @@ screens:
       - "GET /api/v1/admin/reports/export"
 
   - id: "UI-04"
-    name: "Quản lý Hồ sơ Nhân sự, Phân quyền RBAC & Cơ sở"
+    name: "Quản lý Hồ sơ Nhân sự, Nhập Hàng loạt, Phân quyền RBAC & Cơ sở"
     surface: "web-portal"
     route: "/admin/employees"
     roles: ["HR_MANAGER", "ADMIN"]
-    traces: ["[FR-05]", "[FR-08]", "[FR-19]"]
-    description: "Tách bạch trạng thái employment_status và biometric_status; quản lý site_id chính và allowed_site_ids; HR_MANAGER chỉ được đặt lại thông tin đăng nhập/PIN và đổi trạng thái cho tài khoản role=EMPLOYEE (vi phạm trả SOD_VIOLATION); chặn tự hạ cấp hoặc hạ cấp ADMIN ACTIVE cuối cùng (LAST_ADMIN_CANNOT_BE_DEMOTED)."
-    states: ["loading", "ready", "empty", "creating", "updating", "resetting_credentials", "changing_role", "SELF_APPROVAL_FORBIDDEN", "SOD_VIOLATION", "LAST_ADMIN_CANNOT_BE_DEMOTED", "VALIDATION_FAILED", "CONFLICT", "error"]
-    components: ["AdminShellLayout", "EmployeeFilterToolbar", "EmployeeTable", "EmploymentAndBiometricStatusBadges", "SiteAssignmentMultiSelect", "PaginationBar", "EmployeeDrawer", "EmployeeDetailDrawer", "EmployeeActionModal", "ChangeRoleModal", "TemporaryPasswordModal"]
+    traces: ["[FR-05]", "[FR-08]", "[FR-19]", "[FR-22]"]
+    description: "Tách bạch trạng thái employment_status và biometric_status; quản lý site_id chính và allowed_site_ids; hỗ trợ nhập hàng loạt từ tệp .xlsx/.csv (<= 1,000 dòng, all-or-nothing, hiển thị bảng lỗi từng dòng, tài khoản mới kích hoạt mật khẩu qua FR-23); HR_MANAGER chỉ được tạo mới/nhập hàng loạt, đặt lại thông tin đăng nhập/PIN và đổi trạng thái cho tài khoản role=EMPLOYEE (vi phạm trả SOD_VIOLATION); chặn tự hạ cấp hoặc hạ cấp ADMIN ACTIVE cuối cùng (LAST_ADMIN_CANNOT_BE_DEMOTED)."
+    states: ["loading", "ready", "empty", "creating", "importing_bulk", "import_row_errors", "updating", "resetting_credentials", "changing_role", "SELF_APPROVAL_FORBIDDEN", "SOD_VIOLATION", "LAST_ADMIN_CANNOT_BE_DEMOTED", "VALIDATION_FAILED", "CONFLICT", "error"]
+    components: ["AdminShellLayout", "EmployeeFilterToolbar", "EmployeeTable", "EmploymentAndBiometricStatusBadges", "SiteAssignmentMultiSelect", "PaginationBar", "EmployeeDrawer", "EmployeeDetailDrawer", "EmployeeActionModal", "BulkImportEmployeesModal", "ChangeRoleModal", "TemporaryPasswordModal"]
     api_operations:
       - "GET /api/v1/admin/employees"
       - "POST /api/v1/admin/employees"
+      - "POST /api/v1/admin/employees/import"
       - "GET /api/v1/admin/employees/{id}"
       - "PUT /api/v1/admin/employees/{id}"
       - "PATCH /api/v1/admin/employees/{id}/status"
@@ -343,7 +357,8 @@ screens:
     route: "/admin/payroll-periods"
     roles: ["HR_MANAGER", "ADMIN"]
     traces: ["[FR-17]"]
-    states: ["loading", "open_period", "locked_period", "confirming_lock", "confirming_unlock", "SOD_VIOLATION", "PERIOD_LOCKED", "VALIDATION_FAILED", "error"]
+    description: "Chặn khóa kỳ tính lương khi còn bất kỳ đơn giải trình PENDING, bản ghi công INCOMPLETE hoặc xung đột đồng bộ ngoại tuyến OPEN; hiển thị bảng đếm chi tiết {pendingExcuses, incompleteLogs, openConflicts} từ lỗi 409 PAYROLL_PERIOD_UNRESOLVED_ITEMS kèm lối tắt điều hướng tới từng màn hình xử lý."
+    states: ["loading", "open_period", "locked_period", "confirming_lock", "confirming_unlock", "SOD_VIOLATION", "PERIOD_LOCKED", "PAYROLL_PERIOD_UNRESOLVED_ITEMS", "VALIDATION_FAILED", "error"]
     components: ["AdminShellLayout", "DataTable", "Badge", "LockPayrollModal", "UnlockPayrollModal"]
     api_operations:
       - "GET /api/v1/admin/payroll-periods"
