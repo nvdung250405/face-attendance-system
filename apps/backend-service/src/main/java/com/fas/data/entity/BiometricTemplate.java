@@ -32,6 +32,13 @@ public class BiometricTemplate {
     @Column(name = "encryption_iv", nullable = false, columnDefinition = "BYTEA")
     private byte[] encryptionIv;
 
+    @Column(name = "encryption_nonce", columnDefinition = "BYTEA")
+    private byte[] encryptionNonce;
+
+    @Column(name = "key_version", nullable = false)
+    @Builder.Default
+    private Short keyVersion = 1;
+
     @Enumerated(EnumType.STRING)
     @Column(name = "pose_type", nullable = false, length = 20)
     @Builder.Default
@@ -52,10 +59,31 @@ public class BiometricTemplate {
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
+    @Column(name = "updated_at", nullable = false)
+    private Instant updatedAt;
+
     @PrePersist
     protected void onCreate() {
+        Instant now = Instant.now();
         if (createdAt == null) {
-            createdAt = Instant.now();
+            createdAt = now;
         }
+        if (updatedAt == null) {
+            updatedAt = now;
+        }
+        if (encryptionNonce == null && encryptionIv != null) {
+            encryptionNonce = encryptionIv;
+        }
+        if (encryptionIv == null && encryptionNonce != null) {
+            encryptionIv = encryptionNonce;
+        }
+        if (keyVersion == null) {
+            keyVersion = 1;
+        }
+    }
+
+    @PreUpdate
+    protected void onUpdate() {
+        updatedAt = Instant.now();
     }
 }

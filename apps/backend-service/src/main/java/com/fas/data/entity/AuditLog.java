@@ -50,6 +50,10 @@ public class AuditLog {
     @Column(name = "ip_address", length = 45)
     private String ipAddress;
 
+    @Column(name = "is_fallback_override", nullable = false)
+    @Builder.Default
+    private Boolean isFallbackOverride = false;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
@@ -57,6 +61,9 @@ public class AuditLog {
     protected void onCreate() {
         if (createdAt == null) {
             createdAt = Instant.now();
+        }
+        if (isFallbackOverride == null) {
+            isFallbackOverride = false;
         }
     }
 }

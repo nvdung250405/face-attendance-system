@@ -4,19 +4,16 @@ import com.fas.common.error.ApiErrorCode;
 import com.fas.common.error.ApiException;
 import com.fas.data.entity.Kiosk;
 import com.fas.data.repository.KioskRepository;
-import java.time.Clock;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
+import java.time.Clock;
+
 /**
- * Dịch vụ Xác thực Trạm Kiosk cho giao diện REST.
- *
- * <p>Xác thực dựa trên cặp {@code X-Kiosk-Id} + {@code X-Kiosk-Secret} (plaintext token riêng mỗi trạm
- * do {@code KioskAdminService} cấp, lưu dạng băm BCrypt ở cột {@code kiosks.secret_token_hash}).
- * Giữ nguyên mã lỗi {@code KIOSK_UNAUTHORIZED} cho mọi trường hợp thất bại.
+ * Authenticates Edge Kiosk devices via {@code X-Kiosk-Id} and {@code X-Kiosk-Secret}.
  */
 @Service
 public class KioskAuthService {
@@ -37,28 +34,28 @@ public class KioskAuthService {
     }
 
     /**
-     * Xác thực trạm Kiosk và trả về thực thể trạm đang hoạt động.
-     * Cập nhật mốc thời gian last_ping_at để ghi nhận trạm Kiosk đang trực tuyến (ONLINE).
-     *
-     * @param kioskId mã định danh trạm gửi trong header {@code X-Kiosk-Id}
-     * @param secret  mã bí mật plaintext gửi trong header {@code X-Kiosk-Secret}
-     * @return trạm Kiosk hợp lệ và còn hoạt động
-     * @throws ApiException {@code KIOSK_UNAUTHORIZED} khi trạm không tồn tại/vô hiệu hóa, chưa cấp mã bí mật hoặc sai mã bí mật
+     * Authenticates an active kiosk and updates {@code last_ping_at}.
      */
     @Transactional
     public Kiosk authenticate(String kioskId, String secret) {
-        Kiosk kiosk = kioskRepository.findByIdAndIsActiveTrue(kioskId)
+        if (!StringUtils.hasText(kioskId) || !StringUtils.hasText(secret)) {
+            throw new ApiException(ApiErrorCode.KIOSK_UNAUTHORIZED,
+                    "Thiếu thông tin xác thực trạm Kiosk (X-Kiosk-Id / X-Kiosk-Secret)");
+        }
+
+        String normalizedId = kioskId.trim();
+        Kiosk kiosk = kioskRepository.findByIdAndIsActiveTrue(normalizedId)
                 .orElseThrow(() -> new ApiException(ApiErrorCode.KIOSK_UNAUTHORIZED,
-                        "Trạm Kiosk không tồn tại hoặc đã bị vô hiệu hóa: " + kioskId));
+                        "Trạm Kiosk không tồn tại hoặc đã bị vô hiệu hóa: " + normalizedId));
 
         if (!StringUtils.hasText(kiosk.getSecretTokenHash())) {
             throw new ApiException(ApiErrorCode.KIOSK_UNAUTHORIZED,
-                    "Trạm Kiosk chưa được cấp mã bí mật: " + kioskId);
+                    "Trạm Kiosk chưa được cấp mã bí mật: " + normalizedId);
         }
 
-        if (!StringUtils.hasText(secret) || !passwordEncoder.matches(secret, kiosk.getSecretTokenHash())) {
+        if (!passwordEncoder.matches(secret, kiosk.getSecretTokenHash())) {
             throw new ApiException(ApiErrorCode.KIOSK_UNAUTHORIZED,
-                    "Mã bí mật của trạm Kiosk không chính xác: " + kioskId);
+                    "Mã bí mật của trạm Kiosk không chính xác: " + normalizedId);
         }
 
         kiosk.setLastPingAt(clock.instant());

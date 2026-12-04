@@ -57,10 +57,11 @@ public class SecurityConfig {
                         .authenticationEntryPoint(customAuthenticationEntryPoint)
                 )
                 .authorizeHttpRequests(auth -> auth
-                        // 1. Endpoint logout yêu cầu đã xác thực người dùng (SEC-005)
-                        .requestMatchers("/api/v1/auth/logout").authenticated()
-                        // 2. Endpoint xác thực công khai
-                        .requestMatchers("/api/v1/auth/**").permitAll()
+                        // 1. Endpoint logout, me, change-password yêu cầu đã xác thực người dùng (SEC-005)
+                        .requestMatchers("/api/v1/auth/logout", "/api/v1/auth/me", "/api/v1/auth/change-password")
+                        .authenticated()
+                        // 2. Endpoint xác thực công khai (login, refresh)
+                        .requestMatchers("/api/v1/auth/login", "/api/v1/auth/refresh").permitAll()
                         // 3. Endpoint tự phục vụ của trạm Kiosk (xác thực OTP, đăng ký mẫu, đồng bộ điểm danh)
                         .requestMatchers("/api/v1/kiosk/**", "/api/v1/enrollment/**").permitAll()
                         // Endpoint trạm kiosk (bảo vệ bởi KioskTokenAuthenticationFilter - SEC-004)

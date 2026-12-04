@@ -2,9 +2,12 @@ package com.fas.data.entity;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
+import jakarta.persistence.FetchType;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
+import jakarta.persistence.JoinColumn;
+import jakarta.persistence.ManyToOne;
 import jakarta.persistence.PrePersist;
 import jakarta.persistence.Table;
 import lombok.AllArgsConstructor;
@@ -46,8 +49,12 @@ public class AttendanceModificationHistory {
     @Column(name = "updated_status", length = 32)
     private String updatedStatus;
 
-    @Column(name = "modified_by", nullable = false, length = 64)
+    @Column(name = "modified_by", length = 64)
     private String modifiedBy;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "modified_by_user_id")
+    private User modifiedByUser;
 
     @Column(name = "reason", nullable = false, columnDefinition = "TEXT")
     private String reason;

@@ -34,9 +34,17 @@ public class Shift {
     @Column(name = "end_time", nullable = false)
     private LocalTime endTime;
 
+    @Column(name = "working_days", nullable = false, length = 64)
+    @Builder.Default
+    private String workingDays = "MON,TUE,WED,THU,FRI";
+
     @Column(name = "grace_period_minutes", nullable = false)
     @Builder.Default
     private Integer gracePeriodMinutes = 15;
+
+    @Column(name = "max_pairing_window_hours", nullable = false)
+    @Builder.Default
+    private Integer maxPairingWindowHours = 16;
 
     @Column(name = "is_overnight", nullable = false)
     @Builder.Default
@@ -49,10 +57,28 @@ public class Shift {
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
+    @Column(name = "updated_at", nullable = false)
+    private Instant updatedAt;
+
     @PrePersist
     protected void onCreate() {
+        Instant now = Instant.now();
         if (createdAt == null) {
-            createdAt = Instant.now();
+            createdAt = now;
         }
+        if (updatedAt == null) {
+            updatedAt = now;
+        }
+        if (workingDays == null || workingDays.isBlank()) {
+            workingDays = "MON,TUE,WED,THU,FRI";
+        }
+        if (maxPairingWindowHours == null) {
+            maxPairingWindowHours = 16;
+        }
+    }
+
+    @PreUpdate
+    protected void onUpdate() {
+        updatedAt = Instant.now();
     }
 }
