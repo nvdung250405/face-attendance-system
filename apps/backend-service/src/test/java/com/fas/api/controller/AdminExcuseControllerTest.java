@@ -111,9 +111,7 @@ class AdminExcuseControllerTest {
                             .param("page", "0")
                             .param("size", "20"))
                     .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.success").value(true))
-                    .andExpect(jsonPath("$.code").value("EXCUSE_REQUEST_LIST_FETCHED"))
-                    .andExpect(jsonPath("$.data.content", hasSize(1)));
+                    .andExpect(jsonPath("$.content", hasSize(1)));
 
             verify(excuseRequestService).getExcuseRequests(isNull(), any(Pageable.class));
         }
@@ -129,7 +127,7 @@ class AdminExcuseControllerTest {
             mockMvc.perform(get("/api/v1/admin/excuse-requests")
                             .param("status", "PENDING"))
                     .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.data.content[0].status").value("PENDING"));
+                    .andExpect(jsonPath("$.content[0].status").value("PENDING"));
 
             verify(excuseRequestService).getExcuseRequests(eq(ExcuseRequestStatus.PENDING), any(Pageable.class));
         }
@@ -148,9 +146,8 @@ class AdminExcuseControllerTest {
 
             mockMvc.perform(get("/api/v1/admin/excuse-requests/1"))
                     .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.code").value("EXCUSE_REQUEST_FETCHED"))
-                    .andExpect(jsonPath("$.data.id").value(1L))
-                    .andExpect(jsonPath("$.data.employeeCode").value("NV-1042"));
+                    .andExpect(jsonPath("$.id").value(1L))
+                    .andExpect(jsonPath("$.employeeCode").value("NV-1042"));
         }
 
         @Test
@@ -193,8 +190,7 @@ class AdminExcuseControllerTest {
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(objectMapper.writeValueAsString(request)))
                     .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.code").value("EXCUSE_REQUEST_APPROVED"))
-                    .andExpect(jsonPath("$.data.status").value("APPROVED"));
+                    .andExpect(jsonPath("$.status").value("APPROVED"));
 
             verify(excuseRequestService).approveExcuseRequest(eq(1L), eq(1001L), any(ApproveExcuseRequest.class));
         }
@@ -223,9 +219,8 @@ class AdminExcuseControllerTest {
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(objectMapper.writeValueAsString(request)))
                     .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.code").value("EXCUSE_REQUEST_REJECTED"))
-                    .andExpect(jsonPath("$.data.status").value("REJECTED"))
-                    .andExpect(jsonPath("$.data.rejectionReason").value(containsString("Camera xác nhận")));
+                    .andExpect(jsonPath("$.status").value("REJECTED"))
+                    .andExpect(jsonPath("$.rejectionReason").value(containsString("Camera xác nhận")));
 
             verify(excuseRequestService).rejectExcuseRequest(eq(1L), eq(1001L), any(RejectExcuseRequest.class));
         }
@@ -318,7 +313,7 @@ class AdminExcuseControllerTest {
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(objectMapper.writeValueAsString(request)))
                     .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.code").value("EXCUSE_REQUEST_APPROVED"));
+                    .andExpect(jsonPath("$.status").value("APPROVED"));
         }
 
         @Test
@@ -340,7 +335,7 @@ class AdminExcuseControllerTest {
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(objectMapper.writeValueAsString(request)))
                     .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.code").value("EXCUSE_REQUEST_REJECTED"));
+                    .andExpect(jsonPath("$.status").value("REJECTED"));
         }
     }
 }

@@ -1,14 +1,19 @@
 package com.fas.service;
 
+import com.fas.api.dto.recovery.ResetCredentialsRequest;
 import com.fas.api.dto.request.PinResetRequest;
 import com.fas.api.dto.response.PinOperationResult;
 import com.fas.api.dto.response.ResetCredentialsResponse;
 import com.fas.common.error.ApiErrorCode;
 import com.fas.common.error.ApiException;
+import com.fas.data.crypto.BiometricCryptoService;
 import com.fas.data.entity.User;
 import com.fas.data.enums.EmployeeStatus;
+import com.fas.data.enums.EmploymentStatus;
 import com.fas.data.enums.Role;
 import com.fas.data.repository.UserRepository;
+import com.fas.security.jwt.JwtAuthenticationFilter;
+import com.fas.service.audit.AuditService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -24,12 +29,13 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.Mockito.*;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 /**
- * Kiểm thử Dịch vụ Khôi phục Thông tin Xác thực (Reset Password & Reset PIN)
- * (SOL-BE-022, FR-BE-019, DD-BE-022, API-BE-036, API-BE-037, TST-BE-034,
- * BLD-BE-031, TASK-BE-036).
+ * Kiểm thử Dịch vụ Khôi phục Thông tin Xác thực (Reset Password & Reset PIN, SoD, No Self-Approval).
  */
 @ExtendWith(MockitoExtension.class)
 class CredentialRecoveryServiceTest {
@@ -46,6 +52,15 @@ class CredentialRecoveryServiceTest {
     @Mock
     private PasswordEncoder passwordEncoder;
 
+    @Mock
+    private JwtAuthenticationFilter jwtAuthenticationFilter;
+
+    @Mock
+    private BiometricCryptoService biometricCryptoService;
+
+    @Mock
+    private AuditService auditService;
+
     private CredentialRecoveryService credentialRecoveryService;
 
     @BeforeEach
@@ -54,14 +69,17 @@ class CredentialRecoveryServiceTest {
                 userRepository,
                 sessionService,
                 pinService,
-                passwordEncoder);
+                passwordEncoder,
+                jwtAuthenticationFilter,
+                biometricCryptoService,
+                auditService);
     }
 
     @Test
-    @DisplayName("TST-BE-034: HR cấp lại mật khẩu tạm: sinh mật khẩu mới hiển thị 1 lần, cập nhật hash, thu hồi toàn bộ phiên cũ")
+    @DisplayName("HR đặt lại mật khẩu tạm: tăng tokenVersion, thu hồi phiên, xóa cache, isFallbackOverride=false")
     void resetPassword_ActiveEmployee_Success() {
-        // Given
         Long employeeId = 100L;
+        User hrActor = User.builder().id(10L).email("hr@fas.com").role(Role.HR_MANAGER).build();
         User user = User.builder()
                 .id(employeeId)
                 .employeeCode("NV-100")
@@ -69,39 +87,116 @@ class CredentialRecoveryServiceTest {
                 .email("nva@fas.com")
                 .role(Role.EMPLOYEE)
                 .status(EmployeeStatus.ACTIVE)
+                .employmentStatus(EmploymentStatus.ACTIVE)
                 .passwordHash("$2a$12$oldHashedPassword")
+                .tokenVersion(1)
                 .build();
 
         when(userRepository.findById(employeeId)).thenReturn(Optional.of(user));
+        when(userRepository.findById(10L)).thenReturn(Optional.of(hrActor));
         when(passwordEncoder.encode(anyString())).thenAnswer(inv -> "$2a$12$newHashed_" + inv.getArgument(0));
+        when(userRepository.save(any(User.class))).thenAnswer(inv -> inv.getArgument(0));
 
-        // When
-        ResetCredentialsResponse response = credentialRecoveryService.resetPassword(employeeId);
+        ResetCredentialsResponse response = credentialRecoveryService.resetCredentials(
+                employeeId, new ResetCredentialsRequest(ResetCredentialsRequest.ResetType.PASSWORD, null, null), 10L);
 
-        // Then
         assertThat(response).isNotNull();
-        assertThat(response.employeeId()).isEqualTo(employeeId);
-        assertThat(response.employeeCode()).isEqualTo("NV-100");
-        assertThat(response.email()).isEqualTo("nva@fas.com");
+        assertThat(response.userId()).isEqualTo(employeeId);
+        assertThat(response.resetType()).isEqualTo("PASSWORD");
+        assertThat(response.sessionsRevoked()).isTrue();
         assertThat(response.temporaryPassword()).isNotBlank().hasSize(12);
 
-        // Mật khẩu mới được băm và lưu
         ArgumentCaptor<User> captor = ArgumentCaptor.forClass(User.class);
         verify(userRepository).save(captor.capture());
         User updated = captor.getValue();
         assertThat(updated.getPasswordHash()).startsWith("$2a$12$newHashed_");
+        assertThat(updated.getTokenVersion()).isEqualTo(2);
 
-        // Toàn bộ phiên cũ bị thu hồi ngay lập tức
         verify(sessionService).revokeAllSessionsForUser(employeeId);
+        verify(jwtAuthenticationFilter).evictTokenVersionCache("nva@fas.com");
+        verify(jwtAuthenticationFilter).evictTokenVersionCache("NV-100");
+        verify(auditService).logAudit(
+                eq("RESET_CREDENTIALS"), eq("USER"), eq("100"), eq(null), any(), eq(false));
     }
 
     @Test
-    @DisplayName("TST-BE-034: Cấp lại mật khẩu cho nhân sự không tồn tại ném EMPLOYEE_NOT_FOUND")
+    @DisplayName("ADMIN đặt lại PIN và mật khẩu (BOTH): cập nhật cả 2 và ghi isFallbackOverride=true")
+    void resetCredentials_BothByAdmin_Success() {
+        Long employeeId = 100L;
+        User adminActor = User.builder().id(1L).email("admin@fas.com").role(Role.ADMIN).build();
+        User user = User.builder()
+                .id(employeeId)
+                .employeeCode("NV-100")
+                .email("nva@fas.com")
+                .role(Role.EMPLOYEE)
+                .status(EmployeeStatus.ACTIVE)
+                .employmentStatus(EmploymentStatus.ACTIVE)
+                .tokenVersion(3)
+                .build();
+
+        when(userRepository.findById(employeeId)).thenReturn(Optional.of(user));
+        when(userRepository.findById(1L)).thenReturn(Optional.of(adminActor));
+        when(passwordEncoder.encode("NewPass@123")).thenReturn("$2a$12$encodedPass");
+        when(passwordEncoder.encode("654321")).thenReturn("$2a$12$encodedPin");
+        when(biometricCryptoService.generateRandomBytes(16)).thenReturn(new byte[16]);
+        when(biometricCryptoService.derivePinBaseKdf(any(), any())).thenReturn(new byte[32]);
+        when(biometricCryptoService.encryptPinKdf(any(), eq(100L)))
+                .thenReturn(new BiometricCryptoService.EncryptedPayload(new byte[]{1}, new byte[]{2}, (short) 1));
+        when(userRepository.save(any(User.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        ResetCredentialsResponse response = credentialRecoveryService.resetCredentials(
+                employeeId,
+                new ResetCredentialsRequest(ResetCredentialsRequest.ResetType.BOTH, "NewPass@123", "654321"),
+                1L);
+
+        assertThat(response.userId()).isEqualTo(100L);
+        assertThat(response.resetType()).isEqualTo("BOTH");
+        assertThat(response.sessionsRevoked()).isTrue();
+        assertThat(response.temporaryPassword()).isNull();
+        assertThat(user.getTokenVersion()).isEqualTo(4);
+        verify(auditService).logAudit(
+                eq("RESET_CREDENTIALS"), eq("USER"), eq("100"), eq(null), any(), eq(true));
+    }
+
+    @Test
+    @DisplayName("No Self-Approval: từ chối 403 SELF_APPROVAL_FORBIDDEN khi tự đặt lại thông tin xác thực")
+    void resetCredentials_SelfApproval_Throws403() {
+        User adminActor = User.builder().id(1L).email("admin@fas.com").role(Role.ADMIN).build();
+        when(userRepository.findById(1L)).thenReturn(Optional.of(adminActor));
+
+        assertThatThrownBy(() -> credentialRecoveryService.resetCredentials(
+                1L, new ResetCredentialsRequest(ResetCredentialsRequest.ResetType.PASSWORD, null, null), 1L))
+                .isInstanceOf(ApiException.class)
+                .satisfies(ex -> assertThat(((ApiException) ex).getErrorCode())
+                        .isEqualTo(ApiErrorCode.SELF_APPROVAL_FORBIDDEN));
+        verify(userRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("HR_MANAGER SoD: từ chối 403 SOD_VIOLATION khi HR_MANAGER đặt lại cho DPO/ADMIN và ghi AuditLog")
+    void resetCredentials_HrTargetingNonEmployee_ThrowsSodViolation() {
+        User hrActor = User.builder().id(10L).email("hr@fas.com").role(Role.HR_MANAGER).build();
+        User dpoTarget = User.builder().id(20L).email("dpo@fas.com").role(Role.DPO).build();
+
+        when(userRepository.findById(20L)).thenReturn(Optional.of(dpoTarget));
+        when(userRepository.findById(10L)).thenReturn(Optional.of(hrActor));
+
+        assertThatThrownBy(() -> credentialRecoveryService.resetCredentials(
+                20L, new ResetCredentialsRequest(ResetCredentialsRequest.ResetType.PASSWORD, null, null), 10L))
+                .isInstanceOf(ApiException.class)
+                .satisfies(ex -> assertThat(((ApiException) ex).getErrorCode())
+                        .isEqualTo(ApiErrorCode.SOD_VIOLATION));
+
+        verify(auditService).logAudit(
+                eq("SOD_VIOLATION_BLOCKED"), eq("USER"), eq("20"), eq(null), any(), eq(false));
+        verify(userRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("Cấp lại mật khẩu cho nhân sự không tồn tại ném EMPLOYEE_NOT_FOUND")
     void resetPassword_EmployeeNotFound_ThrowsException() {
-        // Given
         when(userRepository.findById(999L)).thenReturn(Optional.empty());
 
-        // When / Then
         assertThatThrownBy(() -> credentialRecoveryService.resetPassword(999L))
                 .isInstanceOf(ApiException.class)
                 .satisfies(ex -> assertThat(((ApiException) ex).getErrorCode())
@@ -112,19 +207,18 @@ class CredentialRecoveryServiceTest {
     }
 
     @Test
-    @DisplayName("TST-BE-034: Từ chối cấp lại mật khẩu cho nhân sự đã thôi việc (TERMINATED)")
+    @DisplayName("Từ chối cấp lại mật khẩu cho nhân sự đã thôi việc (TERMINATED)")
     void resetPassword_TerminatedEmployee_ThrowsAccessDenied() {
-        // Given
         Long employeeId = 101L;
         User user = User.builder()
                 .id(employeeId)
                 .employeeCode("NV-101")
                 .status(EmployeeStatus.TERMINATED)
+                .employmentStatus(EmploymentStatus.TERMINATED)
                 .build();
 
         when(userRepository.findById(employeeId)).thenReturn(Optional.of(user));
 
-        // When / Then
         assertThatThrownBy(() -> credentialRecoveryService.resetPassword(employeeId))
                 .isInstanceOf(ApiException.class)
                 .satisfies(ex -> assertThat(((ApiException) ex).getErrorCode()).isEqualTo(ApiErrorCode.ACCESS_DENIED));
@@ -134,19 +228,16 @@ class CredentialRecoveryServiceTest {
     }
 
     @Test
-    @DisplayName("TST-BE-034: Đặt lại mã PIN dự phòng ủy quyền cho PinService xử lý")
+    @DisplayName("Đặt lại mã PIN dự phòng ủy quyền cho PinService xử lý")
     void resetPin_ValidRequest_DelegatesToPinService() {
-        // Given
         Long userId = 100L;
         PinResetRequest request = new PinResetRequest("CurrentPassword123!", "654321");
         PinOperationResult expectedResult = new PinOperationResult(true, "Đặt lại mã PIN thành công");
 
         when(pinService.resetPinWithPassword(userId, request)).thenReturn(expectedResult);
 
-        // When
         PinOperationResult actualResult = credentialRecoveryService.resetPin(userId, request);
 
-        // Then
         assertThat(actualResult).isNotNull();
         assertThat(actualResult.hasPin()).isTrue();
         assertThat(actualResult.message()).isEqualTo("Đặt lại mã PIN thành công");
@@ -154,13 +245,12 @@ class CredentialRecoveryServiceTest {
     }
 
     @Test
-    @DisplayName("TST-BE-034: Đặt lại PIN với request null ném VALIDATION_FAILED")
+    @DisplayName("Đặt lại PIN với request null ném VALIDATION_FAILED")
     void resetPin_NullRequest_ThrowsException() {
-        // When / Then
         assertThatThrownBy(() -> credentialRecoveryService.resetPin(100L, null))
                 .isInstanceOf(ApiException.class)
-                .satisfies(
-                        ex -> assertThat(((ApiException) ex).getErrorCode()).isEqualTo(ApiErrorCode.VALIDATION_FAILED));
+                .satisfies(ex -> assertThat(((ApiException) ex).getErrorCode())
+                        .isEqualTo(ApiErrorCode.VALIDATION_FAILED));
 
         verify(pinService, never()).resetPinWithPassword(any(), any());
     }

@@ -76,9 +76,7 @@ class ConsentWithdrawalControllerTest {
         mockMvc.perform(post("/api/v1/employee/consent/withdraw")
                         .principal(() -> "dung@company.com"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.success").value(true))
-                .andExpect(jsonPath("$.code").value("CONSENT_WITHDRAWN"))
-                .andExpect(jsonPath("$.data.employeeCode").value("NV-1042"));
+                .andExpect(jsonPath("$.employeeCode").value("NV-1042"));
 
         verify(consentWithdrawalService).withdrawConsent(eq(1042L), any());
     }
@@ -93,9 +91,7 @@ class ConsentWithdrawalControllerTest {
         mockMvc.perform(get("/api/v1/employee/consent/withdrawal")
                         .principal(() -> "dung@company.com"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.success").value(true))
-                .andExpect(jsonPath("$.code").value("CONSENT_WITHDRAWAL_FETCHED"))
-                .andExpect(jsonPath("$.data.userId").value(1042));
+                .andExpect(jsonPath("$.userId").value(1042));
 
         verify(consentWithdrawalService).getLatestWithdrawal(1042L);
     }
@@ -108,9 +104,7 @@ class ConsentWithdrawalControllerTest {
 
         mockMvc.perform(get("/api/v1/dpo/consent-withdrawals"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.success").value(true))
-                .andExpect(jsonPath("$.code").value("CONSENT_WITHDRAWALS_FETCHED"))
-                .andExpect(jsonPath("$.data.content[0].employeeCode").value("NV-1042"));
+                .andExpect(jsonPath("$.content[0].employeeCode").value("NV-1042"));
 
         verify(consentWithdrawalService).getAllWithdrawals(any());
     }

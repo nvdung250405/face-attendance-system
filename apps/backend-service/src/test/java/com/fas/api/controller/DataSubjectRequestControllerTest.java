@@ -4,6 +4,8 @@ import com.fas.api.dto.request.CreateDataSubjectRequest;
 import com.fas.api.dto.request.UpdateDataSubjectRequest;
 import com.fas.api.dto.response.DataSubjectRequestResponse;
 import com.fas.api.error.GlobalExceptionHandler;
+import com.fas.common.error.ApiErrorCode;
+import com.fas.common.error.ApiException;
 import com.fas.data.entity.User;
 import com.fas.data.enums.DataSubjectRequestStatus;
 import com.fas.data.enums.DataSubjectRequestType;
@@ -94,9 +96,7 @@ class DataSubjectRequestControllerTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.success").value(true))
-                .andExpect(jsonPath("$.code").value("DATA_REQUEST_CREATED"))
-                .andExpect(jsonPath("$.data.id").value(1));
+                .andExpect(jsonPath("$.id").value(1));
 
         verify(dataSubjectRequestService).createRequest(eq(1042L), any());
     }
@@ -112,8 +112,7 @@ class DataSubjectRequestControllerTest {
         mockMvc.perform(get("/api/v1/employee/data-requests")
                         .principal(() -> "dung@company.com"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.success").value(true))
-                .andExpect(jsonPath("$.code").value("DATA_REQUESTS_FETCHED"));
+                .andExpect(jsonPath("$.content[0].id").value(1));
 
         verify(dataSubjectRequestService).getRequestsByUser(eq(1042L), any());
     }
@@ -128,9 +127,7 @@ class DataSubjectRequestControllerTest {
         mockMvc.perform(get("/api/v1/employee/data-requests/1")
                         .principal(() -> "dung@company.com"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.success").value(true))
-                .andExpect(jsonPath("$.code").value("DATA_REQUEST_FETCHED"))
-                .andExpect(jsonPath("$.data.id").value(1));
+                .andExpect(jsonPath("$.id").value(1));
 
         verify(dataSubjectRequestService).getRequestByIdForUser(1L, 1042L);
     }
@@ -158,8 +155,7 @@ class DataSubjectRequestControllerTest {
 
         mockMvc.perform(get("/api/v1/dpo/data-requests?status=RECEIVED"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.success").value(true))
-                .andExpect(jsonPath("$.code").value("DPO_REQUESTS_FETCHED"));
+                .andExpect(jsonPath("$.content[0].id").value(1));
 
         verify(dataSubjectRequestService).getAllRequests(eq(DataSubjectRequestStatus.RECEIVED), any());
     }
@@ -187,10 +183,42 @@ class DataSubjectRequestControllerTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(updateRequest)))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.success").value(true))
-                .andExpect(jsonPath("$.code").value("DATA_REQUEST_UPDATED"))
-                .andExpect(jsonPath("$.data.status").value("FULFILLED"));
+                .andExpect(jsonPath("$.status").value("FULFILLED"));
 
         verify(dataSubjectRequestService).updateRequestStatus(eq(1L), eq(200L), any());
+    }
+
+    @Test
+    @DisplayName("ADMIN cố gắng PATCH /api/v1/dpo/data-requests/{id} -> trả về 403 SOD_VIOLATION")
+    void updateRequestStatus_ByAdmin_Returns403SodViolation() throws Exception {
+        UpdateDataSubjectRequest updateRequest = new UpdateDataSubjectRequest(
+                DataSubjectRequestStatus.FULFILLED, "Override");
+        when(currentUserService.getCurrentUserId(any())).thenReturn(10L);
+        when(dataSubjectRequestService.updateRequestStatus(eq(1L), eq(10L), any()))
+                .thenThrow(new ApiException(ApiErrorCode.SOD_VIOLATION, "DPO only"));
+
+        mockMvc.perform(patch("/api/v1/dpo/data-requests/1")
+                        .principal(() -> "admin@company.com")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(updateRequest)))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("SOD_VIOLATION"));
+    }
+
+    @Test
+    @DisplayName("DPO tự phê duyệt DSR của chính mình -> trả về 403 SELF_APPROVAL_FORBIDDEN")
+    void updateRequestStatus_SelfApproval_Returns403() throws Exception {
+        UpdateDataSubjectRequest updateRequest = new UpdateDataSubjectRequest(
+                DataSubjectRequestStatus.FULFILLED, "Self");
+        when(currentUserService.getCurrentUserId(any())).thenReturn(200L);
+        when(dataSubjectRequestService.updateRequestStatus(eq(1L), eq(200L), any()))
+                .thenThrow(new ApiException(ApiErrorCode.SELF_APPROVAL_FORBIDDEN, "No self approval"));
+
+        mockMvc.perform(patch("/api/v1/dpo/data-requests/1")
+                        .principal(() -> "dpo@company.com")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(updateRequest)))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("SELF_APPROVAL_FORBIDDEN"));
     }
 }

@@ -99,11 +99,9 @@ class AttendanceAdminControllerTest {
                             .param("department", "Phòng Kỹ thuật")
                             .param("status", "ON_TIME"))
                     .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.success").value(true))
-                    .andExpect(jsonPath("$.code").value("ATTENDANCE_QUERY_SUCCESS"))
-                    .andExpect(jsonPath("$.data.content", hasSize(1)))
-                    .andExpect(jsonPath("$.data.content[0].employeeCode").value("NV-1042"))
-                    .andExpect(jsonPath("$.data.totalElements").value(1));
+                    .andExpect(jsonPath("$.content", hasSize(1)))
+                    .andExpect(jsonPath("$.content[0].employeeCode").value("NV-1042"))
+                    .andExpect(jsonPath("$.totalElements").value(1));
 
             verify(attendanceService).queryAttendanceLogs(any(AttendanceSearchCriteria.class), any(Pageable.class));
         }
@@ -136,10 +134,8 @@ class AttendanceAdminControllerTest {
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(objectMapper.writeValueAsString(request)))
                     .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.success").value(true))
-                    .andExpect(jsonPath("$.code").value("ATTENDANCE_ADJUSTED"))
-                    .andExpect(jsonPath("$.data.status").value("ON_TIME"))
-                    .andExpect(jsonPath("$.data.lateMinutes").value(0));
+                    .andExpect(jsonPath("$.status").value("ON_TIME"))
+                    .andExpect(jsonPath("$.lateMinutes").value(0));
 
             verify(attendanceService).adjustAttendanceLog(eq(101L), any(AdjustAttendanceRequest.class));
         }
@@ -216,12 +212,10 @@ class AttendanceAdminControllerTest {
                             .param("status", "ACTIVE")
                             .param("keyword", "Dũng"))
                     .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.success").value(true))
-                    .andExpect(jsonPath("$.code").value("EMPLOYEES_FETCHED"))
-                    .andExpect(jsonPath("$.data.content", hasSize(1)))
-                    .andExpect(jsonPath("$.data.content[0].employeeCode").value("NV-1042"))
-                    .andExpect(jsonPath("$.data.content[0].hasBiometric").value(true))
-                    .andExpect(jsonPath("$.data.content[0].hasPin").value(true));
+                    .andExpect(jsonPath("$.content", hasSize(1)))
+                    .andExpect(jsonPath("$.content[0].employeeCode").value("NV-1042"))
+                    .andExpect(jsonPath("$.content[0].hasBiometric").value(true))
+                    .andExpect(jsonPath("$.content[0].hasPin").value(true));
 
             verify(accountManagementService).getEmployees(any(EmployeeSearchCriteria.class), any(Pageable.class));
         }

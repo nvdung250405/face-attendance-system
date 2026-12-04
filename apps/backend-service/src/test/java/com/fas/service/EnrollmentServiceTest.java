@@ -17,7 +17,9 @@ import com.fas.data.entity.BiometricTemplate;
 import com.fas.data.entity.EnrollmentSession;
 import com.fas.data.entity.Kiosk;
 import com.fas.data.entity.User;
+import com.fas.data.enums.BiometricStatus;
 import com.fas.data.enums.EmployeeStatus;
+import com.fas.data.enums.EnrollmentPurpose;
 import com.fas.data.enums.PoseType;
 import com.fas.data.enums.Role;
 import com.fas.data.repository.BiometricTemplateRepository;
@@ -335,7 +337,10 @@ class EnrollmentServiceTest {
 
                 byte[] fakeCiphertext = new byte[2064];
                 byte[] fakeIv = new byte[12];
-                when(biometricCryptoService.encryptVector(any(float[].class)))
+                when(biometricCryptoService.encryptVector(
+                                any(float[].class),
+                                org.mockito.ArgumentMatchers.anyLong(),
+                                any(PoseType.class)))
                                 .thenReturn(new BiometricCryptoService.EncryptedVector(fakeCiphertext, fakeIv));
 
                 when(biometricTemplateRepository.deactivateAllByUserId(1042L)).thenReturn(0);
@@ -476,8 +481,12 @@ class EnrollmentServiceTest {
 
                 float[] decryptedVector = new float[512];
                 decryptedVector[0] = 0.5f;
-                when(biometricCryptoService.decryptVector(activeTemplate.getEncryptedVector(),
-                                activeTemplate.getEncryptionIv()))
+                when(biometricCryptoService.decryptVector(
+                                eq(activeTemplate.getEncryptedVector()),
+                                any(byte[].class),
+                                org.mockito.ArgumentMatchers.anyLong(),
+                                any(PoseType.class),
+                                org.mockito.ArgumentMatchers.anyShort()))
                                 .thenReturn(decryptedVector);
 
                 GalleryResponse response = enrollmentService.getGallery();
@@ -526,7 +535,10 @@ class EnrollmentServiceTest {
 
                 byte[] fakeCiphertext = new byte[2064];
                 byte[] fakeIv = new byte[12];
-                when(biometricCryptoService.encryptVector(any(float[].class)))
+                when(biometricCryptoService.encryptVector(
+                                any(float[].class),
+                                org.mockito.ArgumentMatchers.anyLong(),
+                                any(PoseType.class)))
                                 .thenReturn(new BiometricCryptoService.EncryptedVector(fakeCiphertext, fakeIv));
 
                 when(biometricTemplateRepository.deactivateAllByUserId(1042L)).thenReturn(1);
@@ -557,7 +569,11 @@ class EnrollmentServiceTest {
                 assertThat(result.status()).isEqualTo(EmployeeStatus.ACTIVE);
 
                 verify(biometricTemplateRepository).deactivateAllByUserId(1042L);
-                verify(biometricCryptoService, org.mockito.Mockito.times(3)).encryptVector(any(float[].class));
+                verify(biometricCryptoService, org.mockito.Mockito.times(3))
+                                .encryptVector(
+                                                any(float[].class),
+                                                org.mockito.ArgumentMatchers.anyLong(),
+                                                any(PoseType.class));
                 verify(biometricTemplateRepository, org.mockito.Mockito.times(3)).save(any(BiometricTemplate.class));
                 verify(stompEventBroadcaster).broadcastGalleryVectorAdded(
                                 eq(1042L),
@@ -715,7 +731,12 @@ class EnrollmentServiceTest {
 
                 float[] decrypted = new float[512];
                 decrypted[0] = 1.0f;
-                when(biometricCryptoService.decryptVector(any(byte[].class), any(byte[].class)))
+                when(biometricCryptoService.decryptVector(
+                                any(byte[].class),
+                                any(byte[].class),
+                                org.mockito.ArgumentMatchers.anyLong(),
+                                any(PoseType.class),
+                                org.mockito.ArgumentMatchers.anyShort()))
                                 .thenReturn(decrypted);
 
                 GalleryResponse response = enrollmentService.getGallery();
@@ -737,7 +758,111 @@ class EnrollmentServiceTest {
                         list.add(0.0f);
                 }
                 return list;
-        }}
+        }
+
+        @Test
+        @DisplayName("Wave 2B: O(1) otpLookupHash, RE_ENROLL atomic hard-delete, AAD encryption, and biometricStatus validation")
+        void testWave2B_O1LookupAndAtomicReEnroll() {
+                BiometricCryptoService realCrypto = new BiometricCryptoService(
+                                "9f8e7d6c5b4a3a2b1c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f1a2b");
+                EnrollmentService realCryptoService = new EnrollmentService(
+                                userRepository,
+                                enrollmentSessionRepository,
+                                biometricTemplateRepository,
+                                kioskRepository,
+                                realCrypto,
+                                stompEventBroadcaster,
+                                passwordEncoder,
+                                "test-pin-pepper-2026");
+
+                // 1. Validate INITIAL_ENROLL rejected with 409 CONFLICT when already ENROLLED
+                sampleUser.setBiometricStatus(BiometricStatus.ENROLLED);
+                when(userRepository.findById(1042L)).thenReturn(Optional.of(sampleUser));
+                ConsentRequest initialWhenEnrolled = new ConsentRequest(
+                                true, "v1.0-2026", EnrollmentPurpose.INITIAL_ENROLL, true);
+                assertThatThrownBy(() -> realCryptoService.createConsentSession(1042L, initialWhenEnrolled, "10.0.0.1"))
+                                .isInstanceOf(ApiException.class)
+                                .hasFieldOrPropertyWithValue("errorCode", ApiErrorCode.CONFLICT);
+
+                // 2. Validate RE_ENROLL rejected with 409 CONFLICT when NOT_CONSENTED
+                sampleUser.setBiometricStatus(BiometricStatus.NOT_CONSENTED);
+                ConsentRequest reEnrollWhenNotEnrolled = new ConsentRequest(
+                                true, "v1.0-2026", EnrollmentPurpose.RE_ENROLL, true);
+                assertThatThrownBy(() -> realCryptoService.createConsentSession(1042L, reEnrollWhenNotEnrolled, "10.0.0.1"))
+                                .isInstanceOf(ApiException.class)
+                                .hasFieldOrPropertyWithValue("errorCode", ApiErrorCode.CONFLICT);
+
+                // 3. Valid RE_ENROLL session creates otpLookupHash and verifies in O(1)
+                sampleUser.setBiometricStatus(BiometricStatus.ENROLLED);
+                when(enrollmentSessionRepository.save(any(EnrollmentSession.class))).thenAnswer(inv -> {
+                        EnrollmentSession s = inv.getArgument(0);
+                        s.setId(901L);
+                        return s;
+                });
+
+                ConsentResult consentResult = realCryptoService.createConsentSession(
+                                1042L,
+                                new ConsentRequest(true, "v1.0-2026", EnrollmentPurpose.RE_ENROLL, true),
+                                "10.0.0.1");
+                assertThat(consentResult.enrollmentSessionId()).isEqualTo(901L);
+                assertThat(consentResult.sessionPurpose()).isEqualTo(EnrollmentPurpose.RE_ENROLL);
+                assertThat(consentResult.consentVersion()).isEqualTo("v1.0-2026");
+
+                ArgumentCaptor<EnrollmentSession> sessionCaptor = ArgumentCaptor.forClass(EnrollmentSession.class);
+                verify(enrollmentSessionRepository).save(sessionCaptor.capture());
+                EnrollmentSession savedSession = sessionCaptor.getValue();
+                assertThat(savedSession.getOtpLookupHash()).hasSize(64);
+                assertThat(savedSession.getSessionPurpose()).isEqualTo(EnrollmentPurpose.RE_ENROLL);
+
+                when(kioskRepository.findById("KIOSK-HN-01")).thenReturn(Optional.of(activeKiosk));
+                when(enrollmentSessionRepository.findByOtpLookupHashAndIsUsedFalseAndExpiresAtAfter(
+                                eq(savedSession.getOtpLookupHash()), any(Instant.class)))
+                                .thenReturn(Optional.of(savedSession));
+
+                OtpVerificationResult otpResult = realCryptoService.verifyOtp(
+                                "KIOSK-HN-01",
+                                new KioskVerifyOtpRequest(consentResult.otp()));
+                assertThat(otpResult.sessionToken()).isNotBlank();
+                verify(enrollmentSessionRepository, never()).findByIsUsedFalseAndExpiresAtAfter(any());
+
+                // 4. RE_ENROLL performs atomic hard-delete and encrypts with AAD + keyVersion
+                when(enrollmentSessionRepository.findById(901L)).thenReturn(Optional.of(savedSession));
+                when(biometricTemplateRepository.save(any(BiometricTemplate.class))).thenAnswer(inv -> {
+                        BiometricTemplate bt = inv.getArgument(0);
+                        bt.setId(777L);
+                        return bt;
+                });
+
+                List<Float> validVector = createValidVector512();
+                List<PoseTemplateDto> templates = List.of(
+                                new PoseTemplateDto("FRONTAL", validVector),
+                                new PoseTemplateDto("LEFT_TILT", validVector),
+                                new PoseTemplateDto("RIGHT_TILT", validVector));
+
+                EnrollmentResult enrollResult = realCryptoService.enrollFace(
+                                "KIOSK-HN-01",
+                                new KioskEnrollFaceRequest(consentResult.otp(), otpResult.sessionToken(), templates, null));
+
+                assertThat(enrollResult.templateCount()).isEqualTo(3);
+                assertThat(sampleUser.getBiometricStatus()).isEqualTo(BiometricStatus.ENROLLED);
+                verify(biometricTemplateRepository).deleteByUserId(1042L);
+                verify(biometricTemplateRepository, never()).deactivateAllByUserId(1042L);
+
+                ArgumentCaptor<BiometricTemplate> btCaptor = ArgumentCaptor.forClass(BiometricTemplate.class);
+                verify(biometricTemplateRepository, times(3)).save(btCaptor.capture());
+                for (BiometricTemplate savedBt : btCaptor.getAllValues()) {
+                        assertThat(savedBt.getKeyVersion()).isEqualTo((short) 1);
+                        assertThat(savedBt.getEncryptionNonce()).isEqualTo(savedBt.getEncryptionIv());
+                        float[] decrypted = realCrypto.decryptVector(
+                                        savedBt.getEncryptedVector(),
+                                        savedBt.getEncryptionNonce(),
+                                        1042L,
+                                        savedBt.getPoseType(),
+                                        savedBt.getKeyVersion());
+                        assertThat(decrypted[0]).isEqualTo(1.0f);
+                }
+        }
+}
 
         
                         

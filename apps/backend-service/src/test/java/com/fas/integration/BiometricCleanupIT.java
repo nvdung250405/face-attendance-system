@@ -1,21 +1,20 @@
-package com.fas.service;
+package com.fas.integration;
 
 import com.fas.data.entity.AuditLog;
 import com.fas.data.entity.BiometricTemplate;
 import com.fas.data.entity.ConsentWithdrawal;
 import com.fas.data.entity.User;
 import com.fas.data.enums.EmployeeStatus;
+import com.fas.data.enums.PoseType;
 import com.fas.data.enums.Role;
 import com.fas.data.repository.AuditLogRepository;
 import com.fas.data.repository.BiometricTemplateRepository;
 import com.fas.data.repository.ConsentWithdrawalRepository;
 import com.fas.data.repository.UserRepository;
+import com.fas.service.BiometricCleanupService;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.test.context.ActiveProfiles;
-import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
 import java.time.LocalDate;
@@ -25,12 +24,10 @@ import java.util.List;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * Kiểm thử tích hợp CSDL cho BiometricCleanupService (TST-BE-017, BLD-BE-017, TASK-BE-018, SOL-BE-008).
+ * PostgreSQL 16 integration tests for {@link BiometricCleanupService}
+ * (Decree 356/2025/ND-CP 20-day terminated retention and consent withdrawal disposal).
  */
-@SpringBootTest
-@ActiveProfiles("test")
-@Transactional
-class BiometricCleanupIntegrationTest {
+class BiometricCleanupIT extends AbstractPostgresIT {
 
     @Autowired
     private BiometricCleanupService cleanupService;
@@ -53,7 +50,6 @@ class BiometricCleanupIntegrationTest {
         LocalDate today = LocalDate.of(2026, 10, 9);
         Instant now = Instant.parse("2026-10-09T01:00:00Z");
 
-        // 1. Nhân viên đang làm việc (ACTIVE) -> Không bị xóa
         User activeUser = userRepository.save(User.builder()
                 .employeeCode("EMP-ACT-01")
                 .fullName("Nhân Viên Đang Làm")
@@ -69,7 +65,6 @@ class BiometricCleanupIntegrationTest {
                 .encryptionIv(new byte[]{4, 5, 6})
                 .build());
 
-        // 2. Nhân viên thôi việc 10 ngày (<= 20 ngày) -> Bảo toàn trong hạn lưu trữ
         User recentTerminatedUser = userRepository.save(User.builder()
                 .employeeCode("EMP-TERM-10")
                 .fullName("Nhân Viên Thôi Việc 10 Ngày")
@@ -86,7 +81,6 @@ class BiometricCleanupIntegrationTest {
                 .encryptionIv(new byte[]{10, 11, 12})
                 .build());
 
-        // 3. Nhân viên thôi việc 25 ngày (> 20 ngày) -> Phải bị Hard Delete
         User expiredTerminatedUser = userRepository.save(User.builder()
                 .employeeCode("EMP-TERM-25")
                 .fullName("Nhân Viên Thôi Việc 25 Ngày")
@@ -103,7 +97,6 @@ class BiometricCleanupIntegrationTest {
                 .encryptionIv(new byte[]{16, 17, 18})
                 .build());
 
-        // 4. Rút Consent đã quá hạn (Due) -> Phải bị Hard Delete
         User consentDueUser = userRepository.save(User.builder()
                 .employeeCode("EMP-WITHDRAW-DUE")
                 .fullName("Nhân Viên Rút Consent Quá Hạn")
@@ -117,6 +110,17 @@ class BiometricCleanupIntegrationTest {
                 .user(consentDueUser)
                 .encryptedVector(new byte[]{19, 20, 21})
                 .encryptionIv(new byte[]{22, 23, 24})
+                .isActive(false)
+                .createdAt(now.minus(9, ChronoUnit.DAYS))
+                .build());
+
+        BiometricTemplate reEnrolledTemplate = biometricTemplateRepository.save(BiometricTemplate.builder()
+                .user(consentDueUser)
+                .poseType(PoseType.LEFT_TILT)
+                .encryptedVector(new byte[]{31, 32, 33})
+                .encryptionIv(new byte[]{34, 35, 36})
+                .isActive(true)
+                .createdAt(now.minus(3, ChronoUnit.DAYS))
                 .build());
 
         ConsentWithdrawal dueWithdrawal = consentWithdrawalRepository.save(ConsentWithdrawal.builder()
@@ -127,7 +131,31 @@ class BiometricCleanupIntegrationTest {
                 .processedAt(null)
                 .build());
 
-        // 5. Rút Consent chưa đến hạn (Not Due) -> Chưa bị xóa
+        User consentDueUserTwo = userRepository.save(User.builder()
+                .employeeCode("EMP-WITHDRAW-DUE-2")
+                .fullName("Nhân Viên Rút Consent Quá Hạn 2")
+                .email("withdrawdue2@company.vn")
+                .passwordHash("pwd")
+                .role(Role.EMPLOYEE)
+                .status(EmployeeStatus.ACTIVE)
+                .build());
+
+        BiometricTemplate consentDueTemplateTwo = biometricTemplateRepository.save(BiometricTemplate.builder()
+                .user(consentDueUserTwo)
+                .encryptedVector(new byte[]{37, 38, 39})
+                .encryptionIv(new byte[]{40, 41, 42})
+                .isActive(false)
+                .createdAt(now.minus(9, ChronoUnit.DAYS))
+                .build());
+
+        ConsentWithdrawal dueWithdrawalTwo = consentWithdrawalRepository.save(ConsentWithdrawal.builder()
+                .user(consentDueUserTwo)
+                .clientIp("10.0.0.3")
+                .withdrawnAt(now.minus(8, ChronoUnit.DAYS))
+                .biometricDisposalDueAt(now.minus(1, ChronoUnit.DAYS))
+                .processedAt(null)
+                .build());
+
         User consentPendingUser = userRepository.save(User.builder()
                 .employeeCode("EMP-WITHDRAW-PENDING")
                 .fullName("Nhân Viên Mới Rút Consent")
@@ -153,41 +181,41 @@ class BiometricCleanupIntegrationTest {
 
         long initialAuditCount = auditLogRepository.count();
 
-        // THỰC THI TIÊU HỦY DỮ LIỆU
         BiometricCleanupService.CleanupReport report = cleanupService.cleanupAll(today, now);
 
         assertThat(report.terminatedUsersCleaned()).isEqualTo(1);
-        assertThat(report.consentWithdrawalsCleaned()).isEqualTo(1);
+        assertThat(report.consentWithdrawalsCleaned()).isEqualTo(2);
 
-        // KIỂM TRA BẢO TOÀN DỮ LIỆU
         assertThat(biometricTemplateRepository.existsById(activeTemplate.getId())).isTrue();
         assertThat(biometricTemplateRepository.existsById(recentTemplate.getId())).isTrue();
         assertThat(biometricTemplateRepository.existsById(consentPendingTemplate.getId())).isTrue();
+        assertThat(biometricTemplateRepository.existsById(reEnrolledTemplate.getId())).isTrue();
 
-        // KIỂM TRA DỮ LIỆU ĐÃ BỊ TIÊU HỦY VĨNH VIỄN
         assertThat(biometricTemplateRepository.existsById(expiredTemplate.getId())).isFalse();
         assertThat(biometricTemplateRepository.existsById(consentDueTemplate.getId())).isFalse();
+        assertThat(biometricTemplateRepository.existsById(consentDueTemplateTwo.getId())).isFalse();
 
-        // KIỂM TRA CẬP NHẬT TRẠNG THÁI RÚT CONSENT
-        ConsentWithdrawal updatedDueWithdrawal = consentWithdrawalRepository.findById(dueWithdrawal.getId()).orElseThrow();
+        ConsentWithdrawal updatedDueWithdrawal = consentWithdrawalRepository.findById(dueWithdrawal.getId())
+                .orElseThrow();
         assertThat(updatedDueWithdrawal.getProcessedAt()).isEqualTo(now);
+        assertThat(consentWithdrawalRepository.findById(dueWithdrawalTwo.getId()).orElseThrow().getProcessedAt())
+                .isEqualTo(now);
 
-        ConsentWithdrawal updatedPendingWithdrawal = consentWithdrawalRepository.findById(pendingWithdrawal.getId()).orElseThrow();
+        ConsentWithdrawal updatedPendingWithdrawal = consentWithdrawalRepository.findById(pendingWithdrawal.getId())
+                .orElseThrow();
         assertThat(updatedPendingWithdrawal.getProcessedAt()).isNull();
 
-        // KIỂM TRA AUDIT LOG
-        long newAuditCount = auditLogRepository.count();
-        assertThat(newAuditCount).isEqualTo(initialAuditCount + 2);
+        assertThat(auditLogRepository.count()).isEqualTo(initialAuditCount + 3);
 
         List<AuditLog> auditLogs = auditLogRepository.findAll();
         boolean hasTerminatedAudit = auditLogs.stream().anyMatch(l ->
-                "DELETE_BIOMETRIC_DATA".equals(l.getAction()) &&
-                String.valueOf(expiredTerminatedUser.getId()).equals(l.getEntityId()) &&
-                l.getBeforeState().contains("TERMINATED_OVER_20_DAYS"));
+                "DELETE_BIOMETRIC_DATA".equals(l.getAction())
+                        && String.valueOf(expiredTerminatedUser.getId()).equals(l.getEntityId())
+                        && l.getBeforeState().contains("TERMINATED_OVER_20_DAYS"));
         boolean hasWithdrawalAudit = auditLogs.stream().anyMatch(l ->
-                "DELETE_BIOMETRIC_DATA".equals(l.getAction()) &&
-                String.valueOf(consentDueUser.getId()).equals(l.getEntityId()) &&
-                l.getBeforeState().contains("CONSENT_WITHDRAWAL_DUE"));
+                "DELETE_BIOMETRIC_DATA".equals(l.getAction())
+                        && String.valueOf(consentDueUser.getId()).equals(l.getEntityId())
+                        && l.getBeforeState().contains("CONSENT_WITHDRAWAL_DUE"));
 
         assertThat(hasTerminatedAudit).isTrue();
         assertThat(hasWithdrawalAudit).isTrue();

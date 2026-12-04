@@ -576,28 +576,37 @@ class BiometricAdversarialChallengeTest {
                         BiometricTemplate tB = templates.get(1);
                         BiometricTemplate tC = templates.get(2);
 
-                        // Decrypting with correct IVs succeeds
-                        assertThat(biometricCryptoService.decryptVector(tA.getEncryptedVector(), tA.getEncryptionIv()))
+                        // Decrypting with correct nonces and AAD succeeds
+                        assertThat(biometricCryptoService.decryptVector(
+                                        tA.getEncryptedVector(), tA.getEncryptionNonce(),
+                                        user.getId(), tA.getPoseType(), tA.getKeyVersion()))
                                         .hasSize(512);
-                        assertThat(biometricCryptoService.decryptVector(tB.getEncryptedVector(), tB.getEncryptionIv()))
+                        assertThat(biometricCryptoService.decryptVector(
+                                        tB.getEncryptedVector(), tB.getEncryptionNonce(),
+                                        user.getId(), tB.getPoseType(), tB.getKeyVersion()))
                                         .hasSize(512);
-                        assertThat(biometricCryptoService.decryptVector(tC.getEncryptedVector(), tC.getEncryptionIv()))
+                        assertThat(biometricCryptoService.decryptVector(
+                                        tC.getEncryptedVector(), tC.getEncryptionNonce(),
+                                        user.getId(), tC.getPoseType(), tC.getKeyVersion()))
                                         .hasSize(512);
 
                         // Swapping IVs must throw IllegalStateException ("không toàn vẹn hoặc sai khoá
                         // giải mã")
-                        assertThatThrownBy(() -> biometricCryptoService.decryptVector(tA.getEncryptedVector(),
-                                        tB.getEncryptionIv()))
+                        assertThatThrownBy(() -> biometricCryptoService.decryptVector(
+                                        tA.getEncryptedVector(), tB.getEncryptionNonce(),
+                                        user.getId(), tA.getPoseType(), tA.getKeyVersion()))
                                         .isInstanceOf(IllegalStateException.class)
                                         .hasMessageContaining("không toàn vẹn");
 
-                        assertThatThrownBy(() -> biometricCryptoService.decryptVector(tB.getEncryptedVector(),
-                                        tC.getEncryptionIv()))
+                        assertThatThrownBy(() -> biometricCryptoService.decryptVector(
+                                        tB.getEncryptedVector(), tC.getEncryptionNonce(),
+                                        user.getId(), tB.getPoseType(), tB.getKeyVersion()))
                                         .isInstanceOf(IllegalStateException.class)
                                         .hasMessageContaining("không toàn vẹn");
 
-                        assertThatThrownBy(() -> biometricCryptoService.decryptVector(tC.getEncryptedVector(),
-                                        tA.getEncryptionIv()))
+                        assertThatThrownBy(() -> biometricCryptoService.decryptVector(
+                                        tC.getEncryptedVector(), tA.getEncryptionNonce(),
+                                        user.getId(), tC.getPoseType(), tC.getKeyVersion()))
                                         .isInstanceOf(IllegalStateException.class)
                                         .hasMessageContaining("không toàn vẹn");
                 }

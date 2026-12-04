@@ -70,12 +70,10 @@ class AuditLogControllerTest {
                         .param("page", "0")
                         .param("size", "20"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.success").value(true))
-                .andExpect(jsonPath("$.code").value("AUDIT_LOGS_FETCHED"))
-                .andExpect(jsonPath("$.data.content[0].id").value(1))
-                .andExpect(jsonPath("$.data.content[0].action").value("UPDATE_EMPLOYEE"))
-                .andExpect(jsonPath("$.data.content[0].actorEmail").value("admin@fas.com"))
-                .andExpect(jsonPath("$.data.totalElements").value(1));
+                .andExpect(jsonPath("$.content[0].id").value(1))
+                .andExpect(jsonPath("$.content[0].action").value("UPDATE_EMPLOYEE"))
+                .andExpect(jsonPath("$.content[0].actorEmail").value("admin@fas.com"))
+                .andExpect(jsonPath("$.totalElements").value(1));
 
         verify(auditQueryService).queryAuditLogs(any(AuditLogFilterCriteria.class), any(Pageable.class));
     }

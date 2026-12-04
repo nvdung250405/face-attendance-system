@@ -107,13 +107,15 @@ class ReportExportControllerTest {
             assertThat(row1.getCell(5).getStringCellValue()).isEqualTo("CHECK_IN");
             assertThat(row1.getCell(6).getStringCellValue()).isEqualTo("ON_TIME");
             assertThat(row1.getCell(7).getNumericCellValue()).isEqualTo(0.0);
+            assertThat(row1.getCell(8).getNumericCellValue()).isEqualTo(0.0);
 
             // Dòng 2: formulaInjectionItem -> đã được escape thêm dấu ' ở đầu
             Row row2 = sheet.getRow(2);
             assertThat(row2.getCell(1).getStringCellValue()).isEqualTo("'=cmd|' /C calc'!A0");
             assertThat(row2.getCell(2).getStringCellValue()).isEqualTo("'+123456");
             assertThat(row2.getCell(3).getStringCellValue()).isEqualTo("'-SUM(A1:A10)");
-            assertThat(row2.getCell(8).getStringCellValue()).isEqualTo("'@macro()");
+            assertThat(row2.getCell(8).getNumericCellValue()).isEqualTo(0.0);
+            assertThat(row2.getCell(9).getStringCellValue()).isEqualTo("'@macro()");
         }
 
         verify(attendanceService).queryAttendanceLogs(any(AttendanceSearchCriteria.class), any(Pageable.class));
@@ -126,6 +128,8 @@ class ReportExportControllerTest {
         assertThat(ReportExportController.sanitizeFormula("+SUM(1,2)")).isEqualTo("'+SUM(1,2)");
         assertThat(ReportExportController.sanitizeFormula("-100")).isEqualTo("'-100");
         assertThat(ReportExportController.sanitizeFormula("@dangerous")).isEqualTo("'@dangerous");
+        assertThat(ReportExportController.sanitizeFormula("\t=1+1")).isEqualTo("'\t=1+1");
+        assertThat(ReportExportController.sanitizeFormula("\r+1+1")).isEqualTo("'\r+1+1");
         assertThat(ReportExportController.sanitizeFormula("NV-1042")).isEqualTo("NV-1042");
         assertThat(ReportExportController.sanitizeFormula("Ngô Văn Dũng")).isEqualTo("Ngô Văn Dũng");
         assertThat(ReportExportController.sanitizeFormula("")).isEqualTo("");

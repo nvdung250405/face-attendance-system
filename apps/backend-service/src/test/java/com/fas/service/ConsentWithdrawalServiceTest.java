@@ -1,11 +1,13 @@
 package com.fas.service;
 
 import com.fas.api.dto.response.ConsentWithdrawalResponse;
+import com.fas.api.websocket.StompEventBroadcaster;
 import com.fas.common.error.ApiErrorCode;
 import com.fas.common.error.ApiException;
 import com.fas.data.entity.BiometricTemplate;
 import com.fas.data.entity.ConsentWithdrawal;
 import com.fas.data.entity.User;
+import com.fas.data.enums.BiometricStatus;
 import com.fas.data.enums.EmployeeStatus;
 import com.fas.data.enums.NotificationEventType;
 import com.fas.data.enums.Role;
@@ -24,6 +26,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.util.List;
 import java.util.Optional;
@@ -32,11 +35,15 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.*;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 /**
- * Kiểm thử đơn vị cho ConsentWithdrawalService (SOL-BE-025, FR-BE-022, BLD-BE-032, TASK-BE-037).
+ * Kiểm thử đơn vị cho ConsentWithdrawalService (SOL-BE-025, FR-BE-022, ADR-0001).
  */
 @ExtendWith(MockitoExtension.class)
 class ConsentWithdrawalServiceTest {
@@ -56,6 +63,9 @@ class ConsentWithdrawalServiceTest {
     @Mock
     private AuditLogRepository auditLogRepository;
 
+    @Mock
+    private StompEventBroadcaster stompEventBroadcaster;
+
     private final Instant fixedInstant = Instant.parse("2026-10-10T10:00:00Z");
     private final Clock fixedClock = Clock.fixed(fixedInstant, ZoneId.of("UTC"));
 
@@ -70,6 +80,7 @@ class ConsentWithdrawalServiceTest {
                 biometricTemplateRepository,
                 notificationService,
                 auditLogRepository,
+                stompEventBroadcaster,
                 fixedClock
         );
 
@@ -80,6 +91,7 @@ class ConsentWithdrawalServiceTest {
                 .email("nva@fas.com")
                 .role(Role.EMPLOYEE)
                 .status(EmployeeStatus.ACTIVE)
+                .biometricStatus(BiometricStatus.ENROLLED)
                 .build();
     }
 
@@ -88,7 +100,7 @@ class ConsentWithdrawalServiceTest {
     class WithdrawConsentTests {
 
         @Test
-        @DisplayName("Rút consent thành công: vô hiệu hóa biometric template, đặt hạn 7 ngày, sinh notification & audit")
+        @DisplayName("Rút consent thành công: đặt biometricStatus=WITHDRAWN, vô hiệu hóa template, hạn 7 ngày, notification & audit")
         void withdrawConsent_success() {
             when(userRepository.findById(100L)).thenReturn(Optional.of(sampleUser));
 
@@ -111,12 +123,18 @@ class ConsentWithdrawalServiceTest {
             assertThat(response.withdrawnAt()).isEqualTo(fixedInstant);
             assertThat(response.biometricDisposalDueAt()).isEqualTo(fixedInstant.plus(Duration.ofDays(7)));
 
-            // 1. Kiểm tra template đã bị vô hiệu hóa
+            assertThat(sampleUser.getBiometricStatus()).isEqualTo(BiometricStatus.WITHDRAWN);
+            verify(userRepository).save(sampleUser);
+
             assertThat(template1.getIsActive()).isFalse();
             assertThat(template2.getIsActive()).isFalse();
             verify(biometricTemplateRepository).saveAll(List.of(template1, template2));
+            verify(stompEventBroadcaster).broadcastGalleryVectorDeleted(
+                    eq(100L),
+                    eq("CONSENT_WITHDRAWN"),
+                    any(OffsetDateTime.class)
+            );
 
-            // 2. Kiểm tra sinh thông báo
             verify(notificationService).createNotification(
                     eq(100L),
                     eq(NotificationEventType.CONSENT_WITHDRAWN),
@@ -126,12 +144,24 @@ class ConsentWithdrawalServiceTest {
                     eq("50")
             );
 
-            // 3. Kiểm tra ghi Audit Log
             verify(auditLogRepository).save(argThat(log ->
                     "WITHDRAW_CONSENT".equals(log.getAction()) &&
                     "CONSENT_WITHDRAWAL".equals(log.getEntityType()) &&
                     sampleUser.equals(log.getActor())
             ));
+        }
+
+        @Test
+        @DisplayName("Ném 409 CONFLICT nếu nhân viên đang ở trạng thái WITHDRAWN")
+        void withdrawConsent_alreadyWithdrawn_throwsConflict() {
+            sampleUser.setBiometricStatus(BiometricStatus.WITHDRAWN);
+            when(userRepository.findById(100L)).thenReturn(Optional.of(sampleUser));
+
+            assertThatThrownBy(() -> consentService.withdrawConsent(100L, "127.0.0.1"))
+                    .isInstanceOf(ApiException.class)
+                    .satisfies(e -> assertThat(((ApiException) e).getErrorCode()).isEqualTo(ApiErrorCode.CONFLICT));
+
+            verify(consentWithdrawalRepository, never()).save(any());
         }
 
         @Test
@@ -148,14 +178,14 @@ class ConsentWithdrawalServiceTest {
     }
 
     @Nested
-    @DisplayName("Kiểm tra chặn hành vi khi đã rút Consent (assertConsentActive)")
+    @DisplayName("Kiểm tra trạng thái đồng thuận hiện tại (assertConsentActive)")
     class AssertConsentActiveTests {
 
         @Test
-        @DisplayName("Ném 403 ACCESS_DENIED nếu nhân viên đã rút consent")
+        @DisplayName("Ném 403 ACCESS_DENIED nếu biometricStatus hiện tại là WITHDRAWN")
         void assertConsentActive_withdrawn_throwsException() {
-            ConsentWithdrawal cw = ConsentWithdrawal.builder().id(1L).user(sampleUser).build();
-            when(consentWithdrawalRepository.findFirstByUserIdOrderByWithdrawnAtDesc(100L)).thenReturn(Optional.of(cw));
+            sampleUser.setBiometricStatus(BiometricStatus.WITHDRAWN);
+            when(userRepository.findById(100L)).thenReturn(Optional.of(sampleUser));
 
             assertThatThrownBy(() -> consentService.assertConsentActive(100L))
                     .isInstanceOf(ApiException.class)
@@ -163,9 +193,10 @@ class ConsentWithdrawalServiceTest {
         }
 
         @Test
-        @DisplayName("Không ném lỗi nếu nhân viên chưa từng rút consent")
-        void assertConsentActive_notWithdrawn_passes() {
-            when(consentWithdrawalRepository.findFirstByUserIdOrderByWithdrawnAtDesc(100L)).thenReturn(Optional.empty());
+        @DisplayName("Cho phép tái đồng thuận sau khi rút (biometricStatus = CONSENTED_PENDING_ENROLL hoặc ENROLLED)")
+        void assertConsentActive_reConsentedAfterWithdrawal_passes() {
+            sampleUser.setBiometricStatus(BiometricStatus.CONSENTED_PENDING_ENROLL);
+            when(userRepository.findById(100L)).thenReturn(Optional.of(sampleUser));
 
             assertThatCode(() -> consentService.assertConsentActive(100L)).doesNotThrowAnyException();
         }
