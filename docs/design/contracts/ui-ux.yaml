@@ -11,10 +11,15 @@ meta:
     xác thực và không gian Quản trị/Tuân thủ phân tách nhiệm vụ) và Trạm Kiosk Biên
     (Edge Kiosk màn hình dọc 9:16 hỗ trợ chấm công khuôn mặt, PIN trực tuyến/ngoại tuyến
     gắn thiết bị, đăng ký/đăng ký lại qua OTP 48h và đối soát hàng đợi ngoại tuyến/DLQ).
+    Lược đồ trường dữ liệu chi tiết (field-level schemas), kiểu dữ liệu và ràng buộc xác
+    thực được kế thừa 1:1 từ openapi.yaml.
   inputs:
     - prd
     - srs
+    - architecture
     - openapi
+    - stomp-websocket
+  accessibility: "WCAG 2.1 Mức AA (điều hướng bàn phím, bẫy tiêu điểm hộp thoại, nhãn ARIA ngữ nghĩa, độ tương phản >= 4.5:1) [NFR-12]"
   traces:
     - "[FR-01]"
     - "[FR-02]"
@@ -252,6 +257,7 @@ screens:
       - "GET /api/v1/admin/employees"
       - "POST /api/v1/admin/employees"
       - "POST /api/v1/admin/employees/import"
+      - "GET /api/v1/admin/employees/import/template"
       - "GET /api/v1/admin/employees/{id}"
       - "PUT /api/v1/admin/employees/{id}"
       - "PATCH /api/v1/admin/employees/{id}/status"
@@ -294,7 +300,7 @@ screens:
     route: "/admin/shifts"
     roles: ["HR_MANAGER", "ADMIN"]
     traces: ["[FR-11]"]
-    states: ["loading", "ready", "payroll_locked_banner", "assigning", "SHIFT_IN_USE", "SHIFT_OVERLAPPING", "PERIOD_LOCKED", "VALIDATION_FAILED", "error"]
+    states: ["loading", "ready", "empty", "payroll_locked_banner", "assigning", "SHIFT_IN_USE", "SHIFT_OVERLAPPING", "PERIOD_LOCKED", "VALIDATION_FAILED", "error"]
     components: ["AdminShellLayout", "ShiftManagementHeader", "ShiftPayrollLockedBanner", "ShiftNotificationBanner", "ShiftCatalogTable", "ShiftManagementTable", "ShiftAssignmentTable", "WeeklyShiftScheduleView", "ShiftFormDrawer", "AssignShiftDrawer"]
     api_operations:
       - "GET /api/v1/admin/shifts"
@@ -313,7 +319,7 @@ screens:
     roles: ["HR_MANAGER", "ADMIN"]
     traces: ["[FR-12]"]
     description: "Quản lý ngày nghỉ lễ toàn công ty/theo cơ sở và ghi nhận/hủy nghỉ phép cho nhân viên khác; áp dụng nghiêm ngặt quy tắc No Self-Approval (SELF_APPROVAL_FORBIDDEN) và khóa kỳ công (PERIOD_LOCKED)."
-    states: ["loading", "holidays_tab", "leave_records_tab", "creating", "updating", "cancelling", "SELF_APPROVAL_FORBIDDEN", "PERIOD_LOCKED", "VALIDATION_FAILED", "CONFLICT", "error"]
+    states: ["loading", "holidays_tab", "leave_records_tab", "empty", "creating", "updating", "cancelling", "SELF_APPROVAL_FORBIDDEN", "PERIOD_LOCKED", "VALIDATION_FAILED", "CONFLICT", "error"]
     components: ["AdminShellLayout", "FilterToolbar", "HolidayTable", "HolidayFormModal", "LeaveRecordTable", "LeaveRecordFormModal", "CancelLeaveModal", "PaginationBar", "Toast"]
     api_operations:
       - "GET /api/v1/admin/holidays"
@@ -358,7 +364,7 @@ screens:
     roles: ["HR_MANAGER", "ADMIN"]
     traces: ["[FR-17]"]
     description: "Chặn khóa kỳ tính lương khi còn bất kỳ đơn giải trình PENDING, bản ghi công INCOMPLETE hoặc xung đột đồng bộ ngoại tuyến OPEN; hiển thị bảng đếm chi tiết {pendingExcuses, incompleteLogs, openConflicts} từ lỗi 409 PAYROLL_PERIOD_UNRESOLVED_ITEMS kèm lối tắt điều hướng tới từng màn hình xử lý."
-    states: ["loading", "open_period", "locked_period", "confirming_lock", "confirming_unlock", "SOD_VIOLATION", "PERIOD_LOCKED", "PAYROLL_PERIOD_UNRESOLVED_ITEMS", "VALIDATION_FAILED", "error"]
+    states: ["loading", "open_period", "locked_period", "empty", "confirming_lock", "confirming_unlock", "SOD_VIOLATION", "PERIOD_LOCKED", "PAYROLL_PERIOD_UNRESOLVED_ITEMS", "VALIDATION_FAILED", "error"]
     components: ["AdminShellLayout", "DataTable", "Badge", "LockPayrollModal", "UnlockPayrollModal"]
     api_operations:
       - "GET /api/v1/admin/payroll-periods"
@@ -388,7 +394,7 @@ screens:
     roles: ["ADMIN", "DPO"]
     traces: ["[FR-08]", "[FR-09]", "[FR-10]", "[FR-21]"]
     description: "DPO có quyền ghi độc quyền trên Yêu cầu Chủ thể Dữ liệu DSR (ACCESS/CORRECTION/ERASURE kèm huy hiệu cảnh báo SLA 72 giờ) và tab AuditLogs tuân thủ chỉ đọc (/api/v1/dpo/audit-logs); ADMIN chỉ đọc các tab tuân thủ/DSR (trả SOD_VIOLATION nếu cố ghi DSR) và xem toàn bộ AuditLogs hệ thống (/api/v1/admin/audit-logs)."
-    states: ["loading", "admin_audit_logs_tab", "dpo_audit_logs_tab", "consents_tab", "withdrawals_tab", "dsr_tab", "dsr_sla_72h_warning", "retention_tab", "SOD_VIOLATION", "VALIDATION_FAILED", "error"]
+    states: ["loading", "empty", "admin_audit_logs_tab", "dpo_audit_logs_tab", "consents_tab", "withdrawals_tab", "dsr_tab", "dsr_sla_72h_warning", "retention_tab", "SOD_VIOLATION", "VALIDATION_FAILED", "error"]
     components: ["AdminShellLayout", "AuditLogTable", "DpoComplianceAuditLogTable", "AuditDiffModal", "DpoConsentsTable", "DpoConsentWithdrawalsTable", "DpoDataRequestsReviewTable", "DsrSlaWarningBadge", "RetentionScheduleTable"]
     api_operations:
       - "GET /api/v1/admin/audit-logs"
@@ -424,7 +430,7 @@ screens:
     roles: ["EMPLOYEE", "HR_MANAGER", "DPO", "ADMIN"]
     traces: ["[FR-05]", "[FR-06]", "[FR-08]"]
     description: "Quản lý ký Informed Consent cho INITIAL_ENROLL và RE_ENROLL kèm mã OTP 48 giờ, rút chấp thuận sinh trắc học (lịch tiêu hủy 7 ngày), và thiết lập/đổi/tự đặt lại mã PIN 6 chữ số cá nhân."
-    states: ["pending_consent", "active_consented", "otp_generated_initial_enroll", "otp_generated_re_enroll", "withdrawing_consent", "withdrawal_cooldown_7d", "pin_configured", "pin_not_configured", "PIN_LOCKED", "VALIDATION_FAILED", "CONFLICT", "error"]
+    states: ["loading", "pending_consent", "active_consented", "otp_generated_initial_enroll", "otp_generated_re_enroll", "withdrawing_consent", "withdrawal_cooldown_7d", "pin_configured", "pin_not_configured", "PIN_LOCKED", "VALIDATION_FAILED", "CONFLICT", "error"]
     components: ["AdminShellLayout", "ConsentModal", "OtpDisplayCard", "ConsentWithdrawalModal", "ConsentWithdrawalTimeline", "PersonalPinCard", "PinSetupOrChangeModal", "PinSelfResetModal", "Badge", "Button"]
     api_operations:
       - "POST /api/v1/employee/consent"
@@ -473,7 +479,7 @@ screens:
   - id: "UI-19"
     name: "Màn hình Chờ Chào mừng Kiosk"
     surface: "kiosk://standby"
-    roles: ["KIOSK_TERMINAL"]
+    roles: ["KIOSK_DEVICE"]
     traces: ["[FR-01]", "[FR-04]", "[FR-05]", "[FR-07]", "[FR-20]"]
     description: "Đồng bộ nền tập mẫu theo Site, Device-Bound Offline PIN Vault, heartbeat và đối soát xóa huy hiệu dlqCount qua ping/dlq-resolutions; hiển thị biểu ngữ khóa cục bộ OFFLINE_CACHE_EXPIRED khi vượt quá Offline Cache TTL."
     states: ["standby_idle", "offline_queued_badge", "dlq_pending_badge", "OFFLINE_CACHE_EXPIRED", "KIOSK_UNAUTHORIZED"]
@@ -488,7 +494,7 @@ screens:
   - id: "UI-20"
     name: "Màn hình Quét Khuôn mặt Trực tiếp Kiosk"
     surface: "kiosk://active"
-    roles: ["KIOSK_TERMINAL"]
+    roles: ["KIOSK_DEVICE"]
     traces: ["[FR-01]", "[FR-02]", "[FR-03]", "[FR-04]", "[FR-13]"]
     states: ["IDLE", "ALIGNING", "SUCCESS", "OFFLINE_QUEUED", "ERROR", "COOLDOWN_ACTIVE", "PERIOD_LOCKED", "OFFLINE_CACHE_EXPIRED", "KIOSK_UNAUTHORIZED", "ENROLLMENT_CAPTURE"]
     components: ["KioskHeaderBar", "OfflineCacheExpiredBanner", "CameraPanel", "OvalCameraOverlay", "ResultCard", "StatusBadge", "ActionDock"]
@@ -499,7 +505,7 @@ screens:
   - id: "UI-21"
     name: "Hộp thoại Mã PIN Dự phòng 6 Chữ số (Trực tuyến & Ngoại tuyến)"
     surface: "kiosk://modal/pin"
-    roles: ["KIOSK_TERMINAL"]
+    roles: ["KIOSK_DEVICE"]
     traces: ["[FR-03]", "[FR-05]", "[FR-13]"]
     description: "Hỗ trợ xác thực PIN trực tuyến xuyên cơ sở qua API và xác thực ngoại tuyến qua Device-Bound Offline PIN Vault; hiển thị đếm ngược khóa 15 phút khi PIN_LOCKED và chặn xác thực ngoại tuyến khi OFFLINE_CACHE_EXPIRED."
     states: ["entering_employee_code", "entering_pin", "verifying_online", "verifying_offline_vault", "success", "offline_queued", "PIN_INVALID", "PIN_LOCKED", "COOLDOWN_ACTIVE", "PERIOD_LOCKED", "OFFLINE_CACHE_EXPIRED", "KIOSK_UNAUTHORIZED"]
@@ -510,7 +516,7 @@ screens:
   - id: "UI-22"
     name: "Hộp thoại Đăng ký / Đăng ký lại Khuôn mặt Đa góc qua OTP"
     surface: "kiosk://modal/enrollment"
-    roles: ["KIOSK_TERMINAL"]
+    roles: ["KIOSK_DEVICE"]
     traces: ["[FR-06]", "[FR-07]"]
     description: "Hỗ trợ cả luồng INITIAL_ENROLL và RE_ENROLL bằng mã OTP 6 chữ số (tra cứu O(1) qua HMAC-SHA256(SERVER_PIN_PEPPER, otp)), mở phiên thu thập 15 phút cho 3 góc mặt (FRONTAL, LEFT_TILT, RIGHT_TILT)."
     states: ["entering_otp", "otp_verifying", "OTP_INVALID", "OTP_EXPIRED", "OTP_ALREADY_USED", "OTP_LOCKED", "capturing_frontal", "capturing_left_tilt", "capturing_right_tilt", "uploading_embeddings", "completed", "KIOSK_UNAUTHORIZED", "VALIDATION_FAILED", "failed"]
@@ -522,7 +528,7 @@ screens:
   - id: "UI-23"
     name: "Hộp thoại Hướng dẫn Sử dụng Kiosk"
     surface: "kiosk://modal/help"
-    roles: ["KIOSK_TERMINAL"]
+    roles: ["KIOSK_DEVICE"]
     traces: ["[FR-01]", "[FR-05]", "[FR-06]"]
     states: ["open", "closed"]
     components: ["HelpDialog", "Button"]

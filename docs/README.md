@@ -8,7 +8,7 @@ inputs: []
 
 ## Overview
 
-- **Phạm vi:** Quản trị hệ thống tài liệu SDLC của Hệ thống Điểm danh Khuôn mặt Doanh nghiệp (FAS): yêu cầu sản phẩm, đặc tả yêu cầu phần mềm, kiến trúc, bản ghi quyết định kiến trúc (ADR) và hợp đồng giao tiếp.
+- **Phạm vi:** Quản trị hệ thống tài liệu SDLC của Hệ thống Chấm công Khuôn mặt Doanh nghiệp (FAS): yêu cầu sản phẩm, đặc tả yêu cầu phần mềm, kiến trúc, bản ghi quyết định kiến trúc (ADR) và hợp đồng giao tiếp.
 - **Độc lập triển khai:** Mọi tài liệu trong `docs/` không tham chiếu đường dẫn mã nguồn, tệp mã nguồn hay tên lớp/ký hiệu nội bộ. Mọi đồng bộ giữa các phân hệ đi qua thư mục hợp đồng `design/contracts/`.
 - **Sơ đồ dạng mã:** Mọi sơ đồ dùng khối mã `mermaid` trong Markdown; không lưu tệp ảnh nhị phân.
 - **Phạm vi liên kết:** Tài liệu trong `docs/` chỉ liên kết tới tài liệu khác trong `docs/`.
@@ -48,6 +48,17 @@ Mã định danh ổn định, duy nhất toàn hệ thống. Chỉ bốn họ m
 | `NFR` | Yêu cầu phi chức năng | `NFR-01` | `analysis/srs.md` |
 | `ADR` | Bản ghi quyết định kiến trúc | `ADR-0001` | `design/adr/ADR-0001..0008` |
 
+### Traceability Key Convention
+
+Mỗi hợp đồng giao tiếp sử dụng cú pháp khóa truy xuất chuẩn hóa dưới đây để liên kết trực tiếp về mã yêu cầu trong `srs`:
+
+| Hợp đồng | Vị trí & Cú pháp Khóa Truy xuất | Ví dụ |
+| :--- | :--- | :--- |
+| `openapi.yaml` | Gắn `[FR-xx]` trong trường `summary` của từng operation và tổng hợp phạm vi tại `info.description` | `summary: "Nhập hàng loạt hồ sơ nhân sự [FR-22]"` |
+| `schema.sql` | Chú thích SQL dạng `-- ... [FR-xx]` ngay trên định nghĩa bảng liên quan | `-- Bảng nhật ký chấm công [FR-13]` |
+| `stomp-websocket.yaml` | Gắn `[FR-xx]` trong mô tả kênh (`channels.*.description`) và mô tả header | `description: "Kênh sự kiện chấm công thời gian thực [FR-14]"` |
+| `ui-ux.yaml` | Danh sách mảng khóa `traces: ["[FR-xx]"]` trên từng màn hình | `traces: ["[FR-19]", "[FR-22]"]` |
+
 ---
 
 ## Frontmatter
@@ -64,7 +75,7 @@ inputs: [<token tài liệu đầu vào>]
 
 - **`status`:** Tài liệu thường dùng `draft` | `approved` | `deprecated`. ADR dùng `proposed` | `accepted` | `deprecated` | `superseded`.
 - **`owner`:** `Product Owner` cho prd, `System Analyst` cho srs, `System Architect` cho architecture, hợp đồng và ADR, `Governance Lead` cho README.
-- **`inputs`:** Dùng đúng các token ngắn `prd`, `srs`, `architecture`, `openapi`, không dùng đường dẫn.
+- **`inputs`:** Dùng đúng các token ngắn `prd`, `srs`, `architecture`, `openapi`, `stomp-websocket`, không dùng đường dẫn.
 
 | Tài liệu | `inputs` |
 | :--- | :--- |
@@ -72,7 +83,7 @@ inputs: [<token tài liệu đầu vào>]
 | srs | `[prd]` |
 | architecture | `[srs, prd]` |
 | openapi.yaml, schema.sql, stomp-websocket.yaml | `[srs, architecture]` |
-| ui-ux.yaml | `[prd, srs, openapi]` |
+| ui-ux.yaml | `[prd, srs, architecture, openapi, stomp-websocket]` |
 | ADR | các tài liệu bị ảnh hưởng (ví dụ `[architecture]`) |
 | README | `[]` |
 
@@ -83,6 +94,7 @@ inputs: [<token tài liệu đầu vào>]
 ### References to inputs only
 
 - Mỗi tài liệu chỉ được trích dẫn các tài liệu đã khai báo trong `inputs` của chính nó. Tài liệu cấp trên không tham chiếu ngược xuống tài liệu cấp dưới.
+- Không cho phép kế thừa gián tiếp (`A -> B -> C`); mọi tài liệu phải khai báo trực tiếp toàn bộ nguồn nội dung trong `inputs`.
 - Không có ngoại lệ cho ADR: ADR trích dẫn architecture, còn architecture không bao giờ trích dẫn ADR.
 - Mọi `FR` và `NFR` truy xuất về `PR`; các hợp đồng truy xuất về srs và architecture theo bảng `inputs` ở trên.
 
@@ -99,7 +111,9 @@ flowchart TD
     architecture --> stomp
     prd --> uiux["ui-ux.yaml"]
     srs --> uiux
+    architecture --> uiux
     openapi --> uiux
+    stomp --> uiux
     affected["Các tài liệu bị ảnh hưởng"] --> adr["ADR-0001..0008"]
 ```
 

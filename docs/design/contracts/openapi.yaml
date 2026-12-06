@@ -56,6 +56,10 @@ paths:
     post:
       tags: [Auth]
       summary: Đăng nhập bằng email hoặc mã nhân viên và mật khẩu [FR-19]
+      description: >
+        Trên Web Portal, refreshToken được phát hành qua cookie HttpOnly; Secure; SameSite=Strict
+        nhằm chống đánh cắp XSS; trường refreshToken trong JSON body là tùy chọn dành cho client
+        phi trình duyệt (non-browser clients).
       operationId: login
       security: []
       requestBody:
@@ -79,10 +83,13 @@ paths:
     post:
       tags: [Auth]
       summary: Làm mới Access Token và xoay vòng Refresh Token [FR-19]
+      description: >
+        Web Portal gửi refreshToken tự động qua cookie HttpOnly; Secure; SameSite=Strict.
+        JSON body là tùy chọn cho non-browser clients không dùng cookie.
       operationId: refreshToken
       security: []
       requestBody:
-        required: true
+        required: false
         content:
           application/json:
             schema:
@@ -101,6 +108,9 @@ paths:
     post:
       tags: [Auth]
       summary: Đăng xuất và thu hồi Refresh Token hiện tại [FR-19]
+      description: >
+        Web Portal thu hồi và xóa cookie HttpOnly; Secure; SameSite=Strict chứa refreshToken;
+        JSON body là tùy chọn cho non-browser clients.
       operationId: logout
       requestBody:
         required: false
@@ -211,6 +221,7 @@ paths:
           schema: { type: boolean, default: false }
         - { $ref: '#/components/parameters/PageParam' }
         - { $ref: '#/components/parameters/SizeParam' }
+        - { $ref: '#/components/parameters/SortParam' }
       responses:
         '200':
           description: Danh sách thông báo phân trang
@@ -333,6 +344,7 @@ paths:
           schema: { $ref: '#/components/schemas/ExcuseStatus' }
         - { $ref: '#/components/parameters/PageParam' }
         - { $ref: '#/components/parameters/SizeParam' }
+        - { $ref: '#/components/parameters/SortParam' }
       responses:
         '200':
           description: Danh sách đơn giải trình cá nhân
@@ -488,6 +500,7 @@ paths:
       parameters:
         - { $ref: '#/components/parameters/PageParam' }
         - { $ref: '#/components/parameters/SizeParam' }
+        - { $ref: '#/components/parameters/SortParam' }
       responses:
         '200':
           description: Danh sách DSR cá nhân
@@ -1047,6 +1060,7 @@ paths:
         - { $ref: '#/components/parameters/SiteIdQuery' }
         - { $ref: '#/components/parameters/PageParam' }
         - { $ref: '#/components/parameters/SizeParam' }
+        - { $ref: '#/components/parameters/SortParam' }
       responses:
         '200':
           description: Danh sách phân ca
@@ -1227,6 +1241,7 @@ paths:
         - { $ref: '#/components/parameters/ToDateQuery' }
         - { $ref: '#/components/parameters/PageParam' }
         - { $ref: '#/components/parameters/SizeParam' }
+        - { $ref: '#/components/parameters/SortParam' }
       responses:
         '200':
           description: Danh sách bản ghi nghỉ phép
@@ -1448,6 +1463,7 @@ paths:
         - { $ref: '#/components/parameters/DepartmentIdQuery' }
         - { $ref: '#/components/parameters/PageParam' }
         - { $ref: '#/components/parameters/SizeParam' }
+        - { $ref: '#/components/parameters/SortParam' }
       responses:
         '200':
           description: Danh sách đơn giải trình
@@ -1541,6 +1557,7 @@ paths:
         - { $ref: '#/components/parameters/SiteIdQuery' }
         - { $ref: '#/components/parameters/PageParam' }
         - { $ref: '#/components/parameters/SizeParam' }
+        - { $ref: '#/components/parameters/SortParam' }
       responses:
         '200':
           description: Danh sách lỗi đồng bộ ngoại tuyến
@@ -1735,6 +1752,7 @@ paths:
           schema: { $ref: '#/components/schemas/Role' }
         - { $ref: '#/components/parameters/PageParam' }
         - { $ref: '#/components/parameters/SizeParam' }
+        - { $ref: '#/components/parameters/SortParam' }
       responses:
         '200':
           description: Danh sách nhân sự phân trang
@@ -1803,6 +1821,25 @@ paths:
           content:
             application/problem+json:
               schema: { $ref: '#/components/schemas/BulkImportValidationProblem' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /api/v1/admin/employees/import/template:
+    get:
+      tags: [Users & Kiosks]
+      summary: Tải tệp mẫu .xlsx để nhập hàng loạt hồ sơ nhân sự (HR_MANAGER / ADMIN) [FR-22]
+      description: >
+        Trả về tệp mẫu Excel (.xlsx) chứa đầy đủ tiêu đề cột chuẩn (employeeCode, fullName, email,
+        siteCode, departmentCode, role) và dòng hướng dẫn định dạng cho chức năng nhập hàng loạt.
+      operationId: downloadEmployeeImportTemplate
+      responses:
+        '200':
+          description: Tệp mẫu nhập nhân sự định dạng .xlsx
+          content:
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+              schema:
+                type: string
+                format: binary
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
 
@@ -2046,6 +2083,7 @@ paths:
           schema: { type: string, format: date-time }
         - { $ref: '#/components/parameters/PageParam' }
         - { $ref: '#/components/parameters/SizeParam' }
+        - { $ref: '#/components/parameters/SortParam' }
       responses:
         '200':
           description: Danh sách nhật ký kiểm toán phân trang
@@ -2079,6 +2117,7 @@ paths:
           schema: { type: string }
         - { $ref: '#/components/parameters/PageParam' }
         - { $ref: '#/components/parameters/SizeParam' }
+        - { $ref: '#/components/parameters/SortParam' }
       responses:
         '200':
           description: Danh sách bằng chứng chấp thuận phân trang
@@ -2103,6 +2142,7 @@ paths:
       parameters:
         - { $ref: '#/components/parameters/PageParam' }
         - { $ref: '#/components/parameters/SizeParam' }
+        - { $ref: '#/components/parameters/SortParam' }
       responses:
         '200':
           description: Danh sách nhân viên nghỉ việc đang chờ xóa cứng dữ liệu sinh trắc học
@@ -2130,6 +2170,7 @@ paths:
           schema: { type: boolean, default: false }
         - { $ref: '#/components/parameters/PageParam' }
         - { $ref: '#/components/parameters/SizeParam' }
+        - { $ref: '#/components/parameters/SortParam' }
       responses:
         '200':
           description: Danh sách rút chấp thuận phân trang
@@ -2163,6 +2204,7 @@ paths:
           schema: { type: boolean, default: false }
         - { $ref: '#/components/parameters/PageParam' }
         - { $ref: '#/components/parameters/SizeParam' }
+        - { $ref: '#/components/parameters/SortParam' }
       responses:
         '200':
           description: Danh sách DSR phân trang
@@ -2225,6 +2267,7 @@ paths:
           schema: { type: string, format: date-time }
         - { $ref: '#/components/parameters/PageParam' }
         - { $ref: '#/components/parameters/SizeParam' }
+        - { $ref: '#/components/parameters/SortParam' }
       responses:
         '200':
           description: Danh sách nhật ký kiểm toán tuân thủ phân trang
@@ -2390,6 +2433,9 @@ components:
             - EXCUSE_WINDOW_EXPIRED
             - EXCUSE_ALREADY_PENDING
             - LAST_ADMIN_CANNOT_BE_DEMOTED
+            - PAYROLL_PERIOD_UNRESOLVED_ITEMS
+            - RATE_LIMITED
+            - RESET_TOKEN_INVALID_OR_EXPIRED
             - VALIDATION_FAILED
             - UNAUTHORIZED
             - ACCESS_DENIED
@@ -2473,6 +2519,15 @@ components:
     LeaveStatus:
       type: string
       enum: [ACTIVE, CANCELLED]
+    Weekday:
+      type: string
+      enum: [MON, TUE, WED, THU, FRI, SAT, SUN]
+    KioskCaptureSource:
+      type: string
+      enum: [KIOSK_FACE, KIOSK_PIN]
+    ConflictResolution:
+      type: string
+      enum: [RESOLVED_MANUAL, DISMISSED]
     NotificationEventType:
       type: string
       enum:
@@ -2762,9 +2817,7 @@ components:
         idempotencyKey: { type: string, format: uuid }
         userId: { type: integer, format: int64 }
         punchTimestamp: { type: string, format: date-time }
-        captureSource:
-          type: string
-          enum: [KIOSK_FACE, KIOSK_PIN]
+        captureSource: { $ref: '#/components/schemas/KioskCaptureSource' }
         siteTimezone: { type: string, example: Asia/Ho_Chi_Minh }
         offlinePinVerified: { type: boolean, default: false }
         verifierPinUpdatedAt: { type: string, format: date-time, nullable: true }
@@ -2865,14 +2918,14 @@ components:
       required: [siteCode, siteName, timezone]
       properties:
         siteCode: { type: string, maxLength: 32 }
-        siteName: { type: string, maxLength: 120 }
+        siteName: { type: string, maxLength: 128 }
         timezone: { type: string, default: Asia/Ho_Chi_Minh }
         isActive: { type: boolean, default: true }
 
     SitePatchRequest:
       type: object
       properties:
-        siteName: { type: string, maxLength: 120 }
+        siteName: { type: string, maxLength: 128 }
         timezone: { type: string }
         isActive: { type: boolean }
 
@@ -2891,14 +2944,14 @@ components:
       required: [departmentCode, departmentName]
       properties:
         departmentCode: { type: string, maxLength: 32 }
-        departmentName: { type: string, maxLength: 120 }
+        departmentName: { type: string, maxLength: 128 }
         siteId: { type: integer, format: int64, nullable: true }
         isActive: { type: boolean, default: true }
 
     DepartmentPatchRequest:
       type: object
       properties:
-        departmentName: { type: string, maxLength: 120 }
+        departmentName: { type: string, maxLength: 128 }
         siteId: { type: integer, format: int64, nullable: true }
         isActive: { type: boolean }
 
@@ -2913,7 +2966,7 @@ components:
         endTime: { type: string, example: '17:00:00' }
         workingDays:
           type: array
-          items: { type: string, enum: [MON, TUE, WED, THU, FRI, SAT, SUN] }
+          items: { $ref: '#/components/schemas/Weekday' }
         gracePeriodMinutes: { type: integer, minimum: 0, maximum: 60 }
         maxPairingWindowHours: { type: integer, minimum: 8, maximum: 20 }
         isOvernight: { type: boolean }
@@ -2930,7 +2983,7 @@ components:
         workingDays:
           type: array
           minItems: 1
-          items: { type: string, enum: [MON, TUE, WED, THU, FRI, SAT, SUN] }
+          items: { $ref: '#/components/schemas/Weekday' }
         gracePeriodMinutes: { type: integer, minimum: 0, maximum: 60, default: 15 }
         maxPairingWindowHours: { type: integer, minimum: 8, maximum: 20, default: 16 }
         isOvernight: { type: boolean, default: false }
@@ -2991,7 +3044,7 @@ components:
       properties:
         siteId: { type: integer, format: int64, nullable: true }
         holidayDate: { type: string, format: date }
-        name: { type: string, maxLength: 120 }
+        name: { type: string, maxLength: 128 }
         isActive: { type: boolean, default: true }
 
     LeaveRecord:
@@ -3155,9 +3208,7 @@ components:
         employeeCode: { type: string }
         fullName: { type: string }
         punchTimestamp: { type: string, format: date-time }
-        captureSource:
-          type: string
-          enum: [KIOSK_FACE, KIOSK_PIN]
+        captureSource: { $ref: '#/components/schemas/KioskCaptureSource' }
         failureCode: { type: string }
         failureDetail: { type: string, nullable: true }
         status: { $ref: '#/components/schemas/ConflictStatus' }
@@ -3170,9 +3221,7 @@ components:
       type: object
       required: [resolution, resolutionNote]
       properties:
-        resolution:
-          type: string
-          enum: [RESOLVED_MANUAL, DISMISSED]
+        resolution: { $ref: '#/components/schemas/ConflictResolution' }
         resolutionNote: { type: string, minLength: 5, maxLength: 1000 }
         overridePunchTimestamp: { type: string, format: date-time, nullable: true }
 
@@ -3184,6 +3233,9 @@ components:
         periodYear: { type: integer }
         periodMonth: { type: integer }
         status: { $ref: '#/components/schemas/PayrollPeriodStatus' }
+        pendingExcuses: { type: integer, minimum: 0, description: Số đơn giải trình PENDING thuộc kỳ công chưa xử lý }
+        incompleteLogs: { type: integer, minimum: 0, description: Số bản ghi công INCOMPLETE thuộc kỳ công chưa hoàn tất }
+        openConflicts: { type: integer, minimum: 0, description: Số xung đột đồng bộ ngoại tuyến (DLQ) OPEN thuộc kỳ công }
         lockedBy: { type: integer, format: int64, nullable: true }
         lockedAt: { type: string, format: date-time, nullable: true }
         unlockedBy: { type: integer, format: int64, nullable: true }
@@ -3195,10 +3247,13 @@ components:
     # --------------------------------------------------------------------------
     CreateEmployeeRequest:
       type: object
+      description: >
+        Cố ý không nhận trường role theo nguyên tắc Phân tách Nhiệm vụ (SoD): tài khoản tạo mới
+        luôn mặc định role = EMPLOYEE; chỉ ADMIN mới có thể nâng/đổi vai trò qua PATCH /api/v1/admin/users/{id}/role.
       required: [employeeCode, fullName, email, siteId, initialPassword]
       properties:
         employeeCode: { type: string, maxLength: 32 }
-        fullName: { type: string, maxLength: 120 }
+        fullName: { type: string, maxLength: 128 }
         email: { type: string, format: email }
         siteId: { type: integer, format: int64 }
         allowedSiteIds:
@@ -3211,7 +3266,7 @@ components:
       type: object
       required: [fullName, email, siteId]
       properties:
-        fullName: { type: string, maxLength: 120 }
+        fullName: { type: string, maxLength: 128 }
         email: { type: string, format: email }
         siteId: { type: integer, format: int64 }
         allowedSiteIds:
@@ -3262,7 +3317,7 @@ components:
       required: [siteId, locationName]
       properties:
         siteId: { type: integer, format: int64 }
-        locationName: { type: string, maxLength: 120 }
+        locationName: { type: string, maxLength: 128 }
         offlineCacheTtlHours: { type: integer, minimum: 1, maximum: 168, default: 24 }
 
     KioskUpdateRequest:
@@ -3270,7 +3325,7 @@ components:
       required: [siteId, locationName, isActive, offlineCacheTtlHours]
       properties:
         siteId: { type: integer, format: int64 }
-        locationName: { type: string, maxLength: 120 }
+        locationName: { type: string, maxLength: 128 }
         isActive: { type: boolean }
         offlineCacheTtlHours: { type: integer, minimum: 1, maximum: 168 }
 

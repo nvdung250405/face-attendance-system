@@ -10,7 +10,8 @@
 -- Traces: [FR-02][FR-03][FR-04][FR-05][FR-06][FR-07][FR-08][FR-09][FR-10][FR-11][FR-12][FR-13][FR-14][FR-15][FR-16][FR-17][FR-18][FR-19][FR-20][FR-21][FR-22][FR-23]
 -- ==============================================================================
 
--- 0. Persistent Monotonic Revocation Watermark Sequence [FR-07][FR-19][FR-20]
+-- 0. Extensions & Persistent Monotonic Revocation Watermark Sequence [FR-07][FR-11][FR-12][FR-19][FR-20]
+CREATE EXTENSION IF NOT EXISTS btree_gist;
 CREATE SEQUENCE IF NOT EXISTS kiosk_sync_watermark_seq START 1;
 
 -- 1. Physical Sites (Multi-Site Partitioning & Timezone Boundary) [FR-11][FR-13][FR-20]
@@ -103,7 +104,7 @@ CREATE TABLE IF NOT EXISTS shifts (
     shift_name VARCHAR(64) NOT NULL,
     start_time TIME WITHOUT TIME ZONE NOT NULL,
     end_time TIME WITHOUT TIME ZONE NOT NULL,
-    working_days VARCHAR(64) NOT NULL,
+    working_days VARCHAR(64) NOT NULL, -- Danh sách thứ phân tách dấu phẩy theo chuẩn MON,TUE,WED,THU,FRI,SAT,SUN (ánh xạ từ Shift.workingDays trong OpenAPI)
     grace_period_minutes INT NOT NULL DEFAULT 15,
     max_pairing_window_hours INT NOT NULL DEFAULT 16,
     is_overnight BOOLEAN NOT NULL DEFAULT FALSE,
@@ -126,7 +127,11 @@ CREATE TABLE IF NOT EXISTS employee_shifts (
     effective_to DATE,
     created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    CONSTRAINT chk_emp_shifts_date_range CHECK (effective_to IS NULL OR effective_from <= effective_to)
+    CONSTRAINT chk_emp_shifts_date_range CHECK (effective_to IS NULL OR effective_from <= effective_to),
+    CONSTRAINT excl_emp_shifts_no_overlap EXCLUDE USING gist (
+        user_id WITH =,
+        daterange(effective_from, COALESCE(effective_to, 'infinity'::date), '[]') WITH &&
+    )
 );
 
 CREATE INDEX IF NOT EXISTS idx_emp_shifts_lookup ON employee_shifts(user_id, effective_from, effective_to);
@@ -161,7 +166,11 @@ CREATE TABLE IF NOT EXISTS leave_records (
     updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
     CONSTRAINT chk_leave_records_status CHECK (status IN ('ACTIVE', 'CANCELLED')),
     CONSTRAINT chk_leave_records_date_range CHECK (start_date <= end_date),
-    CONSTRAINT chk_leave_records_no_self_approval CHECK (recorded_by <> user_id)
+    CONSTRAINT chk_leave_records_no_self_approval CHECK (recorded_by <> user_id),
+    CONSTRAINT excl_leave_records_no_overlap EXCLUDE USING gist (
+        user_id WITH =,
+        daterange(start_date, end_date, '[]') WITH &&
+    ) WHERE (status = 'ACTIVE')
 );
 
 CREATE INDEX IF NOT EXISTS idx_leave_records_user_dates ON leave_records(user_id, status, start_date, end_date);
@@ -172,13 +181,13 @@ CREATE TABLE IF NOT EXISTS kiosks (
     id VARCHAR(64) PRIMARY KEY,
     site_id BIGINT NOT NULL REFERENCES sites(id) ON DELETE RESTRICT,
     location_name VARCHAR(128) NOT NULL,
-    secret_token_hash VARCHAR(255) NOT NULL,
+    secret_hash VARCHAR(255) NOT NULL, -- Băm BCrypt khóa bí mật Kiosk (đồng nhất Kiosk.secret_hash trong SRS Domain Model)
     is_active BOOLEAN NOT NULL DEFAULT TRUE,
     offline_cache_ttl_hours INT NOT NULL DEFAULT 24,
     last_ping_at TIMESTAMPTZ,
     created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    CONSTRAINT chk_kiosks_offline_ttl CHECK (offline_cache_ttl_hours > 0)
+    CONSTRAINT chk_kiosks_offline_ttl CHECK (offline_cache_ttl_hours BETWEEN 1 AND 168)
 );
 
 CREATE INDEX IF NOT EXISTS idx_kiosks_site ON kiosks(site_id);
@@ -196,7 +205,8 @@ CREATE TABLE IF NOT EXISTS biometric_templates (
     created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
     CONSTRAINT chk_biometric_pose_type CHECK (pose_type IN ('FRONTAL', 'LEFT_TILT', 'RIGHT_TILT')),
-    CONSTRAINT chk_biometric_key_version CHECK (key_version >= 1)
+    CONSTRAINT chk_biometric_key_version CHECK (key_version >= 1),
+    CONSTRAINT chk_biometric_nonce_len CHECK (OCTET_LENGTH(encryption_nonce) = 12)
 );
 
 CREATE INDEX IF NOT EXISTS idx_biometric_user_active ON biometric_templates(user_id, is_active);
@@ -246,7 +256,8 @@ CREATE TABLE IF NOT EXISTS attendance_logs (
     CONSTRAINT chk_attendance_punch_type CHECK (punch_type IN ('CHECK_IN', 'CHECK_OUT')),
     CONSTRAINT chk_attendance_status CHECK (status IN ('ON_TIME', 'LATE', 'EARLY_LEAVE', 'OVERTIME', 'ANOMALOUS', 'INCOMPLETE')),
     CONSTRAINT chk_attendance_kiosk_or_manual CHECK ((kiosk_id IS NOT NULL) OR (capture_source IN ('EXCUSE_APPROVED', 'HR_MANUAL'))),
-    CONSTRAINT chk_attendance_minutes_nonneg CHECK (late_minutes >= 0 AND overtime_minutes >= 0)
+    CONSTRAINT chk_attendance_minutes_nonneg CHECK (late_minutes >= 0 AND overtime_minutes >= 0),
+    CONSTRAINT chk_attendance_overtime_15m CHECK (overtime_minutes % 15 = 0)
 );
 
 CREATE INDEX IF NOT EXISTS idx_attendance_user_work_date ON attendance_logs(user_id, work_date DESC, punch_timestamp ASC);
@@ -266,7 +277,10 @@ CREATE TABLE IF NOT EXISTS attendance_modification_history (
     updated_status VARCHAR(32) NOT NULL,
     modified_by BIGINT NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
     reason TEXT NOT NULL,
-    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP, -- Ánh xạ sang trường modifiedAt trên OpenAPI
+    CONSTRAINT chk_att_mod_original_status CHECK (original_status IS NULL OR original_status IN ('ON_TIME', 'LATE', 'EARLY_LEAVE', 'OVERTIME', 'ANOMALOUS', 'INCOMPLETE')),
+    CONSTRAINT chk_att_mod_updated_status CHECK (updated_status IN ('ON_TIME', 'LATE', 'EARLY_LEAVE', 'OVERTIME', 'ANOMALOUS', 'INCOMPLETE')),
+    CONSTRAINT chk_att_mod_reason_nonempty CHECK (LENGTH(TRIM(reason)) > 0)
 );
 
 CREATE INDEX IF NOT EXISTS idx_att_mod_history_log_id ON attendance_modification_history(attendance_log_id, created_at DESC);
@@ -334,6 +348,7 @@ CREATE INDEX IF NOT EXISTS idx_offline_conflicts_status_created ON offline_sync_
 CREATE INDEX IF NOT EXISTS idx_offline_conflicts_open_punch_time ON offline_sync_conflicts(punch_timestamp) WHERE status = 'OPEN';
 CREATE INDEX IF NOT EXISTS idx_offline_conflicts_kiosk_status ON offline_sync_conflicts(kiosk_id, status, resolved_at);
 CREATE INDEX IF NOT EXISTS idx_offline_conflicts_user ON offline_sync_conflicts(user_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_offline_conflicts_resolved_by ON offline_sync_conflicts(resolved_by);
 
 -- 16. Monthly Payroll Periods (FOR SHARE / FOR UPDATE Lock Boundary) [FR-17]
 CREATE TABLE IF NOT EXISTS payroll_periods (
@@ -355,6 +370,7 @@ CREATE TABLE IF NOT EXISTS payroll_periods (
 
 CREATE INDEX IF NOT EXISTS idx_payroll_period_status ON payroll_periods(status);
 CREATE INDEX IF NOT EXISTS idx_payroll_periods_locked_by ON payroll_periods(locked_by);
+CREATE INDEX IF NOT EXISTS idx_payroll_periods_unlocked_by ON payroll_periods(unlocked_by);
 
 -- 17. Consent Withdrawals & 7-Day Biometric Disposal Queue [FR-08][FR-10]
 CREATE TABLE IF NOT EXISTS consent_withdrawals (
@@ -375,7 +391,7 @@ CREATE TABLE IF NOT EXISTS data_subject_requests (
     id BIGSERIAL PRIMARY KEY,
     user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
     request_type VARCHAR(32) NOT NULL,
-    description TEXT,
+    description TEXT NOT NULL,
     status VARCHAR(32) NOT NULL DEFAULT 'RECEIVED',
     due_at TIMESTAMPTZ NOT NULL,
     handled_by BIGINT REFERENCES users(id) ON DELETE SET NULL,
@@ -385,6 +401,7 @@ CREATE TABLE IF NOT EXISTS data_subject_requests (
     updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
     CONSTRAINT chk_data_subject_requests_type CHECK (request_type IN ('ACCESS', 'CORRECTION', 'ERASURE')),
     CONSTRAINT chk_data_subject_requests_status CHECK (status IN ('RECEIVED', 'IN_PROGRESS', 'FULFILLED', 'REJECTED')),
+    CONSTRAINT chk_dsr_description_length CHECK (LENGTH(TRIM(description)) BETWEEN 10 AND 2000),
     CONSTRAINT chk_dsr_rejection_note CHECK (status <> 'REJECTED' OR (review_note IS NOT NULL AND LENGTH(TRIM(review_note)) > 0))
 );
 
@@ -415,6 +432,7 @@ CREATE INDEX IF NOT EXISTS idx_audit_entity_type_created ON audit_logs(entity_ty
 CREATE INDEX IF NOT EXISTS idx_audit_fallback_override ON audit_logs(is_fallback_override, created_at DESC) WHERE is_fallback_override = TRUE;
 
 -- 20. Revocable Refresh Tokens (Hashed, 7-Day TTL) [FR-19]
+-- Ánh xạ thực thể logic AuthSession trong SRS Domain Model
 CREATE TABLE IF NOT EXISTS refresh_tokens (
     id BIGSERIAL PRIMARY KEY,
     user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,

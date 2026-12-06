@@ -112,7 +112,7 @@ destinations:
       ack_mode: "auto"
       security:
         authorization: "Mọi người dùng Web đã xác thực (ROLE_EMPLOYEE, ROLE_HR_MANAGER, ROLE_DPO, ROLE_ADMIN); Spring định tuyến nghiêm ngặt theo Principal (session.userId == principal.userId). Từ chối ROLE_KIOSK."
-        description: "Kênh duy nhất (chuẩn hóa 1:1 theo architecture.md và ADR-0004) cho thông báo hoàn tất đăng ký khuôn mặt mà không đưa mã OTP thô vào tên đích STOMP hay payload."
+        description: "Kênh duy nhất (chuẩn hóa 1:1 theo architecture.md) cho thông báo hoàn tất đăng ký khuôn mặt mà không đưa mã OTP thô vào tên đích STOMP hay payload."
       message_payload:
         $ref: "#/components/schemas/EnrollmentSuccessEvent"
 
@@ -141,8 +141,8 @@ components:
       type: "object"
       required:
         - "eventType"
-        - "recordId"
-        - "employeeId"
+        - "id"
+        - "userId"
         - "employeeCode"
         - "fullName"
         - "siteId"
@@ -159,13 +159,15 @@ components:
         eventType:
           type: "string"
           example: "ATTENDANCE_PUNCHED"
-        recordId:
+        id:
           type: "integer"
           format: "int64"
+          description: "Mã định danh bản ghi AttendanceLog (đồng nhất với AttendanceLog.id trong OpenAPI)"
           example: 98232
-        employeeId:
+        userId:
           type: "integer"
           format: "int64"
+          description: "Mã định danh nhân sự (đồng nhất với User.id / userId trong SRS và OpenAPI)"
           example: 1048
         employeeCode:
           type: "string"
@@ -235,7 +237,7 @@ components:
         - "status"
         - "enrollmentSessionId"
         - "sessionPurpose"
-        - "employeeId"
+        - "userId"
         - "templateCount"
         - "poses"
         - "activatedAt"
@@ -252,9 +254,10 @@ components:
           type: "string"
           enum: ["INITIAL_ENROLL", "RE_ENROLL"]
           example: "INITIAL_ENROLL"
-        employeeId:
+        userId:
           type: "integer"
           format: "int64"
+          description: "Mã định danh nhân sự (đồng nhất với userId trong SRS và OpenAPI)"
           example: 1048
         employeeCode:
           type: "string"
@@ -287,7 +290,7 @@ components:
       required:
         - "action"
         - "siteId"
-        - "employeeId"
+        - "userId"
         - "watermark"
         - "updatedAt"
       properties:
@@ -304,9 +307,10 @@ components:
           format: "int64"
           description: "Cơ sở mục tiêu khớp với phân vùng /topic/kiosk-gallery/{siteId}"
           example: 1
-        employeeId:
+        userId:
           type: "integer"
           format: "int64"
+          description: "Mã định danh nhân sự (đồng nhất với userId trong SRS và OpenAPI)"
           example: 1048
         watermark:
           type: "integer"
@@ -328,14 +332,15 @@ components:
             type: "object"
             required:
               - "poseType"
-              - "vector512"
+              - "vector"
             properties:
               poseType:
                 type: "string"
                 enum: ["FRONTAL", "LEFT_TILT", "RIGHT_TILT"]
                 example: "FRONTAL"
-              vector512:
+              vector:
                 type: "array"
+                description: "Vector đặc trưng 512 chiều chuẩn hóa L2 (đồng nhất với KioskGalleryTemplate.vector trong OpenAPI)"
                 items:
                   type: "number"
                   format: "float"
