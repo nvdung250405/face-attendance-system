@@ -130,9 +130,17 @@ jobs:
         run: |
           npx @stoplight/spectral-cli lint docs/design/contracts/openapi.yaml
 
-      - name: Validate YAML Contracts Syntax
+      - name: Set up Python for Contract Verification
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install PyYAML
+        run: pip install pyyaml
+
+      - name: Validate Machine Contracts (OpenAPI, STOMP, UI-UX, SQL)
         run: |
-          python3 -c "import yaml; [yaml.safe_load(open(f, encoding='utf-8')) for f in ('docs/design/contracts/openapi.yaml', 'docs/design/contracts/stomp-websocket.yaml', 'docs/design/contracts/ui-ux.yaml')]; print('YAML contracts valid.')"
+          python scripts/verify_contracts.py
 
   # ----------------------------------------------------------------------------
   # 2. Kiểm Định Tương Thích Cơ Sở Dữ Liệu Thực Tế (PostgreSQL 16 Parity)
@@ -140,7 +148,7 @@ jobs:
   db-parity-ci:
     name: Database Migration Parity (PostgreSQL 16)
     needs: changes
-    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch' || needs.changes.outputs.database == 'true'
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch' || needs.changes.outputs.database == 'true' || needs.changes.outputs.backend == 'true'
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -222,7 +230,7 @@ jobs:
         if: always()
         with:
           name: Backend Test Results
-          path: apps/backend-service/target/*-reports/TEST-*.xml
+          path: apps/backend-service/target/surefire-reports/*.xml
           reporter: java-junit
 
   # ----------------------------------------------------------------------------
