@@ -9,6 +9,7 @@ import logging
 import os
 from dataclasses import dataclass
 from pathlib import Path
+from urllib.parse import urlparse
 
 from dotenv import load_dotenv
 
@@ -46,6 +47,20 @@ def _env_optional_int(name: str) -> int | None:
     return int(raw.strip())
 
 
+def validate_https_backend_url(url: str, is_production: bool) -> None:
+    """Enforce https:// for non-localhost backend URLs when running in production."""
+    if not is_production:
+        return
+    parsed = urlparse(url)
+    scheme = (parsed.scheme or "").lower()
+    host = (parsed.hostname or "").lower()
+    is_local = host in ("localhost", "127.0.0.1", "::1")
+    if not is_local and scheme != "https":
+        raise ValueError(
+            f"SECURITY ERROR: Non-local HTTP backend_url in production requires TLS (https://), got '{url}'"
+        )
+
+
 @dataclass(frozen=True)
 class KioskConfig:
     """Tập hợp các tham số cấu hình tĩnh và động của trạm Kiosk."""
@@ -59,6 +74,7 @@ class KioskConfig:
 
     # 1. Định danh & Kết nối máy chủ
     kiosk_id: str = os.getenv("KIOSK_ID", "KIOSK-LOBBY-01")
+    site_id: int | None = _env_optional_int("SITE_ID")
     backend_url: str = os.getenv(
         "KIOSK_BACKEND_URL",
         os.getenv("VITE_API_BASE_URL", "http://localhost:8080/api/v1"),
@@ -85,10 +101,11 @@ class KioskConfig:
     max_pin_attempts: int = int(os.getenv("MAX_PIN_ATTEMPTS", "5"))
     pin_lockout_minutes: int = int(os.getenv("PIN_LOCKOUT_MINUTES", "15"))
 
-    # 4. Lưu trữ SQLite ngoại tuyến
+    # 4. Lưu trữ SQLite ngoại tuyến & Offline Cache TTL (ADR-0002)
     db_path: Path = KIOSK_DIR / "kiosk_local.db"
     sync_batch_size: int = int(os.getenv("SYNC_BATCH_SIZE", "50"))
     sync_interval_seconds: int = int(os.getenv("SYNC_INTERVAL_SECONDS", "10"))
+    offline_cache_ttl_hours: int = int(os.getenv("OFFLINE_CACHE_TTL_HOURS", "24"))
 
     # 5. Đường dẫn thư mục tài nguyên & mô hình AI
     resources_dir: Path = KIOSK_DIR / "resources"
@@ -126,8 +143,27 @@ class KioskConfig:
     offline_icon_path: Path = KIOSK_DIR / "resources" / "assets" / "icons" / "offline.png"
 
     def __post_init__(self) -> None:
-        """Kiểm tra và cảnh báo bảo mật nếu KIOSK_SECRET_TOKEN chưa được thiết lập an toàn (FIND-SEC-004, SEC-04)."""
+        """Kiểm tra cấu hình bảo mật và giới hạn tham số Offline Cache TTL (ADR-0002)."""
+        self.validate_offline_cache_ttl()
+        self.validate_site_id()
         self.validate_production_secret(force_prod=False)
+        self.validate_production_transport(force_prod=False)
+
+    def validate_offline_cache_ttl(self) -> None:
+        """Đảm bảo OFFLINE_CACHE_TTL_HOURS nằm trong [1, 168] giờ theo ADR-0002."""
+        if not (1 <= self.offline_cache_ttl_hours <= 168):
+            raise ValueError(
+                f"OFFLINE_CACHE_TTL_HOURS must be between 1 and 168 hours, got {self.offline_cache_ttl_hours}"
+            )
+
+    def validate_site_id(self) -> None:
+        """Đảm bảo SITE_ID (nếu được cấu hình) là số nguyên dương."""
+        if self.site_id is not None and self.site_id <= 0:
+            raise ValueError(f"SITE_ID must be a positive integer when set, got {self.site_id}")
+
+    def validate_production_transport(self, force_prod: bool = False) -> None:
+        """Xác thực backend_url non-localhost bắt buộc dùng HTTPS ở môi trường Production."""
+        validate_https_backend_url(self.backend_url, self.is_production or force_prod)
 
     def validate_production_secret(self, force_prod: bool = False) -> None:
         """Xác thực KIOSK_SECRET_TOKEN không dùng giá trị mặc định/rỗng ở môi trường Production."""

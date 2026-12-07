@@ -1,5 +1,7 @@
 """InferenceWorker: QThread độc lập xử lý nhận diện AI và ghi nhận điểm danh ngoại tuyến.
 
+# Implements: FR-01, FR-02, FR-03, FR-20 | Ref: ADR-0001, ADR-0002
+
 Tài liệu tham chiếu:
 - ARCH-K-01: Tách rời tải tính toán AI (YuNet, MiniFASNet, ArcFace) và I/O SQLite WAL
   khỏi Main GUI Thread (UI QML) để đảm bảo tốc độ khung hình 60 FPS mượt mà.
@@ -11,6 +13,7 @@ import queue
 import threading
 import time
 from collections import deque
+from collections.abc import Callable
 from datetime import datetime
 
 import numpy as np
@@ -53,6 +56,9 @@ class InferenceWorker(QThread):
     # Tín hiệu tổng hợp kết quả suy luận hoàn tất
     inference_completed = Signal(dict)
 
+    # Tín hiệu cảnh báo bộ đệm ngoại tuyến hết hạn TTL hoặc tua ngược đồng hồ (ADR-0002)
+    cache_expired = Signal(str)
+
     def __init__(
         self,
         detector: YuNetFaceDetector | None = None,
@@ -67,6 +73,8 @@ class InferenceWorker(QThread):
         allow_no_liveness: bool = False,
         demo_mode: bool = False,
         parent: QObject | None = None,
+        clock: Callable[[], float] | None = None,
+        monotonic_fn: Callable[[], float] | None = None,
     ) -> None:
         """Khởi tạo InferenceWorker."""
         super().__init__(parent)
@@ -80,6 +88,10 @@ class InferenceWorker(QThread):
         self.liveness_smoothing_window = max(1, liveness_smoothing_window)
         self.kiosk_id = kiosk_id or settings.kiosk_id
         self.allow_no_liveness: bool = allow_no_liveness or demo_mode
+        self._clock: Callable[[], float] = clock if clock is not None else time.time
+        self._monotonic_fn: Callable[[], float] = (
+            monotonic_fn if monotonic_fn is not None else time.monotonic
+        )
 
         # Hàng đợi xoay vòng với kích thước tối đa 2 (Circular Queue maxsize=2)
         self._queue: queue.Queue[np.ndarray] = queue.Queue(maxsize=2)
@@ -89,6 +101,7 @@ class InferenceWorker(QThread):
         # Các cờ điều khiển luồng
         self._is_standby: bool = True
         self._is_paused: bool = False
+        self._is_online: bool = True
         self._enrollment_active: bool = False
         self._enrollment_cooldown_until: float = 0.0
 
@@ -165,11 +178,16 @@ class InferenceWorker(QThread):
         with self._state_lock:
             self._is_paused = paused
 
+    def set_online(self, online: bool) -> None:
+        """Cập nhật trạng thái kết nối mạng để kiểm chuẩn Offline Cache TTL."""
+        with self._state_lock:
+            self._is_online = online
+
     def trigger_hold(self, duration_sec: float = 2.5) -> None:
         """Kích hoạt thời gian giữ kết quả nhận diện."""
         with self._state_lock:
             self._is_holding = True
-            self._hold_end_time = time.time() + duration_sec
+            self._hold_end_time = self._monotonic_fn() + duration_sec
             self._liveness_scores.clear()
 
     def stop(self) -> None:
@@ -207,13 +225,14 @@ class InferenceWorker(QThread):
 
     def _process_frame(self, frame: np.ndarray) -> None:
         """Thực thi pipeline AI và ghi SQLite WAL trong worker thread."""
-        current_time = time.time()
+        current_time = self._clock()
+        current_monotonic = self._monotonic_fn()
 
         # 1. Kiểm tra trạng thái giữ màn hình kết quả (Hold duration)
         hold_expired = False
         with self._state_lock:
             if self._is_holding:
-                if current_time < self._hold_end_time:
+                if current_monotonic < self._hold_end_time:
                     return
                 self._is_holding = False
                 hold_expired = True
@@ -297,6 +316,7 @@ class InferenceWorker(QThread):
             self._stable_frames = 0
 
         # 8. Kiểm tra thực thể sống Liveness chống giả mạo (MiniFASNet) với làm mượt 3 khung hình
+        # Bắt buộc đạt đủ cửa sổ consensus (>= liveness_smoothing_window) TRƯỚC khi qua ArcFace
         if self.liveness_gate is not None:
             raw_liveness = float(self.liveness_gate.predict(frame, detection.bbox))
             gate_threshold = getattr(self.liveness_gate, "threshold", None)
@@ -307,18 +327,20 @@ class InferenceWorker(QThread):
                 self._liveness_scores.append(raw_liveness)
                 scores_snapshot = list(self._liveness_scores)
 
-            liveness_score = float(np.median(scores_snapshot))
-            if raw_liveness < gate_threshold:
-                if len(scores_snapshot) < self.liveness_smoothing_window:
-                    self.status_updated.emit(
-                        OvalState.ALIGNING,
-                        "Đang xác thực thực thể sống... Vui lòng giữ yên",
-                    )
-                    return
+            if len(scores_snapshot) < self.liveness_smoothing_window:
+                self.status_updated.emit(
+                    OvalState.ALIGNING,
+                    "Đang xác thực thực thể sống... Vui lòng giữ yên",
+                )
+                return
 
-                live_votes = sum(1 for s in scores_snapshot if s >= gate_threshold)
-                required_votes = self.liveness_smoothing_window // 2 + 1
-                if live_votes < required_votes and liveness_score < gate_threshold:
+            mean_liveness = float(np.mean(scores_snapshot))
+            all_live = all(s >= gate_threshold for s in scores_snapshot)
+            live_votes = sum(1 for s in scores_snapshot if s >= gate_threshold)
+            required_votes = self.liveness_smoothing_window // 2 + 1
+
+            if not (all_live and mean_liveness >= gate_threshold):
+                if live_votes < required_votes:
                     self.status_updated.emit(
                         OvalState.ERROR,
                         "CẢNH BÁO: PHÁT HIỆN KHUÔN MẶT KHÔNG HỢP LỆ!",
@@ -326,14 +348,21 @@ class InferenceWorker(QThread):
                     self.trigger_hold(duration_sec=2.5)
                     logger.warning(
                         "InferenceWorker: Liveness bị từ chối sau làm mượt %d frame "
-                        "(median=%.3f, scores=%s < threshold=%.3f)",
+                        "(mean=%.3f, scores=%s < threshold=%.3f)",
                         len(scores_snapshot),
-                        liveness_score,
+                        mean_liveness,
                         [round(s, 3) for s in scores_snapshot],
                         gate_threshold,
                     )
                     return
 
+                self.status_updated.emit(
+                    OvalState.ALIGNING,
+                    "Đang xác thực thực thể sống... Vui lòng giữ yên",
+                )
+                return
+
+            liveness_score = mean_liveness
             with self._state_lock:
                 self._liveness_scores.clear()
         elif self.allow_no_liveness:
@@ -352,7 +381,34 @@ class InferenceWorker(QThread):
             )
             return
 
-        # 9. Trích xuất vector ArcFace và so khớp Gallery RAM
+        # 9. Kiểm tra Offline Cache TTL & anti-rollback trước khi đối khớp Gallery (ADR-0002)
+        if self.gallery_matcher is not None:
+            is_expired_fn = getattr(self.gallery_matcher, "is_cache_expired", None)
+            if callable(is_expired_fn):
+                expired_res = is_expired_fn(current_time)
+                if isinstance(expired_res, bool) and expired_res:
+                    wipe_fn = getattr(self.gallery_matcher, "wipe_on_ttl_expiry", None)
+                    if callable(wipe_fn):
+                        wipe_fn()
+                    rollback_flag = getattr(self.gallery_matcher, "clock_rollback_detected", False)
+                    reason = (
+                        "CLOCK_ROLLBACK_DETECTED"
+                        if rollback_flag is True
+                        else "OFFLINE_CACHE_EXPIRED"
+                    )
+                    self.cache_expired.emit(reason)
+                    self.status_updated.emit(
+                        OvalState.ERROR,
+                        f"Bộ đệm ngoại tuyến đã hết hạn ({reason}). Vui lòng kết nối lại máy chủ.",
+                    )
+                    self.trigger_hold(duration_sec=2.5)
+                    logger.warning(
+                        "InferenceWorker: Khóa đối khớp Gallery do %s.",
+                        reason,
+                    )
+                    return
+
+        # 10. Trích xuất vector ArcFace và so khớp Gallery RAM
         if self.extractor is None or self.gallery_matcher is None:
             return
 

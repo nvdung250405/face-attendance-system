@@ -1,6 +1,9 @@
-import QtQuick 2.15
-import QtQuick.Controls 2.15
-import QtQuick.Layouts 1.15
+// Implements: FR-01, FR-04, FR-05, FR-06, UI-23, ADR-0002, ADR-0005
+// qmllint disable unqualified
+// qmllint disable unresolved-type
+// qmllint disable missing-property
+import QtQuick
+import QtQuick.Layouts
 import "../theme"
 
 Item {
@@ -27,7 +30,7 @@ Item {
         NumberAnimation { duration: 220; easing.type: Easing.OutCubic }
     }
 
-    // 1. Backdrop Overlay tối 1080x1920
+    // 1. Backdrop Overlay
     Rectangle {
         anchors.fill: parent
         color: Qt.rgba(0, 0, 0, 0.65)
@@ -38,7 +41,7 @@ Item {
         }
     }
 
-    // 2. Thẻ Card Dialog chính giữa (Figma: width 800, height 1400)
+    // 2. Thẻ Card Dialog chính giữa (800 x 1400)
     Rectangle {
         id: cardItem
         width: 800
@@ -50,7 +53,6 @@ Item {
         border.width: 1
         clip: true
 
-        // Hiệu ứng đổ bóng
         Rectangle {
             anchors.fill: parent
             anchors.topMargin: 16
@@ -61,7 +63,6 @@ Item {
 
         MouseArea {
             anchors.fill: parent
-            // Chặn click xuyên backdrop
         }
 
         focus: true
@@ -75,7 +76,7 @@ Item {
         ColumnLayout {
             anchors.fill: parent
             anchors.margins: 40
-            spacing: 24
+            spacing: 20
 
             // ================= 1. HEADER DIALOG =================
             RowLayout {
@@ -92,8 +93,8 @@ Item {
                 Item { Layout.fillWidth: true }
 
                 Rectangle {
-                    width: 48
-                    height: 48
+                    Layout.preferredWidth: 48
+                    Layout.preferredHeight: 48
                     radius: 14
                     color: mouseClose.pressed ? "#E5E7EB" : "#F3F4F6"
 
@@ -114,10 +115,10 @@ Item {
                 }
             }
 
-            // ================= 2. MINH HỌA TRỰC QUAN KHOẢNG CÁCH (FIGMA) =================
+            // ================= 2. MINH HỌA TRỰC QUAN KHOẢNG CÁCH =================
             Rectangle {
                 Layout.fillWidth: true
-                height: 220
+                Layout.preferredHeight: 200
                 radius: 18
                 color: "#EEF2FF"
                 clip: true
@@ -125,18 +126,17 @@ Item {
                 Item {
                     anchors.fill: parent
 
-                    // Minh họa Kiosk bên trái
                     Item {
                         x: 80
-                        y: 30
+                        y: 22
                         width: 90
-                        height: 160
+                        height: 156
 
                         Rectangle {
                             x: 10
                             y: 0
                             width: 70
-                            height: 120
+                            height: 116
                             radius: 10
                             color: "#FFFFFF"
                             border.color: "#111827"
@@ -145,7 +145,7 @@ Item {
                             Rectangle {
                                 anchors.centerIn: parent
                                 width: 50
-                                height: 90
+                                height: 86
                                 radius: 6
                                 color: "#EEF2FF"
 
@@ -161,17 +161,16 @@ Item {
                             }
                         }
 
-                        // Chân đứng Kiosk
                         Rectangle {
                             x: 40
-                            y: 120
+                            y: 116
                             width: 10
-                            height: 35
+                            height: 34
                             color: "#9CA3AF"
                         }
                         Rectangle {
                             x: 25
-                            y: 155
+                            y: 150
                             width: 40
                             height: 6
                             radius: 3
@@ -179,12 +178,11 @@ Item {
                         }
                     }
 
-                    // Vùng sóng quét AI
                     Item {
                         x: 180
-                        y: 40
+                        y: 32
                         width: 340
-                        height: 140
+                        height: 130
 
                         Text {
                             anchors.horizontalCenter: parent.horizontalCenter
@@ -196,7 +194,6 @@ Item {
                             color: Theme.brandPurple
                         }
 
-                        // Mũi tên 2 chiều
                         Rectangle {
                             anchors.horizontalCenter: parent.horizontalCenter
                             y: 54
@@ -220,14 +217,12 @@ Item {
                         }
                     }
 
-                    // Minh họa người đứng bên phải
                     Item {
                         x: 540
-                        y: 35
+                        y: 26
                         width: 80
-                        height: 160
+                        height: 156
 
-                        // Đầu
                         Rectangle {
                             x: 22
                             y: 0
@@ -236,29 +231,27 @@ Item {
                             radius: 18
                             color: "#111827"
                         }
-                        // Thân
                         Rectangle {
                             x: 10
                             y: 42
                             width: 60
-                            height: 80
+                            height: 76
                             radius: 12
                             color: "#374151"
                         }
-                        // Chân
                         Rectangle {
                             x: 18
-                            y: 122
+                            y: 118
                             width: 14
-                            height: 36
+                            height: 34
                             radius: 4
                             color: "#111827"
                         }
                         Rectangle {
                             x: 48
-                            y: 122
+                            y: 118
                             width: 14
-                            height: 36
+                            height: 34
                             radius: 4
                             color: "#111827"
                         }
@@ -266,10 +259,10 @@ Item {
                 }
             }
 
-            // ================= 3. DANH SÁCH 3 BƯỚC HƯỚNG DẪN =================
+            // ================= 3. DANH SÁCH HƯỚNG DẪN =================
             ColumnLayout {
                 Layout.fillWidth: true
-                spacing: 20
+                spacing: 16
 
                 // Bước 1
                 RowLayout {
@@ -277,34 +270,35 @@ Item {
                     spacing: 16
 
                     Rectangle {
-                        width: 48
-                        height: 48
-                        radius: 24
+                        Layout.preferredWidth: 44
+                        Layout.preferredHeight: 44
+                        radius: 22
                         color: "#EEF2FF"
 
                         Text {
                             anchors.centerIn: parent
                             text: "1"
                             font.family: Theme.fontFamily
-                            font.pixelSize: 20
+                            font.pixelSize: 18
                             font.bold: true
                             color: Theme.brandPurple
                         }
                     }
 
                     ColumnLayout {
-                        spacing: 4
+                        Layout.fillWidth: true
+                        spacing: 3
                         Text {
-                            text: "Đứng đối diện camera"
+                            text: "Đứng đối diện camera & căn chỉnh khung Oval"
                             font.family: Theme.fontFamily
-                            font.pixelSize: 18
+                            font.pixelSize: 17
                             font.bold: true
                             color: "#111827"
                         }
                         Text {
-                            text: "Giữ khoảng cách từ 0.5 đến 1.2 mét. Bỏ khẩu trang, kính râm và mũ để hệ thống nhận diện nhanh chóng."
+                            text: "Giữ khoảng cách 0.5 – 1.2 mét, nhìn thẳng vào ống kính. Hệ thống sẽ ghi nhận CHECK_IN / CHECK_OUT tự động."
                             font.family: Theme.fontFamily
-                            font.pixelSize: 15
+                            font.pixelSize: 14
                             color: "#6B7280"
                             Layout.fillWidth: true
                             wrapMode: Text.WordWrap
@@ -312,40 +306,43 @@ Item {
                     }
                 }
 
-                // Bước 2
+                // Bước 2: Offline PIN Vault
                 RowLayout {
                     Layout.fillWidth: true
                     spacing: 16
 
                     Rectangle {
-                        width: 48
-                        height: 48
-                        radius: 24
+                        Layout.preferredWidth: 44
+                        Layout.preferredHeight: 44
+                        radius: 22
                         color: "#EEF2FF"
 
                         Text {
                             anchors.centerIn: parent
                             text: "2"
                             font.family: Theme.fontFamily
-                            font.pixelSize: 20
+                            font.pixelSize: 18
                             font.bold: true
                             color: Theme.brandPurple
                         }
                     }
 
                     ColumnLayout {
-                        spacing: 4
+                        Layout.fillWidth: true
+                        spacing: 3
                         Text {
-                            text: "Căn chỉnh khuôn mặt vào khung Oval"
+                            objectName: "helpOfflinePinTitle"
+                            text: "Chấm công PIN dự phòng (Trực tuyến & Offline PIN Vault)"
                             font.family: Theme.fontFamily
-                            font.pixelSize: 18
+                            font.pixelSize: 17
                             font.bold: true
                             color: "#111827"
                         }
                         Text {
-                            text: "Nhìn thẳng trực tiếp vào ống kính camera. Khung quét sẽ chuyển từ tím sang xanh lá khi nhận diện thành công."
+                            objectName: "helpOfflinePinDesc"
+                            text: "Khi mất mạng, mã PIN 6 số vẫn xác thực được qua Offline PIN Vault mã hóa cục bộ (gắn thẻ OFFLINE_QUEUED). Nhập sai 5 lần liên tiếp sẽ khóa PIN 15 phút (PIN_LOCKED). Khi hết hạn Offline Cache TTL (OFFLINE_CACHE_EXPIRED), trạm khóa chấm công ngoại tuyến tới khi đồng bộ lại."
                             font.family: Theme.fontFamily
-                            font.pixelSize: 15
+                            font.pixelSize: 14
                             color: "#6B7280"
                             Layout.fillWidth: true
                             wrapMode: Text.WordWrap
@@ -353,40 +350,85 @@ Item {
                     }
                 }
 
-                // Bước 3
+                // Bước 3: Sync & DLQ Indicators
                 RowLayout {
                     Layout.fillWidth: true
                     spacing: 16
 
                     Rectangle {
-                        width: 48
-                        height: 48
-                        radius: 24
+                        Layout.preferredWidth: 44
+                        Layout.preferredHeight: 44
+                        radius: 22
                         color: "#EEF2FF"
 
                         Text {
                             anchors.centerIn: parent
                             text: "3"
                             font.family: Theme.fontFamily
-                            font.pixelSize: 20
+                            font.pixelSize: 18
                             font.bold: true
                             color: Theme.brandPurple
                         }
                     }
 
                     ColumnLayout {
-                        spacing: 4
+                        Layout.fillWidth: true
+                        spacing: 3
                         Text {
-                            text: "Phương thức dự phòng & Đăng ký"
+                            objectName: "helpSyncDlqTitle"
+                            text: "Theo dõi huy hiệu Đồng bộ & Lỗi DLQ trên thanh tiêu đề"
                             font.family: Theme.fontFamily
-                            font.pixelSize: 18
+                            font.pixelSize: 17
                             font.bold: true
                             color: "#111827"
                         }
                         Text {
-                            text: "Nếu không thể nhận diện khuôn mặt, chọn 'Điểm danh PIN' ở thanh công cụ dưới. Nhân viên mới chọn 'Đăng ký mới' để kích hoạt."
+                            objectName: "helpSyncDlqDesc"
+                            text: "Huy hiệu 'Đang đồng bộ / Chờ đồng bộ' hiển thị số lượt chấm công ngoại tuyến đang chờ gửi (ngay cả khi vừa có mạng lại). Huy hiệu 'Lỗi đồng bộ' (DLQ) cảnh báo bản ghi bị từ chối và tự động xóa khi Quản trị viên giải tỏa qua hệ thống."
                             font.family: Theme.fontFamily
-                            font.pixelSize: 15
+                            font.pixelSize: 14
+                            color: "#6B7280"
+                            Layout.fillWidth: true
+                            wrapMode: Text.WordWrap
+                        }
+                    }
+                }
+
+                // Bước 4: Đăng ký & Đăng ký lại
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 16
+
+                    Rectangle {
+                        Layout.preferredWidth: 44
+                        Layout.preferredHeight: 44
+                        radius: 22
+                        color: "#EEF2FF"
+
+                        Text {
+                            anchors.centerIn: parent
+                            text: "4"
+                            font.family: Theme.fontFamily
+                            font.pixelSize: 18
+                            font.bold: true
+                            color: Theme.brandPurple
+                        }
+                    }
+
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        spacing: 3
+                        Text {
+                            text: "Đăng ký mới / Đăng ký lại khuôn mặt qua OTP"
+                            font.family: Theme.fontFamily
+                            font.pixelSize: 17
+                            font.bold: true
+                            color: "#111827"
+                        }
+                        Text {
+                            text: "Chọn 'Đăng ký mới' và nhập OTP 6 số từ Cổng Web để thu thập 3 góc mặt (Chính diện, Nghiêng trái, Nghiêng phải) cho cả đăng ký lần đầu hoặc cập nhật lại."
+                            font.family: Theme.fontFamily
+                            font.pixelSize: 14
                             color: "#6B7280"
                             Layout.fillWidth: true
                             wrapMode: Text.WordWrap
@@ -398,13 +440,13 @@ Item {
             // ================= 4. KHỐI THÔNG TIN HỖ TRỢ =================
             Rectangle {
                 Layout.fillWidth: true
-                height: 84
+                Layout.preferredHeight: 80
                 radius: 14
                 color: "#F5F6F8"
 
                 RowLayout {
                     anchors.fill: parent
-                    anchors.margins: 18
+                    anchors.margins: 16
                     spacing: 16
 
                     Text {
@@ -425,7 +467,7 @@ Item {
                             color: "#111827"
                         }
                         Text {
-                            text: "Vui lòng liên hệ Phòng IT / Ban Quản trị tại quầy lễ tân."
+                            text: "Vui lòng liên hệ Phòng IT / HR hoặc Ban Quản trị tại quầy lễ tân."
                             font.family: Theme.fontFamily
                             font.pixelSize: 14
                             color: "#6B7280"
@@ -439,7 +481,7 @@ Item {
             // ================= 5. NÚT ĐÃ HIỂU & ĐÓNG =================
             Rectangle {
                 Layout.fillWidth: true
-                height: 64
+                Layout.preferredHeight: 64
                 radius: 14
                 color: mouseGotIt.pressed ? Qt.darker(Theme.brandPurple, 1.15) : Theme.brandPurple
 

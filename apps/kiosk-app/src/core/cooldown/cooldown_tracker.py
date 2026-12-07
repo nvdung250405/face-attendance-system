@@ -10,6 +10,7 @@ Tài liệu tham chiếu:
 import math
 import threading
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
 
 from config.logger import get_logger
@@ -30,17 +31,25 @@ class CooldownStatus:
 class CooldownTracker:
     """Bộ đệm ghi nhớ mốc thời gian chấm công tại biên để ngăn quẹt dồn dập trong 120s."""
 
-    def __init__(self, cooldown_duration: int | None = None) -> None:
+    def __init__(
+        self,
+        cooldown_duration: int | None = None,
+        monotonic_fn: Callable[[], float] | None = None,
+    ) -> None:
         """Khởi tạo CooldownTracker.
 
         Args:
             cooldown_duration: Khoảng thời gian giãn cách tối thiểu (giây), mặc định từ settings: 120.
+            monotonic_fn: Hàm trả về thời gian đơn điệu (mặc định time.monotonic) phục vụ kiểm thử biên 120s.
         """
         self.cooldown_duration: int = (
             cooldown_duration if cooldown_duration is not None else settings.cooldown_seconds
         )
+        self._monotonic_fn: Callable[[], float] = (
+            monotonic_fn if monotonic_fn is not None else (lambda: time.monotonic())
+        )
         self.cleanup_interval: float = 300.0
-        self._last_cleanup: float = time.time()
+        self._last_cleanup: float = self._monotonic_fn()
         self._cache: dict[int, float] = {}
         self._lock = threading.Lock()
         logger.info(
@@ -63,7 +72,7 @@ class CooldownTracker:
         Returns:
             CooldownStatus: Thông tin trạng thái cooldown và số giây còn lại.
         """
-        now = current_time if current_time is not None else time.time()
+        now = current_time if current_time is not None else self._monotonic_fn()
 
         with self._lock:
             # Tự động dọn dẹp các mục > 300s theo DATA-KSK-003
@@ -114,7 +123,7 @@ class CooldownTracker:
             employee_id: Mã định danh nhân viên vừa điểm danh.
             timestamp: Mốc thời gian ghi nhận (Unix timestamp), mặc định là time.time().
         """
-        punch_time = timestamp if timestamp is not None else time.time()
+        punch_time = timestamp if timestamp is not None else self._monotonic_fn()
 
         with self._lock:
             self._cache[employee_id] = punch_time
@@ -133,7 +142,7 @@ class CooldownTracker:
         Returns:
             int: Số lượng bản ghi đã được dọn dẹp khỏi RAM.
         """
-        now = current_time if current_time is not None else time.time()
+        now = current_time if current_time is not None else self._monotonic_fn()
         expired_ids: list[int] = []
 
         with self._lock:
@@ -172,7 +181,7 @@ class CooldownTracker:
         Returns:
             int: Số lượng nhân viên đang bị chặn quẹt trùng.
         """
-        now = current_time if current_time is not None else time.time()
+        now = current_time if current_time is not None else self._monotonic_fn()
         with self._lock:
             count = sum(
                 1

@@ -1,4 +1,7 @@
-"""Unit tests for main.py .env runtime configuration, prod isolation, and lockdown filter."""
+"""Unit tests for main.py .env runtime configuration, prod isolation, and lockdown filter.
+
+# Implements: FR-05, FR-20, NFR-06, NFR-08 | Ref: ADR-0002, ADR-0005
+"""
 
 import sys
 from pathlib import Path
@@ -85,6 +88,19 @@ class TestBuildRuntimeConfigProdIsolation:
         with pytest.raises(SystemExit, match="forbidden in production"):
             build_runtime_config(cfg)
 
+    def test_prod_rejects_non_local_http_backend_url(self) -> None:
+        with pytest.raises(ValueError, match="https://"):
+            _prod_config(backend_url="http://api.example.com:8080/api/v1")
+
+    def test_prod_allows_https_and_local_backend_urls(self) -> None:
+        cfg_https = _prod_config(backend_url="https://api.example.com/api/v1")
+        rc_https = build_runtime_config(cfg_https)
+        assert rc_https.is_prod_mode is True
+
+        cfg_local = _prod_config(backend_url="http://127.0.0.1:8080/api/v1")
+        rc_local = build_runtime_config(cfg_local)
+        assert rc_local.is_prod_mode is True
+
 
 class TestBuildRuntimeConfigDevAndDemo:
     """Verify .env dev, demo, no_liveness, no_camera, and liveness_threshold resolution."""
@@ -164,3 +180,97 @@ class TestKioskLockdownEventFilter:
             Qt.KeyboardModifier.NoModifier,
         )
         assert flt.eventFilter(target, normal_key) is False
+
+
+class TestSettingsAndPiiRedaction:
+    """# Implements: NFR-06, NFR-08 | Ref: ADR-0002, ADR-0005 — Kiểm tra cấu hình TTL/Site và lọc log PII."""
+
+    @pytest.mark.parametrize("bad_ttl", [0, -1, 169, 500])
+    def test_offline_cache_ttl_out_of_bounds_raises(self, bad_ttl: int) -> None:
+        with pytest.raises(ValueError, match="OFFLINE_CACHE_TTL_HOURS"):
+            _dev_config(offline_cache_ttl_hours=bad_ttl)
+
+    def test_offline_cache_ttl_boundaries_and_site_id(self) -> None:
+        cfg_min = _dev_config(
+            site_id=1, offline_cache_ttl_hours=1, enrollment_liveness_threshold=0.88
+        )
+        assert cfg_min.site_id == 1
+        assert cfg_min.offline_cache_ttl_hours == 1
+        assert cfg_min.enrollment_liveness_threshold == pytest.approx(0.88)
+
+        cfg_max = _dev_config(site_id=None, offline_cache_ttl_hours=168)
+        assert cfg_max.site_id is None
+        assert cfg_max.offline_cache_ttl_hours == 168
+
+    def test_invalid_site_id_raises(self) -> None:
+        with pytest.raises(ValueError, match="SITE_ID"):
+            _dev_config(site_id=0)
+
+    def test_pii_redaction_filter_masks_sensitive_tokens_and_preserves_safe_names(self) -> None:
+        import io
+        import logging
+
+        from config.logger import PiiRedactionFilter
+
+        stream = io.StringIO()
+        handler = logging.StreamHandler(stream)
+        handler.addFilter(PiiRedactionFilter())
+
+        test_logger = logging.getLogger("kiosk_app.test_redaction")
+        test_logger.handlers.clear()
+        test_logger.addHandler(handler)
+        test_logger.setLevel(logging.INFO)
+        test_logger.propagate = False
+
+        test_logger.info(
+            "Verify otp=%s pin=%s X-Kiosk-Secret=%s Authorization: Bearer %s user=%s table=pin_lockout_state",
+            "123456",
+            "654321",
+            "TopSecretKioskKey!",
+            "eyJhbGciOiJIUzI1NiJ9.payload.sig",
+            "alice@company.vn",
+        )
+
+        output = stream.getvalue()
+        assert "123456" not in output
+        assert "654321" not in output
+        assert "TopSecretKioskKey!" not in output
+        assert "eyJhbGciOiJIUzI1NiJ9" not in output
+        assert "alice@company.vn" not in output
+        assert "otp=[REDACTED]" in output
+        assert "pin=[REDACTED]" in output
+        assert "X-Kiosk-Secret=[REDACTED]" in output
+        assert "Bearer [REDACTED]" in output
+        assert "[REDACTED_EMAIL]" in output
+        assert "pin_lockout_state" in output
+
+
+def test_load_gallery_from_backend_401_triggers_kiosk_unauthorized(qapp) -> None:
+    """# Implements: FR-20 | Ref: UI-19 — Lỗi 401 khi tải gallery kích hoạt kioskUnauthorized."""
+    import httpx
+
+    import main as kiosk_main
+    from core.vision.gallery_matcher import GalleryCacheManager
+    from network.http_client import KioskHttpClient
+    from presentation.viewmodels.kiosk_view_model import KioskViewModel
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            401,
+            json={"status": 401, "code": "KIOSK_UNAUTHORIZED", "detail": "Invalid secret"},
+        )
+
+    http_client = KioskHttpClient(
+        base_url="http://localhost:8080/api/v1",
+        kiosk_id="KSK-UNAUTH",
+        secret_token="bad-secret",
+        client=httpx.Client(transport=httpx.MockTransport(handler)),
+    )
+    matcher = GalleryCacheManager()
+    vm = KioskViewModel()
+
+    loaded = kiosk_main._load_gallery_from_backend(http_client, matcher, vm, run_sync=True)
+    assert loaded == 0
+    assert vm.kioskUnauthorized is True
+    assert "Invalid secret" in vm.kioskUnauthorizedMessage
+    vm.shutdown()

@@ -30,7 +30,10 @@ class TestSQLiteQueueManager:
         return SQLiteQueueManager(db_path=temp_db)
 
     def test_tst_ksk_dat_001_wal_mode_and_pragma_initialization(self, temp_db, queue_mgr):
-        """TST-KSK-DAT-001: Kiểm tra cấu hình PRAGMA WAL, synchronous, busy_timeout và tạo bảng chuẩn."""
+        """TST-KSK-DAT-001: Kiểm tra cấu hình PRAGMA WAL, synchronous=FULL, busy_timeout và tạo bảng chuẩn.
+
+        # Implements: FR-04, NFR-02 | Ref: ADR-0002
+        """
         conn = sqlite3.connect(str(temp_db))
         cursor = conn.cursor()
 
@@ -64,6 +67,14 @@ class TestSQLiteQueueManager:
         assert "idx_offline_timestamp" in indexes
 
         conn.close()
+
+        # 4. Kiểm tra PRAGMA synchronous=FULL (2) trên kết nối của SQLiteQueueManager
+        mgr_conn = queue_mgr._get_connection()
+        try:
+            sync_mode = mgr_conn.execute("PRAGMA synchronous;").fetchone()[0]
+            assert sync_mode == 2
+        finally:
+            mgr_conn.close()
 
         # Kiểm tra bảng offline_punches rỗng khi khởi tạo
         assert queue_mgr.get_unsynced_count() == 0
@@ -176,7 +187,10 @@ class TestSQLiteQueueManager:
         assert queue_mgr.get_unsynced_punches()[0]["id"] == p2
 
     def test_cleanup_synced_punches_default_20_days_retention(self, temp_db, queue_mgr):
-        """FIND-SEC-002: Kiểm tra thời hạn lưu trữ mặc định là 20 ngày theo Nghị định 356/2025/NĐ-CP."""
+        """FIND-SEC-002: Kiểm tra thời hạn lưu trữ mặc định là 20 ngày theo Nghị định 356/2025/NĐ-CP.
+
+        # Implements: FR-04, NFR-02 | Ref: ADR-0002
+        """
         p_old_synced = queue_mgr.enqueue_punch(employee_id=401)
         p_recent_synced = queue_mgr.enqueue_punch(employee_id=402)
         p_old_unsynced = queue_mgr.enqueue_punch(employee_id=403)
@@ -533,3 +547,186 @@ class TestOfflineSyncWorker:
             assert sync_mode == 2  # FULL = 2
         finally:
             check_conn.close()
+
+    def test_get_last_punch_type_excludes_dlq_and_respects_shift_window(self, queue_mgr):
+        """get_last_punch_type() bỏ qua FAILED_DLQ và chỉ xét ca làm việc hiện tại / ngày local."""
+        from datetime import UTC, datetime, timedelta
+
+        emp_id = 777
+        # 1. Bản ghi cũ > 16h trước và khác ngày -> bị bỏ qua
+        old_ts = (datetime.now(UTC) - timedelta(days=2)).isoformat()
+        queue_mgr.enqueue_punch(employee_id=emp_id, punch_type="CHECK_IN", punch_timestamp=old_ts)
+        assert queue_mgr.get_last_punch_type(emp_id) is None
+
+        # 2. Bản ghi trong ngày bị chuyển sang FAILED_DLQ -> bị loại trừ
+        dlq_id = queue_mgr.enqueue_punch(employee_id=emp_id, punch_type="CHECK_IN")
+        assert queue_mgr.get_last_punch_type(emp_id) == "CHECK_IN"
+        queue_mgr.mark_as_failed_dlq([dlq_id], error_reason="PERIOD_LOCKED")
+        assert queue_mgr.get_last_punch_type(emp_id) is None
+
+    def test_increment_retry_count_updates_pending_only(self, queue_mgr):
+        """increment_retry_count() tăng retry_count cho bản ghi PENDING."""
+        p1 = queue_mgr.enqueue_punch(employee_id=778, punch_type="CHECK_IN")
+        updated = queue_mgr.increment_retry_count([p1], error_reason="HTTP_503")
+        assert updated == 1
+        pending = queue_mgr.get_unsynced_punches()
+        row = next(r for r in pending if r["id"] == p1)
+        assert row["retry_count"] == 1
+        assert row["error_reason"] == "HTTP_503"
+
+    def test_pin_verifiers_crud_and_replace_all(self, queue_mgr):
+        """# Implements: FR-05 | Ref: ADR-0005 — Lưu trữ và thu hồi bộ xác thực PIN ngoại tuyến."""
+        # Arrange & Act
+        count = queue_mgr.upsert_pin_verifiers(
+            [
+                {
+                    "userId": 10,
+                    "employeeCode": "EMP010",
+                    "fullName": "User Ten",
+                    "userPinSalt": "c2FsdDEwMTIzNDU2Nzg5MA==",
+                    "kioskVerifier": "a" * 64,
+                    "verifierPinUpdatedAt": "2026-12-07T01:00:00Z",
+                    "pinLockedUntil": None,
+                },
+                {
+                    "userId": 20,
+                    "employeeCode": "EMP020",
+                    "fullName": "User Twenty",
+                    "userPinSalt": "c2FsdDIwMTIzNDU2Nzg5MA==",
+                    "kioskVerifier": "b" * 64,
+                    "verifierPinUpdatedAt": "2026-12-07T02:00:00Z",
+                    "pinLockedUntil": "2026-12-07T03:00:00Z",
+                },
+            ]
+        )
+        assert count == 2
+
+        # Assert lookup by employeeCode (case-insensitive) and userId
+        v10 = queue_mgr.get_pin_verifier("emp010")
+        assert v10 is not None
+        assert v10["user_id"] == 10
+        assert v10["kiosk_verifier"] == "a" * 64
+
+        v20 = queue_mgr.get_pin_verifier(20)
+        assert v20 is not None
+        assert v20["pin_locked_until"] == "2026-12-07T03:00:00Z"
+
+        # Invalidate single verifier
+        assert queue_mgr.invalidate_pin_verifier(10) is True
+        assert queue_mgr.get_pin_verifier("EMP010") is None
+
+        # Replace-all removes stale entries not in snapshot
+        queue_mgr.upsert_pin_verifiers(
+            [
+                {
+                    "userId": 30,
+                    "employeeCode": "EMP030",
+                    "fullName": "User Thirty",
+                    "userPinSalt": "c2FsdDMwMTIzNDU2Nzg5MA==",
+                    "kioskVerifier": "c" * 64,
+                    "verifierPinUpdatedAt": "2026-12-07T04:00:00Z",
+                }
+            ],
+            replace_all=True,
+        )
+        assert queue_mgr.get_pin_verifier(20) is None
+        assert queue_mgr.get_pin_verifier("EMP030") is not None
+
+    def test_kiosk_metadata_and_anti_rollback_utc_epoch(self, queue_mgr):
+        """# Implements: FR-20 | Ref: ADR-0002 — Metadata Kiosk và chống tua ngược đồng hồ UTC > 60s."""
+        queue_mgr.set_site_id(42)
+        queue_mgr.set_watermark(128)
+        queue_mgr.set_offline_cache_ttl_hours(48)
+        queue_mgr.set_last_sync_at("2026-12-07T08:00:00Z")
+        queue_mgr.set_dlq_resolution_cursor("cur-99")
+
+        assert queue_mgr.get_site_id() == 42
+        assert queue_mgr.get_watermark() == 128
+        assert queue_mgr.get_offline_cache_ttl_hours() == 48
+        assert queue_mgr.get_last_sync_at() == "2026-12-07T08:00:00Z"
+        assert queue_mgr.get_dlq_resolution_cursor() == "cur-99"
+
+        # Advance monotonically
+        assert queue_mgr.advance_last_seen_utc(1_765_000_000.0) is True
+        assert queue_mgr.get_last_seen_utc_epoch() == 1_765_000_000.0
+
+        # Minor jitter within 60s tolerance is allowed and does NOT move last_seen backwards
+        assert queue_mgr.advance_last_seen_utc(1_764_999_960.0) is True
+        assert queue_mgr.get_last_seen_utc_epoch() == 1_765_000_000.0
+
+        # Rollback > 60s is rejected without mutating last_seen_utc_epoch
+        assert queue_mgr.advance_last_seen_utc(1_764_999_900.0) is False
+        assert queue_mgr.get_last_seen_utc_epoch() == 1_765_000_000.0
+
+    def test_offline_punches_v1_fields_and_resolve_dlq_records(self, queue_mgr):
+        """# Implements: FR-04, FR-05 | Ref: ADR-0002, ADR-0005 — Trường v1.0 & giải tỏa DLQ."""
+        p_pin = queue_mgr.enqueue_punch(
+            employee_id=801,
+            punch_type="CHECK_IN",
+            capture_source="KIOSK_PIN",
+            local_record_id="rec-pin-801",
+            site_timezone="Asia/Ho_Chi_Minh",
+            offline_pin_verified=True,
+            verifier_pin_updated_at="2026-12-07T07:00:00Z",
+            clock_skew_ms=250,
+        )
+        p_face = queue_mgr.enqueue_punch(
+            employee_id=802,
+            punch_type="CHECK_IN",
+            capture_source="KIOSK_FACE",
+            local_record_id="rec-face-802",
+        )
+
+        pending = queue_mgr.get_unsynced_punches()
+        pin_row = next(r for r in pending if r["id"] == p_pin)
+        assert pin_row["local_record_id"] == "rec-pin-801"
+        assert pin_row["capture_source"] == "KIOSK_PIN"
+        assert pin_row["verification_method"] == "VERIFICATION_PIN"
+        assert pin_row["site_timezone"] == "Asia/Ho_Chi_Minh"
+        assert pin_row["offline_pin_verified"] is True
+        assert pin_row["verifier_pin_updated_at"] == "2026-12-07T07:00:00Z"
+        assert pin_row["clock_skew_ms"] == 250
+
+        # Move both to FAILED_DLQ using local_record_id
+        assert (
+            queue_mgr.mark_as_failed_dlq(["rec-pin-801", p_face], error_reason="PERIOD_LOCKED") == 2
+        )
+        assert queue_mgr.get_dlq_count() == 2
+
+        # Server resolves rec-pin-801 via dlq-resolutions
+        resolved = queue_mgr.resolve_dlq_records(["rec-pin-801"])
+        assert resolved == 1
+        assert queue_mgr.get_dlq_count() == 1
+        remaining_dlq = queue_mgr.get_dlq_punches()
+        assert remaining_dlq[0]["local_record_id"] == "rec-face-802"
+
+    def test_per_user_lockout_isolation_and_legacy_migration(self, tmp_path):
+        """# Implements: FR-05 | Ref: ADR-0005 — Di trú pin_lockout_state cũ & cô lập theo user_key."""
+        legacy_db = tmp_path / "legacy_lockout.db"
+        conn = sqlite3.connect(str(legacy_db))
+        conn.execute(
+            """
+            CREATE TABLE pin_lockout_state (
+                id INTEGER PRIMARY KEY CHECK (id = 1),
+                failed_attempts INTEGER NOT NULL DEFAULT 0,
+                lockout_until_timestamp REAL,
+                updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+            );
+            """
+        )
+        conn.execute(
+            "INSERT INTO pin_lockout_state (id, failed_attempts, lockout_until_timestamp) "
+            "VALUES (1, 4, NULL);"
+        )
+        conn.commit()
+        conn.close()
+
+        mgr = SQLiteQueueManager(db_path=legacy_db)
+        assert mgr.get_lockout_state() == (4, None)
+
+        mgr.save_lockout_state(5, 1_765_000_900.0, user_key="NV001")
+        mgr.save_lockout_state(1, None, user_key="NV002")
+
+        assert mgr.get_lockout_state("NV001") == (5, 1_765_000_900.0)
+        assert mgr.get_lockout_state("NV002") == (1, None)
+        assert mgr.get_lockout_state() == (4, None)

@@ -1,5 +1,7 @@
 """Bộ ca kiểm thử tự động cho MiniFASNetLivenessGate.
 
+# Implements: FR-02, FR-06 | Ref: PR-01, PR-05, ADR-0001
+
 Tài liệu tham chiếu:
 - BP-KIOSK-01 (Mục 1.2 & FR-02)
 - TP-KIOSK-01 (Mục 6.2 & TC-KIOSK-05, TC-KIOSK-06, TC-KIOSK-07)

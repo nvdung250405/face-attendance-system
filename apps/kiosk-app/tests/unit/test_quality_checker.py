@@ -1,5 +1,7 @@
 """Bộ kiểm thử đơn vị cho EnrollmentQualityChecker (Kiểm chuẩn chất lượng hình học và sinh trắc học - TC-KIOSK-17, FEAT-ENROLL-001).
 
+# Implements: FR-06 | Ref: PR-05, ADR-0001
+
 Tài liệu tham chiếu:
 - TP-KIOSK-01 (Mục 6.2 - TC-KIOSK-17)
 - BP-KIOSK-01 (Mục 1.2, 4.3 & FR-09)
@@ -209,3 +211,29 @@ class TestEnrollmentQualityChecker:
         )
         assert rep_front.is_passed is False
         assert rep_left.is_passed is False
+
+    def test_default_min_face_size_is_80_per_adr_0001(self):
+        """ADR-0001:37 & SRS:301: Kích thước khuôn mặt mặc định tối thiểu là 80x80 px."""
+        checker = EnrollmentQualityChecker()
+        assert checker.min_face_size == 80
+
+        sharp_crop = np.random.randint(0, 256, (100, 100, 3), dtype=np.uint8)
+        rep_boundary_pass = checker.evaluate(
+            bbox=(50, 50, 80, 80),
+            euler_angles=(0.0, 0.0, 0.0),
+            face_crop=sharp_crop,
+            liveness_score=0.95,
+            target_pose=PoseType.FRONTAL,
+        )
+        assert rep_boundary_pass.size_passed is True
+        assert rep_boundary_pass.is_passed is True
+
+        rep_boundary_fail = checker.evaluate(
+            bbox=(50, 50, 79, 80),
+            euler_angles=(0.0, 0.0, 0.0),
+            face_crop=sharp_crop,
+            liveness_score=0.95,
+            target_pose=PoseType.FRONTAL,
+        )
+        assert rep_boundary_fail.size_passed is False
+        assert rep_boundary_fail.is_passed is False

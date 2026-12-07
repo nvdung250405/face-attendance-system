@@ -10,7 +10,7 @@ Tài liệu tham chiếu:
 import sqlite3
 import threading
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -73,23 +73,29 @@ class SQLiteQueueManager:
                 cursor.execute("PRAGMA journal_mode;")
                 journal_mode = cursor.fetchone()[0]
 
-                # DDL Tạo bảng hàng đợi điểm danh ngoại tuyến theo chuẩn DATA-KSK-001
+                # DDL Tạo bảng hàng đợi điểm danh ngoại tuyến theo chuẩn DATA-KSK-001 & ADR-0002
                 cursor.execute("""
                     CREATE TABLE IF NOT EXISTS offline_punches (
                         id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        local_record_id TEXT,
                         employee_id INTEGER NOT NULL,
                         punch_timestamp TEXT NOT NULL,
                         punch_type TEXT NOT NULL DEFAULT 'CHECK_IN',
                         verification_method TEXT NOT NULL DEFAULT 'VERIFICATION_FACE',
+                        capture_source TEXT NOT NULL DEFAULT 'KIOSK_FACE',
                         confidence_score REAL,
                         kiosk_id TEXT NOT NULL,
+                        site_timezone TEXT NOT NULL DEFAULT 'Asia/Ho_Chi_Minh',
+                        offline_pin_verified INTEGER NOT NULL DEFAULT 0,
+                        verifier_pin_updated_at TEXT,
                         is_synced INTEGER NOT NULL DEFAULT 0,
                         sync_status TEXT NOT NULL DEFAULT 'PENDING',
                         error_reason TEXT,
                         idempotency_key TEXT,
                         retry_count INTEGER NOT NULL DEFAULT 0,
                         created_at TEXT NOT NULL DEFAULT (datetime('now')),
-                        clock_drift_offset REAL NOT NULL DEFAULT 0.0
+                        clock_drift_offset REAL NOT NULL DEFAULT 0.0,
+                        clock_skew_ms INTEGER NOT NULL DEFAULT 0
                     );
                 """)
 
@@ -105,6 +111,10 @@ class SQLiteQueueManager:
                     CREATE INDEX IF NOT EXISTS idx_offline_sync_status
                     ON offline_punches(sync_status, id);
                 """)
+                cursor.execute("""
+                    CREATE INDEX IF NOT EXISTS idx_offline_local_record_id
+                    ON offline_punches(local_record_id);
+                """)
 
                 # Chỉ mục phục vụ thống kê lượt chấm trong ngày tại trạm
                 cursor.execute("""
@@ -112,15 +122,35 @@ class SQLiteQueueManager:
                     ON offline_punches(punch_timestamp DESC);
                 """)
 
-                # Bảng lưu trạng thái khóa PIN chống brute-force (FIND-SEC-003)
+                # Bảng lưu bộ xác thực PIN ngoại tuyến gắn thiết bị (ADR-0005)
                 cursor.execute("""
-                    CREATE TABLE IF NOT EXISTS pin_lockout_state (
-                        id INTEGER PRIMARY KEY CHECK (id = 1),
-                        failed_attempts INTEGER NOT NULL DEFAULT 0,
-                        lockout_until_timestamp REAL,
+                    CREATE TABLE IF NOT EXISTS pin_verifiers (
+                        user_id INTEGER PRIMARY KEY,
+                        employee_code TEXT,
+                        full_name TEXT,
+                        user_pin_salt TEXT NOT NULL,
+                        kiosk_verifier TEXT NOT NULL,
+                        verifier_pin_updated_at TEXT NOT NULL,
+                        pin_locked_until TEXT,
                         updated_at TEXT NOT NULL DEFAULT (datetime('now'))
                     );
                 """)
+                cursor.execute("""
+                    CREATE INDEX IF NOT EXISTS idx_pin_verifiers_employee_code
+                    ON pin_verifiers(employee_code);
+                """)
+
+                # Bảng lưu metadata vận hành biên (ADR-0002)
+                cursor.execute("""
+                    CREATE TABLE IF NOT EXISTS kiosk_metadata (
+                        key TEXT PRIMARY KEY,
+                        value TEXT,
+                        updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+                    );
+                """)
+
+                # Bảng lưu trạng thái khóa PIN chống brute-force theo từng user_key (ADR-0005)
+                self._init_or_migrate_pin_lockout_state(cursor)
 
                 conn.commit()
                 logger.info(
@@ -135,6 +165,45 @@ class SQLiteQueueManager:
             finally:
                 conn.close()
 
+    def _init_or_migrate_pin_lockout_state(self, cursor: sqlite3.Cursor) -> None:
+        """Khởi tạo hoặc di trú bảng pin_lockout_state sang khóa theo từng user_key (ADR-0005)."""
+        cursor.execute("PRAGMA table_info(pin_lockout_state);")
+        cols = {row[1] for row in cursor.fetchall()}
+        if not cols:
+            cursor.execute("""
+                CREATE TABLE IF NOT EXISTS pin_lockout_state (
+                    user_key TEXT PRIMARY KEY,
+                    failed_attempts INTEGER NOT NULL DEFAULT 0,
+                    lockout_until_timestamp REAL,
+                    updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+                );
+            """)
+            return
+
+        if "user_key" not in cols:
+            logger.info("Di trú schema pin_lockout_state sang per-user (user_key TEXT PRIMARY KEY)")
+            cursor.execute("""
+                CREATE TABLE pin_lockout_state_new (
+                    user_key TEXT PRIMARY KEY,
+                    failed_attempts INTEGER NOT NULL DEFAULT 0,
+                    lockout_until_timestamp REAL,
+                    updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+                );
+            """)
+            cursor.execute("""
+                INSERT INTO pin_lockout_state_new (
+                    user_key, failed_attempts, lockout_until_timestamp, updated_at
+                )
+                SELECT
+                    CASE WHEN id = 1 THEN '__GLOBAL__' ELSE CAST(id AS TEXT) END,
+                    failed_attempts,
+                    lockout_until_timestamp,
+                    updated_at
+                FROM pin_lockout_state;
+            """)
+            cursor.execute("DROP TABLE pin_lockout_state;")
+            cursor.execute("ALTER TABLE pin_lockout_state_new RENAME TO pin_lockout_state;")
+
     def _migrate_offline_punches_schema(self, cursor: sqlite3.Cursor) -> None:
         """Di trú an toàn các cột còn thiếu trên bảng offline_punches bằng ALTER TABLE."""
         cursor.execute("PRAGMA table_info(offline_punches);")
@@ -143,11 +212,16 @@ class SQLiteQueueManager:
             return
 
         migrations: list[tuple[str, str]] = [
+            ("local_record_id", "TEXT"),
             ("punch_timestamp", "TEXT NOT NULL DEFAULT ''"),
             ("punch_type", "TEXT NOT NULL DEFAULT 'CHECK_IN'"),
             ("verification_method", "TEXT NOT NULL DEFAULT 'VERIFICATION_FACE'"),
+            ("capture_source", "TEXT NOT NULL DEFAULT 'KIOSK_FACE'"),
             ("confidence_score", "REAL"),
             ("kiosk_id", "TEXT NOT NULL DEFAULT ''"),
+            ("site_timezone", "TEXT NOT NULL DEFAULT 'Asia/Ho_Chi_Minh'"),
+            ("offline_pin_verified", "INTEGER NOT NULL DEFAULT 0"),
+            ("verifier_pin_updated_at", "TEXT"),
             ("is_synced", "INTEGER NOT NULL DEFAULT 0"),
             ("sync_status", "TEXT NOT NULL DEFAULT 'PENDING'"),
             ("error_reason", "TEXT"),
@@ -155,6 +229,7 @@ class SQLiteQueueManager:
             ("retry_count", "INTEGER NOT NULL DEFAULT 0"),
             ("created_at", "TEXT NOT NULL DEFAULT ''"),
             ("clock_drift_offset", "REAL NOT NULL DEFAULT 0.0"),
+            ("clock_skew_ms", "INTEGER NOT NULL DEFAULT 0"),
         ]
         for col_name, col_def in migrations:
             if col_name not in existing_cols:
@@ -175,6 +250,19 @@ class SQLiteQueueManager:
             "UPDATE offline_punches SET created_at = datetime('now') WHERE created_at = '';"
         )
         cursor.execute(
+            "UPDATE offline_punches SET local_record_id = CAST(id AS TEXT) "
+            "WHERE local_record_id IS NULL OR local_record_id = '';"
+        )
+        cursor.execute(
+            "UPDATE offline_punches SET capture_source = 'KIOSK_PIN' "
+            "WHERE verification_method = 'VERIFICATION_PIN' AND capture_source = 'KIOSK_FACE';"
+        )
+        cursor.execute(
+            "UPDATE offline_punches "
+            "SET clock_skew_ms = CAST(ROUND(clock_drift_offset * 1000.0) AS INTEGER) "
+            "WHERE clock_skew_ms = 0 AND clock_drift_offset != 0.0;"
+        )
+        cursor.execute(
             "UPDATE offline_punches SET sync_status = CASE "
             "WHEN is_synced = 1 THEN 'SYNCED' "
             "WHEN is_synced = -1 THEN 'FAILED_DLQ' "
@@ -191,31 +279,49 @@ class SQLiteQueueManager:
             )
 
     def get_last_punch_type(self, employee_id: int) -> str | None:
-        """Lấy loại điểm danh gần nhất của nhân viên trong ngày hôm nay.
+        """Lấy loại điểm danh gần nhất của nhân viên trong ngày local hoặc cửa sổ ca làm việc (16h).
+
+        Loại trừ các bản ghi đã bị từ chối vĩnh viễn (`FAILED_DLQ`).
 
         Args:
             employee_id: Mã định danh nhân viên.
 
         Returns:
-            str | None: 'CHECK_IN', 'CHECK_OUT' hoặc None nếu chưa điểm danh hôm nay.
+            str | None: 'CHECK_IN', 'CHECK_OUT' hoặc None nếu chưa điểm danh trong ca/ngày.
         """
-        today_prefix = datetime.now(UTC).strftime("%Y-%m-%d")
         sql = """
-            SELECT punch_type
+            SELECT punch_type, punch_timestamp
             FROM offline_punches
-            WHERE employee_id = ? AND punch_timestamp LIKE ?
+            WHERE employee_id = ? AND sync_status != 'FAILED_DLQ'
             ORDER BY id DESC
-            LIMIT 1
+            LIMIT 10
         """
         with self._lock:
             conn = self._get_connection()
             try:
                 cursor = conn.cursor()
-                cursor.execute(sql, (employee_id, f"{today_prefix}%"))
-                row = cursor.fetchone()
-                return str(row["punch_type"]) if row else None
+                cursor.execute(sql, (employee_id,))
+                rows = cursor.fetchall()
             finally:
                 conn.close()
+
+        now_local = datetime.now().astimezone()
+        shift_window = timedelta(hours=16)
+        for row in rows:
+            raw_ts = str(row["punch_timestamp"] or "").strip()
+            if not raw_ts:
+                continue
+            try:
+                dt = datetime.fromisoformat(raw_ts.replace("Z", "+00:00"))
+            except ValueError:
+                continue
+            if dt.tzinfo is None:
+                dt = dt.replace(tzinfo=UTC)
+            local_dt = dt.astimezone()
+            elapsed = now_local - local_dt
+            if local_dt.date() == now_local.date() or (timedelta(0) <= elapsed <= shift_window):
+                return str(row["punch_type"])
+        return None
 
     def enqueue_punch(
         self,
@@ -232,6 +338,13 @@ class SQLiteQueueManager:
         punch_time: str | None = None,
         liveness_score: float | None = None,
         punch_id: str | None = None,
+        # Các trường chuẩn hóa v1.0 (ADR-0002, ADR-0005, openapi.yaml):
+        local_record_id: str | None = None,
+        capture_source: str | None = None,
+        site_timezone: str | None = None,
+        offline_pin_verified: bool = False,
+        verifier_pin_updated_at: str | None = None,
+        clock_skew_ms: int | None = None,
     ) -> int:
         """Thêm một lượt điểm danh vào hàng đợi ngoại tuyến với giao dịch commit an toàn.
 
@@ -259,23 +372,55 @@ class SQLiteQueueManager:
             last_type = self.get_last_punch_type(employee_id)
             punch_type = "CHECK_OUT" if last_type == "CHECK_IN" else "CHECK_IN"
 
+        if capture_source is not None and capture_source.strip():
+            resolved_capture_source = capture_source.strip()
+            if resolved_capture_source == "KIOSK_PIN":
+                verification_method = "VERIFICATION_PIN"
+            elif resolved_capture_source == "KIOSK_FACE" and verification_method not in (
+                "VERIFICATION_PIN",
+                "KIOSK_PIN",
+                "PIN",
+            ):
+                verification_method = "VERIFICATION_FACE"
+        else:
+            resolved_capture_source = (
+                "KIOSK_PIN"
+                if verification_method in ("VERIFICATION_PIN", "KIOSK_PIN", "PIN")
+                else "KIOSK_FACE"
+            )
+
         p_time = punch_timestamp or punch_time or datetime.now(UTC).isoformat()
         score = confidence_score if confidence_score is not None else similarity_score
         k_id = kiosk_id or settings.kiosk_id
-        drift = (
-            float(clock_drift_offset)
-            if clock_drift_offset is not None
-            else float(self._clock_drift_offset)
-        )
+        resolved_tz = (site_timezone or "").strip() or "Asia/Ho_Chi_Minh"
+        pin_verified_int = 1 if offline_pin_verified else 0
+
+        if clock_skew_ms is not None:
+            skew_ms = int(clock_skew_ms)
+            drift = (
+                float(clock_drift_offset)
+                if clock_drift_offset is not None
+                else float(skew_ms) / 1000.0
+            )
+        else:
+            drift = (
+                float(clock_drift_offset)
+                if clock_drift_offset is not None
+                else float(self._clock_drift_offset)
+            )
+            skew_ms = int(round(drift * 1000.0))
+
         idem_key = idempotency_key or punch_id or str(uuid.uuid4())
+        explicit_local_id = (local_record_id or "").strip() or None
 
         sql = """
             INSERT INTO offline_punches (
-                employee_id, punch_timestamp, punch_type,
-                verification_method, confidence_score, kiosk_id,
+                local_record_id, employee_id, punch_timestamp, punch_type,
+                verification_method, capture_source, confidence_score, kiosk_id,
+                site_timezone, offline_pin_verified, verifier_pin_updated_at,
                 is_synced, sync_status, error_reason, idempotency_key,
-                retry_count, clock_drift_offset
-            ) VALUES (?, ?, ?, ?, ?, ?, 0, 'PENDING', NULL, ?, 0, ?)
+                retry_count, clock_drift_offset, clock_skew_ms
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 'PENDING', NULL, ?, 0, ?, ?)
         """
 
         with self._lock:
@@ -285,26 +430,37 @@ class SQLiteQueueManager:
                 cursor.execute(
                     sql,
                     (
+                        explicit_local_id,
                         employee_id,
                         p_time,
                         punch_type,
                         verification_method,
+                        resolved_capture_source,
                         score,
                         k_id,
+                        resolved_tz,
+                        pin_verified_int,
+                        verifier_pin_updated_at,
                         idem_key,
                         drift,
+                        skew_ms,
                     ),
                 )
+                local_id = int(cursor.lastrowid)
+                if explicit_local_id is None:
+                    cursor.execute(
+                        "UPDATE offline_punches SET local_record_id = ? WHERE id = ?;",
+                        (str(local_id), local_id),
+                    )
                 conn.commit()
-                local_id = cursor.lastrowid
                 logger.info(
-                    "Đã lưu hàng đợi ngoại tuyến: id=%d, emp_id=%d, type=%s, method=%s",
+                    "Đã lưu hàng đợi ngoại tuyến: id=%d, emp_id=%d, type=%s, source=%s",
                     local_id,
                     employee_id,
                     punch_type,
-                    verification_method,
+                    resolved_capture_source,
                 )
-                return int(local_id)
+                return local_id
             except Exception as exc:
                 conn.rollback()
                 logger.error("Lỗi khi ghi hàng đợi ngoại tuyến emp_id=%d: %s", employee_id, exc)
@@ -322,10 +478,11 @@ class SQLiteQueueManager:
             list[dict[str, Any]]: Danh sách các bản ghi điểm danh chờ gửi lên máy chủ.
         """
         sql = """
-            SELECT id, employee_id, punch_timestamp, punch_type,
-                   verification_method, confidence_score, kiosk_id,
+            SELECT id, local_record_id, employee_id, punch_timestamp, punch_type,
+                   verification_method, capture_source, confidence_score, kiosk_id,
+                   site_timezone, offline_pin_verified, verifier_pin_updated_at,
                    is_synced, sync_status, error_reason, idempotency_key,
-                   retry_count, created_at, clock_drift_offset
+                   retry_count, created_at, clock_drift_offset, clock_skew_ms
             FROM offline_punches
             WHERE sync_status = 'PENDING' AND is_synced = 0
             ORDER BY id ASC
@@ -340,8 +497,10 @@ class SQLiteQueueManager:
                 results = []
                 for row in rows:
                     item = dict(row)
+                    item["local_record_id"] = item.get("local_record_id") or str(item["id"])
+                    item["offline_pin_verified"] = bool(item.get("offline_pin_verified", 0))
                     # Giữ tương thích ngược với các trường cũ nếu caller cần
-                    item["punch_id"] = str(item["id"])
+                    item["punch_id"] = item["local_record_id"]
                     item["punch_time"] = item["punch_timestamp"]
                     item["similarity_score"] = item["confidence_score"] or 0.0
                     item["synced_status"] = item["is_synced"]
@@ -354,11 +513,25 @@ class SQLiteQueueManager:
         """Bí danh chuẩn hóa theo DBL-KSK-002 cho get_unsynced_punches."""
         return self.get_unsynced_punches(limit=limit)
 
+    @staticmethod
+    def _build_record_match_clause(local_ids: list[int | str]) -> tuple[str, list[Any]] | None:
+        """Tạo mệnh đề WHERE khớp theo cả `id` số và `local_record_id` chuỗi."""
+        str_ids = [str(i).strip() for i in local_ids if str(i).strip()]
+        if not str_ids:
+            return None
+        int_ids = [int(s) for s in str_ids if s.isdigit()]
+        if int_ids:
+            int_ph = ",".join("?" for _ in int_ids)
+            str_ph = ",".join("?" for _ in str_ids)
+            return f"(id IN ({int_ph}) OR local_record_id IN ({str_ph}))", [*int_ids, *str_ids]
+        str_ph = ",".join("?" for _ in str_ids)
+        return f"local_record_id IN ({str_ph})", str_ids
+
     def mark_as_synced(self, local_ids: list[int | str]) -> int:
         """Đánh dấu các bản ghi đã được đồng bộ thành công lên máy chủ trung tâm.
 
         Args:
-            local_ids: Danh sách các ID bản ghi (id khóa chính) đã nhận xác nhận 200 OK.
+            local_ids: Danh sách các ID bản ghi (`id` hoặc `local_record_id`) đã nhận xác nhận 200 OK.
 
         Returns:
             int: Số lượng bản ghi được cập nhật trạng thái.
@@ -366,24 +539,23 @@ class SQLiteQueueManager:
         if not local_ids:
             return 0
 
-        # Chuẩn hóa sang int
-        clean_ids = [int(i) for i in local_ids if str(i).isdigit()]
-        if not clean_ids:
+        built = self._build_record_match_clause(local_ids)
+        if built is None:
             return 0
+        where_clause, params = built
 
-        placeholders = ",".join("?" for _ in clean_ids)
         sql = f"""
             UPDATE offline_punches
             SET is_synced = 1,
                 sync_status = 'SYNCED',
                 error_reason = NULL
-            WHERE id IN ({placeholders}) AND sync_status = 'PENDING'
+            WHERE {where_clause} AND sync_status = 'PENDING'
         """
         with self._lock:
             conn = self._get_connection()
             try:
                 cursor = conn.cursor()
-                cursor.execute(sql, clean_ids)
+                cursor.execute(sql, params)
                 updated_count = cursor.rowcount
                 conn.commit()
                 logger.info("Đã đánh dấu đồng bộ thành công %d bản ghi", updated_count)
@@ -408,23 +580,23 @@ class SQLiteQueueManager:
         if not local_ids:
             return 0
 
-        clean_ids = [int(i) for i in local_ids if str(i).isdigit()]
-        if not clean_ids:
+        built = self._build_record_match_clause(local_ids)
+        if built is None:
             return 0
+        where_clause, match_params = built
 
-        placeholders = ",".join("?" for _ in clean_ids)
         sql = f"""
             UPDATE offline_punches
             SET is_synced = -1,
                 sync_status = 'FAILED_DLQ',
                 error_reason = ?
-            WHERE id IN ({placeholders}) AND sync_status = 'PENDING'
+            WHERE {where_clause} AND sync_status = 'PENDING'
         """
         with self._lock:
             conn = self._get_connection()
             try:
                 cursor = conn.cursor()
-                cursor.execute(sql, [error_reason, *clean_ids])
+                cursor.execute(sql, [error_reason, *match_params])
                 updated_count = cursor.rowcount
                 conn.commit()
                 logger.warning(
@@ -442,13 +614,93 @@ class SQLiteQueueManager:
 
     mark_failed_dlq = mark_as_failed_dlq
 
+    def resolve_dlq_records(self, resolved_local_ids: list[str | int]) -> int:
+        """Hạ trạng thái các bản ghi `FAILED_DLQ` (hoặc `PENDING`) đã được Server giải tỏa sang `SYNCED`."""
+        if not resolved_local_ids:
+            return 0
+
+        built = self._build_record_match_clause(resolved_local_ids)
+        if built is None:
+            return 0
+        where_clause, match_params = built
+
+        sql = f"""
+            UPDATE offline_punches
+            SET is_synced = 1,
+                sync_status = 'SYNCED',
+                error_reason = NULL
+            WHERE {where_clause} AND sync_status IN ('FAILED_DLQ', 'PENDING')
+        """
+        with self._lock:
+            conn = self._get_connection()
+            try:
+                cursor = conn.cursor()
+                cursor.execute(sql, match_params)
+                updated_count = cursor.rowcount
+                conn.commit()
+                if updated_count > 0:
+                    logger.info("Đã giải tỏa %d bản ghi DLQ theo đồng bộ từ máy chủ", updated_count)
+                return updated_count
+            except Exception as exc:
+                conn.rollback()
+                logger.error("Lỗi giải tỏa DLQ records: %s", exc)
+                raise
+            finally:
+                conn.close()
+
+    def increment_retry_count(
+        self,
+        local_ids: list[int | str],
+        error_reason: str | None = None,
+    ) -> int:
+        """Tăng bộ đếm retry_count cho các bản ghi PENDING gặp lỗi tạm thời (5xx/mạng)."""
+        if not local_ids:
+            return 0
+
+        built = self._build_record_match_clause(local_ids)
+        if built is None:
+            return 0
+        where_clause, match_params = built
+
+        if error_reason is not None:
+            sql = f"""
+                UPDATE offline_punches
+                SET retry_count = retry_count + 1,
+                    error_reason = ?
+                WHERE {where_clause} AND sync_status = 'PENDING'
+            """
+            params: list[Any] = [error_reason, *match_params]
+        else:
+            sql = f"""
+                UPDATE offline_punches
+                SET retry_count = retry_count + 1
+                WHERE {where_clause} AND sync_status = 'PENDING'
+            """
+            params = list(match_params)
+
+        with self._lock:
+            conn = self._get_connection()
+            try:
+                cursor = conn.cursor()
+                cursor.execute(sql, params)
+                updated_count = cursor.rowcount
+                conn.commit()
+                return updated_count
+            except Exception as exc:
+                conn.rollback()
+                logger.error("Lỗi tăng retry_count: %s", exc)
+                raise
+            finally:
+                conn.close()
+
     def get_dlq_punches(self, limit: int = 50) -> list[dict[str, Any]]:
         """Lấy danh sách các bản ghi đang nằm trong hàng đợi lỗi FAILED_DLQ."""
         sql = """
-            SELECT id, employee_id, punch_timestamp, punch_type,
-                   verification_method, confidence_score, kiosk_id,
+            SELECT id, local_record_id, employee_id, punch_timestamp, punch_type,
+                   verification_method, capture_source, confidence_score, kiosk_id,
+                   site_timezone, offline_pin_verified, verifier_pin_updated_at,
                    is_synced, sync_status, error_reason, idempotency_key,
-                   retry_count, created_at, clock_drift_offset
+                   retry_count, created_at, clock_drift_offset, clock_skew_ms
             FROM offline_punches
             WHERE sync_status = 'FAILED_DLQ'
             ORDER BY id ASC
@@ -459,7 +711,13 @@ class SQLiteQueueManager:
             try:
                 cursor = conn.cursor()
                 cursor.execute(sql, (limit,))
-                return [dict(row) for row in cursor.fetchall()]
+                results = []
+                for row in cursor.fetchall():
+                    item = dict(row)
+                    item["local_record_id"] = item.get("local_record_id") or str(item["id"])
+                    item["offline_pin_verified"] = bool(item.get("offline_pin_verified", 0))
+                    results.append(item)
+                return results
             finally:
                 conn.close()
 
@@ -523,18 +781,25 @@ class SQLiteQueueManager:
             finally:
                 conn.close()
 
-    def get_pin_lockout_state(self) -> tuple[int, float | None]:
-        """Lấy trạng thái khóa PIN từ SQLite (failed_attempts, lockout_until_timestamp).
+    DEFAULT_LOCKOUT_USER_KEY = "__GLOBAL__"
 
-        Returns:
-            tuple[int, float | None]: (failed_attempts, lockout_until_timestamp).
-        """
-        sql = "SELECT failed_attempts, lockout_until_timestamp FROM pin_lockout_state WHERE id = 1;"
+    @staticmethod
+    def _normalize_user_key(user_key: str | None) -> str:
+        cleaned = (user_key or "").strip()
+        return cleaned if cleaned else SQLiteQueueManager.DEFAULT_LOCKOUT_USER_KEY
+
+    def get_lockout_state(self, user_key: str = "__GLOBAL__") -> tuple[int, float | None]:
+        """Lấy trạng thái khóa PIN theo từng `user_key` từ SQLite."""
+        key = self._normalize_user_key(user_key)
+        sql = (
+            "SELECT failed_attempts, lockout_until_timestamp "
+            "FROM pin_lockout_state WHERE user_key = ?;"
+        )
         with self._lock:
             conn = self._get_connection()
             try:
                 cursor = conn.cursor()
-                cursor.execute(sql)
+                cursor.execute(sql, (key,))
                 row = cursor.fetchone()
                 if row:
                     failed = int(row["failed_attempts"])
@@ -548,19 +813,20 @@ class SQLiteQueueManager:
             finally:
                 conn.close()
 
-    def save_pin_lockout_state(
-        self, failed_attempts: int, lockout_until_timestamp: float | None = None
+    def save_lockout_state(
+        self,
+        failed_attempts: int,
+        lockout_until_timestamp: float | None = None,
+        user_key: str = "__GLOBAL__",
     ) -> None:
-        """Lưu trạng thái khóa PIN vào SQLite (FIND-SEC-003).
-
-        Args:
-            failed_attempts: Số lần nhập sai liên tiếp.
-            lockout_until_timestamp: Mốc thời gian Unix hết hạn khóa (None nếu chưa bị khóa).
-        """
+        """Lưu trạng thái khóa PIN theo từng `user_key` vào SQLite."""
+        key = self._normalize_user_key(user_key)
         sql = """
-            INSERT INTO pin_lockout_state (id, failed_attempts, lockout_until_timestamp, updated_at)
-            VALUES (1, ?, ?, datetime('now'))
-            ON CONFLICT(id) DO UPDATE SET
+            INSERT INTO pin_lockout_state (
+                user_key, failed_attempts, lockout_until_timestamp, updated_at
+            )
+            VALUES (?, ?, ?, datetime('now'))
+            ON CONFLICT(user_key) DO UPDATE SET
                 failed_attempts = excluded.failed_attempts,
                 lockout_until_timestamp = excluded.lockout_until_timestamp,
                 updated_at = excluded.updated_at;
@@ -569,19 +835,337 @@ class SQLiteQueueManager:
             conn = self._get_connection()
             try:
                 cursor = conn.cursor()
-                cursor.execute(sql, (failed_attempts, lockout_until_timestamp))
+                cursor.execute(sql, (key, failed_attempts, lockout_until_timestamp))
                 conn.commit()
             except Exception as exc:
                 conn.rollback()
-                logger.error("Lỗi khi lưu pin_lockout_state: %s", exc)
+                logger.error("Lỗi khi lưu pin_lockout_state cho %s: %s", key, exc)
                 raise
             finally:
                 conn.close()
 
-    def clear_pin_lockout_state(self) -> None:
+    def clear_lockout_state(self, user_key: str = "__GLOBAL__") -> None:
+        """Reset trạng thái khóa PIN cho `user_key` về mặc định."""
+        self.save_lockout_state(0, None, user_key=user_key)
+
+    def get_pin_lockout_state(self, user_key: str = "__GLOBAL__") -> tuple[int, float | None]:
+        """Lấy trạng thái khóa PIN từ SQLite (mặc định `__GLOBAL__` nếu không truyền `user_key`)."""
+        return self.get_lockout_state(user_key=user_key)
+
+    def save_pin_lockout_state(
+        self,
+        failed_attempts: int,
+        lockout_until_timestamp: float | None = None,
+        user_key: str = "__GLOBAL__",
+    ) -> None:
+        """Lưu trạng thái khóa PIN vào SQLite (tương thích ngược mặc định `__GLOBAL__`)."""
+        self.save_lockout_state(
+            failed_attempts=failed_attempts,
+            lockout_until_timestamp=lockout_until_timestamp,
+            user_key=user_key,
+        )
+
+    def clear_pin_lockout_state(self, user_key: str = "__GLOBAL__") -> None:
         """Reset trạng thái khóa PIN về mặc định (0 lần sai, không khóa)."""
-        self.save_pin_lockout_state(0, None)
+        self.clear_lockout_state(user_key=user_key)
 
     # Bí danh tiện ích
     set_pin_lockout_state = save_pin_lockout_state
     reset_pin_lockout_state = clear_pin_lockout_state
+
+    # ------------------------------------------------------------------
+    # Device-Bound Offline PIN Verifiers (ADR-0005)
+    # ------------------------------------------------------------------
+
+    def upsert_pin_verifiers(
+        self,
+        verifiers: list[dict[str, Any]],
+        replace_all: bool = False,
+    ) -> int:
+        """Lưu/cập nhật danh sách verifier PIN ngoại tuyến từ `GET /kiosk/pin-verifiers`."""
+        normalized: list[tuple[int, str, str, str, str, str, str | None]] = []
+        active_user_ids: list[int] = []
+        for entry in verifiers:
+            raw_uid = entry.get("user_id") if "user_id" in entry else entry.get("userId")
+            if raw_uid is None:
+                continue
+            uid = int(raw_uid)
+            emp_code = str(
+                entry.get("employee_code")
+                if "employee_code" in entry
+                else (entry.get("employeeCode") or "")
+            ).strip()
+            full_name = str(
+                entry.get("full_name") if "full_name" in entry else (entry.get("fullName") or "")
+            ).strip()
+            salt = str(
+                entry.get("user_pin_salt")
+                if "user_pin_salt" in entry
+                else (entry.get("userPinSalt") or "")
+            ).strip()
+            k_verifier = str(
+                entry.get("kiosk_verifier")
+                if "kiosk_verifier" in entry
+                else (entry.get("kioskVerifier") or "")
+            ).strip()
+            pin_updated_at = str(
+                entry.get("verifier_pin_updated_at")
+                if "verifier_pin_updated_at" in entry
+                else (entry.get("verifierPinUpdatedAt") or "")
+            ).strip()
+            raw_locked_until = (
+                entry.get("pin_locked_until")
+                if "pin_locked_until" in entry
+                else entry.get("pinLockedUntil")
+            )
+            locked_until = str(raw_locked_until).strip() if raw_locked_until else None
+
+            if not salt or not k_verifier or not pin_updated_at:
+                continue
+            active_user_ids.append(uid)
+            normalized.append(
+                (uid, emp_code, full_name, salt, k_verifier, pin_updated_at, locked_until)
+            )
+
+        sql = """
+            INSERT INTO pin_verifiers (
+                user_id, employee_code, full_name, user_pin_salt,
+                kiosk_verifier, verifier_pin_updated_at, pin_locked_until, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, datetime('now'))
+            ON CONFLICT(user_id) DO UPDATE SET
+                employee_code = excluded.employee_code,
+                full_name = excluded.full_name,
+                user_pin_salt = excluded.user_pin_salt,
+                kiosk_verifier = excluded.kiosk_verifier,
+                verifier_pin_updated_at = excluded.verifier_pin_updated_at,
+                pin_locked_until = excluded.pin_locked_until,
+                updated_at = excluded.updated_at;
+        """
+        with self._lock:
+            conn = self._get_connection()
+            try:
+                cursor = conn.cursor()
+                if replace_all:
+                    if active_user_ids:
+                        placeholders = ",".join("?" for _ in active_user_ids)
+                        cursor.execute(
+                            f"DELETE FROM pin_verifiers WHERE user_id NOT IN ({placeholders});",
+                            active_user_ids,
+                        )
+                    else:
+                        cursor.execute("DELETE FROM pin_verifiers;")
+                if normalized:
+                    cursor.executemany(sql, normalized)
+                conn.commit()
+                return len(normalized)
+            except Exception as exc:
+                conn.rollback()
+                logger.error("Lỗi upsert pin_verifiers: %s", exc)
+                raise
+            finally:
+                conn.close()
+
+    def get_pin_verifier(self, employee_code_or_user_id: str | int) -> dict[str, Any] | None:
+        """Truy xuất verifier PIN ngoại tuyến theo `employee_code` (không phân biệt hoa/thường) hoặc `user_id`."""
+        with self._lock:
+            conn = self._get_connection()
+            try:
+                cursor = conn.cursor()
+                if isinstance(employee_code_or_user_id, int) and not isinstance(
+                    employee_code_or_user_id, bool
+                ):
+                    cursor.execute(
+                        "SELECT * FROM pin_verifiers WHERE user_id = ?;",
+                        (employee_code_or_user_id,),
+                    )
+                    row = cursor.fetchone()
+                    return dict(row) if row else None
+
+                key = str(employee_code_or_user_id or "").strip()
+                if not key:
+                    return None
+                cursor.execute(
+                    "SELECT * FROM pin_verifiers WHERE LOWER(employee_code) = LOWER(?) LIMIT 1;",
+                    (key,),
+                )
+                row = cursor.fetchone()
+                if row is None and key.isdigit():
+                    cursor.execute(
+                        "SELECT * FROM pin_verifiers WHERE user_id = ?;",
+                        (int(key),),
+                    )
+                    row = cursor.fetchone()
+                return dict(row) if row else None
+            finally:
+                conn.close()
+
+    def invalidate_pin_verifier(self, user_id: int) -> bool:
+        """Xóa verifier PIN ngoại tuyến của một nhân viên (STOMP PIN_VERIFIER_INVALIDATED)."""
+        with self._lock:
+            conn = self._get_connection()
+            try:
+                cursor = conn.cursor()
+                cursor.execute("DELETE FROM pin_verifiers WHERE user_id = ?;", (int(user_id),))
+                deleted = cursor.rowcount > 0
+                conn.commit()
+                return deleted
+            except Exception as exc:
+                conn.rollback()
+                logger.error("Lỗi invalidate_pin_verifier user_id=%s: %s", user_id, exc)
+                raise
+            finally:
+                conn.close()
+
+    def clear_pin_verifiers(self) -> int:
+        """Xóa toàn bộ verifier PIN ngoại tuyến khỏi SQLite (khi hết TTL hoặc đổi khóa)."""
+        with self._lock:
+            conn = self._get_connection()
+            try:
+                cursor = conn.cursor()
+                cursor.execute("DELETE FROM pin_verifiers;")
+                deleted = cursor.rowcount
+                conn.commit()
+                return deleted
+            except Exception as exc:
+                conn.rollback()
+                logger.error("Lỗi clear_pin_verifiers: %s", exc)
+                raise
+            finally:
+                conn.close()
+
+    # ------------------------------------------------------------------
+    # Edge Metadata & Anti-Rollback UTC Clock Guard (ADR-0002)
+    # ------------------------------------------------------------------
+
+    def get_metadata(self, key: str, default: str | None = None) -> str | None:
+        """Đọc giá trị metadata theo khóa từ bảng `kiosk_metadata`."""
+        with self._lock:
+            conn = self._get_connection()
+            try:
+                cursor = conn.cursor()
+                cursor.execute("SELECT value FROM kiosk_metadata WHERE key = ?;", (key,))
+                row = cursor.fetchone()
+                if row is None or row["value"] is None:
+                    return default
+                return str(row["value"])
+            finally:
+                conn.close()
+
+    def set_metadata(self, key: str, value: str | int | float | None) -> None:
+        """Ghi/cập nhật giá trị metadata theo khóa vào bảng `kiosk_metadata`."""
+        str_val = None if value is None else str(value)
+        sql = """
+            INSERT INTO kiosk_metadata (key, value, updated_at)
+            VALUES (?, ?, datetime('now'))
+            ON CONFLICT(key) DO UPDATE SET
+                value = excluded.value,
+                updated_at = excluded.updated_at;
+        """
+        with self._lock:
+            conn = self._get_connection()
+            try:
+                cursor = conn.cursor()
+                cursor.execute(sql, (key, str_val))
+                conn.commit()
+            except Exception as exc:
+                conn.rollback()
+                logger.error("Lỗi lưu kiosk_metadata[%s]: %s", key, exc)
+                raise
+            finally:
+                conn.close()
+
+    def get_site_id(self) -> int | None:
+        raw = self.get_metadata("site_id")
+        if raw is None or not raw.strip():
+            return None
+        return int(raw)
+
+    def set_site_id(self, site_id: int | None) -> None:
+        self.set_metadata("site_id", site_id)
+
+    def get_watermark(self) -> int:
+        raw = self.get_metadata("watermark")
+        return int(raw) if raw is not None and raw.strip() else 0
+
+    def set_watermark(self, watermark: int) -> None:
+        self.set_metadata("watermark", int(watermark))
+
+    def get_offline_cache_ttl_hours(self, default: int | None = None) -> int:
+        raw = self.get_metadata("offline_cache_ttl_hours")
+        if raw is not None and raw.strip():
+            return int(raw)
+        return default if default is not None else settings.offline_cache_ttl_hours
+
+    def set_offline_cache_ttl_hours(self, hours: int) -> None:
+        self.set_metadata("offline_cache_ttl_hours", int(hours))
+
+    def get_last_sync_at(self) -> str | None:
+        return self.get_metadata("last_sync_at")
+
+    def set_last_sync_at(self, iso_timestamp: str | None) -> None:
+        self.set_metadata("last_sync_at", iso_timestamp)
+
+    def get_dlq_resolution_cursor(self) -> str | None:
+        return self.get_metadata("dlq_resolution_cursor")
+
+    def set_dlq_resolution_cursor(self, cursor_value: str | int | None) -> None:
+        self.set_metadata("dlq_resolution_cursor", cursor_value)
+
+    def get_last_seen_utc_epoch(self) -> float | None:
+        raw = self.get_metadata("last_seen_utc_epoch")
+        if raw is None or not raw.strip():
+            return None
+        return float(raw)
+
+    def advance_last_seen_utc(
+        self,
+        now_epoch: float,
+        rollback_tolerance_seconds: float = 60.0,
+    ) -> bool:
+        """Cập nhật đơn điệu `last_seen_utc_epoch` và phát hiện tua ngược đồng hồ OS/BIOS (ADR-0002).
+
+        Returns:
+            bool: `True` nếu đồng hồ hợp lệ (`now_epoch >= last_seen - 60s`), `False` nếu bị tua ngược.
+        """
+        now_val = float(now_epoch)
+        with self._lock:
+            conn = self._get_connection()
+            try:
+                cursor = conn.cursor()
+                cursor.execute(
+                    "SELECT value FROM kiosk_metadata WHERE key = 'last_seen_utc_epoch';"
+                )
+                row = cursor.fetchone()
+                last_seen = (
+                    float(row["value"])
+                    if row is not None and row["value"] is not None and str(row["value"]).strip()
+                    else None
+                )
+                if last_seen is not None and now_val < (last_seen - rollback_tolerance_seconds):
+                    logger.error(
+                        "Phát hiện tua ngược đồng hồ UTC: now=%.1f < last_seen=%.1f (ngưỡng %.1fs)",
+                        now_val,
+                        last_seen,
+                        rollback_tolerance_seconds,
+                    )
+                    return False
+
+                new_val = max(last_seen, now_val) if last_seen is not None else now_val
+                cursor.execute(
+                    """
+                    INSERT INTO kiosk_metadata (key, value, updated_at)
+                    VALUES ('last_seen_utc_epoch', ?, datetime('now'))
+                    ON CONFLICT(key) DO UPDATE SET
+                        value = excluded.value,
+                        updated_at = excluded.updated_at;
+                    """,
+                    (str(new_val),),
+                )
+                conn.commit()
+                return True
+            except Exception as exc:
+                conn.rollback()
+                logger.error("Lỗi advance_last_seen_utc: %s", exc)
+                raise
+            finally:
+                conn.close()
