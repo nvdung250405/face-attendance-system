@@ -4,6 +4,7 @@ import com.fas.api.dto.recovery.ResetCredentialsRequest;
 import com.fas.api.dto.request.PinResetRequest;
 import com.fas.api.dto.response.PinOperationResult;
 import com.fas.api.dto.response.ResetCredentialsResponse;
+import com.fas.api.websocket.StompErrorPayload;
 import com.fas.common.error.ApiErrorCode;
 import com.fas.common.error.ApiException;
 import com.fas.data.crypto.BiometricCryptoService;
@@ -13,15 +14,20 @@ import com.fas.data.enums.EmploymentStatus;
 import com.fas.data.enums.Role;
 import com.fas.data.repository.UserRepository;
 import com.fas.security.jwt.JwtAuthenticationFilter;
+import com.fas.security.websocket.StompSessionRegistry;
 import com.fas.service.audit.AuditService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.SimpleTransactionStatus;
 
 import java.util.Optional;
 
@@ -30,6 +36,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -61,6 +68,12 @@ class CredentialRecoveryServiceTest {
     @Mock
     private AuditService auditService;
 
+    @Mock
+    private StompSessionRegistry stompSessionRegistry;
+
+    @Mock
+    private PlatformTransactionManager transactionManager;
+
     private CredentialRecoveryService credentialRecoveryService;
 
     @BeforeEach
@@ -72,7 +85,9 @@ class CredentialRecoveryServiceTest {
                 passwordEncoder,
                 jwtAuthenticationFilter,
                 biometricCryptoService,
-                auditService);
+                auditService,
+                stompSessionRegistry,
+                transactionManager);
     }
 
     @Test
@@ -95,6 +110,8 @@ class CredentialRecoveryServiceTest {
         when(userRepository.findById(employeeId)).thenReturn(Optional.of(user));
         when(userRepository.findById(10L)).thenReturn(Optional.of(hrActor));
         when(passwordEncoder.encode(anyString())).thenAnswer(inv -> "$2a$12$newHashed_" + inv.getArgument(0));
+        when(transactionManager.getTransaction(any(TransactionDefinition.class)))
+                .thenReturn(new SimpleTransactionStatus());
         when(userRepository.save(any(User.class))).thenAnswer(inv -> inv.getArgument(0));
 
         ResetCredentialsResponse response = credentialRecoveryService.resetCredentials(
@@ -115,6 +132,8 @@ class CredentialRecoveryServiceTest {
         verify(sessionService).revokeAllSessionsForUser(employeeId);
         verify(jwtAuthenticationFilter).evictTokenVersionCache("nva@fas.com");
         verify(jwtAuthenticationFilter).evictTokenVersionCache("NV-100");
+        verify(stompSessionRegistry).disconnectUserSessions(
+                eq(employeeId), eq(StompErrorPayload.CODE_SESSION_REVOKED), anyString());
         verify(auditService).logAudit(
                 eq("RESET_CREDENTIALS"), eq("USER"), eq("100"), eq(null), any(), eq(false));
     }
@@ -142,6 +161,8 @@ class CredentialRecoveryServiceTest {
         when(biometricCryptoService.derivePinBaseKdf(any(), any())).thenReturn(new byte[32]);
         when(biometricCryptoService.encryptPinKdf(any(), eq(100L)))
                 .thenReturn(new BiometricCryptoService.EncryptedPayload(new byte[]{1}, new byte[]{2}, (short) 1));
+        when(transactionManager.getTransaction(any(TransactionDefinition.class)))
+                .thenReturn(new SimpleTransactionStatus());
         when(userRepository.save(any(User.class))).thenAnswer(inv -> inv.getArgument(0));
 
         ResetCredentialsResponse response = credentialRecoveryService.resetCredentials(
@@ -149,11 +170,21 @@ class CredentialRecoveryServiceTest {
                 new ResetCredentialsRequest(ResetCredentialsRequest.ResetType.BOTH, "NewPass@123", "654321"),
                 1L);
 
+        // Xác minh BCrypt và Argon2id (derivePinBaseKdf) chạy NGOÀI TransactionTemplate (ADR-0005)
+        InOrder order = inOrder(passwordEncoder, biometricCryptoService, transactionManager, userRepository);
+        order.verify(passwordEncoder).encode("NewPass@123");
+        order.verify(passwordEncoder).encode("654321");
+        order.verify(biometricCryptoService).derivePinBaseKdf(any(), any());
+        order.verify(transactionManager).getTransaction(any(TransactionDefinition.class));
+        order.verify(userRepository).save(user);
+
         assertThat(response.userId()).isEqualTo(100L);
         assertThat(response.resetType()).isEqualTo("BOTH");
         assertThat(response.sessionsRevoked()).isTrue();
         assertThat(response.temporaryPassword()).isNull();
         assertThat(user.getTokenVersion()).isEqualTo(4);
+        verify(stompSessionRegistry).disconnectUserSessions(
+                eq(100L), eq(StompErrorPayload.CODE_SESSION_REVOKED), anyString());
         verify(auditService).logAudit(
                 eq("RESET_CREDENTIALS"), eq("USER"), eq("100"), eq(null), any(), eq(true));
     }

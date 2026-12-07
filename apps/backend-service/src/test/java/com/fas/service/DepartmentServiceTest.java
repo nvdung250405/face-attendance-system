@@ -7,8 +7,10 @@ import com.fas.common.error.ApiErrorCode;
 import com.fas.common.error.ApiException;
 import com.fas.data.entity.Department;
 import com.fas.data.entity.Site;
+import com.fas.data.enums.EmploymentStatus;
 import com.fas.data.repository.DepartmentRepository;
 import com.fas.data.repository.SiteRepository;
+import com.fas.data.repository.UserRepository;
 import com.fas.service.audit.AuditService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -36,6 +38,9 @@ class DepartmentServiceTest {
     private SiteRepository siteRepository;
 
     @Mock
+    private UserRepository userRepository;
+
+    @Mock
     private AuditService auditService;
 
     private DepartmentService departmentService;
@@ -43,7 +48,7 @@ class DepartmentServiceTest {
 
     @BeforeEach
     void setUp() {
-        departmentService = new DepartmentService(departmentRepository, siteRepository, auditService);
+        departmentService = new DepartmentService(departmentRepository, siteRepository, userRepository, auditService);
         hqSite = Site.builder().id(1L).siteCode("SITE-HQ").siteName("HQ").timezone("Asia/Ho_Chi_Minh").build();
     }
 
@@ -105,5 +110,19 @@ class DepartmentServiceTest {
 
         assertThat(response.departmentName()).isEqualTo("New Name");
         assertThat(response.isActive()).isFalse();
+    }
+
+    @Test
+    @DisplayName("patchDepartment blocks deactivation with 409 CONFLICT when active users reference department")
+    void patchDepartment_DeactivateWithActiveUsers_ThrowsConflict() {
+        Department existing = Department.builder().id(10L).departmentCode("ENG").departmentName("Engineering")
+                .site(hqSite).isActive(true).build();
+        when(departmentRepository.findById(10L)).thenReturn(Optional.of(existing));
+        when(userRepository.existsByDepartmentRefIdAndEmploymentStatus(10L, EmploymentStatus.ACTIVE)).thenReturn(true);
+
+        assertThatThrownBy(() -> departmentService.patchDepartment(
+                10L, new DepartmentPatchRequest(null, null, false)))
+                .isInstanceOf(ApiException.class)
+                .satisfies(ex -> assertThat(((ApiException) ex).getErrorCode()).isEqualTo(ApiErrorCode.CONFLICT));
     }
 }

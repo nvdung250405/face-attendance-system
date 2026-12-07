@@ -14,9 +14,11 @@ import com.fas.data.entity.User;
 import com.fas.data.enums.EmployeeStatus;
 import com.fas.data.enums.EmploymentStatus;
 import com.fas.data.enums.ExcuseType;
+import com.fas.data.enums.NotificationEventType;
 import com.fas.data.enums.OfflineSyncConflictStatus;
 import com.fas.data.enums.PunchType;
 import com.fas.data.enums.Role;
+import com.fas.data.repository.NotificationRepository;
 import com.fas.data.repository.OfflineSyncConflictRepository;
 import com.fas.data.repository.SiteRepository;
 import com.fas.data.repository.UserRepository;
@@ -64,6 +66,9 @@ class OfflineSyncDlqExcusePayrollIT extends AbstractPostgresIT {
 
     @Autowired
     private OfflineSyncConflictRepository conflictRepository;
+
+    @Autowired
+    private NotificationRepository notificationRepository;
 
     @Autowired
     private PasswordEncoder passwordEncoder;
@@ -118,6 +123,16 @@ class OfflineSyncDlqExcusePayrollIT extends AbstractPostgresIT {
         assertThat(conflict.getStatus()).isEqualTo(OfflineSyncConflictStatus.OPEN);
         assertThat(conflict.getLocalRecordId()).isEqualTo(localRecordId);
 
+        // 1b. Attempting to lock period while OPEN DLQ conflict exists -> 409 PAYROLL_PERIOD_UNRESOLVED_ITEMS
+        LocalDate today = LocalDate.now(VN_ZONE);
+        String periodStr = today.format(DateTimeFormatter.ofPattern("yyyy-MM"));
+        HttpResponse<String> blockedByConflict = postJson(
+                "/api/v1/admin/payroll-periods/" + periodStr + "/lock", null, hrJwt);
+        assertThat(blockedByConflict.statusCode()).isEqualTo(409);
+        JsonNode conflictProblem = objectMapper.readTree(blockedByConflict.body());
+        assertThat(conflictProblem.get("code").asText()).isEqualTo("PAYROLL_PERIOD_UNRESOLVED_ITEMS");
+        assertThat(conflictProblem.get("openConflicts").asLong()).isGreaterThanOrEqualTo(1L);
+
         // 2. Admin resolves DLQ conflict -> GET /api/v1/kiosk/dlq-resolutions returns resolved localRecordId
         OffsetDateTime correctedTime = OffsetDateTime.now(VN_ZONE).minusHours(2);
         HttpResponse<String> resolveResp = postJson(
@@ -139,8 +154,7 @@ class OfflineSyncDlqExcusePayrollIT extends AbstractPostgresIT {
         assertThat(dlqResp.statusCode()).isEqualTo(200);
         assertThat(dlqResp.body()).contains(localRecordId);
 
-        // 3. Employee submits MISSING_PUNCH excuse -> HR approves
-        LocalDate today = LocalDate.now(VN_ZONE);
+        // 3. Employee submits MISSING_PUNCH excuse -> lock blocked while PENDING -> HR approves
         HttpResponse<String> excuseResp = postJson("/api/v1/employee/excuse-requests",
                 new SubmitExcuseRequest(
                         ExcuseType.MISSING_PUNCH,
@@ -153,19 +167,27 @@ class OfflineSyncDlqExcusePayrollIT extends AbstractPostgresIT {
         assertThat(excuseResp.statusCode()).isEqualTo(201);
         long excuseId = objectMapper.readTree(excuseResp.body()).get("id").asLong();
 
+        HttpResponse<String> blockedByExcuse = postJson(
+                "/api/v1/admin/payroll-periods/" + periodStr + "/lock", null, hrJwt);
+        assertThat(blockedByExcuse.statusCode()).isEqualTo(409);
+        JsonNode excuseProblem = objectMapper.readTree(blockedByExcuse.body());
+        assertThat(excuseProblem.get("code").asText()).isEqualTo("PAYROLL_PERIOD_UNRESOLVED_ITEMS");
+        assertThat(excuseProblem.get("pendingExcuses").asLong()).isGreaterThanOrEqualTo(1L);
+
         HttpResponse<String> approveResp = postJson(
                 "/api/v1/admin/excuse-requests/" + excuseId + "/approve", null, hrJwt);
         assertThat(approveResp.statusCode()).isEqualTo(200);
         assertThat(objectMapper.readTree(approveResp.body()).get("status").asText())
                 .isEqualTo("APPROVED");
 
-        // 4. Lock current payroll period -> attendance, excuse, and holiday mutations in locked period return 409
-        String periodStr = today.format(DateTimeFormatter.ofPattern("yyyy-MM"));
+        // 4. Lock current payroll period -> succeeds once all unresolved items are cleared, emits PAYROLL_PERIOD_LOCKED
         HttpResponse<String> lockResp = postJson(
                 "/api/v1/admin/payroll-periods/" + periodStr + "/lock", null, hrJwt);
         assertThat(lockResp.statusCode()).isEqualTo(200);
         assertThat(objectMapper.readTree(lockResp.body()).get("status").asText())
                 .isEqualTo("LOCKED");
+        assertThat(notificationRepository.findAll())
+                .anyMatch(n -> n.getEventType() == NotificationEventType.PAYROLL_PERIOD_LOCKED);
 
         // 4a. Kiosk punch in locked period -> 409 PERIOD_LOCKED
         HttpResponse<String> lockedPunch = postKioskJson("/api/v1/kiosk/punch",

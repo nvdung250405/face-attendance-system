@@ -98,7 +98,7 @@ class IncompleteSweepSchedulerTest {
         when(attendanceLogRepository.findAll(any(Specification.class), any(Sort.class)))
                 .thenReturn(List.of(openLog));
         when(attendanceLogRepository.findById(501L)).thenReturn(Optional.of(openLog));
-        when(payrollPeriodService.isPeriodLocked(2026, 10)).thenReturn(false);
+        when(payrollPeriodService.isPeriodLockedForShare(2026, 10)).thenReturn(false);
         when(shiftManagementService.findActiveShiftForUser(eq(101L), any(LocalDate.class)))
                 .thenReturn(Optional.of(shift16h));
         when(attendanceLogRepository.findByUserIdAndPunchTimestampBetween(eq(101L), any(), any(), any()))
@@ -131,12 +131,14 @@ class IncompleteSweepSchedulerTest {
         when(attendanceLogRepository.findAll(any(Specification.class), any(Sort.class)))
                 .thenReturn(List.of(lockedLog));
         when(attendanceLogRepository.findById(502L)).thenReturn(Optional.of(lockedLog));
-        when(payrollPeriodService.isPeriodLocked(2026, 9)).thenReturn(true);
+        when(payrollPeriodService.isPeriodLockedForShare(2026, 9)).thenReturn(true);
 
         int swept = scheduler.sweepIncompleteCheckIns();
 
         assertThat(swept).isEqualTo(0);
         assertThat(lockedLog.getStatus()).isEqualTo(AttendanceStatus.LATE);
+        verify(payrollPeriodService).isPeriodLockedForShare(2026, 9);
+        verify(payrollPeriodService, never()).isPeriodLocked(2026, 9);
         verify(attendanceLogRepository, never()).save(any());
     }
 
@@ -195,7 +197,7 @@ class IncompleteSweepSchedulerTest {
                 .thenReturn(List.of(withinWindow, pairedCheckIn));
         when(attendanceLogRepository.findById(503L)).thenReturn(Optional.of(withinWindow));
         when(attendanceLogRepository.findById(504L)).thenReturn(Optional.of(pairedCheckIn));
-        when(payrollPeriodService.isPeriodLocked(2026, 10)).thenReturn(false);
+        when(payrollPeriodService.isPeriodLockedForShare(2026, 10)).thenReturn(false);
         when(shiftManagementService.findActiveShiftForUser(eq(101L), any(LocalDate.class)))
                 .thenReturn(Optional.of(shift16h));
         when(attendanceLogRepository.findByUserIdAndPunchTimestampBetween(eq(101L), any(), any(), any()))
@@ -251,7 +253,7 @@ class IncompleteSweepSchedulerTest {
                 .thenReturn(List.of(nightIn, orphanLog));
         when(attendanceLogRepository.findById(506L)).thenReturn(Optional.of(nightIn));
         when(attendanceLogRepository.findById(508L)).thenReturn(Optional.of(orphanLog));
-        when(payrollPeriodService.isPeriodLocked(2026, 10)).thenReturn(false);
+        when(payrollPeriodService.isPeriodLockedForShare(2026, 10)).thenReturn(false);
         when(shiftManagementService.findActiveShiftForUser(eq(101L), any(LocalDate.class)))
                 .thenReturn(Optional.of(overnightShift))
                 .thenReturn(Optional.empty());

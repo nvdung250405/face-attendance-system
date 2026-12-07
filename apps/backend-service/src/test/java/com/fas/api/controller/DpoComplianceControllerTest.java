@@ -26,6 +26,7 @@ import java.util.List;
 import java.util.Map;
 
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -65,16 +66,19 @@ class DpoComplianceControllerTest {
         );
         PageResponse<ConsentRecordItem> pageResponse = new PageResponse<>(List.of(item), 0, 20, 1L, 1, true, true);
 
-        when(auditQueryService.queryConsents(any(Pageable.class))).thenReturn(pageResponse);
+        when(auditQueryService.queryConsents(eq(1042L), eq("v1.0"), any(Pageable.class)))
+                .thenReturn(pageResponse);
 
         mockMvc.perform(get("/api/v1/dpo/consents")
+                        .param("userId", "1042")
+                        .param("consentVersion", "v1.0")
                         .param("page", "0")
                         .param("size", "20"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.content[0].employeeCode").value("NV-1042"))
                 .andExpect(jsonPath("$.content[0].consentVersion").value("v1.0"));
 
-        verify(auditQueryService).queryConsents(any(Pageable.class));
+        verify(auditQueryService).queryConsents(eq(1042L), eq("v1.0"), any(Pageable.class));
     }
 
     @Test

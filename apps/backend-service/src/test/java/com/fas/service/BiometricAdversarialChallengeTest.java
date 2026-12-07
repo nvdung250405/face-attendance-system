@@ -157,8 +157,9 @@ class BiometricAdversarialChallengeTest {
 
                         // 1. Manually insert 1 legacy active single template (poseType FRONTAL)
                         BiometricCryptoService.EncryptedVector encLegacy = biometricCryptoService.encryptVector(
-                                        new float[512] // dummy valid length float array
-                        );
+                                        new float[512], // dummy valid length float array
+                                        user.getId(),
+                                        PoseType.FRONTAL);
                         biometricTemplateRepository.save(BiometricTemplate.builder()
                                         .user(user)
                                         .poseType(PoseType.FRONTAL)
@@ -459,9 +460,9 @@ class BiometricAdversarialChallengeTest {
 
                         // Artificially insert 2 active templates for FRONTAL
                         BiometricCryptoService.EncryptedVector enc1 = biometricCryptoService
-                                        .encryptVector(new float[512]);
+                                        .encryptVector(new float[512], user.getId(), PoseType.FRONTAL);
                         BiometricCryptoService.EncryptedVector enc2 = biometricCryptoService
-                                        .encryptVector(new float[512]);
+                                        .encryptVector(new float[512], user.getId(), PoseType.FRONTAL);
 
                         biometricTemplateRepository.save(BiometricTemplate.builder()
                                         .user(user).poseType(PoseType.FRONTAL).encryptedVector(enc1.cipherText())
@@ -667,7 +668,7 @@ class BiometricAdversarialChallengeTest {
 
                         for (int i = 0; i < 200; i++) {
                                 BiometricCryptoService.EncryptedVector enc = biometricCryptoService
-                                                .encryptVector(sample);
+                                                .encryptVector(sample, 1L, PoseType.FRONTAL);
                                 String ivHex = HexFormat.of().formatHex(enc.iv());
                                 String tagHex = HexFormat.of()
                                                 .formatHex(Arrays.copyOfRange(enc.cipherText(), 2048, 2064));

@@ -5,6 +5,7 @@ import com.fas.data.entity.BiometricTemplate;
 import com.fas.data.entity.ConsentWithdrawal;
 import com.fas.data.entity.User;
 import com.fas.data.enums.EmployeeStatus;
+import com.fas.data.enums.EmploymentStatus;
 import com.fas.data.enums.PoseType;
 import com.fas.data.enums.Role;
 import com.fas.data.repository.AuditLogRepository;
@@ -72,6 +73,7 @@ class BiometricCleanupIT extends AbstractPostgresIT {
                 .passwordHash("pwd")
                 .role(Role.EMPLOYEE)
                 .status(EmployeeStatus.TERMINATED)
+                .employmentStatus(EmploymentStatus.TERMINATED)
                 .terminatedDate(today.minusDays(10))
                 .build());
 
@@ -88,6 +90,7 @@ class BiometricCleanupIT extends AbstractPostgresIT {
                 .passwordHash("pwd")
                 .role(Role.EMPLOYEE)
                 .status(EmployeeStatus.TERMINATED)
+                .employmentStatus(EmploymentStatus.TERMINATED)
                 .terminatedDate(today.minusDays(25))
                 .build());
 

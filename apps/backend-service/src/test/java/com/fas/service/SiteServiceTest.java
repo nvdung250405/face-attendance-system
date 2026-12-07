@@ -6,7 +6,10 @@ import com.fas.api.dto.site.SiteResponse;
 import com.fas.common.error.ApiErrorCode;
 import com.fas.common.error.ApiException;
 import com.fas.data.entity.Site;
+import com.fas.data.enums.EmploymentStatus;
+import com.fas.data.repository.KioskRepository;
 import com.fas.data.repository.SiteRepository;
+import com.fas.data.repository.UserRepository;
 import com.fas.service.audit.AuditService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -33,13 +36,19 @@ class SiteServiceTest {
     private SiteRepository siteRepository;
 
     @Mock
+    private KioskRepository kioskRepository;
+
+    @Mock
+    private UserRepository userRepository;
+
+    @Mock
     private AuditService auditService;
 
     private SiteService siteService;
 
     @BeforeEach
     void setUp() {
-        siteService = new SiteService(siteRepository, auditService);
+        siteService = new SiteService(siteRepository, kioskRepository, userRepository, auditService);
     }
 
     @Test
@@ -120,6 +129,34 @@ class SiteServiceTest {
 
         assertThat(response.siteName()).isEqualTo("Trụ sở mới");
         assertThat(response.isActive()).isFalse();
+    }
+
+    @Test
+    @DisplayName("patchSite blocks deactivation with 409 CONFLICT when active kiosk references site")
+    void patchSite_DeactivateWithActiveKiosk_ThrowsConflict() {
+        Site existing = Site.builder().id(1L).siteCode("SITE-HQ").siteName("Trụ sở")
+                .timezone("Asia/Ho_Chi_Minh").isActive(true).build();
+        when(siteRepository.findById(1L)).thenReturn(Optional.of(existing));
+        when(kioskRepository.existsBySiteIdAndIsActiveTrue(1L)).thenReturn(true);
+
+        assertThatThrownBy(() -> siteService.patchSite(1L, new SitePatchRequest(null, null, false)))
+                .isInstanceOf(ApiException.class)
+                .satisfies(ex -> assertThat(((ApiException) ex).getErrorCode()).isEqualTo(ApiErrorCode.CONFLICT));
+    }
+
+    @Test
+    @DisplayName("updateSite blocks deactivation with 409 CONFLICT when active user references site")
+    void updateSite_DeactivateWithActiveUser_ThrowsConflict() {
+        Site existing = Site.builder().id(1L).siteCode("SITE-HQ").siteName("Trụ sở")
+                .timezone("Asia/Ho_Chi_Minh").isActive(true).build();
+        when(siteRepository.findById(1L)).thenReturn(Optional.of(existing));
+        when(kioskRepository.existsBySiteIdAndIsActiveTrue(1L)).thenReturn(false);
+        when(userRepository.existsBySiteIdAndEmploymentStatus(1L, EmploymentStatus.ACTIVE)).thenReturn(true);
+
+        assertThatThrownBy(() -> siteService.updateSite(
+                1L, new SiteRequest("SITE-HQ", "Trụ sở", "Asia/Ho_Chi_Minh", false)))
+                .isInstanceOf(ApiException.class)
+                .satisfies(ex -> assertThat(((ApiException) ex).getErrorCode()).isEqualTo(ApiErrorCode.CONFLICT));
     }
 
     @Test

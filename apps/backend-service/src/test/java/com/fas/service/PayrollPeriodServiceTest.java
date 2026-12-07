@@ -5,9 +5,17 @@ import com.fas.common.error.ApiErrorCode;
 import com.fas.common.error.ApiException;
 import com.fas.data.entity.PayrollPeriod;
 import com.fas.data.entity.User;
+import com.fas.data.enums.AttendanceStatus;
+import com.fas.data.enums.EmployeeStatus;
+import com.fas.data.enums.ExcuseRequestStatus;
+import com.fas.data.enums.NotificationEventType;
+import com.fas.data.enums.OfflineSyncConflictStatus;
 import com.fas.data.enums.PayrollPeriodStatus;
 import com.fas.data.enums.Role;
+import com.fas.data.repository.AttendanceLogRepository;
 import com.fas.data.repository.AuditLogRepository;
+import com.fas.data.repository.ExcuseRequestRepository;
+import com.fas.data.repository.OfflineSyncConflictRepository;
 import com.fas.data.repository.PayrollPeriodRepository;
 import com.fas.data.repository.UserRepository;
 import org.junit.jupiter.api.BeforeEach;
@@ -51,6 +59,18 @@ class PayrollPeriodServiceTest {
     @Mock
     private AuditLogRepository auditLogRepository;
 
+    @Mock
+    private ExcuseRequestRepository excuseRequestRepository;
+
+    @Mock
+    private AttendanceLogRepository attendanceLogRepository;
+
+    @Mock
+    private OfflineSyncConflictRepository offlineSyncConflictRepository;
+
+    @Mock
+    private NotificationService notificationService;
+
     private final Instant fixedInstant = Instant.parse("2026-10-10T10:00:00Z");
     private final Clock fixedClock = Clock.fixed(fixedInstant, ZoneId.of("UTC"));
 
@@ -60,7 +80,15 @@ class PayrollPeriodServiceTest {
 
     @BeforeEach
     void setUp() {
-        periodService = new PayrollPeriodService(payrollPeriodRepository, userRepository, auditLogRepository, fixedClock);
+        periodService = new PayrollPeriodService(
+                payrollPeriodRepository,
+                userRepository,
+                auditLogRepository,
+                excuseRequestRepository,
+                attendanceLogRepository,
+                offlineSyncConflictRepository,
+                notificationService,
+                fixedClock);
 
         hrManager = User.builder()
                 .id(10L)
@@ -91,6 +119,8 @@ class PayrollPeriodServiceTest {
                 p.setId(100L);
                 return p;
             });
+            when(userRepository.findByStatus(EmployeeStatus.ACTIVE, Pageable.unpaged()))
+                    .thenReturn(new PageImpl<>(List.of(hrManager, adminUser)));
 
             PayrollPeriodResponse response = periodService.lockPeriod(2026, 9, 10L);
 
@@ -100,6 +130,9 @@ class PayrollPeriodServiceTest {
             assertThat(response.status()).isEqualTo(PayrollPeriodStatus.LOCKED);
             assertThat(response.lockedBy()).isEqualTo(10L);
             assertThat(response.lockedAt()).isEqualTo(fixedInstant);
+            assertThat(response.pendingExcuses()).isZero();
+            assertThat(response.incompleteLogs()).isZero();
+            assertThat(response.openConflicts()).isZero();
 
             verify(payrollPeriodRepository).save(any(PayrollPeriod.class));
             verify(auditLogRepository).save(argThat(log ->
@@ -107,6 +140,43 @@ class PayrollPeriodServiceTest {
                     "PAYROLL_PERIOD".equals(log.getEntityType()) &&
                     hrManager.equals(log.getActor())
             ));
+            verify(notificationService).createNotification(
+                    eq(10L), eq(NotificationEventType.PAYROLL_PERIOD_LOCKED), anyString(), anyString(),
+                    eq("PAYROLL_PERIOD"), eq("100"));
+            verify(notificationService).createNotification(
+                    eq(1L), eq(NotificationEventType.PAYROLL_PERIOD_LOCKED), anyString(), anyString(),
+                    eq("PAYROLL_PERIOD"), eq("100"));
+        }
+
+        @Test
+        @DisplayName("Từ chối chốt kỳ công bằng 409 PAYROLL_PERIOD_UNRESOLVED_ITEMS khi còn mục tồn đọng")
+        void lockPeriod_unresolvedItems_throws409WithExtensions() {
+            when(userRepository.findById(10L)).thenReturn(Optional.of(hrManager));
+            when(payrollPeriodRepository.findForUpdateByPeriodYearAndPeriodMonth(2026, 9)).thenReturn(Optional.empty());
+            when(excuseRequestRepository.countByStatusInPeriod(
+                    eq(ExcuseRequestStatus.PENDING), any(LocalDate.class), any(LocalDate.class), any(), any()))
+                    .thenReturn(2L);
+            when(attendanceLogRepository.countByStatusAndWorkDateBetween(
+                    eq(AttendanceStatus.INCOMPLETE), any(LocalDate.class), any(LocalDate.class)))
+                    .thenReturn(1L);
+            when(offlineSyncConflictRepository.countByStatusAndPunchTimestampRange(
+                    eq(OfflineSyncConflictStatus.OPEN), any(), any()))
+                    .thenReturn(3L);
+
+            assertThatThrownBy(() -> periodService.lockPeriod(2026, 9, 10L))
+                    .isInstanceOf(ApiException.class)
+                    .satisfies(e -> {
+                        ApiException apiEx = (ApiException) e;
+                        assertThat(apiEx.getErrorCode()).isEqualTo(ApiErrorCode.PAYROLL_PERIOD_UNRESOLVED_ITEMS);
+                        assertThat(apiEx.getExtensions())
+                                .containsEntry("pendingExcuses", 2L)
+                                .containsEntry("incompleteLogs", 1L)
+                                .containsEntry("openConflicts", 3L);
+                    });
+
+            verify(payrollPeriodRepository, never()).save(any());
+            verify(notificationService, never()).createNotification(
+                    any(), any(), any(), any(), any(), any());
         }
 
         @Test
@@ -282,6 +352,8 @@ class PayrollPeriodServiceTest {
 
             assertThat(periodService.isPeriodLocked(2026, 10)).isTrue();
             assertThat(periodService.isPeriodLocked(2026, 11)).isFalse();
+            assertThat(periodService.isPeriodLockedForShare(2026, 10)).isTrue();
+            verify(payrollPeriodRepository, atLeastOnce()).findForShareByPeriodYearAndPeriodMonth(2026, 10);
         }
     }
 
@@ -311,8 +383,21 @@ class PayrollPeriodServiceTest {
 
             when(payrollPeriodRepository.findByPeriodYearAndPeriodMonth(2026, 1)).thenReturn(Optional.of(jan));
             when(payrollPeriodRepository.findByPeriodYearAndPeriodMonth(2026, 2)).thenReturn(Optional.empty());
+            when(excuseRequestRepository.countByStatusInPeriod(
+                    eq(ExcuseRequestStatus.PENDING), any(LocalDate.class), any(LocalDate.class), any(), any()))
+                    .thenReturn(1L);
+            when(attendanceLogRepository.countByStatusAndWorkDateBetween(
+                    eq(AttendanceStatus.INCOMPLETE), any(LocalDate.class), any(LocalDate.class)))
+                    .thenReturn(2L);
+            when(offlineSyncConflictRepository.countByStatusAndPunchTimestampRange(
+                    eq(OfflineSyncConflictStatus.OPEN), any(), any()))
+                    .thenReturn(3L);
 
-            assertThat(periodService.getPayrollPeriod(2026, 1).periodMonth()).isEqualTo(1);
+            PayrollPeriodResponse janResponse = periodService.getPayrollPeriod(2026, 1);
+            assertThat(janResponse.periodMonth()).isEqualTo(1);
+            assertThat(janResponse.pendingExcuses()).isEqualTo(1L);
+            assertThat(janResponse.incompleteLogs()).isEqualTo(2L);
+            assertThat(janResponse.openConflicts()).isEqualTo(3L);
             assertThatThrownBy(() -> periodService.getPayrollPeriod(2026, 2))
                     .isInstanceOf(ApiException.class)
                     .satisfies(e -> assertThat(((ApiException) e).getErrorCode())

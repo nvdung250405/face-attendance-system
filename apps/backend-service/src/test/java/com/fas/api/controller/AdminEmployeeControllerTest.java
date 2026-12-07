@@ -3,8 +3,11 @@ package com.fas.api.controller;
 import com.fas.api.dto.request.CreateEmployeeRequest;
 import com.fas.api.dto.request.UpdateEmployeeRequest;
 import com.fas.api.dto.request.UpdateEmployeeStatusRequest;
+import com.fas.api.dto.response.BulkImportEmployeesResponse;
+import com.fas.api.dto.response.BulkImportRowError;
 import com.fas.api.dto.response.CreateEmployeeResponse;
 import com.fas.api.dto.response.EmployeeItem;
+import com.fas.api.error.BulkImportExceptionHandler;
 import com.fas.api.error.GlobalExceptionHandler;
 import com.fas.common.error.ApiErrorCode;
 import com.fas.common.error.ApiException;
@@ -12,7 +15,10 @@ import com.fas.data.enums.BiometricStatus;
 import com.fas.data.enums.EmployeeStatus;
 import com.fas.data.enums.EmploymentStatus;
 import com.fas.data.enums.Role;
+import com.fas.security.CorrelationIdFilter;
 import com.fas.service.AccountManagementService;
+import com.fas.service.BulkImportValidationException;
+import com.fas.service.EmployeeImportService;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -22,12 +28,16 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.slf4j.MDC;
 import org.springframework.http.MediaType;
+import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
+import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
+import java.util.List;
 
 import static org.hamcrest.Matchers.containsString;
 import static org.mockito.ArgumentMatchers.any;
@@ -36,10 +46,11 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -57,6 +68,9 @@ class AdminEmployeeControllerTest {
     @Mock
     private AccountManagementService accountManagementService;
 
+    @Mock
+    private EmployeeImportService employeeImportService;
+
     @InjectMocks
     private AdminEmployeeController adminEmployeeController;
 
@@ -64,7 +78,7 @@ class AdminEmployeeControllerTest {
     void setUp() {
         this.mockMvc = MockMvcBuilders
                 .standaloneSetup(adminEmployeeController)
-                .setControllerAdvice(new GlobalExceptionHandler())
+                .setControllerAdvice(new BulkImportExceptionHandler(), new GlobalExceptionHandler())
                 .build();
     }
 
@@ -371,6 +385,83 @@ class AdminEmployeeControllerTest {
                             .content(objectMapper.writeValueAsString(request)))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.id").value(1042));
+        }
+    }
+
+    @Nested
+    @DisplayName("5. Nhập hàng loạt nhân sự & tải tệp mẫu (POST /import & GET /import/template - FR-22)")
+    class BulkImportTests {
+
+        @Test
+        @DisplayName("POST /api/v1/admin/employees/import thành công -> 201 Created")
+        void importEmployees_Success_Returns201() throws Exception {
+            MockMultipartFile file = new MockMultipartFile(
+                    "file",
+                    "employees.csv",
+                    "text/csv",
+                    "employeeCode,fullName,email,siteCode\nNV-01,Nguyen Van A,a@company.com,SITE-HQ\n"
+                            .getBytes(StandardCharsets.UTF_8));
+            BulkImportEmployeesResponse response = new BulkImportEmployeesResponse(
+                    1, "employees.csv", OffsetDateTime.parse("2026-10-11T08:00:00+07:00"));
+
+            when(employeeImportService.importEmployees(any())).thenReturn(response);
+
+            mockMvc.perform(multipart("/api/v1/admin/employees/import").file(file))
+                    .andExpect(status().isCreated())
+                    .andExpect(jsonPath("$.importedCount").value(1))
+                    .andExpect(jsonPath("$.fileName").value("employees.csv"));
+        }
+
+        @Test
+        @DisplayName("POST /api/v1/admin/employees/import lỗi kiểm định -> 400 RFC 9457 kèm rowErrors[] và correlationId")
+        void importEmployees_ValidationError_Returns400WithRowErrorsAndCorrelationId() throws Exception {
+            MockMultipartFile file = new MockMultipartFile(
+                    "file", "bad.csv", "text/csv", "employeeCode\n".getBytes(StandardCharsets.UTF_8));
+
+            when(employeeImportService.importEmployees(any()))
+                    .thenThrow(new BulkImportValidationException(List.of(
+                            new BulkImportRowError(2, "email", "Định dạng email không hợp lệ"))));
+
+            MDC.put(CorrelationIdFilter.MDC_KEY, "corr-import-123");
+            try {
+                mockMvc.perform(multipart("/api/v1/admin/employees/import").file(file))
+                        .andExpect(status().isBadRequest())
+                        .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
+                        .andExpect(jsonPath("$.correlationId").value("corr-import-123"))
+                        .andExpect(jsonPath("$.rowErrors[0].rowNumber").value(2))
+                        .andExpect(jsonPath("$.rowErrors[0].field").value("email"));
+            } finally {
+                MDC.remove(CorrelationIdFilter.MDC_KEY);
+            }
+        }
+
+        @Test
+        @DisplayName("POST /api/v1/admin/employees/import vi phạm SoD -> 403 SOD_VIOLATION")
+        void importEmployees_SodViolation_Returns403() throws Exception {
+            MockMultipartFile file = new MockMultipartFile(
+                    "file", "sod.csv", "text/csv", "employeeCode\n".getBytes(StandardCharsets.UTF_8));
+
+            when(employeeImportService.importEmployees(any()))
+                    .thenThrow(new ApiException(ApiErrorCode.SOD_VIOLATION, "HR_MANAGER chỉ được phép nhập EMPLOYEE"));
+
+            mockMvc.perform(multipart("/api/v1/admin/employees/import").file(file))
+                    .andExpect(status().isForbidden())
+                    .andExpect(jsonPath("$.code").value("SOD_VIOLATION"));
+        }
+
+        @Test
+        @DisplayName("GET /api/v1/admin/employees/import/template?format=csv trả về 200 OK kèm Content-Disposition")
+        void downloadImportTemplate_Csv_Returns200() throws Exception {
+            byte[] content = "employeeCode,fullName,email,siteCode,departmentCode,role\r\n"
+                    .getBytes(StandardCharsets.UTF_8);
+            when(employeeImportService.generateTemplate("csv"))
+                    .thenReturn(new EmployeeImportService.TemplateFile(
+                            content, "text/csv; charset=UTF-8", "employee-import-template.csv"));
+
+            mockMvc.perform(get("/api/v1/admin/employees/import/template").param("format", "csv"))
+                    .andExpect(status().isOk())
+                    .andExpect(header().string("Content-Disposition",
+                            containsString("employee-import-template.csv")));
         }
     }
 }

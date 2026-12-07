@@ -929,6 +929,32 @@ class AccountManagementServiceTest {
             verify(biometricTemplateRepository).findActiveUserIdsIn(List.of(1L, 2L));
             verify(biometricTemplateRepository, never()).existsByUserIdAndIsActiveTrue(anyLong());
         }
+
+        @Test
+        @DisplayName("Tra cứu nhân sự áp dụng đầy đủ bộ lọc mới (siteId, departmentId, employmentStatus, biometricStatus, role, search)")
+        void getEmployees_WithNewFilterCriteria_ExecutesSpecification() {
+            com.fas.api.dto.request.EmployeeSearchCriteria criteria =
+                    new com.fas.api.dto.request.EmployeeSearchCriteria(
+                            0, 20, 1L, 10L, EmploymentStatus.ACTIVE, BiometricStatus.ENROLLED,
+                            Role.EMPLOYEE, "dung", null, null, null);
+
+            org.springframework.data.domain.Page<User> emptyPage = new org.springframework.data.domain.PageImpl<>(
+                    List.of(), org.springframework.data.domain.PageRequest.of(0, 20), 0);
+
+            when(userRepository.findAll(
+                    any(org.springframework.data.jpa.domain.Specification.class),
+                    any(org.springframework.data.domain.Pageable.class)))
+                    .thenReturn(emptyPage);
+
+            com.fas.api.dto.PageResponse<EmployeeItem> result = accountManagementService.getEmployees(
+                    criteria, org.springframework.data.domain.PageRequest.of(0, 20));
+
+            assertThat(result.content()).isEmpty();
+            ArgumentCaptor<org.springframework.data.jpa.domain.Specification<User>> specCaptor =
+                    ArgumentCaptor.forClass(org.springframework.data.jpa.domain.Specification.class);
+            verify(userRepository).findAll(specCaptor.capture(), any(org.springframework.data.domain.Pageable.class));
+            assertThat(specCaptor.getValue()).isNotNull();
+        }
     }
 
 }

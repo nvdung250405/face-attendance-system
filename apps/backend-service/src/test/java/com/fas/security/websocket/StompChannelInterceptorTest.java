@@ -331,6 +331,27 @@ class StompChannelInterceptorTest {
         }
 
         @Test
+        @DisplayName("Kiosk with null or blank secretTokenHash is rejected with KIOSK_SECRET_ROTATED")
+        void connect_KioskBlankSecretHash_ThrowsKioskSecretRotated() {
+            Kiosk blankHashKiosk = Kiosk.builder()
+                    .id("KIOSK-NO-SECRET")
+                    .site(site1)
+                    .locationName("Unconfigured Kiosk")
+                    .secretTokenHash("   ")
+                    .isActive(true)
+                    .build();
+            when(kioskRepository.findByIdAndIsActiveTrue("KIOSK-NO-SECRET"))
+                    .thenReturn(Optional.of(blankHashKiosk));
+
+            Message<?> message = createConnectMessage("sess-kiosk-blank", null, "KIOSK-NO-SECRET", "anySecret");
+
+            assertThatThrownBy(() -> interceptor.preSend(message, messageChannel))
+                    .isInstanceOf(StompAccessDeniedException.class)
+                    .satisfies(ex -> assertThat(((StompAccessDeniedException) ex).getErrorPayload().code())
+                            .isEqualTo(StompErrorPayload.CODE_KIOSK_SECRET_ROTATED));
+        }
+
+        @Test
         @DisplayName("Missing all credentials throws AccessDeniedException")
         void connect_MissingAllCredentials_ThrowsAccessDeniedException() {
             Message<?> message = createConnectMessage("sess-none", null, null, null);
@@ -372,6 +393,19 @@ class StompChannelInterceptorTest {
                 Message<?> deniedMsg = createStompMessage(StompCommand.SUBSCRIBE,
                         createPrincipal("user@fas.com", deniedRole), "/topic/live-attendance", "s3");
                 assertThatThrownBy(() -> interceptor.preSend(deniedMsg, messageChannel))
+                        .isInstanceOf(StompAccessDeniedException.class)
+                        .satisfies(ex -> assertThat(((StompAccessDeniedException) ex).getErrorPayload().code())
+                                .isEqualTo(StompErrorPayload.CODE_UNAUTHORIZED_TOPIC));
+            }
+        }
+
+        @Test
+        @DisplayName("Undocumented legacy /topic/attendance-events is rejected even for ADMIN and HR_MANAGER")
+        void subscribe_LegacyAttendanceEvents_Rejected() {
+            for (String role : List.of("ROLE_ADMIN", "ROLE_HR_MANAGER")) {
+                Message<?> legacyMsg = createStompMessage(StompCommand.SUBSCRIBE,
+                        createPrincipal("user@fas.com", role), "/topic/attendance-events", "s-legacy");
+                assertThatThrownBy(() -> interceptor.preSend(legacyMsg, messageChannel))
                         .isInstanceOf(StompAccessDeniedException.class)
                         .satisfies(ex -> assertThat(((StompAccessDeniedException) ex).getErrorPayload().code())
                                 .isEqualTo(StompErrorPayload.CODE_UNAUTHORIZED_TOPIC));

@@ -1,6 +1,6 @@
 package com.fas.service;
 
-import com.fas.api.dto.ApiResponse;
+import com.fas.common.util.TimeConstants;
 import com.fas.api.dto.PageResponse;
 import com.fas.api.dto.attendance.AttendanceModificationHistoryResponse;
 import com.fas.api.dto.attendance.CreateManualAttendanceRequest;
@@ -669,10 +669,10 @@ class AttendanceServiceTest {
                 @DisplayName("Thống kê KPI với ngày cụ thể thành công")
                 void getAttendanceStats_WithTargetDate_ReturnsValidKpis() {
                         java.time.LocalDate targetDate = java.time.LocalDate.of(2026, 10, 30);
-                        java.time.Instant start = targetDate.atStartOfDay(com.fas.api.dto.ApiResponse.VIETNAM_ZONE)
+                        java.time.Instant start = targetDate.atStartOfDay(com.fas.common.util.TimeConstants.VIETNAM_ZONE)
                                         .toInstant();
                         java.time.Instant end = targetDate.plusDays(1)
-                                        .atStartOfDay(com.fas.api.dto.ApiResponse.VIETNAM_ZONE).toInstant();
+                                        .atStartOfDay(com.fas.common.util.TimeConstants.VIETNAM_ZONE).toInstant();
 
                         when(userRepository.countByStatus(EmployeeStatus.ACTIVE)).thenReturn(100L);
                         when(attendanceLogRepository.countDistinctUserByPunchTimestampBetween(start, end))
@@ -828,15 +828,15 @@ class AttendanceServiceTest {
                         // Hôm nay chưa có lượt quẹt
                         when(attendanceLogRepository.findFirstByUserIdAndPunchTimestampBetweenOrderByPunchTimestampDesc(
                                         eq(sampleEmployee.getId()),
-                                        eq(today.atStartOfDay(com.fas.api.dto.ApiResponse.VIETNAM_ZONE).toInstant()),
+                                        eq(today.atStartOfDay(com.fas.common.util.TimeConstants.VIETNAM_ZONE).toInstant()),
                                         any(Instant.class)))
                                         .thenReturn(Optional.empty());
 
                         // Hôm qua có CHECK_IN lúc 22:00
                         when(attendanceLogRepository.findFirstByUserIdAndPunchTimestampBetweenOrderByPunchTimestampDesc(
                                         eq(sampleEmployee.getId()),
-                                        eq(today.minusDays(1).atStartOfDay(com.fas.api.dto.ApiResponse.VIETNAM_ZONE).toInstant()),
-                                        eq(today.atStartOfDay(com.fas.api.dto.ApiResponse.VIETNAM_ZONE).toInstant())))
+                                        eq(today.minusDays(1).atStartOfDay(com.fas.common.util.TimeConstants.VIETNAM_ZONE).toInstant()),
+                                        eq(today.atStartOfDay(com.fas.common.util.TimeConstants.VIETNAM_ZONE).toInstant())))
                                         .thenReturn(Optional.of(AttendanceLog.builder()
                                                         .punchType(PunchType.CHECK_IN)
                                                         .build()));
@@ -845,7 +845,7 @@ class AttendanceServiceTest {
                                         .thenReturn(Optional.of(nightShift));
 
                         PunchType type = attendanceService.determinePunchType(
-                                        sampleEmployee.getId(), today, com.fas.api.dto.ApiResponse.VIETNAM_ZONE);
+                                        sampleEmployee.getId(), today, com.fas.common.util.TimeConstants.VIETNAM_ZONE);
 
                         assertThat(type).isEqualTo(PunchType.CHECK_OUT);
                 }
@@ -1307,7 +1307,7 @@ class AttendanceServiceTest {
                 @DisplayName("determinePunchType overnight window exceeded or yesterday shift missing falls back cleanly")
                 void determinePunchType_overnightWindowExceededAndFallback_returnsCheckIn() {
                         LocalDate today = LocalDate.of(2026, 10, 12);
-                        ZoneId zone = ApiResponse.VIETNAM_ZONE;
+                        ZoneId zone = TimeConstants.VIETNAM_ZONE;
                         Instant yesterdayPunch = OffsetDateTime.of(2026, 10, 11, 10, 0, 0, 0,
                                         ZoneOffset.ofHours(7)).toInstant();
                         Instant todayPunch = OffsetDateTime.of(2026, 10, 12, 8, 0, 0, 0,

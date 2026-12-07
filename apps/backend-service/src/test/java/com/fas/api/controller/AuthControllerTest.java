@@ -2,8 +2,10 @@ package com.fas.api.controller;
 
 import com.fas.api.dto.auth.UserProfile;
 import com.fas.api.dto.request.ChangePasswordRequest;
+import com.fas.api.dto.request.ForgotPasswordRequest;
 import com.fas.api.dto.request.LoginRequest;
 import com.fas.api.dto.request.RefreshTokenRequest;
+import com.fas.api.dto.request.ResetPasswordRequest;
 import com.fas.api.dto.response.LoginResponse;
 import com.fas.api.dto.response.TokenResponse;
 import com.fas.api.error.GlobalExceptionHandler;
@@ -16,15 +18,17 @@ import com.fas.data.enums.Role;
 import com.fas.security.CurrentUserService;
 import com.fas.service.AccountManagementService;
 import com.fas.service.AuthService;
+import com.fas.service.PasswordResetService;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
@@ -32,6 +36,7 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import java.security.Principal;
 import java.util.List;
 
+import static org.hamcrest.Matchers.allOf;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.greaterThanOrEqualTo;
 import static org.hamcrest.Matchers.hasSize;
@@ -44,6 +49,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -70,13 +76,18 @@ class AuthControllerTest {
         @Mock
         private com.fas.service.SessionService sessionService;
 
-        @InjectMocks
+        @Mock
+        private PasswordResetService passwordResetService;
+
         private AuthController authController;
 
         private UserProfile sampleProfile;
 
         @BeforeEach
         void setUp() {
+                this.authController = new AuthController(
+                                authService, accountManagementService, currentUserService,
+                                sessionService, passwordResetService, false);
                 this.mockMvc = MockMvcBuilders
                                 .standaloneSetup(authController)
                                 .setControllerAdvice(new GlobalExceptionHandler())
@@ -105,6 +116,11 @@ class AuthControllerTest {
                                         .contentType(MediaType.APPLICATION_JSON)
                                         .content(objectMapper.writeValueAsString(request)))
                                         .andExpect(status().isOk())
+                                        .andExpect(header().string(HttpHeaders.SET_COOKIE, allOf(
+                                                        containsString("fas_refresh_token=refresh-token-uuid"),
+                                                        containsString("HttpOnly"),
+                                                        containsString("SameSite=Strict"),
+                                                        containsString("Path=/api/v1/auth"))))
                                         .andExpect(jsonPath("$.accessToken").value("jwt-access-token"))
                                         .andExpect(jsonPath("$.refreshToken").value("refresh-token-uuid"))
                                         .andExpect(jsonPath("$.tokenType").value("Bearer"))
@@ -179,12 +195,37 @@ class AuthControllerTest {
                                         .contentType(MediaType.APPLICATION_JSON)
                                         .content(objectMapper.writeValueAsString(request)))
                                         .andExpect(status().isOk())
+                                        .andExpect(header().string(HttpHeaders.SET_COOKIE, allOf(
+                                                        containsString("fas_refresh_token=new-refresh-token"),
+                                                        containsString("HttpOnly"),
+                                                        containsString("SameSite=Strict"),
+                                                        containsString("Path=/api/v1/auth"))))
                                         .andExpect(jsonPath("$.accessToken").value("new-jwt-token"))
                                         .andExpect(jsonPath("$.refreshToken").value("new-refresh-token"))
                                         .andExpect(jsonPath("$.expiresInSeconds").value(900))
                                         .andExpect(jsonPath("$.user.employeeCode").value("NV-1042"));
 
-                        verify(authService).refreshToken(any(RefreshTokenRequest.class));
+                        verify(authService).refreshToken(eq(new RefreshTokenRequest("valid-refresh-token")));
+                }
+
+                @Test
+                @DisplayName("Làm mới token từ HttpOnly cookie fas_refresh_token ưu tiên hơn JSON body")
+                void refreshToken_FromCookie_Returns200AndRotatesCookie() throws Exception {
+                        TokenResponse response = new TokenResponse(
+                                        "cookie-jwt", "rotated-cookie-refresh", "Bearer", 900L, sampleProfile);
+
+                        when(authService.refreshToken(eq(new RefreshTokenRequest("cookie-refresh-token"))))
+                                        .thenReturn(response);
+
+                        mockMvc.perform(post("/api/v1/auth/refresh")
+                                        .cookie(new Cookie(AuthController.REFRESH_TOKEN_COOKIE_NAME, "cookie-refresh-token")))
+                                        .andExpect(status().isOk())
+                                        .andExpect(header().string(HttpHeaders.SET_COOKIE,
+                                                        containsString("fas_refresh_token=rotated-cookie-refresh")))
+                                        .andExpect(jsonPath("$.accessToken").value("cookie-jwt"))
+                                        .andExpect(jsonPath("$.refreshToken").value("rotated-cookie-refresh"));
+
+                        verify(authService).refreshToken(eq(new RefreshTokenRequest("cookie-refresh-token")));
                 }
 
                 @Test
@@ -346,9 +387,27 @@ class AuthControllerTest {
                         mockMvc.perform(post("/api/v1/auth/logout")
                                         .contentType(MediaType.APPLICATION_JSON)
                                         .content(objectMapper.writeValueAsString(request)))
-                                        .andExpect(status().isNoContent());
+                                        .andExpect(status().isNoContent())
+                                        .andExpect(header().string(HttpHeaders.SET_COOKIE, allOf(
+                                                        containsString("fas_refresh_token="),
+                                                        containsString("Max-Age=0"),
+                                                        containsString("HttpOnly"),
+                                                        containsString("SameSite=Strict"),
+                                                        containsString("Path=/api/v1/auth"))));
 
                         verify(sessionService).logout("sample-refresh-token");
+                }
+
+                @Test
+                @DisplayName("Đăng xuất đọc refresh token từ cookie fas_refresh_token và xóa cookie")
+                void logout_FromCookie_RevokesCookieTokenAndClearsCookie() throws Exception {
+                        mockMvc.perform(post("/api/v1/auth/logout")
+                                        .cookie(new Cookie(AuthController.REFRESH_TOKEN_COOKIE_NAME, "cookie-token-1")))
+                                        .andExpect(status().isNoContent())
+                                        .andExpect(header().string(HttpHeaders.SET_COOKIE,
+                                                        containsString("Max-Age=0")));
+
+                        verify(sessionService).logout("cookie-token-1");
                 }
 
                 @Test
@@ -358,6 +417,69 @@ class AuthControllerTest {
                                         .andExpect(status().isNoContent());
 
                         verify(sessionService, never()).logout(any());
+                }
+        }
+
+        @Nested
+        @DisplayName("6. Tự đặt lại mật khẩu (POST /api/v1/auth/forgot-password & /reset-password)")
+        class PasswordResetTests {
+
+                @Test
+                @DisplayName("forgot-password hợp lệ -> trả về 202 Accepted kèm thông điệp trung tính")
+                void forgotPassword_ValidEmail_Returns202() throws Exception {
+                        ForgotPasswordRequest request = new ForgotPasswordRequest("dung.nv@company.com");
+
+                        mockMvc.perform(post("/api/v1/auth/forgot-password")
+                                        .header("X-Forwarded-For", "203.0.113.5, 10.0.0.1")
+                                        .contentType(MediaType.APPLICATION_JSON)
+                                        .content(objectMapper.writeValueAsString(request)))
+                                        .andExpect(status().isAccepted())
+                                        .andExpect(jsonPath("$.message").value(AuthController.FORGOT_PASSWORD_NEUTRAL_MESSAGE));
+
+                        verify(passwordResetService).forgotPassword("dung.nv@company.com", "203.0.113.5");
+                }
+
+                @Test
+                @DisplayName("forgot-password vượt rate limit -> trả về 429 Too Many Requests")
+                void forgotPassword_RateLimited_Returns429() throws Exception {
+                        ForgotPasswordRequest request = new ForgotPasswordRequest("dung.nv@company.com");
+                        doThrow(new ApiException(ApiErrorCode.RATE_LIMITED, "Vượt giới hạn"))
+                                        .when(passwordResetService).forgotPassword(eq("dung.nv@company.com"), any());
+
+                        mockMvc.perform(post("/api/v1/auth/forgot-password")
+                                        .contentType(MediaType.APPLICATION_JSON)
+                                        .content(objectMapper.writeValueAsString(request)))
+                                        .andExpect(status().isTooManyRequests())
+                                        .andExpect(jsonPath("$.code").value("RATE_LIMITED"));
+                }
+
+                @Test
+                @DisplayName("reset-password hợp lệ -> trả về 204 No Content")
+                void resetPassword_ValidRequest_Returns204() throws Exception {
+                        String rawToken = "x".repeat(43);
+                        ResetPasswordRequest request = new ResetPasswordRequest(rawToken, "NewSecure@123");
+
+                        mockMvc.perform(post("/api/v1/auth/reset-password")
+                                        .contentType(MediaType.APPLICATION_JSON)
+                                        .content(objectMapper.writeValueAsString(request)))
+                                        .andExpect(status().isNoContent());
+
+                        verify(passwordResetService).resetPassword(rawToken, "NewSecure@123");
+                }
+
+                @Test
+                @DisplayName("reset-password với token không hợp lệ hoặc hết hạn -> trả về 400 RESET_TOKEN_INVALID_OR_EXPIRED")
+                void resetPassword_InvalidToken_Returns400() throws Exception {
+                        String rawToken = "y".repeat(43);
+                        ResetPasswordRequest request = new ResetPasswordRequest(rawToken, "NewSecure@123");
+                        doThrow(new ApiException(ApiErrorCode.RESET_TOKEN_INVALID_OR_EXPIRED, "Token không hợp lệ"))
+                                        .when(passwordResetService).resetPassword(rawToken, "NewSecure@123");
+
+                        mockMvc.perform(post("/api/v1/auth/reset-password")
+                                        .contentType(MediaType.APPLICATION_JSON)
+                                        .content(objectMapper.writeValueAsString(request)))
+                                        .andExpect(status().isBadRequest())
+                                        .andExpect(jsonPath("$.code").value("RESET_TOKEN_INVALID_OR_EXPIRED"));
                 }
         }
 }

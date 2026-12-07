@@ -13,6 +13,7 @@ import com.fas.data.entity.ConsentWithdrawal;
 import com.fas.data.entity.EnrollmentSession;
 import com.fas.data.entity.User;
 import com.fas.data.enums.EmployeeStatus;
+import com.fas.data.enums.EmploymentStatus;
 import com.fas.data.enums.EnrollmentPurpose;
 import com.fas.data.repository.AuditLogRepository;
 import com.fas.data.repository.BiometricTemplateRepository;
@@ -213,9 +214,17 @@ class AuditQueryServiceTest {
             assertThat(item.beforeState()).isEqualTo(List.of(1, 2));
             assertThat(item.afterState()).isEqualTo("not-json-raw");
 
+            // PIN_* is no longer in DPO compliance scope
+            AuditLogFilterCriteria pinAction = new AuditLogFilterCriteria(
+                    null, null, null, "PIN_RESET", null);
+            assertThatThrownBy(() -> auditQueryService.queryComplianceAuditLogs(pinAction, PageRequest.of(0, 10)))
+                    .isInstanceOf(ApiException.class)
+                    .satisfies(ex -> assertThat(((ApiException) ex).getErrorCode())
+                            .isEqualTo(ApiErrorCode.ACCESS_DENIED));
+
             // Lowercase allowed compliance action with whitespace is normalized and accepted
             PageResponse<AuditLogItemResponse> lowercaseAllowed = auditQueryService.queryComplianceAuditLogs(
-                    new AuditLogFilterCriteria(null, null, null, "  pin_reset ", null),
+                    new AuditLogFilterCriteria(null, null, null, "  consent_signed ", null, "50"),
                     PageRequest.of(0, 10));
             assertThat(lowercaseAllowed.content()).hasSize(1);
         }
@@ -308,7 +317,8 @@ class AuditQueryServiceTest {
                     .build();
 
             Page<User> page = new PageImpl<>(List.of(terminatedUser), PageRequest.of(0, 10), 1);
-            when(userRepository.findByStatusOrderByTerminatedDateDesc(eq(EmployeeStatus.TERMINATED), any(Pageable.class)))
+            when(userRepository.findByEmploymentStatusOrderByTerminatedDateDesc(
+                    eq(EmploymentStatus.TERMINATED), any(Pageable.class)))
                     .thenReturn(page);
 
             // Mẫu sinh trắc học đã bị xóa
@@ -371,7 +381,8 @@ class AuditQueryServiceTest {
                     .id(72L).employeeCode("NV-72").fullName("Pending").email("p@fas.com")
                     .status(EmployeeStatus.TERMINATED).terminatedDate(null).updatedAt(NOW).build();
 
-            when(userRepository.findByStatusOrderByTerminatedDateDesc(eq(EmployeeStatus.TERMINATED), any(Pageable.class)))
+            when(userRepository.findByEmploymentStatusOrderByTerminatedDateDesc(
+                    eq(EmploymentStatus.TERMINATED), any(Pageable.class)))
                     .thenReturn(new PageImpl<>(List.of(overdueDisposed, activeTemplatesUser), PageRequest.of(0, 10), 2));
 
             when(biometricTemplateRepository.existsByUserIdAndIsActiveTrue(71L)).thenReturn(false);

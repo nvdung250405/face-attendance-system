@@ -5,6 +5,7 @@ import com.fas.common.error.ApiErrorCode;
 import com.fas.common.error.ApiException;
 import com.fas.data.entity.User;
 import com.fas.data.enums.EmployeeStatus;
+import com.fas.data.enums.EmploymentStatus;
 import com.fas.data.enums.Role;
 import com.fas.data.repository.AuditLogRepository;
 import com.fas.data.repository.UserRepository;
@@ -172,7 +173,7 @@ class RoleManagementServiceTest {
             when(userRepository.findById(2L)).thenReturn(Optional.of(adminTarget));
             when(userRepository.findById(1L)).thenReturn(Optional.of(actorAdmin));
             // Còn 2 ADMIN đang active (actorAdmin và adminTarget)
-            when(userRepository.findByRoleAndStatusForUpdate(Role.ADMIN, EmployeeStatus.ACTIVE))
+            when(userRepository.findByRoleAndEmploymentStatusForUpdate(Role.ADMIN, EmploymentStatus.ACTIVE))
                     .thenReturn(List.of(actorAdmin, adminTarget));
             when(userRepository.save(any(User.class))).thenAnswer(inv -> inv.getArgument(0));
 
@@ -203,7 +204,7 @@ class RoleManagementServiceTest {
             when(userRepository.findById(2L)).thenReturn(Optional.of(adminTarget));
             when(userRepository.findById(1L)).thenReturn(Optional.of(actorAdmin));
             // Chỉ còn duy nhất 1 ADMIN active trong hệ thống
-            when(userRepository.findByRoleAndStatusForUpdate(Role.ADMIN, EmployeeStatus.ACTIVE))
+            when(userRepository.findByRoleAndEmploymentStatusForUpdate(Role.ADMIN, EmploymentStatus.ACTIVE))
                     .thenReturn(List.of(adminTarget));
 
             assertThatThrownBy(() -> roleService.updateUserRole(2L, Role.EMPLOYEE, 1L))
@@ -220,7 +221,7 @@ class RoleManagementServiceTest {
         @DisplayName("assertCanDeactivateAdmin ném 409 khi tài khoản là ADMIN đang hoạt động cuối cùng")
         void assertCanDeactivateAdmin_lastAdmin_throwsConflict() {
             when(userRepository.findById(1L)).thenReturn(Optional.of(actorAdmin));
-            when(userRepository.findByRoleAndStatusForUpdate(Role.ADMIN, EmployeeStatus.ACTIVE))
+            when(userRepository.findByRoleAndEmploymentStatusForUpdate(Role.ADMIN, EmploymentStatus.ACTIVE))
                     .thenReturn(List.of(actorAdmin));
 
             assertThatThrownBy(() -> roleService.assertCanDeactivateAdmin(1L))
@@ -235,7 +236,7 @@ class RoleManagementServiceTest {
             assertThatCode(() -> roleService.assertCanDeactivateAdmin(100L)).doesNotThrowAnyException();
 
             when(userRepository.findById(2L)).thenReturn(Optional.of(adminTarget));
-            when(userRepository.findByRoleAndStatusForUpdate(Role.ADMIN, EmployeeStatus.ACTIVE))
+            when(userRepository.findByRoleAndEmploymentStatusForUpdate(Role.ADMIN, EmploymentStatus.ACTIVE))
                     .thenReturn(List.of(actorAdmin, adminTarget));
             assertThatCode(() -> roleService.assertCanDeactivateAdmin(2L)).doesNotThrowAnyException();
         }

@@ -6,7 +6,9 @@ import com.fas.api.dto.response.DataSubjectRequestResponse;
 import com.fas.api.websocket.StompEventBroadcaster;
 import com.fas.common.error.ApiErrorCode;
 import com.fas.common.error.ApiException;
+import com.fas.data.entity.ConsentWithdrawal;
 import com.fas.data.entity.DataSubjectRequest;
+import com.fas.data.entity.Holiday;
 import com.fas.data.entity.User;
 import com.fas.data.enums.BiometricStatus;
 import com.fas.data.enums.DataSubjectRequestStatus;
@@ -16,7 +18,9 @@ import com.fas.data.enums.NotificationEventType;
 import com.fas.data.enums.Role;
 import com.fas.data.repository.AuditLogRepository;
 import com.fas.data.repository.BiometricTemplateRepository;
+import com.fas.data.repository.ConsentWithdrawalRepository;
 import com.fas.data.repository.DataSubjectRequestRepository;
+import com.fas.data.repository.HolidayRepository;
 import com.fas.data.repository.UserRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -33,6 +37,7 @@ import org.springframework.data.jpa.domain.Specification;
 
 import java.time.Clock;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.time.temporal.ChronoUnit;
@@ -75,6 +80,12 @@ class DataSubjectRequestServiceTest {
     @Mock
     private StompEventBroadcaster stompEventBroadcaster;
 
+    @Mock
+    private ConsentWithdrawalRepository consentWithdrawalRepository;
+
+    @Mock
+    private HolidayRepository holidayRepository;
+
     private final Instant fixedInstant = Instant.parse("2026-10-10T10:00:00Z");
     private final Clock fixedClock = Clock.fixed(fixedInstant, ZoneId.of("UTC"));
 
@@ -93,6 +104,8 @@ class DataSubjectRequestServiceTest {
                 auditLogRepository,
                 biometricTemplateRepository,
                 stompEventBroadcaster,
+                consentWithdrawalRepository,
+                holidayRepository,
                 fixedClock
         );
 
@@ -160,11 +173,38 @@ class DataSubjectRequestServiceTest {
             assertThat(response.status()).isEqualTo(DataSubjectRequestStatus.RECEIVED);
             assertThat(response.detail()).isEqualTo("Xin trích xuất toàn bộ dữ liệu chấm công quý 3/2026");
             assertThat(response.description()).isEqualTo("Xin trích xuất toàn bộ dữ liệu chấm công quý 3/2026");
-            assertThat(response.dueAt()).isEqualTo(fixedInstant.plus(72, ChronoUnit.HOURS));
+            // 2026-10-10T10:00:00Z is Saturday 17:00+07:00 -> skips Sat/Sun -> Mon+Tue+Wed = 72 working hours -> Thu 00:00+07:00
+            assertThat(response.dueAt()).isEqualTo(Instant.parse("2026-10-14T17:00:00Z"));
             assertThat(response.isOverdue()).isFalse();
             assertThat(response.createdAt()).isEqualTo(fixedInstant);
 
             verify(dataSubjectRequestRepository).save(any(DataSubjectRequest.class));
+        }
+
+        @Test
+        @DisplayName("Tính dueAt 72 giờ làm việc bỏ qua ngày nghỉ lễ (Holiday)")
+        void createRequest_skipsHolidayWhenComputingWorkingHoursSla() {
+            // Monday 2026-10-12 03:00Z = 10:00+07:00; Tuesday 2026-10-13 is a holiday -> due Friday 10:00+07:00 (03:00Z)
+            Clock mondayClock = Clock.fixed(Instant.parse("2026-10-12T03:00:00Z"), ZoneId.of("UTC"));
+            DataSubjectRequestService svc = new DataSubjectRequestService(
+                    dataSubjectRequestRepository, userRepository, notificationService, auditLogRepository,
+                    biometricTemplateRepository, stompEventBroadcaster, consentWithdrawalRepository,
+                    holidayRepository, mondayClock);
+            Holiday tuesdayHoliday = Holiday.builder()
+                    .id(1L).holidayDate(LocalDate.of(2026, 10, 13)).isActive(true).build();
+            when(userRepository.findById(100L)).thenReturn(Optional.of(employee));
+            when(holidayRepository.findByHolidayDateBetweenAndIsActiveTrue(any(), any()))
+                    .thenReturn(List.of(tuesdayHoliday));
+            when(dataSubjectRequestRepository.save(any(DataSubjectRequest.class))).thenAnswer(inv -> {
+                DataSubjectRequest entity = inv.getArgument(0);
+                entity.setId(12L);
+                return entity;
+            });
+
+            DataSubjectRequestResponse res = svc.createRequest(
+                    100L, new CreateDataSubjectRequest(DataSubjectRequestType.ACCESS, "Holiday SLA test"));
+
+            assertThat(res.dueAt()).isEqualTo(Instant.parse("2026-10-16T03:00:00Z"));
         }
 
         @Test
@@ -275,11 +315,18 @@ class DataSubjectRequestServiceTest {
             when(userRepository.findById(20L)).thenReturn(Optional.of(dpoUser));
             when(dataSubjectRequestRepository.findById(55L)).thenReturn(Optional.of(erasure));
             when(dataSubjectRequestRepository.save(any(DataSubjectRequest.class))).thenAnswer(inv -> inv.getArgument(0));
+            ConsentWithdrawal openWithdrawal = ConsentWithdrawal.builder()
+                    .id(88L).user(employee).withdrawnAt(fixedInstant.minusSeconds(3600))
+                    .biometricDisposalDueAt(fixedInstant.plus(7, ChronoUnit.DAYS)).processedAt(null).build();
+            when(consentWithdrawalRepository.findByUserIdAndProcessedAtIsNull(100L))
+                    .thenReturn(List.of(openWithdrawal));
 
             DataSubjectRequestResponse response = requestService.updateRequestStatus(55L, 20L, updateReq);
 
             assertThat(response.status()).isEqualTo(DataSubjectRequestStatus.FULFILLED);
             assertThat(employee.getBiometricStatus()).isEqualTo(BiometricStatus.WITHDRAWN);
+            assertThat(openWithdrawal.getProcessedAt()).isEqualTo(fixedInstant);
+            verify(consentWithdrawalRepository).saveAll(List.of(openWithdrawal));
             verify(biometricTemplateRepository).deleteByUserId(100L);
             verify(userRepository).save(employee);
             verify(stompEventBroadcaster).broadcastGalleryVectorDeleted(
@@ -412,6 +459,29 @@ class DataSubjectRequestServiceTest {
 
             assertThatThrownBy(() -> requestService.updateRequestStatus(
                     13L, 20L, new UpdateDataSubjectRequest(DataSubjectRequestStatus.RECEIVED, "Quay lại")))
+                    .isInstanceOf(ApiException.class)
+                    .satisfies(e -> assertThat(((ApiException) e).getErrorCode())
+                            .isEqualTo(ApiErrorCode.VALIDATION_FAILED));
+
+            verify(dataSubjectRequestRepository, never()).save(any());
+        }
+
+        @Test
+        @DisplayName("REJECTED yêu cầu reviewNote không rỗng -> ném 400 VALIDATION_FAILED")
+        void updateRequestStatus_RejectedWithoutReviewNote_ThrowsValidationFailed() {
+            DataSubjectRequest pending = DataSubjectRequest.builder()
+                    .id(58L)
+                    .user(employee)
+                    .requestType(DataSubjectRequestType.ACCESS)
+                    .status(DataSubjectRequestStatus.RECEIVED)
+                    .createdAt(fixedInstant)
+                    .build();
+
+            when(userRepository.findById(20L)).thenReturn(Optional.of(dpoUser));
+            when(dataSubjectRequestRepository.findById(58L)).thenReturn(Optional.of(pending));
+
+            assertThatThrownBy(() -> requestService.updateRequestStatus(
+                    58L, 20L, new UpdateDataSubjectRequest(DataSubjectRequestStatus.REJECTED, "   ")))
                     .isInstanceOf(ApiException.class)
                     .satisfies(e -> assertThat(((ApiException) e).getErrorCode())
                             .isEqualTo(ApiErrorCode.VALIDATION_FAILED));

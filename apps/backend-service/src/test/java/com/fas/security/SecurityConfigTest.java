@@ -6,12 +6,16 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.mock.env.MockEnvironment;
 import org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.WebApplicationContext;
 
+import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.startsWith;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.options;
@@ -91,12 +95,43 @@ class SecurityConfigTest {
     }
 
     @Test
-    @DisplayName("CORS preflight request trả về các header hợp lệ theo cấu hình")
+    @DisplayName("CORS preflight request trả về các header hợp lệ theo cấu hình bao gồm X-Correlation-Id và X-Request-Id")
     void corsPreflightShouldReturnExpectedHeaders() throws Exception {
         mockMvc.perform(options("/api/v1/auth/login")
                         .header("Origin", "http://localhost:5173")
-                        .header("Access-Control-Request-Method", "POST"))
+                        .header("Access-Control-Request-Method", "POST")
+                        .header("Access-Control-Request-Headers", "Authorization,X-Correlation-Id,X-Request-Id"))
                 .andExpect(status().isOk())
-                .andExpect(header().exists("Access-Control-Allow-Origin"));
+                .andExpect(header().exists("Access-Control-Allow-Origin"))
+                .andExpect(header().string("Access-Control-Allow-Headers", containsString("X-Correlation-Id")))
+                .andExpect(header().string("Access-Control-Allow-Headers", containsString("X-Request-Id")));
+    }
+
+    @Test
+    @DisplayName("CorrelationIdFilter gắn X-Correlation-Id vào response header")
+    void correlationIdFilterShouldEchoHeader() throws Exception {
+        mockMvc.perform(get("/actuator/health")
+                        .header(CorrelationIdFilter.HEADER_CORRELATION_ID, "trace-health-01"))
+                .andExpect(status().isOk())
+                .andExpect(header().string(CorrelationIdFilter.HEADER_CORRELATION_ID, "trace-health-01"));
+    }
+
+    @Test
+    @DisplayName("Production profile rejects default or blank SERVER_PIN_PEPPER")
+    void prodProfileRejectsDefaultPinPepper() {
+        MockEnvironment prodEnv = new MockEnvironment();
+        prodEnv.setActiveProfiles("prod");
+
+        SecurityConfig defaultPepperConfig = new SecurityConfig(
+                null, null, null, null, "http://localhost:*",
+                SecurityConfig.DEFAULT_DEV_PIN_PEPPER, prodEnv);
+        assertThatThrownBy(defaultPepperConfig::validateProductionSecrets)
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("SERVER_PIN_PEPPER");
+
+        SecurityConfig validPepperConfig = new SecurityConfig(
+                null, null, null, null, "http://localhost:*",
+                "strong-prod-pepper-secret-2026", prodEnv);
+        assertThatCode(validPepperConfig::validateProductionSecrets).doesNotThrowAnyException();
     }
 }

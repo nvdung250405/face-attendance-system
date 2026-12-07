@@ -2,13 +2,16 @@ package com.fas.api.error;
 
 import com.fas.common.error.ApiErrorCode;
 import com.fas.common.error.ApiException;
+import com.fas.security.CorrelationIdFilter;
 import jakarta.validation.ConstraintViolationException;
 import jakarta.validation.Valid;
 import jakarta.validation.Validation;
 import jakarta.validation.constraints.NotBlank;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.slf4j.MDC;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.MediaType;
 import org.springframework.security.access.AccessDeniedException;
@@ -38,9 +41,15 @@ class GlobalExceptionHandlerTest {
 
     @BeforeEach
     void setUp() {
+        MDC.clear();
         mockMvc = MockMvcBuilders.standaloneSetup(new TestErrorController())
                 .setControllerAdvice(new GlobalExceptionHandler())
                 .build();
+    }
+
+    @AfterEach
+    void tearDown() {
+        MDC.clear();
     }
 
     @RestController
@@ -221,5 +230,19 @@ class GlobalExceptionHandlerTest {
                 .andExpect(jsonPath("$.status").value(400))
                 .andExpect(jsonPath("$.invalidParams[0].field").value("name"))
                 .andExpect(jsonPath("$.invalidParams[0].reason").value("name is required"));
+    }
+
+    @Test
+    @DisplayName("Attaches correlationId from MDC to ProblemDetail for both ApiException and DataIntegrityViolation")
+    void handleExceptions_withMdcCorrelationId_attachesCorrelationIdToProblemDetail() throws Exception {
+        MDC.put(CorrelationIdFilter.MDC_KEY, "corr-abc-999");
+
+        mockMvc.perform(get("/test-errors/api-exception").param("code", "PERIOD_LOCKED"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.correlationId").value("corr-abc-999"));
+
+        mockMvc.perform(get("/test-errors/data-integrity"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.correlationId").value("corr-abc-999"));
     }
 }

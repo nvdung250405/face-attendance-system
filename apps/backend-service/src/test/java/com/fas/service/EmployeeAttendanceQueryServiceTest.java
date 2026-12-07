@@ -1,6 +1,6 @@
 package com.fas.service;
 
-import com.fas.api.dto.ApiResponse;
+import com.fas.common.util.TimeConstants;
 import com.fas.api.dto.attendance.AttendanceCalendarDayResponse;
 import com.fas.api.dto.attendance.AttendanceCalendarResponse;
 import com.fas.api.dto.response.AttendanceLogItem;
@@ -126,8 +126,8 @@ class EmployeeAttendanceQueryServiceTest {
             when(userRepository.existsById(100L)).thenReturn(true);
 
             // Ngày 2026-10-01: Đúng giờ (In 08:00, Out 17:00)
-            Instant day1In = ZonedDateTime.of(2026, 10, 1, 8, 0, 0, 0, ApiResponse.VIETNAM_ZONE).toInstant();
-            Instant day1Out = ZonedDateTime.of(2026, 10, 1, 17, 0, 0, 0, ApiResponse.VIETNAM_ZONE).toInstant();
+            Instant day1In = ZonedDateTime.of(2026, 10, 1, 8, 0, 0, 0, TimeConstants.VIETNAM_ZONE).toInstant();
+            Instant day1Out = ZonedDateTime.of(2026, 10, 1, 17, 0, 0, 0, TimeConstants.VIETNAM_ZONE).toInstant();
             AttendanceLog log1 = AttendanceLog.builder()
                     .id(1L).user(sampleUser).punchTimestamp(day1In).punchType(PunchType.CHECK_IN)
                     .verificationMethod(VerificationMethod.FACE_MATCH).status(AttendanceStatus.ON_TIME).lateMinutes(0).build();
@@ -136,8 +136,8 @@ class EmployeeAttendanceQueryServiceTest {
                     .verificationMethod(VerificationMethod.FACE_MATCH).status(AttendanceStatus.ON_TIME).lateMinutes(0).build();
 
             // Ngày 2026-10-02: Đi trễ (In 08:35, Out 17:30, late 35m)
-            Instant day2In = ZonedDateTime.of(2026, 10, 2, 8, 35, 0, 0, ApiResponse.VIETNAM_ZONE).toInstant();
-            Instant day2Out = ZonedDateTime.of(2026, 10, 2, 17, 30, 0, 0, ApiResponse.VIETNAM_ZONE).toInstant();
+            Instant day2In = ZonedDateTime.of(2026, 10, 2, 8, 35, 0, 0, TimeConstants.VIETNAM_ZONE).toInstant();
+            Instant day2Out = ZonedDateTime.of(2026, 10, 2, 17, 30, 0, 0, TimeConstants.VIETNAM_ZONE).toInstant();
             AttendanceLog log3 = AttendanceLog.builder()
                     .id(3L).user(sampleUser).punchTimestamp(day2In).punchType(PunchType.CHECK_IN)
                     .verificationMethod(VerificationMethod.FALLBACK_PIN).status(AttendanceStatus.LATE).lateMinutes(35).build();
@@ -146,8 +146,8 @@ class EmployeeAttendanceQueryServiceTest {
                     .verificationMethod(VerificationMethod.FACE_MATCH).status(AttendanceStatus.ON_TIME).lateMinutes(0).build();
 
             // Ngày 2026-10-03: Về sớm (In 08:00, Out 15:00)
-            Instant day3In = ZonedDateTime.of(2026, 10, 3, 8, 0, 0, 0, ApiResponse.VIETNAM_ZONE).toInstant();
-            Instant day3Out = ZonedDateTime.of(2026, 10, 3, 15, 0, 0, 0, ApiResponse.VIETNAM_ZONE).toInstant();
+            Instant day3In = ZonedDateTime.of(2026, 10, 3, 8, 0, 0, 0, TimeConstants.VIETNAM_ZONE).toInstant();
+            Instant day3Out = ZonedDateTime.of(2026, 10, 3, 15, 0, 0, 0, TimeConstants.VIETNAM_ZONE).toInstant();
             AttendanceLog log5 = AttendanceLog.builder()
                     .id(5L).user(sampleUser).punchTimestamp(day3In).punchType(PunchType.CHECK_IN)
                     .verificationMethod(VerificationMethod.FACE_MATCH).status(AttendanceStatus.ON_TIME).lateMinutes(0).build();
@@ -214,7 +214,7 @@ class EmployeeAttendanceQueryServiceTest {
         void getMonthlyPersonalAttendance_checkOutOnlyAndAnomalous_mapsCorrectly() {
             when(userRepository.existsById(100L)).thenReturn(true);
 
-            Instant outOnly = ZonedDateTime.of(2026, 10, 4, 17, 0, 0, 0, ApiResponse.VIETNAM_ZONE).toInstant();
+            Instant outOnly = ZonedDateTime.of(2026, 10, 4, 17, 0, 0, 0, TimeConstants.VIETNAM_ZONE).toInstant();
             AttendanceLog log = AttendanceLog.builder()
                     .id(10L).user(sampleUser).punchTimestamp(outOnly).punchType(PunchType.CHECK_OUT)
                     .status(AttendanceStatus.ANOMALOUS).lateMinutes(null).build();
@@ -242,7 +242,7 @@ class EmployeeAttendanceQueryServiceTest {
         void getPersonalAttendanceLogs_filteredByMonth_success() {
             when(userRepository.existsById(100L)).thenReturn(true);
 
-            Instant punchTime = ZonedDateTime.of(2026, 10, 1, 8, 0, 0, 0, ApiResponse.VIETNAM_ZONE).toInstant();
+            Instant punchTime = ZonedDateTime.of(2026, 10, 1, 8, 0, 0, 0, TimeConstants.VIETNAM_ZONE).toInstant();
             AttendanceLog log = AttendanceLog.builder()
                     .id(1L)
                     .user(sampleUser)
@@ -332,7 +332,7 @@ class EmployeeAttendanceQueryServiceTest {
             Page<AttendanceLogItem> allLogs = queryService.getPersonalAttendanceLogs(
                     100L, (LocalDate) null, (LocalDate) null, pageable);
             assertThat(allLogs.getContent()).hasSize(1);
-            assertThat(allLogs.getContent().get(0).siteTimezone()).isEqualTo(ApiResponse.VIETNAM_ZONE.getId());
+            assertThat(allLogs.getContent().get(0).siteTimezone()).isEqualTo(TimeConstants.VIETNAM_ZONE.getId());
 
             // Only fromDate != null and only toDate != null -> Specification branch + invoke toPredicate
             ArgumentCaptor<Specification<AttendanceLog>> specCaptor = ArgumentCaptor.forClass(Specification.class);
@@ -379,65 +379,65 @@ class EmployeeAttendanceQueryServiceTest {
             // Outside month (Sep 30) - filtered out
             AttendanceLog outsideLog = AttendanceLog.builder()
                     .id(1L).user(siteUser).workDate(LocalDate.of(2026, 9, 30))
-                    .punchTimestamp(ZonedDateTime.of(2026, 9, 30, 8, 0, 0, 0, ApiResponse.VIETNAM_ZONE).toInstant())
+                    .punchTimestamp(ZonedDateTime.of(2026, 9, 30, 8, 0, 0, 0, TimeConstants.VIETNAM_ZONE).toInstant())
                     .punchType(PunchType.CHECK_IN).status(AttendanceStatus.ON_TIME).build();
 
             // Day 1 (Thu): INCOMPLETE
             AttendanceLog d1 = AttendanceLog.builder()
                     .id(2L).user(siteUser).workDate(LocalDate.of(2026, 10, 1))
-                    .punchTimestamp(ZonedDateTime.of(2026, 10, 1, 8, 0, 0, 0, ApiResponse.VIETNAM_ZONE).toInstant())
+                    .punchTimestamp(ZonedDateTime.of(2026, 10, 1, 8, 0, 0, 0, TimeConstants.VIETNAM_ZONE).toInstant())
                     .punchType(PunchType.CHECK_IN).status(AttendanceStatus.INCOMPLETE).lateMinutes(0).overtimeMinutes(0).build();
 
             // Day 2 (Fri): ANOMALOUS + LATE -> ANOMALOUS wins
             AttendanceLog d2a = AttendanceLog.builder()
                     .id(3L).user(siteUser).workDate(LocalDate.of(2026, 10, 2))
-                    .punchTimestamp(ZonedDateTime.of(2026, 10, 2, 8, 20, 0, 0, ApiResponse.VIETNAM_ZONE).toInstant())
+                    .punchTimestamp(ZonedDateTime.of(2026, 10, 2, 8, 20, 0, 0, TimeConstants.VIETNAM_ZONE).toInstant())
                     .punchType(PunchType.CHECK_IN).status(AttendanceStatus.LATE).lateMinutes(20).build();
             AttendanceLog d2b = AttendanceLog.builder()
                     .id(4L).user(siteUser).workDate(LocalDate.of(2026, 10, 2))
-                    .punchTimestamp(ZonedDateTime.of(2026, 10, 2, 12, 0, 0, 0, ApiResponse.VIETNAM_ZONE).toInstant())
+                    .punchTimestamp(ZonedDateTime.of(2026, 10, 2, 12, 0, 0, 0, TimeConstants.VIETNAM_ZONE).toInstant())
                     .punchType(PunchType.CHECK_OUT).status(AttendanceStatus.ANOMALOUS).build();
 
             // Day 5 (Mon): LATE
             AttendanceLog d5 = AttendanceLog.builder()
                     .id(5L).user(siteUser).workDate(LocalDate.of(2026, 10, 5))
-                    .punchTimestamp(ZonedDateTime.of(2026, 10, 5, 8, 30, 0, 0, ApiResponse.VIETNAM_ZONE).toInstant())
+                    .punchTimestamp(ZonedDateTime.of(2026, 10, 5, 8, 30, 0, 0, TimeConstants.VIETNAM_ZONE).toInstant())
                     .punchType(PunchType.CHECK_IN).status(AttendanceStatus.LATE).lateMinutes(30).build();
 
             // Day 6 (Tue): EARLY_LEAVE
             AttendanceLog d6a = AttendanceLog.builder()
                     .id(6L).user(siteUser).workDate(LocalDate.of(2026, 10, 6))
-                    .punchTimestamp(ZonedDateTime.of(2026, 10, 6, 8, 0, 0, 0, ApiResponse.VIETNAM_ZONE).toInstant())
+                    .punchTimestamp(ZonedDateTime.of(2026, 10, 6, 8, 0, 0, 0, TimeConstants.VIETNAM_ZONE).toInstant())
                     .punchType(PunchType.CHECK_IN).status(AttendanceStatus.ON_TIME).build();
             AttendanceLog d6b = AttendanceLog.builder()
                     .id(7L).user(siteUser).workDate(LocalDate.of(2026, 10, 6))
-                    .punchTimestamp(ZonedDateTime.of(2026, 10, 6, 16, 0, 0, 0, ApiResponse.VIETNAM_ZONE).toInstant())
+                    .punchTimestamp(ZonedDateTime.of(2026, 10, 6, 16, 0, 0, 0, TimeConstants.VIETNAM_ZONE).toInstant())
                     .punchType(PunchType.CHECK_OUT).status(AttendanceStatus.EARLY_LEAVE).build();
 
             // Day 7 (Wed): OVERTIME
             AttendanceLog d7a = AttendanceLog.builder()
                     .id(8L).user(siteUser).workDate(LocalDate.of(2026, 10, 7))
-                    .punchTimestamp(ZonedDateTime.of(2026, 10, 7, 8, 0, 0, 0, ApiResponse.VIETNAM_ZONE).toInstant())
+                    .punchTimestamp(ZonedDateTime.of(2026, 10, 7, 8, 0, 0, 0, TimeConstants.VIETNAM_ZONE).toInstant())
                     .punchType(PunchType.CHECK_IN).status(AttendanceStatus.ON_TIME).build();
             AttendanceLog d7b = AttendanceLog.builder()
                     .id(9L).user(siteUser).workDate(LocalDate.of(2026, 10, 7))
-                    .punchTimestamp(ZonedDateTime.of(2026, 10, 7, 18, 0, 0, 0, ApiResponse.VIETNAM_ZONE).toInstant())
+                    .punchTimestamp(ZonedDateTime.of(2026, 10, 7, 18, 0, 0, 0, TimeConstants.VIETNAM_ZONE).toInstant())
                     .punchType(PunchType.CHECK_OUT).status(AttendanceStatus.OVERTIME).overtimeMinutes(60).build();
 
             // Day 8 (Thu): ON_TIME
             AttendanceLog d8a = AttendanceLog.builder()
                     .id(10L).user(siteUser).workDate(LocalDate.of(2026, 10, 8))
-                    .punchTimestamp(ZonedDateTime.of(2026, 10, 8, 7, 55, 0, 0, ApiResponse.VIETNAM_ZONE).toInstant())
+                    .punchTimestamp(ZonedDateTime.of(2026, 10, 8, 7, 55, 0, 0, TimeConstants.VIETNAM_ZONE).toInstant())
                     .punchType(PunchType.CHECK_IN).status(AttendanceStatus.ON_TIME).build();
             AttendanceLog d8b = AttendanceLog.builder()
                     .id(11L).user(siteUser).workDate(LocalDate.of(2026, 10, 8))
-                    .punchTimestamp(ZonedDateTime.of(2026, 10, 8, 17, 5, 0, 0, ApiResponse.VIETNAM_ZONE).toInstant())
+                    .punchTimestamp(ZonedDateTime.of(2026, 10, 8, 17, 5, 0, 0, TimeConstants.VIETNAM_ZONE).toInstant())
                     .punchType(PunchType.CHECK_OUT).status(AttendanceStatus.ON_TIME).build();
 
             // Day 9 (Fri): CHECK_OUT only (workDate == null, null minutes) -> checkInAt fallback + punch on Holiday/Leave
             AttendanceLog d9 = AttendanceLog.builder()
                     .id(12L).user(siteUser).workDate(null).siteTimezone("Asia/Ho_Chi_Minh")
-                    .punchTimestamp(ZonedDateTime.of(2026, 10, 9, 17, 0, 0, 0, ApiResponse.VIETNAM_ZONE).toInstant())
+                    .punchTimestamp(ZonedDateTime.of(2026, 10, 9, 17, 0, 0, 0, TimeConstants.VIETNAM_ZONE).toInstant())
                     .punchType(PunchType.CHECK_OUT).status(AttendanceStatus.ON_TIME).build();
 
             when(attendanceLogRepository.findByUserIdAndPunchTimestampBetween(

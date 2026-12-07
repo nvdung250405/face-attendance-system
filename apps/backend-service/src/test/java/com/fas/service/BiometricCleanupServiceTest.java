@@ -6,6 +6,7 @@ import com.fas.data.entity.BiometricTemplate;
 import com.fas.data.entity.ConsentWithdrawal;
 import com.fas.data.entity.User;
 import com.fas.data.enums.EmployeeStatus;
+import com.fas.data.enums.EmploymentStatus;
 import com.fas.data.enums.Role;
 import com.fas.data.repository.AuditLogRepository;
 import com.fas.data.repository.BiometricTemplateRepository;
@@ -73,8 +74,8 @@ class BiometricCleanupServiceTest {
     @DisplayName("TST-BE-017-01: Không có nhân viên thôi việc quá 20 ngày -> không xóa gì và không ghi audit log")
     void cleanupTerminatedEmployees_whenNoTerminatedUsers_doesNothing() {
         LocalDate threshold = today.minusDays(20);
-        when(userRepository.findByStatusAndTerminatedDateLessThanEqual(
-                eq(EmployeeStatus.TERMINATED), eq(threshold), any(Pageable.class)))
+        when(userRepository.findByEmploymentStatusAndTerminatedDateLessThanEqual(
+                eq(EmploymentStatus.TERMINATED), eq(threshold), any(Pageable.class)))
                 .thenReturn(new PageImpl<>(Collections.emptyList()));
 
         int count = cleanupService.cleanupTerminatedEmployees(today);
@@ -106,8 +107,8 @@ class BiometricCleanupServiceTest {
                 .encryptionIv(new byte[12])
                 .build();
 
-        when(userRepository.findByStatusAndTerminatedDateLessThanEqual(
-                eq(EmployeeStatus.TERMINATED), eq(threshold), any(Pageable.class)))
+        when(userRepository.findByEmploymentStatusAndTerminatedDateLessThanEqual(
+                eq(EmploymentStatus.TERMINATED), eq(threshold), any(Pageable.class)))
                 .thenReturn(new PageImpl<>(List.of(terminatedUser)));
         when(biometricTemplateRepository.findByUserId(101L))
                 .thenReturn(List.of(template));
@@ -153,8 +154,8 @@ class BiometricCleanupServiceTest {
                 .encryptionIv(new byte[12])
                 .build();
 
-        when(userRepository.findByStatusAndTerminatedDateLessThanEqual(
-                eq(EmployeeStatus.TERMINATED), eq(threshold), any(Pageable.class)))
+        when(userRepository.findByEmploymentStatusAndTerminatedDateLessThanEqual(
+                eq(EmploymentStatus.TERMINATED), eq(threshold), any(Pageable.class)))
                 .thenReturn(new PageImpl<>(List.of(userExactly20)));
         when(biometricTemplateRepository.findByUserId(102L))
                 .thenReturn(List.of(template));
@@ -181,8 +182,8 @@ class BiometricCleanupServiceTest {
                 .terminatedDate(today.minusDays(30))
                 .build();
 
-        when(userRepository.findByStatusAndTerminatedDateLessThanEqual(
-                eq(EmployeeStatus.TERMINATED), eq(threshold), any(Pageable.class)))
+        when(userRepository.findByEmploymentStatusAndTerminatedDateLessThanEqual(
+                eq(EmploymentStatus.TERMINATED), eq(threshold), any(Pageable.class)))
                 .thenReturn(new PageImpl<>(List.of(terminatedUser)));
         when(biometricTemplateRepository.findByUserId(103L))
                 .thenReturn(Collections.emptyList());
@@ -217,8 +218,9 @@ class BiometricCleanupServiceTest {
                 .processedAt(null)
                 .build();
 
-        when(consentWithdrawalRepository.findByProcessedAtIsNullAndBiometricDisposalDueAtLessThanEqual(now))
-                .thenReturn(List.of(withdrawal));
+        when(consentWithdrawalRepository.findByProcessedAtIsNullAndBiometricDisposalDueAtLessThanEqual(
+                eq(now), any(Pageable.class)))
+                .thenReturn(new PageImpl<>(List.of(withdrawal)));
         when(biometricTemplateRepository.deleteByUserIdAndIsActiveFalseAndCreatedAtLessThanEqual(104L, withdrawnAt))
                 .thenReturn(1);
 
@@ -250,11 +252,12 @@ class BiometricCleanupServiceTest {
     @Test
     @DisplayName("TST-BE-017-06: Chạy tác vụ tổng thể cleanupAll và runScheduledCleanup")
     void runScheduledCleanup_executesSuccessfully() {
-        when(userRepository.findByStatusAndTerminatedDateLessThanEqual(
-                eq(EmployeeStatus.TERMINATED), any(), any(Pageable.class)))
+        when(userRepository.findByEmploymentStatusAndTerminatedDateLessThanEqual(
+                eq(EmploymentStatus.TERMINATED), any(), any(Pageable.class)))
                 .thenReturn(new PageImpl<>(Collections.emptyList()));
-        when(consentWithdrawalRepository.findByProcessedAtIsNullAndBiometricDisposalDueAtLessThanEqual(any()))
-                .thenReturn(Collections.emptyList());
+        when(consentWithdrawalRepository.findByProcessedAtIsNullAndBiometricDisposalDueAtLessThanEqual(
+                any(), any(Pageable.class)))
+                .thenReturn(new PageImpl<>(Collections.emptyList()));
 
         cleanupService.runScheduledCleanup();
 

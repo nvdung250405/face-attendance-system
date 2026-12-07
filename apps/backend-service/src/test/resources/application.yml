@@ -31,6 +31,8 @@ fas:
     jwt-expiration-minutes: 15
     encryption-master-key: 9f8e7d6c5b4a3a2b1c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f1a2b
     pin-pepper: test-pin-pepper-2026
+    cookie:
+      secure: false
     cors:
       allowed-origins: "*"
 

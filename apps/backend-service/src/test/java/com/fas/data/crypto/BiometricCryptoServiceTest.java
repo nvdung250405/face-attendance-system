@@ -29,8 +29,8 @@ class BiometricCryptoServiceTest {
     void roundTripPreservesEveryComponent() {
         float[] original = normalizedVector();
 
-        BiometricCryptoService.EncryptedVector payload = service.encryptVector(original);
-        float[] restored = service.decryptVector(payload.cipherText(), payload.iv());
+        BiometricCryptoService.EncryptedVector payload = service.encryptVector(original, 1L, PoseType.FRONTAL);
+        float[] restored = service.decryptVector(payload.cipherText(), payload.iv(), 1L, PoseType.FRONTAL);
 
         assertThat(restored).hasSize(BiometricCryptoService.VECTOR_DIMENSION);
         assertThat(restored).isEqualTo(original);
@@ -41,8 +41,8 @@ class BiometricCryptoServiceTest {
     void everyEncryptionUsesFreshIv() {
         float[] vector = normalizedVector();
 
-        BiometricCryptoService.EncryptedVector first = service.encryptVector(vector);
-        BiometricCryptoService.EncryptedVector second = service.encryptVector(vector);
+        BiometricCryptoService.EncryptedVector first = service.encryptVector(vector, 1L, PoseType.FRONTAL);
+        BiometricCryptoService.EncryptedVector second = service.encryptVector(vector, 1L, PoseType.FRONTAL);
 
         assertThat(first.iv()).hasSize(12);
         assertThat(second.iv()).hasSize(12);
@@ -57,7 +57,7 @@ class BiometricCryptoServiceTest {
         byte[] plainText = new byte[512 * Float.BYTES];
         java.nio.ByteBuffer.wrap(plainText).asFloatBuffer().put(vector);
 
-        BiometricCryptoService.EncryptedVector payload = service.encryptVector(vector);
+        BiometricCryptoService.EncryptedVector payload = service.encryptVector(vector, 1L, PoseType.FRONTAL);
 
         assertThat(payload.cipherText()).hasSize(EXPECTED_CIPHER_TEXT_BYTES);
         assertThat(payload.cipherText()).isNotEqualTo(plainText);
@@ -67,11 +67,11 @@ class BiometricCryptoServiceTest {
     @Test
     @DisplayName("TST-BE-012: Dữ liệu bị sửa đổi bị từ chối (Auth Tag không khớp)")
     void tamperedCipherTextIsRejected() {
-        BiometricCryptoService.EncryptedVector payload = service.encryptVector(normalizedVector());
+        BiometricCryptoService.EncryptedVector payload = service.encryptVector(normalizedVector(), 1L, PoseType.FRONTAL);
         byte[] tampered = payload.cipherText().clone();
         tampered[100] ^= 0x01;
 
-        assertThatThrownBy(() -> service.decryptVector(tampered, payload.iv()))
+        assertThatThrownBy(() -> service.decryptVector(tampered, payload.iv(), 1L, PoseType.FRONTAL))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("không toàn vẹn");
     }
@@ -79,34 +79,34 @@ class BiometricCryptoServiceTest {
     @Test
     @DisplayName("TST-BE-012: IV bị sửa đổi bị từ chối")
     void tamperedIvIsRejected() {
-        BiometricCryptoService.EncryptedVector payload = service.encryptVector(normalizedVector());
+        BiometricCryptoService.EncryptedVector payload = service.encryptVector(normalizedVector(), 1L, PoseType.FRONTAL);
         byte[] tamperedIv = payload.iv().clone();
         tamperedIv[0] ^= 0x01;
 
-        assertThatThrownBy(() -> service.decryptVector(payload.cipherText(), tamperedIv))
+        assertThatThrownBy(() -> service.decryptVector(payload.cipherText(), tamperedIv, 1L, PoseType.FRONTAL))
                 .isInstanceOf(IllegalStateException.class);
     }
 
     @Test
     @DisplayName("TST-BE-012: Sai khoá chủ không giải mã được (NFR-BE-003)")
     void wrongMasterKeyCannotDecrypt() {
-        BiometricCryptoService.EncryptedVector payload = service.encryptVector(normalizedVector());
+        BiometricCryptoService.EncryptedVector payload = service.encryptVector(normalizedVector(), 1L, PoseType.FRONTAL);
         BiometricCryptoService otherService = new BiometricCryptoService(OTHER_KEY_HEX);
 
-        assertThatThrownBy(() -> otherService.decryptVector(payload.cipherText(), payload.iv()))
+        assertThatThrownBy(() -> otherService.decryptVector(payload.cipherText(), payload.iv(), 1L, PoseType.FRONTAL))
                 .isInstanceOf(IllegalStateException.class);
     }
 
     @Test
     @DisplayName("TST-BE-012: Từ chối vector sai số chiều hoặc chứa NaN")
     void rejectsInvalidVector() {
-        assertThatThrownBy(() -> service.encryptVector(new float[256]))
+        assertThatThrownBy(() -> service.encryptVector(new float[256], 1L, PoseType.FRONTAL))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("512 chiều");
 
         float[] withNaN = normalizedVector();
         withNaN[7] = Float.NaN;
-        assertThatThrownBy(() -> service.encryptVector(withNaN))
+        assertThatThrownBy(() -> service.encryptVector(withNaN, 1L, PoseType.FRONTAL))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("không hợp lệ");
     }
@@ -130,13 +130,13 @@ class BiometricCryptoServiceTest {
     @Test
     @DisplayName("TST-BE-012: Từ chối ciphertext hoặc IV sai kích thước")
     void rejectsMalformedPayload() {
-        BiometricCryptoService.EncryptedVector payload = service.encryptVector(normalizedVector());
+        BiometricCryptoService.EncryptedVector payload = service.encryptVector(normalizedVector(), 1L, PoseType.FRONTAL);
 
-        assertThatThrownBy(() -> service.decryptVector(new byte[16], payload.iv()))
+        assertThatThrownBy(() -> service.decryptVector(new byte[16], payload.iv(), 1L, PoseType.FRONTAL))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("Ciphertext");
 
-        assertThatThrownBy(() -> service.decryptVector(payload.cipherText(), new byte[8]))
+        assertThatThrownBy(() -> service.decryptVector(payload.cipherText(), new byte[8], 1L, PoseType.FRONTAL))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("IV");
     }

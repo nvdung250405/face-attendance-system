@@ -3,6 +3,8 @@ package com.fas.api.controller;
 import com.fas.api.dto.request.UnlockPeriodRequest;
 import com.fas.api.dto.response.PayrollPeriodResponse;
 import com.fas.api.error.GlobalExceptionHandler;
+import com.fas.common.error.ApiErrorCode;
+import com.fas.common.error.ApiException;
 import com.fas.data.entity.User;
 import com.fas.data.enums.PayrollPeriodStatus;
 import com.fas.security.CurrentUserService;
@@ -22,6 +24,7 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
@@ -131,6 +134,25 @@ class PayrollPeriodControllerTest {
                 .andExpect(jsonPath("$.status").value("OPEN"));
 
         verify(payrollPeriodService).unlockPeriod(2026, 10, 100L, "Điều chỉnh lỗi kỹ thuật");
+    }
+
+    @Test
+    @DisplayName("Chốt kỳ công khi còn mục tồn đọng -> trả về 409 PAYROLL_PERIOD_UNRESOLVED_ITEMS kèm bộ đếm")
+    void lockPeriod_UnresolvedItems_Returns409WithExtensions() throws Exception {
+        when(currentUserService.getCurrentUserId(any())).thenReturn(adminUser().getId());
+        when(payrollPeriodService.lockPeriod(2026, 10, 100L))
+                .thenThrow(new ApiException(
+                        ApiErrorCode.PAYROLL_PERIOD_UNRESOLVED_ITEMS,
+                        "Kỳ công tháng 10/2026 còn mục chưa được xử lý hoàn tất",
+                        Map.of("pendingExcuses", 2L, "incompleteLogs", 1L, "openConflicts", 3L)));
+
+        mockMvc.perform(post("/api/v1/admin/payroll-periods/2026-10/lock")
+                        .principal(() -> "admin@company.com"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("PAYROLL_PERIOD_UNRESOLVED_ITEMS"))
+                .andExpect(jsonPath("$.pendingExcuses").value(2))
+                .andExpect(jsonPath("$.incompleteLogs").value(1))
+                .andExpect(jsonPath("$.openConflicts").value(3));
     }
 
     @Test

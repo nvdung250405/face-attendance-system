@@ -31,6 +31,7 @@ public class PostgresTestCleaner {
                 leave_records,
                 holidays,
                 payroll_periods,
+                password_reset_tokens,
                 refresh_tokens,
                 user_allowed_sites,
                 kiosks,
