@@ -1,14 +1,15 @@
-package com.fas.security;
+package com.fas.integration;
 
+import com.fas.security.CorrelationIdFilter;
+import com.fas.security.SecurityConfig;
 import com.fas.security.jwt.JwtTokenProvider;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.mock.env.MockEnvironment;
 import org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers;
-import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.WebApplicationContext;
@@ -23,9 +24,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-@SpringBootTest
-@ActiveProfiles("test")
-class SecurityConfigTest {
+class SecurityConfigIT extends AbstractPostgresIT {
 
     @Autowired
     private WebApplicationContext context;
@@ -88,7 +87,8 @@ class SecurityConfigTest {
     void protectedEndpointShouldPassSecurityWithValidToken() throws Exception {
         String token = jwtTokenProvider.generateToken("admin@fas.com", "ROLE_ADMIN");
 
-        // Do controller chưa triển khai nên sau khi vượt qua SecurityFilter, kết quả mong đợi là 404 (Not Found) thay vì 401
+        // Do controller chưa triển khai nên sau khi vượt qua SecurityFilter,
+        // kết quả mong đợi là 404 (Not Found) thay vì 401
         mockMvc.perform(get("/api/v1/users")
                         .header("Authorization", "Bearer " + token))
                 .andExpect(status().isNotFound());
@@ -125,13 +125,14 @@ class SecurityConfigTest {
         SecurityConfig defaultPepperConfig = new SecurityConfig(
                 null, null, null, null, "http://localhost:*",
                 SecurityConfig.DEFAULT_DEV_PIN_PEPPER, prodEnv);
-        assertThatThrownBy(defaultPepperConfig::validateProductionSecrets)
+        assertThatThrownBy(() -> ReflectionTestUtils.invokeMethod(defaultPepperConfig, "validateProductionSecrets"))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("SERVER_PIN_PEPPER");
 
         SecurityConfig validPepperConfig = new SecurityConfig(
                 null, null, null, null, "http://localhost:*",
                 "strong-prod-pepper-secret-2026", prodEnv);
-        assertThatCode(validPepperConfig::validateProductionSecrets).doesNotThrowAnyException();
+        assertThatCode(() -> ReflectionTestUtils.invokeMethod(validPepperConfig, "validateProductionSecrets"))
+                .doesNotThrowAnyException();
     }
 }

@@ -1,4 +1,4 @@
-package com.fas.migration;
+package com.fas.integration;
 
 import com.fas.data.entity.BiometricTemplate;
 import com.fas.data.entity.DataSubjectRequest;
@@ -36,36 +36,43 @@ import org.flywaydb.core.api.MigrationVersion;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.test.context.ActiveProfiles;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.support.TransactionTemplate;
 
+import javax.sql.DataSource;
 import java.sql.Connection;
-import java.sql.DriverManager;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
-import java.util.ArrayList;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
- * Verifies Flyway V13 schema migration on H2 (PostgreSQL mode) and new Wave 1 entity/repository
- * contracts.
+ * Verifies Flyway V13 schema migration on PostgreSQL 16 and Wave 1 entity/repository contracts.
  */
-@SpringBootTest
-@ActiveProfiles("test")
-class V13MigrationTest {
+class V13MigrationIT extends AbstractPostgresIT {
 
-    private static final String MIGRATION_LOCATION = "classpath:db/migration";
+    private static final String[] MIGRATION_LOCATIONS = {
+            "classpath:db/migration",
+            "classpath:db/postgresql"
+    };
 
     @Autowired
     private Flyway flyway;
+
+    @Autowired
+    private DataSource dataSource;
+
+    @Autowired
+    private JdbcTemplate jdbcTemplate;
+
+    @Autowired
+    private TransactionTemplate transactionTemplate;
 
     @Autowired
     private SiteRepository siteRepository;
@@ -101,7 +108,7 @@ class V13MigrationTest {
     private DataSubjectRequestRepository dataSubjectRequestRepository;
 
     @Test
-    @DisplayName("Wave1: Flyway migrated cleanly through V13")
+    @DisplayName("Wave1: Flyway migrated cleanly through V13 on PostgreSQL 16")
     void v13MigrationIsApplied() {
         assertThat(flyway.info().current()).isNotNull();
         assertThat(flyway.info().current().getVersion())
@@ -109,98 +116,113 @@ class V13MigrationTest {
     }
 
     @Test
-    @DisplayName("Wave1: Standalone V1..V13 migration seeds SITE-HQ, backfills data, and enforces constraints")
+    @DisplayName("Wave1: Standalone V1..V15 migration seeds SITE-HQ, backfills data, and enforces constraints")
     void standaloneMigrationBackfillsAndEnforcesConstraints() throws SQLException {
-        String url = "jdbc:h2:mem:fas_v13_standalone_" + System.nanoTime()
-                + ";DB_CLOSE_DELAY=-1;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE";
+        String schema = "mig_v13_standalone";
+        jdbcTemplate.execute("DROP SCHEMA IF EXISTS " + schema + " CASCADE");
+        jdbcTemplate.execute("CREATE SCHEMA " + schema);
+        try {
+            Flyway.configure()
+                    .dataSource(dataSource)
+                    .defaultSchema(schema)
+                    .schemas(schema)
+                    .initSql("SET search_path TO " + schema + ", public")
+                    .locations(MIGRATION_LOCATIONS)
+                    .target(MigrationVersion.fromVersion("12"))
+                    .load()
+                    .migrate();
 
-        Flyway.configure()
-                .dataSource(url, "sa", "")
-                .locations(MIGRATION_LOCATION)
-                .target(MigrationVersion.fromVersion("12"))
-                .load()
-                .migrate();
-
-        try (Connection conn = DriverManager.getConnection(url, "sa", "");
-                Statement stmt = conn.createStatement()) {
-            stmt.execute("INSERT INTO users (employee_code, full_name, email, password_hash, role, status) "
-                    + "VALUES ('EMP-PRE', 'Pre User', 'pre@fas.com', 'hash', 'EMPLOYEE', 'PENDING_CONSENT')");
-            stmt.execute("INSERT INTO users (employee_code, full_name, email, password_hash, role, status) "
-                    + "VALUES ('EMP-TERM', 'Term User', 'term@fas.com', 'hash', 'EMPLOYEE', 'TERMINATED')");
-            stmt.execute("INSERT INTO kiosks (id, location_name, secret_token_hash) "
-                    + "VALUES ('KIOSK-PRE', 'Gate 1', 'secret')");
-            stmt.execute("INSERT INTO biometric_templates (user_id, encrypted_vector, encryption_iv, pose_type) "
-                    + "VALUES (1, X'0102', X'0102030405060708090A0B0C', 'FRONTAL')");
-            stmt.execute("INSERT INTO data_subject_requests (user_id, request_type, detail, response) "
-                    + "VALUES (1, 'ACCESS', 'Need export', 'Approved')");
-        }
-
-        Flyway.configure()
-                .dataSource(url, "sa", "")
-                .locations(MIGRATION_LOCATION)
-                .load()
-                .migrate();
-
-        List<String> tables = queryStrings(url,
-                "SELECT table_name FROM information_schema.tables WHERE table_schema = 'public'");
-        assertThat(tables).contains(
-                "sites",
-                "departments",
-                "user_allowed_sites",
-                "holidays",
-                "leave_records",
-                "offline_sync_conflicts");
-
-        try (Connection conn = DriverManager.getConnection(url, "sa", "");
-                Statement stmt = conn.createStatement()) {
-            try (ResultSet rs = stmt.executeQuery(
-                    "SELECT site_code, timezone FROM sites WHERE site_code = 'SITE-HQ'")) {
-                assertThat(rs.next()).isTrue();
-                assertThat(rs.getString("timezone")).isEqualTo("Asia/Ho_Chi_Minh");
+            try (Connection conn = dataSource.getConnection();
+                 Statement stmt = conn.createStatement()) {
+                stmt.execute("SET search_path TO " + schema + ", public");
+                stmt.execute("INSERT INTO users (employee_code, full_name, email, password_hash, role, status) "
+                        + "VALUES ('EMP-PRE', 'Pre User', 'pre@fas.com', 'hash', 'EMPLOYEE', 'PENDING_CONSENT')");
+                stmt.execute("INSERT INTO users (employee_code, full_name, email, password_hash, role, status) "
+                        + "VALUES ('EMP-TERM', 'Term User', 'term@fas.com', 'hash', 'EMPLOYEE', 'TERMINATED')");
+                stmt.execute("INSERT INTO kiosks (id, location_name, secret_token_hash) "
+                        + "VALUES ('KIOSK-PRE', 'Gate 1', 'secret')");
+                stmt.execute("INSERT INTO biometric_templates (user_id, encrypted_vector, encryption_iv, pose_type) "
+                        + "VALUES (1, decode('0102', 'hex'), decode('0102030405060708090A0B0C', 'hex'), 'FRONTAL')");
+                stmt.execute("INSERT INTO data_subject_requests (user_id, request_type, detail, response) "
+                        + "VALUES (1, 'ACCESS', 'Need export', 'Approved')");
             }
 
-            try (ResultSet rs = stmt.executeQuery(
-                    "SELECT employment_status, biometric_status, site_id FROM users WHERE employee_code = 'EMP-PRE'")) {
-                assertThat(rs.next()).isTrue();
-                assertThat(rs.getString("employment_status")).isEqualTo("ACTIVE");
-                assertThat(rs.getString("biometric_status")).isEqualTo("NOT_CONSENTED");
-                assertThat(rs.getLong("site_id")).isPositive();
+            Flyway.configure()
+                    .dataSource(dataSource)
+                    .defaultSchema(schema)
+                    .schemas(schema)
+                    .initSql("SET search_path TO " + schema + ", public")
+                    .locations(MIGRATION_LOCATIONS)
+                    .load()
+                    .migrate();
+
+            List<String> tables = jdbcTemplate.queryForList(
+                    "SELECT table_name FROM information_schema.tables WHERE table_schema = ?",
+                    String.class,
+                    schema);
+            assertThat(tables).contains(
+                    "sites",
+                    "departments",
+                    "user_allowed_sites",
+                    "holidays",
+                    "leave_records",
+                    "offline_sync_conflicts");
+
+            try (Connection conn = dataSource.getConnection();
+                 Statement stmt = conn.createStatement()) {
+                stmt.execute("SET search_path TO " + schema + ", public");
+
+                try (ResultSet rs = stmt.executeQuery(
+                        "SELECT site_code, timezone FROM sites WHERE site_code = 'SITE-HQ'")) {
+                    assertThat(rs.next()).isTrue();
+                    assertThat(rs.getString("timezone")).isEqualTo("Asia/Ho_Chi_Minh");
+                }
+
+                try (ResultSet rs = stmt.executeQuery(
+                        "SELECT employment_status, biometric_status, site_id "
+                                + "FROM users WHERE employee_code = 'EMP-PRE'")) {
+                    assertThat(rs.next()).isTrue();
+                    assertThat(rs.getString("employment_status")).isEqualTo("ACTIVE");
+                    assertThat(rs.getString("biometric_status")).isEqualTo("NOT_CONSENTED");
+                    assertThat(rs.getLong("site_id")).isPositive();
+                }
+
+                try (ResultSet rs = stmt.executeQuery(
+                        "SELECT employment_status FROM users WHERE employee_code = 'EMP-TERM'")) {
+                    assertThat(rs.next()).isTrue();
+                    assertThat(rs.getString("employment_status")).isEqualTo("TERMINATED");
+                }
+
+                try (ResultSet rs = stmt.executeQuery("SELECT NEXTVAL('kiosk_sync_watermark_seq')")) {
+                    assertThat(rs.next()).isTrue();
+                    assertThat(rs.getLong(1)).isGreaterThanOrEqualTo(1L);
+                }
+
+                assertThatThrownBy(() -> stmt.execute(
+                        "INSERT INTO leave_records (user_id, leave_type, start_date, end_date, recorded_by) "
+                                + "VALUES (1, 'ANNUAL', '2026-06-01', '2026-06-02', 1)"))
+                        .isInstanceOf(SQLException.class);
+
+                assertThatThrownBy(() -> stmt.execute(
+                        "INSERT INTO leave_records (user_id, leave_type, start_date, end_date, recorded_by) "
+                                + "VALUES (1, 'ANNUAL', '2026-06-05', '2026-06-02', 2)"))
+                        .isInstanceOf(SQLException.class);
+
+                stmt.execute("INSERT INTO offline_sync_conflicts "
+                        + "(kiosk_id, local_record_id, user_id, punch_timestamp, capture_source, failure_code) "
+                        + "VALUES ('KIOSK-PRE', 'LOC-1', 1, CURRENT_TIMESTAMP, 'KIOSK_FACE', 'PERIOD_LOCKED')");
+
+                assertThatThrownBy(() -> stmt.execute("INSERT INTO offline_sync_conflicts "
+                        + "(kiosk_id, local_record_id, user_id, punch_timestamp, capture_source, failure_code) "
+                        + "VALUES ('KIOSK-PRE', 'LOC-1', 1, CURRENT_TIMESTAMP, 'KIOSK_PIN', 'PERIOD_LOCKED')"))
+                        .isInstanceOf(SQLException.class);
             }
-
-            try (ResultSet rs = stmt.executeQuery(
-                    "SELECT employment_status FROM users WHERE employee_code = 'EMP-TERM'")) {
-                assertThat(rs.next()).isTrue();
-                assertThat(rs.getString("employment_status")).isEqualTo("TERMINATED");
-            }
-
-            try (ResultSet rs = stmt.executeQuery("SELECT NEXTVAL('kiosk_sync_watermark_seq')")) {
-                assertThat(rs.next()).isTrue();
-                assertThat(rs.getLong(1)).isGreaterThanOrEqualTo(1L);
-            }
-
-            assertThatThrownBy(() -> stmt.execute(
-                    "INSERT INTO leave_records (user_id, leave_type, start_date, end_date, recorded_by) "
-                            + "VALUES (1, 'ANNUAL', '2026-06-01', '2026-06-02', 1)"))
-                    .isInstanceOf(SQLException.class);
-
-            assertThatThrownBy(() -> stmt.execute(
-                    "INSERT INTO leave_records (user_id, leave_type, start_date, end_date, recorded_by) "
-                            + "VALUES (1, 'ANNUAL', '2026-06-05', '2026-06-02', 2)"))
-                    .isInstanceOf(SQLException.class);
-
-            stmt.execute("INSERT INTO offline_sync_conflicts "
-                    + "(kiosk_id, local_record_id, user_id, punch_timestamp, capture_source, failure_code) "
-                    + "VALUES ('KIOSK-PRE', 'LOC-1', 1, CURRENT_TIMESTAMP, 'KIOSK_FACE', 'PERIOD_LOCKED')");
-
-            assertThatThrownBy(() -> stmt.execute("INSERT INTO offline_sync_conflicts "
-                    + "(kiosk_id, local_record_id, user_id, punch_timestamp, capture_source, failure_code) "
-                    + "VALUES ('KIOSK-PRE', 'LOC-1', 1, CURRENT_TIMESTAMP, 'KIOSK_PIN', 'PERIOD_LOCKED')"))
-                    .isInstanceOf(SQLException.class);
+        } finally {
+            jdbcTemplate.execute("DROP SCHEMA IF EXISTS " + schema + " CASCADE");
         }
     }
 
     @Test
-    @Transactional
     @DisplayName("Wave1: New repositories, sequence watermark, locks, and scoped deletes work")
     void newEntitiesAndRepositoryQueriesWork() {
         Site site = siteRepository.save(Site.builder()
@@ -290,8 +312,9 @@ class V13MigrationTest {
                 .isActive(false)
                 .createdAt(now.minus(1, ChronoUnit.DAYS))
                 .build());
-        int deleted = biometricTemplateRepository.deleteByUserIdAndIsActiveFalseAndCreatedAtLessThanEqual(
-                emp.getId(), now.minus(5, ChronoUnit.DAYS));
+        Integer deleted = transactionTemplate.execute(status ->
+                biometricTemplateRepository.deleteByUserIdAndIsActiveFalseAndCreatedAtLessThanEqual(
+                        emp.getId(), now.minus(5, ChronoUnit.DAYS)));
         assertThat(deleted).isEqualTo(1);
         assertThat(biometricTemplateRepository.findById(oldInactive.getId())).isEmpty();
         assertThat(biometricTemplateRepository.findById(newerInactive.getId())).isPresent();
@@ -304,8 +327,10 @@ class V13MigrationTest {
                 .periodYear(2026)
                 .periodMonth(11)
                 .build());
-        assertThat(payrollPeriodRepository.findForShareByPeriodYearAndPeriodMonth(2026, 11)).isPresent();
-        assertThat(payrollPeriodRepository.findForUpdateByPeriodYearAndPeriodMonth(2026, 11)).isPresent();
+        transactionTemplate.executeWithoutResult(status -> {
+            assertThat(payrollPeriodRepository.findForShareByPeriodYearAndPeriodMonth(2026, 11)).isPresent();
+            assertThat(payrollPeriodRepository.findForUpdateByPeriodYearAndPeriodMonth(2026, 11)).isPresent();
+        });
 
         enrollmentSessionRepository.save(EnrollmentSession.builder()
                 .user(emp)
@@ -328,17 +353,5 @@ class V13MigrationTest {
                 .build());
         assertThat(dataSubjectRequestRepository.findPendingApproachingSla(now.plus(6, ChronoUnit.HOURS)))
                 .isNotEmpty();
-    }
-
-    private static List<String> queryStrings(String url, String sql) throws SQLException {
-        List<String> values = new ArrayList<>();
-        try (Connection conn = DriverManager.getConnection(url, "sa", "");
-                Statement stmt = conn.createStatement();
-                ResultSet rs = stmt.executeQuery(sql)) {
-            while (rs.next()) {
-                values.add(rs.getString(1).toLowerCase());
-            }
-        }
-        return values;
     }
 }

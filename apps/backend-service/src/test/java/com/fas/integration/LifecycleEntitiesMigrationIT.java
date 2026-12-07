@@ -1,4 +1,4 @@
-package com.fas.migration;
+package com.fas.integration;
 
 import com.fas.data.entity.ConsentWithdrawal;
 import com.fas.data.entity.DataSubjectRequest;
@@ -23,37 +23,33 @@ import org.flywaydb.core.api.MigrationVersion;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.PageRequest;
-import org.springframework.test.context.ActiveProfiles;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.jdbc.core.JdbcTemplate;
 
+import javax.sql.DataSource;
 import java.sql.Connection;
-import java.sql.DriverManager;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
-import java.util.ArrayList;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
- * TST-BE-032: Kiểm thử Migration V4 & Thực thể Vòng đời.
+ * TST-BE-032: Kiểm thử Migration V4 & Thực thể Vòng đời trên PostgreSQL 16.
  * Covers: DATA-BE-021, DATA-BE-022, DATA-BE-023, DATA-BE-024.
  * Realizes: DTD-BE-012, DTD-BE-013, DTD-BE-014, DTD-BE-015.
- *
- * <p>Các ca kiểm thử lược đồ chạy Flyway trực tiếp trên CSDL H2 riêng để chứng minh chính kịch bản
- * {@code V4__add_lifecycle_entities.sql}.
  */
-@SpringBootTest
-@ActiveProfiles("test")
-class LifecycleEntitiesMigrationTest {
+class LifecycleEntitiesMigrationIT extends AbstractPostgresIT {
 
-    private static final String MIGRATION_LOCATION = "classpath:db/migration";
+    private static final String[] MIGRATION_LOCATIONS = {
+            "classpath:db/migration",
+            "classpath:db/postgresql"
+    };
     private static final List<String> EXPECTED_TABLES = List.of(
             "payroll_periods", "refresh_tokens", "notifications", "consent_withdrawals", "data_subject_requests");
     private static final List<String> EXPECTED_INDEXES = List.of(
@@ -65,6 +61,12 @@ class LifecycleEntitiesMigrationTest {
 
     @Autowired
     private Flyway flyway;
+
+    @Autowired
+    private DataSource dataSource;
+
+    @Autowired
+    private JdbcTemplate jdbcTemplate;
 
     @Autowired
     private UserRepository userRepository;
@@ -85,7 +87,7 @@ class LifecycleEntitiesMigrationTest {
     private DataSubjectRequestRepository dataSubjectRequestRepository;
 
     @Test
-    @DisplayName("TST-BE-032: Flyway áp dụng V4 trong profile kiểm thử")
+    @DisplayName("TST-BE-032: Flyway áp dụng V4 trên PostgreSQL 16")
     void v4MigrationIsApplied() {
         assertThat(flyway.info().current()).isNotNull();
         assertThat(flyway.info().current().getVersion())
@@ -94,73 +96,77 @@ class LifecycleEntitiesMigrationTest {
 
     @Test
     @DisplayName("TST-BE-032: Năm bảng vòng đời và năm chỉ mục mới tồn tại")
-    void lifecycleTablesAndIndexesExist() throws SQLException {
-        String url = newDatabase("fas_v4_schema");
-        migrateTo(url, null);
-
-        List<String> tables = queryStrings(url,
-                "SELECT table_name FROM information_schema.tables WHERE table_schema = 'public'");
+    void lifecycleTablesAndIndexesExist() {
+        List<String> tables = jdbcTemplate.queryForList(
+                "SELECT table_name FROM information_schema.tables WHERE table_schema = 'public'",
+                String.class);
         assertThat(tables).containsAll(EXPECTED_TABLES);
 
-        List<String> indexes = queryStrings(url,
-                "SELECT index_name FROM information_schema.indexes WHERE index_name IS NOT NULL");
+        List<String> indexes = jdbcTemplate.queryForList(
+                "SELECT indexname FROM pg_indexes WHERE schemaname = 'public'",
+                String.class);
         assertThat(indexes).containsAll(EXPECTED_INDEXES);
     }
 
     @Test
     @DisplayName("TST-BE-032: Kỳ công là duy nhất theo tháng/năm")
-    void payrollPeriodIsUniquePerMonth() throws SQLException {
-        String url = newDatabase("fas_v4_payroll");
-        migrateTo(url, null);
+    void payrollPeriodIsUniquePerMonth() {
+        jdbcTemplate.execute("INSERT INTO payroll_periods (period_year, period_month) VALUES (2026, 9)");
+        Long count = jdbcTemplate.queryForObject("SELECT COUNT(*) FROM payroll_periods", Long.class);
+        assertThat(count).isEqualTo(1L);
 
-        execute(url, "INSERT INTO payroll_periods (period_year, period_month) VALUES (2026, 9)");
-        assertThat(queryLong(url, "SELECT COUNT(*) FROM payroll_periods")).isEqualTo(1L);
-
-        assertThatThrownBy(() -> execute(url, "INSERT INTO payroll_periods (period_year, period_month) VALUES (2026, 9)"))
-                .isInstanceOf(SQLException.class)
-                .hasMessageContaining("Unique index or primary key violation")
-                .satisfies(ex -> assertThat(((SQLException) ex).getErrorCode()).isEqualTo(23505));
+        assertThatThrownBy(() -> jdbcTemplate.execute(
+                "INSERT INTO payroll_periods (period_year, period_month) VALUES (2026, 9)"))
+                .isInstanceOf(DataIntegrityViolationException.class)
+                .hasMessageContaining("duplicate key value violates unique constraint");
     }
 
     @Test
     @DisplayName("TST-BE-032: refresh_tokens chỉ lưu băm một chiều")
-    void refreshTokenTableStoresOnlyHash() throws SQLException {
-        String url = newDatabase("fas_v4_tokens");
-        migrateTo(url, null);
-
-        List<String> columns = queryStrings(url,
-                "SELECT column_name FROM information_schema.columns WHERE lower(table_name) = 'refresh_tokens'");
+    void refreshTokenTableStoresOnlyHash() {
+        List<String> columns = jdbcTemplate.queryForList(
+                "SELECT column_name FROM information_schema.columns "
+                        + "WHERE table_schema = 'public' AND table_name = 'refresh_tokens'",
+                String.class);
 
         assertThat(columns).contains("token_hash", "expires_at", "revoked_at", "client_ip", "user_agent");
         assertThat(columns).doesNotContain("token", "refresh_token", "plain_token");
     }
 
     @Test
-    @DisplayName("TST-BE-032: Bản ghi cũ được bảo toàn khi nâng cấp lên V4")
+    @DisplayName("TST-BE-032: Bản ghi cũ được bảo toàn khi nâng cấp lên V4..V15")
     void existingDataSurvivesUpgrade() throws SQLException {
-        String url = newDatabase("fas_v4_upgrade");
-        migrateTo(url, "3");
+        String schema = "mig_v4_upgrade";
+        jdbcTemplate.execute("DROP SCHEMA IF EXISTS " + schema + " CASCADE");
+        jdbcTemplate.execute("CREATE SCHEMA " + schema);
+        try {
+            migrateSchemaTo(schema, "3");
 
-        execute(url, "INSERT INTO users (id, employee_code, full_name, email, password_hash) "
-                + "VALUES (20, 'EMP-V4-20', 'Nhân sự V4', 'v4@fas.local', 'hash')");
-        execute(url, "INSERT INTO kiosks (id, location_name, secret_token_hash) "
-                + "VALUES ('KIOSK-V4-01', 'Sảnh V4', 'bcrypt-hash')");
-        execute(url, "INSERT INTO attendance_logs (user_id, punch_timestamp, punch_type, verification_method, kiosk_id) "
-                + "VALUES (20, CURRENT_TIMESTAMP, 'CHECK_IN', 'VERIFICATION_FACE', 'KIOSK-V4-01')");
+            executeInSchema(schema,
+                    "INSERT INTO users (id, employee_code, full_name, email, password_hash) "
+                            + "VALUES (20, 'EMP-V4-20', 'Nhân sự V4', 'v4@fas.local', 'hash')");
+            executeInSchema(schema,
+                    "INSERT INTO kiosks (id, location_name, secret_token_hash) "
+                            + "VALUES ('KIOSK-V4-01', 'Sảnh V4', 'bcrypt-hash')");
+            executeInSchema(schema,
+                    "INSERT INTO attendance_logs (user_id, punch_timestamp, punch_type, verification_method, kiosk_id) "
+                            + "VALUES (20, CURRENT_TIMESTAMP, 'CHECK_IN', 'VERIFICATION_FACE', 'KIOSK-V4-01')");
 
-        migrateTo(url, null);
+            migrateSchemaTo(schema, null);
 
-        assertThat(queryLong(url, "SELECT COUNT(*) FROM users")).isEqualTo(1L);
-        assertThat(queryLong(url, "SELECT COUNT(*) FROM attendance_logs")).isEqualTo(1L);
-        for (String table : EXPECTED_TABLES) {
-            assertThat(queryLong(url, "SELECT COUNT(*) FROM " + table))
-                    .as("Bảng %s phải rỗng sau khi tạo mới", table)
-                    .isEqualTo(0L);
+            assertThat(queryLongInSchema(schema, "SELECT COUNT(*) FROM users")).isEqualTo(1L);
+            assertThat(queryLongInSchema(schema, "SELECT COUNT(*) FROM attendance_logs")).isEqualTo(1L);
+            for (String table : EXPECTED_TABLES) {
+                assertThat(queryLongInSchema(schema, "SELECT COUNT(*) FROM " + table))
+                        .as("Bảng %s phải rỗng sau khi tạo mới", table)
+                        .isEqualTo(0L);
+            }
+        } finally {
+            jdbcTemplate.execute("DROP SCHEMA IF EXISTS " + schema + " CASCADE");
         }
     }
 
     @Test
-    @Transactional
     @DisplayName("TST-BE-032: Kỳ công mặc định OPEN và chuyển sang LOCKED kèm người chốt")
     void payrollPeriodLocksWithAuditFields() {
         PayrollPeriod created = payrollPeriodRepository.saveAndFlush(PayrollPeriod.builder()
@@ -194,7 +200,6 @@ class LifecycleEntitiesMigrationTest {
     }
 
     @Test
-    @Transactional
     @DisplayName("TST-BE-032: Phiên làm việc thu hồi được theo tài khoản")
     void refreshTokensAreRevocablePerUser() {
         User employee = activeEmployee("EMP-V4-TOK", "token-v4@fas.local");
@@ -225,7 +230,6 @@ class LifecycleEntitiesMigrationTest {
     }
 
     @Test
-    @Transactional
     @DisplayName("TST-BE-032: Thông báo, vết rút Consent và yêu cầu dữ liệu cá nhân lưu đúng trạng thái mặc định")
     void notificationConsentAndDataRequestDefaults() {
         User employee = activeEmployee("EMP-V4-LC", "lifecycle-v4@fas.local");
@@ -276,45 +280,35 @@ class LifecycleEntitiesMigrationTest {
                 .build());
     }
 
-    private static String newDatabase(String name) {
-        return "jdbc:h2:mem:" + name + ";MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1";
-    }
-
-    private void migrateTo(String url, String targetVersion) {
+    private void migrateSchemaTo(String schema, String targetVersion) {
         var configuration = Flyway.configure()
-                .dataSource(url, "sa", "")
-                .locations(MIGRATION_LOCATION);
+                .dataSource(dataSource)
+                .defaultSchema(schema)
+                .schemas(schema)
+                .initSql("SET search_path TO " + schema + ", public")
+                .locations(MIGRATION_LOCATIONS);
         if (targetVersion != null) {
             configuration.target(MigrationVersion.fromVersion(targetVersion));
         }
         configuration.load().migrate();
     }
 
-    private void execute(String url, String sql) throws SQLException {
-        try (Connection connection = DriverManager.getConnection(url, "sa", "");
+    private void executeInSchema(String schema, String sql) throws SQLException {
+        try (Connection connection = dataSource.getConnection();
              Statement statement = connection.createStatement()) {
+            statement.execute("SET search_path TO " + schema + ", public");
             statement.execute(sql);
         }
     }
 
-    private long queryLong(String url, String sql) throws SQLException {
-        try (Connection connection = DriverManager.getConnection(url, "sa", "");
-             Statement statement = connection.createStatement();
-             ResultSet resultSet = statement.executeQuery(sql)) {
-            assertThat(resultSet.next()).isTrue();
-            return resultSet.getLong(1);
-        }
-    }
-
-    private List<String> queryStrings(String url, String sql) throws SQLException {
-        List<String> values = new ArrayList<>();
-        try (Connection connection = DriverManager.getConnection(url, "sa", "");
-             Statement statement = connection.createStatement();
-             ResultSet resultSet = statement.executeQuery(sql)) {
-            while (resultSet.next()) {
-                values.add(resultSet.getString(1).toLowerCase());
+    private long queryLongInSchema(String schema, String sql) throws SQLException {
+        try (Connection connection = dataSource.getConnection();
+             Statement statement = connection.createStatement()) {
+            statement.execute("SET search_path TO " + schema + ", public");
+            try (ResultSet resultSet = statement.executeQuery(sql)) {
+                assertThat(resultSet.next()).isTrue();
+                return resultSet.getLong(1);
             }
         }
-        return values;
     }
 }

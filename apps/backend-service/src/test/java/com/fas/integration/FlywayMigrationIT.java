@@ -1,4 +1,4 @@
-package com.fas.migration;
+package com.fas.integration;
 
 import org.flywaydb.core.Flyway;
 import org.flywaydb.core.api.MigrationInfo;
@@ -6,9 +6,7 @@ import org.flywaydb.core.api.MigrationVersion;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.test.context.ActiveProfiles;
 
 import javax.sql.DataSource;
 import java.sql.Connection;
@@ -21,14 +19,12 @@ import java.util.Set;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * TST-BE-DAT-001: Kiểm thử Kịch bản Flyway Migration V1.
+ * TST-BE-DAT-001: Kiểm thử Kịch bản Flyway Migration V1 trên PostgreSQL 16.
  * Đảm bảo Flyway tự động migrate thành công và tạo đủ 8 bảng CSDL theo DTD-BE-001 / DBL-BE-001.
  */
-@SpringBootTest
-@ActiveProfiles("test")
-class FlywayMigrationTest {
+class FlywayMigrationIT extends AbstractPostgresIT {
 
-    @Autowired(required = false)
+    @Autowired
     private Flyway flyway;
 
     @Autowired
@@ -49,7 +45,7 @@ class FlywayMigrationTest {
     );
 
     @Test
-    @DisplayName("TST-BE-DAT-001: Flyway bean được cấu hình và migration V1 thành công")
+    @DisplayName("TST-BE-DAT-001: Flyway bean được cấu hình và migration V1..V15 thành công")
     void flywayMigrationShouldSucceed() {
         assertThat(flyway).isNotNull();
 
@@ -57,7 +53,6 @@ class FlywayMigrationTest {
         assertThat(current).isNotNull();
         assertThat(current.getState().isApplied()).isTrue();
 
-        // Phiên bản hiện tại phải là migration mới nhất có trên classpath (V1, V2, ... khi bổ sung).
         MigrationInfo[] all = flyway.info().all();
         assertThat(all).isNotEmpty();
         assertThat(current.getVersion()).isEqualTo(all[all.length - 1].getVersion());
@@ -71,7 +66,7 @@ class FlywayMigrationTest {
 
         try (Connection connection = dataSource.getConnection()) {
             DatabaseMetaData metaData = connection.getMetaData();
-            try (ResultSet rs = metaData.getTables(null, null, "%", new String[]{"TABLE"})) {
+            try (ResultSet rs = metaData.getTables(null, "public", "%", new String[]{"TABLE"})) {
                 while (rs.next()) {
                     existingTables.add(rs.getString("TABLE_NAME").toLowerCase());
                 }

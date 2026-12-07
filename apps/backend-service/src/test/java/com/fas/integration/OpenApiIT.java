@@ -1,25 +1,25 @@
-package com.fas.config;
+package com.fas.integration;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
 import org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers;
-import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.WebApplicationContext;
+
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-@SpringBootTest
-@ActiveProfiles("test")
-class OpenApiIntegrationTest {
+class OpenApiIT extends AbstractPostgresIT {
 
     @Autowired
     private WebApplicationContext context;
@@ -48,9 +48,9 @@ class OpenApiIntegrationTest {
                 .andExpect(jsonPath("$.components.securitySchemes.bearerAuth.type").value("http"))
                 .andExpect(jsonPath("$.components.securitySchemes.bearerAuth.scheme").value("bearer"))
                 .andDo(result -> {
-                    String json = result.getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
-                    java.nio.file.Files.createDirectories(java.nio.file.Path.of("target"));
-                    java.nio.file.Files.writeString(java.nio.file.Path.of("target/openapi.json"), json, java.nio.charset.StandardCharsets.UTF_8);
+                    String json = result.getResponse().getContentAsString(StandardCharsets.UTF_8);
+                    Files.createDirectories(Path.of("target"));
+                    Files.writeString(Path.of("target/openapi.json"), json, StandardCharsets.UTF_8);
                 });
     }
 

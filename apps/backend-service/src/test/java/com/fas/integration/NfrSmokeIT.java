@@ -1,6 +1,5 @@
 package com.fas.integration;
 
-import com.fas.BackendServiceApplication;
 import com.fas.api.dto.request.KioskPunchRequest;
 import com.fas.data.crypto.BiometricCryptoService;
 import com.fas.data.entity.AttendanceLog;
@@ -25,7 +24,6 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.testcontainers.containers.Container.ExecResult;
@@ -59,9 +57,6 @@ import static org.assertj.core.api.Assertions.within;
  * NFR-13 (50 concurrent kiosk punches without pool exhaustion or deadlock)
  * and NFR-14 (pg_dump / psql restore preserving encrypted biometric templates and audit logs).
  */
-@SpringBootTest(
-        classes = BackendServiceApplication.class,
-        webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class NfrSmokeIT extends AbstractPostgresIT {
 
     private static final String KIOSK_ID = "KSK-NFR-01";

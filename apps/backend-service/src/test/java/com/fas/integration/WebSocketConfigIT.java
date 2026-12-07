@@ -1,22 +1,19 @@
-package com.fas.config;
+package com.fas.integration;
 
+import com.fas.config.WebSocketConfig;
 import com.fas.security.websocket.FasStompErrorHandler;
 import com.fas.security.websocket.StompSessionRegistry;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.messaging.simp.broker.SimpleBrokerMessageHandler;
 import org.springframework.messaging.simp.user.UserDestinationMessageHandler;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler;
-import org.springframework.test.context.ActiveProfiles;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-@SpringBootTest
-@ActiveProfiles("test")
-class WebSocketConfigTest {
+class WebSocketConfigIT extends AbstractPostgresIT {
 
     @Autowired(required = false)
     private SimpMessagingTemplate messagingTemplate;

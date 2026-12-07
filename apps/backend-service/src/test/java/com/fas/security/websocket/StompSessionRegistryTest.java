@@ -1,6 +1,8 @@
 package com.fas.security.websocket;
 
 import com.fas.api.websocket.StompErrorPayload;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.messaging.Message;
@@ -8,6 +10,7 @@ import org.springframework.messaging.MessageDeliveryException;
 import org.springframework.messaging.simp.stomp.StompCommand;
 import org.springframework.messaging.simp.stomp.StompHeaderAccessor;
 import org.springframework.messaging.support.MessageBuilder;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.web.socket.CloseStatus;
 import org.springframework.web.socket.TextMessage;
 import org.springframework.web.socket.WebSocketSession;
@@ -16,11 +19,15 @@ import org.springframework.web.socket.messaging.SessionDisconnectEvent;
 import java.nio.charset.StandardCharsets;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+/**
+ * Unit Tests for {@link StompSessionRegistry} and {@link FasStompErrorHandler}.
+ */
 class StompSessionRegistryTest {
 
     @Test
@@ -83,7 +90,7 @@ class StompSessionRegistryTest {
 
     @Test
     @DisplayName("FasStompErrorHandler serializes StompAccessDeniedException into JSON StompErrorPayload")
-    void stompErrorHandlerSerializesStructuredPayload() {
+    void stompErrorHandler_stompAccessDeniedWithReceipt_serializesStructuredPayload() {
         FasStompErrorHandler errorHandler = new FasStompErrorHandler();
         StompHeaderAccessor clientAccessor = StompHeaderAccessor.create(StompCommand.SUBSCRIBE);
         clientAccessor.setReceipt("rcpt-42");
@@ -105,5 +112,62 @@ class StompSessionRegistryTest {
         assertThat(body)
                 .contains("\"code\":\"FORBIDDEN_SITE_SCOPE\"")
                 .contains("\"description\":\"Wrong site\"");
+    }
+
+    @Test
+    @DisplayName("FasStompErrorHandler maps AccessDeniedException (with & without message) and null clientMessage")
+    void stompErrorHandler_accessDeniedException_mapsToUnauthorizedTopic() {
+        FasStompErrorHandler errorHandler = new FasStompErrorHandler(null);
+
+        Message<byte[]> withMessageFrame = errorHandler.handleClientMessageProcessingError(
+                null, new RuntimeException("denied", new AccessDeniedException("Topic denied")));
+        assertThat(withMessageFrame).isNotNull();
+        StompHeaderAccessor accessor1 = StompHeaderAccessor.wrap(withMessageFrame);
+        assertThat(accessor1.getMessage()).isEqualTo(StompErrorPayload.CODE_UNAUTHORIZED_TOPIC);
+        assertThat(accessor1.getReceiptId()).isNull();
+        assertThat(new String(withMessageFrame.getPayload(), StandardCharsets.UTF_8))
+                .contains("\"description\":\"Topic denied\"");
+
+        StompHeaderAccessor noReceiptAccessor = StompHeaderAccessor.create(StompCommand.SUBSCRIBE);
+        Message<byte[]> noReceiptClientMsg =
+                MessageBuilder.createMessage(new byte[0], noReceiptAccessor.getMessageHeaders());
+        Message<byte[]> nullMessageFrame = errorHandler.handleClientMessageProcessingError(
+                noReceiptClientMsg, new AccessDeniedException(null));
+        assertThat(nullMessageFrame).isNotNull();
+        assertThat(new String(nullMessageFrame.getPayload(), StandardCharsets.UTF_8))
+                .contains("\"description\":\"Access denied\"");
+    }
+
+    @Test
+    @DisplayName("FasStompErrorHandler delegates non-security exceptions to parent StompSubProtocolErrorHandler")
+    void stompErrorHandler_nonSecurityException_delegatesToSuper() {
+        FasStompErrorHandler errorHandler = new FasStompErrorHandler();
+        StompHeaderAccessor clientAccessor = StompHeaderAccessor.create(StompCommand.SEND);
+        Message<byte[]> clientMessage = MessageBuilder.createMessage(new byte[0], clientAccessor.getMessageHeaders());
+
+        Message<byte[]> errorFrame = errorHandler.handleClientMessageProcessingError(
+                clientMessage, new IllegalStateException("Generic broker error"));
+
+        assertThat(errorFrame).isNotNull();
+        StompHeaderAccessor accessor = StompHeaderAccessor.wrap(errorFrame);
+        assertThat(accessor.getCommand()).isEqualTo(StompCommand.ERROR);
+        assertThat(accessor.getMessage()).isEqualTo("Generic broker error");
+    }
+
+    @Test
+    @DisplayName("FasStompErrorHandler falls back to manual JSON escaping when ObjectMapper throws JsonProcessingException")
+    void stompErrorHandler_jsonSerializationFailure_usesEscapedFallbackJson() throws Exception {
+        ObjectMapper brokenMapper = mock(ObjectMapper.class);
+        when(brokenMapper.writeValueAsBytes(any()))
+                .thenThrow(new JsonProcessingException("boom") {
+                });
+        FasStompErrorHandler errorHandler = new FasStompErrorHandler(brokenMapper);
+
+        Message<byte[]> errorFrame = errorHandler.handleClientMessageProcessingError(
+                null, new StompAccessDeniedException(StompErrorPayload.CODE_SESSION_REVOKED, "Token \"revoked\""));
+
+        assertThat(errorFrame).isNotNull();
+        String body = new String(errorFrame.getPayload(), StandardCharsets.UTF_8);
+        assertThat(body).isEqualTo("{\"code\":\"SESSION_REVOKED\",\"description\":\"Token \\\"revoked\\\"\"}");
     }
 }
