@@ -1,5 +1,7 @@
 """Adversarial stress-test harness for GalleryCacheManager (FEAT-ENROLL-001 M4).
 
+# Implements: FR-02, FR-07, FR-20 | Ref: PR-01, PR-03, ADR-0001, ADR-0002, ADR-0004
+
 Challenger: m4_challenger_1
 Focus areas:
 1. Best Score Selection across 3 poses
@@ -8,6 +10,7 @@ Focus areas:
 4. Hybrid Coexistence (single-template & multi-template mix)
 5. Dirty Inputs (non-512D, un-normalized, None, NaN, Inf, zero vector)
 6. Atomic Removal (multi-pose removal integrity across internal structures)
+7. Clock rollback (< last_seen - 60s), Offline Cache TTL, Cross-site & Watermark Replay
 """
 
 import numpy as np
@@ -630,3 +633,68 @@ def test_challenge_6_atomic_removal_multi_pose():
 
     # 8. Query on now-empty gallery returns (None, 0.0)
     assert matcher.match(probe_102) == (None, 0.0)
+
+
+# ============================================================================
+# CHALLENGE 7: Clock Rollback, Cross-Site & Watermark Replay Defense
+# ============================================================================
+
+
+def test_challenge_7_clock_rollback_triggers_ttl_lock_and_wipe():
+    """ADR-0002: Tua ngược đồng hồ > 60s (< last_seen - 60s) phải khóa và xóa RAM Gallery."""
+    t_sync = 1_765_100_000.0
+    matcher = GalleryCacheManager(
+        default_threshold=0.65,
+        site_id=3,
+        offline_cache_ttl_hours=24,
+        clock=lambda: t_sync,
+    )
+    vec = _create_unit_vector(seed=7701)
+    matcher.load_gallery(
+        [{"userId": 701, "vector": vec}], site_id=3, watermark=5, sync_utc_epoch=t_sync
+    )
+
+    # Trong ngưỡng dung sai <= 60s (-59s) vẫn hợp lệ và không hạ last_seen_utc_epoch
+    assert matcher.is_cache_expired(t_sync - 59.0, is_online=False) is False
+    assert matcher.last_seen_utc_epoch == t_sync
+    assert matcher.match(vec)[0] == 701
+
+    # Tua ngược 61s (< last_seen - 60s) -> phát hiện clock rollback & khóa match
+    assert matcher.is_cache_expired(t_sync - 61.0, is_online=False) is True
+    assert matcher.clock_rollback_detected is True
+    assert matcher.match(vec) == (None, 0.0)
+
+    # Wipe xóa sạch RAM
+    assert matcher.wipe_on_ttl_expiry() == 1
+    assert matcher.get_count() == 0
+    assert matcher.get_template_count() == 0
+
+
+def test_challenge_7_cross_site_and_watermark_replay_ignored():
+    """ADR-0004: Chặn payload khác siteId và bỏ qua watermark cũ/trùng lặp."""
+    matcher = GalleryCacheManager(default_threshold=0.65, site_id=10)
+    vec_site10 = _create_unit_vector(seed=7702)
+    vec_site99 = _create_unit_vector(seed=7703)
+
+    matcher.load_gallery([{"userId": 1, "vector": vec_site10}], site_id=10, watermark=20)
+
+    # Cross-site STOMP event bị từ chối an toàn
+    res_cross = matcher.apply_watermark_event(
+        {
+            "watermark": 21,
+            "action": "UPSERT_VECTOR",
+            "siteId": 99,
+            "userId": 2,
+            "templates": [{"poseType": "FRONTAL", "vector": vec_site99}],
+        }
+    )
+    assert res_cross.ignored is True
+    assert res_cross.reason == "SITE_MISMATCH"
+    assert matcher.match(vec_site99)[0] is None
+    assert matcher.last_watermark == 20
+
+    # Watermark replay (<= 20) bị từ chối
+    res_replay = matcher.apply_watermark_event(20, action="DELETE_VECTOR", site_id=10, user_id=1)
+    assert res_replay.ignored is True
+    assert res_replay.reason == "STALE_WATERMARK"
+    assert matcher.match(vec_site10)[0] == 1

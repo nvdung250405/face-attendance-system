@@ -1,6 +1,9 @@
-import QtQuick 2.15
-import QtQuick.Controls 2.15
-import QtQuick.Layouts 1.15
+// Implements: FR-03, FR-05, FR-13, UI-21, ADR-0005
+// qmllint disable unqualified
+// qmllint disable unresolved-type
+// qmllint disable missing-property
+import QtQuick
+import QtQuick.Layouts
 import "../theme"
 import "../components"
 
@@ -13,14 +16,39 @@ Item {
 
     property bool isOpen: false
     property string activeField: "pin" // "empId" or "pin"
+    property bool isOffline: (typeof kioskViewModel !== "undefined" && kioskViewModel) ? !kioskViewModel.isOnline : false
+    property bool offlineCacheExpired: (typeof kioskViewModel !== "undefined" && kioskViewModel) ? kioskViewModel.offlineCacheExpired : false
+    property bool kioskUnauthorized: (typeof kioskViewModel !== "undefined" && kioskViewModel) ? kioskViewModel.kioskUnauthorized : false
+    property bool hasOfflinePinVault: (typeof pinController !== "undefined" && pinController && typeof pinController.hasOfflinePinVault !== "undefined")
+        ? pinController.hasOfflinePinVault
+        : ((typeof kioskViewModel !== "undefined" && kioskViewModel) ? kioskViewModel.hasOfflinePinVault : false)
+    readonly property bool offlinePinAllowed: !root.isOffline || (root.hasOfflinePinVault && !root.offlineCacheExpired)
+    readonly property bool pinBlocked: root.kioskUnauthorized || !root.offlinePinAllowed
 
     onIsOpenChanged: {
         if (isOpen) {
             cardItem.forceActiveFocus()
+            inactivityTimer.restart()
+        } else {
+            inactivityTimer.stop()
         }
     }
 
-    // Mã nhân viên được lưu trong PinController để gửi kèm mã PIN khi xác thực.
+    Timer {
+        id: inactivityTimer
+        objectName: "inactivityTimer"
+        interval: 30000
+        repeat: false
+        running: root.isOpen
+        onTriggered: root.close()
+    }
+
+    function resetInactivityTimer() {
+        if (root.isOpen) {
+            inactivityTimer.restart()
+        }
+    }
+
     function employeeCodeText() {
         return (typeof pinController !== "undefined" && pinController) ? pinController.employeeCode : ""
     }
@@ -34,14 +62,18 @@ Item {
         opacity = 1.0
         if (typeof pinController !== "undefined" && pinController) {
             pinController.clear()
+            pinController.setDialogOpen(true)
         }
+        inactivityTimer.restart()
         cardItem.forceActiveFocus()
     }
 
     function close() {
+        inactivityTimer.stop()
         isOpen = false
         opacity = 0.0
         if (typeof pinController !== "undefined" && pinController) {
+            pinController.setDialogOpen(false)
             pinController.clear()
         }
     }
@@ -56,9 +88,17 @@ Item {
         function onVerificationSucceeded() {
             root.close()
         }
+
+        function onPinChanged() {
+            root.resetInactivityTimer()
+        }
+
+        function onEmployeeCodeChanged() {
+            root.resetInactivityTimer()
+        }
     }
 
-    // 1. Backdrop Overlay tối 1080x1920
+    // 1. Backdrop Overlay
     Rectangle {
         anchors.fill: parent
         color: Qt.rgba(0, 0, 0, 0.65)
@@ -69,7 +109,7 @@ Item {
         }
     }
 
-    // 2. Thẻ Card Dialog chính giữa (Figma: width 800, height 1200)
+    // 2. Thẻ Card Dialog chính giữa (800 x 1200)
     Rectangle {
         id: cardItem
         width: 800
@@ -81,7 +121,6 @@ Item {
         border.width: 1
         clip: true
 
-        // Đổ bóng nổi bật
         Rectangle {
             anchors.fill: parent
             anchors.topMargin: 16
@@ -92,20 +131,25 @@ Item {
 
         MouseArea {
             anchors.fill: parent
-            onClicked: cardItem.forceActiveFocus()
-            // Chặn click xuyên backdrop và khôi phục active focus cho card
+            onClicked: {
+                cardItem.forceActiveFocus()
+                root.resetInactivityTimer()
+            }
         }
 
-        // Hỗ trợ gõ trực tiếp bàn phím máy tính
         focus: true
         Keys.onPressed: function(event) {
+            root.resetInactivityTimer()
             var isDigitKey = (event.key >= Qt.Key_0 && event.key <= Qt.Key_9);
             var isDigitText = (event.text && event.text.length === 1 && event.text >= "0" && event.text <= "9");
-            if (isDigitKey || isDigitText) {
+            var isEmpCodeChar = (event.text && event.text.length === 1 && /^[A-Za-z0-9_-]$/.test(event.text));
+            if (root.activeField === "empId" && (isEmpCodeChar || isDigitKey)) {
+                var ch = isEmpCodeChar ? event.text : String(event.key - Qt.Key_0)
+                root.setEmployeeCodeText(root.employeeCodeText() + ch)
+                event.accepted = true
+            } else if (root.activeField !== "empId" && (isDigitKey || isDigitText)) {
                 var digit = isDigitText ? event.text : String(event.key - Qt.Key_0)
-                if (root.activeField === "empId") {
-                    root.setEmployeeCodeText(root.employeeCodeText() + digit)
-                } else if (typeof pinController !== "undefined" && pinController) {
+                if (!root.pinBlocked && typeof pinController !== "undefined" && pinController) {
                     pinController.appendDigit(digit)
                 }
                 event.accepted = true
@@ -122,7 +166,7 @@ Item {
             } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
                 if (root.activeField === "empId") {
                     root.activeField = "pin"
-                } else if (typeof pinController !== "undefined" && pinController) {
+                } else if (!root.pinBlocked && typeof pinController !== "undefined" && pinController) {
                     pinController.submitPin()
                 }
                 event.accepted = true
@@ -135,7 +179,7 @@ Item {
         ColumnLayout {
             anchors.fill: parent
             anchors.margins: 40
-            spacing: 22
+            spacing: 20
 
             // ================= 1. HEADER DIALOG =================
             RowLayout {
@@ -143,17 +187,45 @@ Item {
 
                 ColumnLayout {
                     spacing: 6
-                    Text {
-                        text: "Điểm danh bằng PIN"
-                        font.family: Theme.fontFamily
-                        font.pixelSize: 32
-                        font.bold: true
-                        color: Theme.textPrimary
+                    RowLayout {
+                        spacing: 12
+                        Text {
+                            text: "Điểm danh bằng PIN"
+                            font.family: Theme.fontFamily
+                            font.pixelSize: 32
+                            font.bold: true
+                            color: Theme.textPrimary
+                        }
+
+                        // Huy hiệu chế độ Offline PIN Vault
+                        Rectangle {
+                            objectName: "offlineVaultBadge"
+                            visible: root.isOffline && root.hasOfflinePinVault && !root.offlineCacheExpired && !root.kioskUnauthorized
+                            Layout.preferredHeight: 30
+                            Layout.preferredWidth: vaultTxt.implicitWidth + 20
+                            radius: 15
+                            color: Theme.statusWarningBg
+                            border.color: Theme.statusWarning
+                            border.width: 1
+
+                            Text {
+                                id: vaultTxt
+                                anchors.centerIn: parent
+                                text: "Offline PIN Vault"
+                                font.family: Theme.fontFamily
+                                font.pixelSize: 13
+                                font.bold: true
+                                color: Theme.statusWarning
+                            }
+                        }
                     }
+
                     Text {
-                        text: "Nhập mã số nhân viên và mã PIN cá nhân của bạn."
+                        text: root.isOffline && root.hasOfflinePinVault
+                            ? "Ngoại tuyến: Xác thực qua Device-Bound Offline PIN Vault và tự đồng bộ khi có mạng."
+                            : "Nhập mã số nhân viên và mã PIN cá nhân 6 chữ số của bạn."
                         font.family: Theme.fontFamily
-                        font.pixelSize: 16
+                        font.pixelSize: 15
                         color: Theme.textSecondary
                     }
                 }
@@ -161,8 +233,8 @@ Item {
                 Item { Layout.fillWidth: true }
 
                 Rectangle {
-                    width: 48
-                    height: 48
+                    Layout.preferredWidth: 48
+                    Layout.preferredHeight: 48
                     radius: 14
                     color: mouseClose.pressed ? "#E5E7EB" : "#F3F4F6"
 
@@ -198,7 +270,7 @@ Item {
 
                 Rectangle {
                     Layout.fillWidth: true
-                    height: 64
+                    Layout.preferredHeight: 64
                     radius: 14
                     color: "#F5F6F8"
                     border.color: root.activeField === "empId" ? Theme.brandPurple : "transparent"
@@ -218,7 +290,10 @@ Item {
                     MouseArea {
                         anchors.fill: parent
                         cursorShape: Qt.PointingHandCursor
-                        onClicked: root.activeField = "empId"
+                        onClicked: {
+                            root.activeField = "empId"
+                            root.resetInactivityTimer()
+                        }
                     }
                 }
             }
@@ -238,7 +313,7 @@ Item {
 
                 Rectangle {
                     Layout.fillWidth: true
-                    height: 64
+                    Layout.preferredHeight: 64
                     radius: 14
                     color: "#F5F6F8"
                     border.color: root.activeField === "pin" ? Theme.brandPurple : "transparent"
@@ -259,13 +334,35 @@ Item {
                     MouseArea {
                         anchors.fill: parent
                         cursorShape: Qt.PointingHandCursor
-                        onClicked: root.activeField = "pin"
+                        onClicked: {
+                            root.activeField = "pin"
+                            root.resetInactivityTimer()
+                        }
                     }
                 }
 
                 Text {
-                    property string msg: (typeof pinController !== "undefined" && pinController && pinController.statusMessage) ? pinController.statusMessage : "Mã PIN được bảo mật an toàn để chống truy cập trái phép."
-                    property bool isWarning: (typeof pinController !== "undefined" && pinController) ? (pinController.isLocked || msg.indexOf("Sai") !== -1 || msg.indexOf("khóa") !== -1 || msg.indexOf("phải") !== -1) : false
+                    objectName: "pinStatusMessage"
+                    Layout.fillWidth: true
+                    wrapMode: Text.WordWrap
+                    property string rawMsg: (typeof pinController !== "undefined" && pinController && pinController.statusMessage) ? pinController.statusMessage : ""
+                    property string errCode: (typeof pinController !== "undefined" && pinController && typeof pinController.errorCode !== "undefined") ? pinController.errorCode : ""
+                    property string msg: {
+                        if (root.kioskUnauthorized) {
+                            return "KIOSK_UNAUTHORIZED: Trạm Kiosk chưa được cấp phép hoặc đã bị vô hiệu hóa."
+                        }
+                        if (root.isOffline && root.offlineCacheExpired) {
+                            return "OFFLINE_CACHE_EXPIRED: Bộ đệm ngoại tuyến đã quá hạn TTL. Vui lòng kết nối lại máy chủ."
+                        }
+                        if (root.isOffline && !root.hasOfflinePinVault) {
+                            return "Trạm đang ngoại tuyến và chưa có kho xác thực PIN ngoại tuyến (pin_verifiers)."
+                        }
+                        if (rawMsg !== "") {
+                            return rawMsg
+                        }
+                        return "Mã PIN được bảo mật an toàn để chống truy cập trái phép."
+                    }
+                    property bool isWarning: root.pinBlocked || errCode !== "" || ((typeof pinController !== "undefined" && pinController) ? (pinController.isLocked || msg.indexOf("Sai") !== -1 || msg.indexOf("khóa") !== -1 || msg.indexOf("phải") !== -1 || msg.indexOf("Không thể") !== -1 || msg.indexOf("lỗi") !== -1 || msg.indexOf("ngoại tuyến") !== -1) : false)
                     text: msg
                     font.family: Theme.fontFamily
                     font.pixelSize: 14
@@ -278,9 +375,10 @@ Item {
             VirtualKeypad {
                 Layout.fillWidth: true
                 Layout.topMargin: 4
-                enabled: (typeof pinController !== "undefined" && pinController) ? !pinController.isLocked : true
+                enabled: !root.pinBlocked && ((typeof pinController !== "undefined" && pinController) ? !pinController.isLocked : true)
                 opacity: enabled ? 1.0 : 0.4
                 onDigitClicked: (digit) => {
+                    root.resetInactivityTimer()
                     if (root.activeField === "empId") {
                         root.setEmployeeCodeText(root.employeeCodeText() + digit)
                     } else if (typeof pinController !== "undefined" && pinController) {
@@ -288,6 +386,7 @@ Item {
                     }
                 }
                 onBackspaceClicked: {
+                    root.resetInactivityTimer()
                     if (root.activeField === "empId") {
                         root.setEmployeeCodeText(root.employeeCodeText().slice(0, -1))
                     } else if (typeof pinController !== "undefined" && pinController) {
@@ -295,6 +394,7 @@ Item {
                     }
                 }
                 onClearClicked: {
+                    root.resetInactivityTimer()
                     if (root.activeField === "empId") {
                         root.setEmployeeCodeText("")
                     } else if (typeof pinController !== "undefined" && pinController) {
@@ -305,16 +405,17 @@ Item {
 
             // ================= 5. NÚT XÁC NHẬN ĐIỂM DANH =================
             Rectangle {
+                objectName: "pinConfirmButton"
                 Layout.fillWidth: true
-                height: 64
+                Layout.preferredHeight: 64
                 radius: 14
 
-                property bool isReady: (typeof pinController !== "undefined" && pinController) ? (!pinController.isLocked && pinController.currentPin.length >= 6) : false
+                property bool isReady: !root.pinBlocked && ((typeof pinController !== "undefined" && pinController) ? (!pinController.isLocked && !pinController.isVerifying && pinController.employeeCode.trim().length > 0 && pinController.currentPin.length >= 6) : false)
                 color: isReady ? (mouseConfirm.pressed ? Qt.darker(Theme.brandPurple, 1.15) : Theme.brandPurple) : "#E0E7FF"
 
                 Text {
                     anchors.centerIn: parent
-                    text: "Xác nhận điểm danh"
+                    text: (root.isOffline && root.offlinePinAllowed) ? "Xác nhận PIN ngoại tuyến" : "Xác nhận điểm danh"
                     font.family: Theme.fontFamily
                     font.pixelSize: 20
                     font.bold: true
@@ -327,6 +428,7 @@ Item {
                     enabled: parent.isReady
                     cursorShape: parent.isReady ? Qt.PointingHandCursor : Qt.ArrowCursor
                     onClicked: {
+                        root.resetInactivityTimer()
                         if (typeof pinController !== "undefined" && pinController) {
                             pinController.submitPin()
                         }

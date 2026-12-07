@@ -1,7 +1,9 @@
 """Điểm khởi động chính của Phân hệ Trạm Điểm danh Kiosk Desktop (FAS Kiosk).
 
-Tuân thủ kiến trúc MVC:
-- QML View: ui/qml/main.qml (nạp qua QQmlApplicationEngine)
+# Implements: FR-01..FR-07, FR-13, FR-19, FR-20 | Ref: UI-19..UI-23, ADR-0001..0005
+
+Tuân thủ kiến trúc MVC/MVVM:
+- QML View: resources/qml/main.qml (nạp qua QQmlApplicationEngine)
 - Controller: KioskViewModel, PinController, EnrollmentController
 - Hardware Acceleration: QQuickImageProvider truyền luồng camera DirectShow/OpenCV vào QML Canvas
 - Model: YuNetFaceDetector, MiniFASNetLivenessGate, ArcFace, CooldownTracker, SQLiteQueueManager
@@ -10,8 +12,12 @@ Tuân thủ kiến trúc MVC:
 import platform
 import sys
 import threading
+import uuid
+from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 # Thêm thư mục src vào sys.path để hỗ trợ src-layout
 src_dir = Path(__file__).resolve().parent / "src"
@@ -34,7 +40,15 @@ from core.vision.face_detector import YuNetFaceDetector
 from core.vision.feature_extractor import ArcFaceFeatureExtractor
 from core.vision.gallery_matcher import GalleryCacheManager
 from core.vision.liveness_gate import MiniFASNetLivenessGate
-from network.http_client import KioskHttpClient, KioskNetworkError, KioskPinError
+from network.http_client import (
+    KioskConflictError,
+    KioskCooldownConflict,
+    KioskHttpClient,
+    KioskNetworkError,
+    KioskPinError,
+    KioskUnauthorizedError,
+    KioskValidationError,
+)
 from network.stomp_worker import KioskStompWorker
 from presentation.controllers.enrollment_controller import EnrollmentController
 from presentation.controllers.pin_controller import PinController
@@ -48,106 +62,449 @@ from presentation.workers.inference_worker import InferenceWorker
 logger = get_logger("main")
 
 
+def _dispatch_ui(fn: Callable[[], None], *, run_sync: bool = False) -> None:
+    """Thực thi callback trên Qt Main Thread (hoặc đồng bộ trong test không có event loop)."""
+    if run_sync or QGuiApplication.instance() is None:
+        fn()
+        return
+    QTimer.singleShot(0, fn)
+
+
+def _count_cached_pin_verifiers(sqlite_manager: Any | None) -> int:
+    """Đếm số bộ xác thực PIN ngoại tuyến đang lưu trong `pin_verifiers`."""
+    if sqlite_manager is None:
+        return 0
+    if hasattr(sqlite_manager, "count_pin_verifiers"):
+        return int(sqlite_manager.count_pin_verifiers())
+    if hasattr(sqlite_manager, "_get_connection") and hasattr(sqlite_manager, "_lock"):
+        with sqlite_manager._lock:
+            conn = sqlite_manager._get_connection()
+            try:
+                cur = conn.cursor()
+                cur.execute("SELECT COUNT(*) FROM pin_verifiers;")
+                row = cur.fetchone()
+                return int(row[0]) if row else 0
+            finally:
+                conn.close()
+    return 0
+
+
 def _load_gallery_from_backend(
-    http_client: KioskHttpClient, gallery_matcher: GalleryCacheManager
+    http_client: KioskHttpClient,
+    gallery_matcher: GalleryCacheManager,
+    kiosk_view_model: KioskViewModel | None = None,
+    sqlite_manager: SQLiteQueueManager | None = None,
+    stomp_worker: KioskStompWorker | None = None,
+    *,
+    run_sync: bool = False,
 ) -> int:
-    """Tải danh mục vector ArcFace từ Backend và nạp vào RAM Gallery khi khởi động.
+    """Tải danh mục vector ArcFace & PIN verifiers từ Backend v1.0 khi khởi động/đối soát.
 
     Trả về số lượng nhân viên đã nạp (0 khi offline hoặc thất bại — không crash khởi động).
     """
     try:
-        raw = http_client.fetch_gallery()
-        data = raw.get("data", raw) if isinstance(raw, dict) else {}
-        items = data.get("items", []) or []
-        records = []
-        for item in items:
-            emp_id = int(item.get("employeeId"))
-            pose = item.get("poseType") or item.get("pose_type") or "FRONTAL"
-            vec = np.asarray(item.get("vector512") or [], dtype=np.float32)
-            if vec.shape[0] != 512:
-                logger.warning(
-                    "Bỏ qua nhân viên %d trong gallery: vector %dD", emp_id, vec.shape[0]
+        rev_seq = (
+            gallery_matcher.begin_reconcile()
+            if hasattr(gallery_matcher, "begin_reconcile")
+            else None
+        )
+        gallery_resp = http_client.fetch_gallery()
+        count = gallery_matcher.load_gallery(gallery_resp, min_revocation_seq=rev_seq)
+
+        site_id = gallery_resp.get("siteId")
+        watermark = int(gallery_resp.get("watermark") or 0)
+        ttl_hours = gallery_resp.get("offlineCacheTtlHours")
+
+        if sqlite_manager is not None:
+            if site_id is not None and hasattr(sqlite_manager, "set_site_id"):
+                sqlite_manager.set_site_id(int(site_id))
+            if hasattr(sqlite_manager, "set_watermark"):
+                cur_wm = (
+                    sqlite_manager.get_watermark()
+                    if hasattr(sqlite_manager, "get_watermark")
+                    else 0
                 )
-                continue
-            records.append(
-                {
-                    "employee_id": emp_id,
-                    "vector": vec,
-                    "pose_type": pose,
-                    "name": item.get("fullName", ""),
-                    "code": item.get("employeeCode", f"NV-{emp_id}"),
-                    "dept": item.get("department", ""),
-                }
-            )
-        version = data.get("galleryVersion")
-        count = gallery_matcher.load_gallery(records, version=version)
-        logger.info("Đã nạp Gallery RAM từ Backend: %d nhân viên (version=%s)", count, version)
+                sqlite_manager.set_watermark(max(cur_wm, watermark))
+            if ttl_hours is not None and hasattr(sqlite_manager, "set_offline_cache_ttl_hours"):
+                sqlite_manager.set_offline_cache_ttl_hours(int(ttl_hours))
+
+        verifier_count: int | None = None
+        if sqlite_manager is not None and hasattr(http_client, "fetch_pin_verifiers"):
+            try:
+                pin_resp = http_client.fetch_pin_verifiers()
+                verifiers = pin_resp.get("verifiers") or []
+                if hasattr(sqlite_manager, "upsert_pin_verifiers"):
+                    sqlite_manager.upsert_pin_verifiers(verifiers, replace_all=True)
+                verifier_count = len(verifiers)
+                if hasattr(sqlite_manager, "set_last_sync_at"):
+                    sqlite_manager.set_last_sync_at(datetime.now(UTC).isoformat())
+            except KioskUnauthorizedError:
+                raise
+            except Exception as pin_exc:
+                logger.warning("Không thể đồng bộ PIN verifiers lúc khởi động: %s", pin_exc)
+
+        if (
+            stomp_worker is not None
+            and site_id is not None
+            and hasattr(stomp_worker, "set_site_id")
+        ):
+            try:
+                stomp_worker.set_site_id(int(site_id))
+            except Exception as stomp_exc:
+                logger.debug("Không thể cập nhật siteId cho StompWorker: %s", stomp_exc)
+
+        if kiosk_view_model is not None:
+
+            def _apply_vm() -> None:
+                if hasattr(kiosk_view_model, "set_gallery_loaded"):
+                    kiosk_view_model.set_gallery_loaded(True)
+                if hasattr(kiosk_view_model, "set_site_metadata"):
+                    kiosk_view_model.set_site_metadata(
+                        site_id=int(site_id) if site_id is not None else None,
+                        site_name=str(gallery_resp.get("siteName") or ""),
+                        organization_name=str(gallery_resp.get("organizationName") or ""),
+                        kiosk_code=str(gallery_resp.get("kioskCode") or ""),
+                        station_title=str(gallery_resp.get("stationTitle") or ""),
+                        shift_label=str(gallery_resp.get("shiftLabel") or ""),
+                        site_timezone=str(gallery_resp.get("siteTimezone") or ""),
+                    )
+                if hasattr(kiosk_view_model, "set_offline_cache_expired"):
+                    kiosk_view_model.set_offline_cache_expired(False, "")
+                if hasattr(kiosk_view_model, "set_kiosk_unauthorized"):
+                    kiosk_view_model.set_kiosk_unauthorized(False, "")
+                if verifier_count is not None and hasattr(
+                    kiosk_view_model, "_on_offline_vault_count_fetched"
+                ):
+                    kiosk_view_model._on_offline_vault_count_fetched(verifier_count)
+
+            _dispatch_ui(_apply_vm, run_sync=run_sync)
+
+        logger.info(
+            "Đã nạp Gallery RAM từ Backend: %d nhân viên (siteId=%s, watermark=%s)",
+            count,
+            site_id,
+            watermark,
+        )
         return count
+    except KioskUnauthorizedError as exc:
+        logger.error("Từ chối truy cập Kiosk khi tải gallery [%s]: %s", exc.code, exc)
+        if kiosk_view_model is not None:
+            _dispatch_ui(
+                lambda m=str(exc): kiosk_view_model.set_kiosk_unauthorized(True, m),
+                run_sync=run_sync,
+            )
+        return 0
     except Exception as exc:
         logger.warning("Không thể tải gallery từ Backend lúc khởi động (offline?): %s", exc)
         return 0
 
 
 def _handle_pin_submission(
-    http_client: KioskHttpClient,
+    http_client: KioskHttpClient | None,
     pin_controller: PinController,
     kiosk_view_model: KioskViewModel,
     employee_code: str,
     pin: str,
+    *,
+    sqlite_manager: SQLiteQueueManager | None = None,
+    config: KioskConfig = settings,
+    run_sync: bool = False,
 ) -> None:
-    """Xử lý xác thực PIN dự phòng qua Backend trong luồng ngầm (PERF-04).
+    """Xử lý xác thực PIN dự phòng trực tuyến (`/kiosk/verify-pin`) hoặc Offline PIN Vault (`ADR-0005`).
 
-    Không chặn vòng lặp sự kiện Qt Main GUI Thread khi mạng chậm hoặc ngắt quãng.
+    - Khi online `/verify-pin` thành công: KHÔNG double-enqueue vào `offline_punches`.
+    - Khi offline hoặc lỗi mạng thực sự: xác thực bằng `pin_security.verify_offline_pin` và lưu
+      `offline_punches` với `capture_source="KIOSK_PIN"`, `offline_pin_verified=True`.
+    - Chạy hoàn toàn ngoài Qt Main GUI Thread để Argon2id và SQLite I/O không làm đơ UI.
     """
-    pin_controller.set_status_message("Đang xác thực mã PIN qua máy chủ...")
+    if getattr(kiosk_view_model, "kioskUnauthorized", False):
+        _dispatch_ui(
+            lambda: pin_controller.on_verification_error(
+                getattr(kiosk_view_model, "kioskUnauthorizedMessage", "")
+                or "KIOSK_UNAUTHORIZED: Trạm Kiosk chưa được cấp phép.",
+                error_code="KIOSK_UNAUTHORIZED",
+            ),
+            run_sync=run_sync,
+        )
+        return
 
-    def _worker() -> None:
-        try:
-            raw = http_client.verify_pin(employee_code, pin)
-            data = raw.get("data", raw) if isinstance(raw, dict) else {}
-            emp_id = int(data.get("employeeId") or 0)
-            if emp_id <= 0:
-                QTimer.singleShot(
-                    0,
-                    lambda: pin_controller.set_status_message(
-                        "Không xác định được nhân viên từ phản hồi máy chủ."
+    is_online = bool(getattr(kiosk_view_model, "isOnline", True)) and http_client is not None
+    pin_controller.set_status_message(
+        "Đang xác thực mã PIN qua máy chủ..."
+        if is_online
+        else "Đang xác thực mã PIN qua kho ngoại tuyến..."
+    )
+
+    resolved_sqlite = (
+        sqlite_manager
+        or getattr(pin_controller, "_sqlite_manager", None)
+        or getattr(pin_controller.security_manager, "sqlite_manager", None)
+        or getattr(kiosk_view_model, "queue_manager", None)
+    )
+
+    def _run_offline_pin_vault() -> None:
+        if getattr(kiosk_view_model, "offlineCacheExpired", False):
+            _dispatch_ui(
+                lambda: pin_controller.on_verification_error(
+                    "OFFLINE_CACHE_EXPIRED: Bộ đệm ngoại tuyến đã quá hạn TTL. Vui lòng kết nối lại máy chủ.",
+                    error_code="OFFLINE_CACHE_EXPIRED",
+                ),
+                run_sync=run_sync,
+            )
+            return
+
+        if resolved_sqlite is None or _count_cached_pin_verifiers(resolved_sqlite) == 0:
+            _dispatch_ui(
+                lambda: pin_controller.on_verification_error(
+                    "Trạm đang ngoại tuyến và chưa có kho xác thực PIN cục bộ.",
+                    error_code="OFFLINE_PIN_UNAVAILABLE",
+                ),
+                run_sync=run_sync,
+            )
+            return
+
+        verify_fn = getattr(pin_controller.security_manager, "verify_offline_pin", None)
+        if not callable(verify_fn):
+            _dispatch_ui(
+                lambda: pin_controller.on_verification_error(
+                    "Kho xác thực PIN ngoại tuyến không khả dụng.",
+                    error_code="VAULT_UNAVAILABLE",
+                ),
+                run_sync=run_sync,
+            )
+            return
+
+        res = verify_fn(
+            employee_code=employee_code,
+            pin=pin,
+            kiosk_secret=config.kiosk_secret_token,
+            kiosk_id=config.kiosk_id,
+            offline_cache_expired=bool(getattr(kiosk_view_model, "offlineCacheExpired", False)),
+        )
+
+        if res.status_code in ("OFFLINE_CACHE_EXPIRED", "CLOCK_ROLLBACK"):
+            _dispatch_ui(
+                lambda code=res.status_code, msg=res.message: (
+                    kiosk_view_model.set_offline_cache_expired(True, code),
+                    pin_controller.on_verification_error(msg, error_code=code),
+                ),
+                run_sync=run_sync,
+            )
+            return
+
+        if res.status_code == "PIN_LOCKED":
+            _dispatch_ui(
+                lambda msg=res.message, uk=res.employee_code or employee_code: (
+                    pin_controller.on_backend_lockout(locked_until=None, message=msg, user_key=uk)
+                ),
+                run_sync=run_sync,
+            )
+            return
+
+        if res.status_code == "INVALID_PIN":
+            _dispatch_ui(
+                lambda st=res.lockout_status, msg=res.message, uk=res.employee_code or employee_code: (
+                    pin_controller.on_offline_verification_failure(
+                        status=st, message=msg, user_key=uk, error_code="PIN_INVALID"
+                    )
+                ),
+                run_sync=run_sync,
+            )
+            return
+
+        if res.status_code == "VERIFIER_NOT_FOUND":
+            _dispatch_ui(
+                lambda msg=res.message: pin_controller.on_verification_error(
+                    msg, error_code="PIN_NOT_CONFIGURED"
+                ),
+                run_sync=run_sync,
+            )
+            return
+
+        if not res.verified or res.user_id is None:
+            _dispatch_ui(
+                lambda msg=res.message, code=res.status_code: pin_controller.on_verification_error(
+                    msg, error_code=code
+                ),
+                run_sync=run_sync,
+            )
+            return
+
+        cooldown_tracker = getattr(kiosk_view_model, "cooldown_tracker", None)
+        if cooldown_tracker is not None:
+            cd_status = cooldown_tracker.check_cooldown(res.user_id)
+            if cd_status.is_in_cooldown:
+                _dispatch_ui(
+                    lambda sec=cd_status.remaining_seconds: pin_controller.on_verification_error(
+                        f"Bạn vừa điểm danh rồi! Vui lòng chờ {sec}s",
+                        error_code="COOLDOWN_ACTIVE",
                     ),
+                    run_sync=run_sync,
                 )
                 return
 
-            def _on_success():
-                pin_controller.on_verification_success()
-                kiosk_view_model.recordVerifiedPinPunch(emp_id)
+        last_p = (
+            resolved_sqlite.get_last_punch_type(res.user_id)
+            if hasattr(resolved_sqlite, "get_last_punch_type")
+            else None
+        )
+        resolved_pt = "CHECK_OUT" if last_p == "CHECK_IN" else "CHECK_IN"
+        local_rec_id = str(uuid.uuid4())
+        punch_iso = datetime.now(UTC).isoformat()
+        drift_sec = float(getattr(http_client, "clock_drift_offset", 0.0) if http_client else 0.0)
+        skew_ms = int(round(drift_sec * 1000.0))
+        site_tz = getattr(kiosk_view_model, "siteTimezone", "Asia/Ho_Chi_Minh")
 
-            QTimer.singleShot(0, _on_success)
-        except KioskPinError as exc:
+        resolved_sqlite.enqueue_punch(
+            employee_id=res.user_id,
+            punch_type=resolved_pt,
+            verification_method="VERIFICATION_PIN",
+            capture_source="KIOSK_PIN",
+            confidence_score=1.0,
+            kiosk_id=config.kiosk_id,
+            punch_timestamp=punch_iso,
+            local_record_id=local_rec_id,
+            site_timezone=site_tz,
+            offline_pin_verified=True,
+            verifier_pin_updated_at=res.verifier_pin_updated_at,
+            clock_skew_ms=skew_ms,
+        )
+        unsynced = (
+            resolved_sqlite.get_unsynced_count()
+            if hasattr(resolved_sqlite, "get_unsynced_count")
+            else None
+        )
+        dlq = resolved_sqlite.get_dlq_count() if hasattr(resolved_sqlite, "get_dlq_count") else None
 
-            def _on_pin_err(locked=exc.locked_until):
-                pin_controller.on_verification_failure()
-                if locked:
-                    pin_controller.set_status_message(f"Mã PIN đang bị khóa đến {locked}")
-
-            QTimer.singleShot(0, _on_pin_err)
-        except KioskNetworkError as exc:
-            msg = f"Không thể kết nối máy chủ xác thực PIN: {exc}"
-            QTimer.singleShot(0, lambda m=msg: pin_controller.set_status_message(m))
-        except Exception as exc:
-            logger.warning("Lỗi xử lý xác thực PIN: %s", exc)
-            QTimer.singleShot(
-                0,
-                lambda: pin_controller.set_status_message(
-                    "Đã xảy ra lỗi khi xác thực PIN. Vui lòng thử lại."
-                ),
+        def _on_offline_ok() -> None:
+            pin_controller.on_verification_success(user_key=res.employee_code or employee_code)
+            kiosk_view_model.displayOfflineQueuedPunchResult(
+                employee_id=res.user_id,
+                employee_name=res.full_name or "",
+                employee_code=res.employee_code or employee_code,
+                punch_type=resolved_pt,
+                pending_count=unsynced,
+                dlq_count=dlq,
             )
 
-    threading.Thread(target=_worker, daemon=True).start()
+        _dispatch_ui(_on_offline_ok, run_sync=run_sync)
+
+    def _worker() -> None:
+        if not is_online:
+            _run_offline_pin_vault()
+            return
+
+        try:
+            idem_key = str(uuid.uuid4())
+            punch_iso = datetime.now(UTC).isoformat()
+            raw = http_client.verify_pin(
+                employee_code,
+                pin,
+                punch_timestamp=punch_iso,
+                idempotency_key=idem_key,
+            )
+            data = raw.get("data", raw) if isinstance(raw, dict) else {}
+            user_id = int(data.get("userId") or data.get("employeeId") or 0)
+            if user_id <= 0:
+                _dispatch_ui(
+                    lambda: pin_controller.on_verification_error(
+                        "Không xác định được nhân viên từ phản hồi máy chủ.",
+                        error_code="VALIDATION_FAILED",
+                    ),
+                    run_sync=run_sync,
+                )
+                return
+
+            def _on_online_success() -> None:
+                pin_controller.on_verification_success(user_key=employee_code)
+                kiosk_view_model.recordOnlinePunchResult(data, capture_source="KIOSK_PIN")
+
+            _dispatch_ui(_on_online_success, run_sync=run_sync)
+        except KioskPinError as exc:
+            err_code = str(getattr(exc, "code", "") or "PIN_INVALID")
+            locked_until = exc.locked_until
+            err_msg = str(exc)
+
+            def _on_pin_err(
+                code: str = err_code,
+                locked: str | None = locked_until,
+                msg: str = err_msg,
+            ) -> None:
+                if code == "PIN_LOCKED" or locked:
+                    pin_controller.on_backend_lockout(
+                        locked_until=locked, message=msg, user_key=employee_code
+                    )
+                elif code == "PIN_NOT_CONFIGURED":
+                    pin_controller.on_verification_error(msg, error_code="PIN_NOT_CONFIGURED")
+                else:
+                    pin_controller.on_verification_failure(
+                        user_key=employee_code, message=msg, error_code=code
+                    )
+
+            _dispatch_ui(_on_pin_err, run_sync=run_sync)
+        except KioskCooldownConflict as exc:
+            msg = str(exc) or "Bạn vừa điểm danh rồi! Vui lòng chờ hết cooldown 120s."
+            _dispatch_ui(
+                lambda m=msg: pin_controller.on_verification_error(m, error_code="COOLDOWN_ACTIVE"),
+                run_sync=run_sync,
+            )
+        except KioskConflictError as exc:
+            code = str(getattr(exc, "code", "") or "PERIOD_LOCKED")
+            msg = str(exc) or "Kỳ chấm công đã bị khóa."
+            _dispatch_ui(
+                lambda m=msg, c=code: pin_controller.on_verification_error(m, error_code=c),
+                run_sync=run_sync,
+            )
+        except KioskUnauthorizedError as exc:
+            msg = str(exc) or "KIOSK_UNAUTHORIZED"
+            _dispatch_ui(
+                lambda m=msg: (
+                    kiosk_view_model.set_kiosk_unauthorized(True, m),
+                    pin_controller.on_verification_error(m, error_code="KIOSK_UNAUTHORIZED"),
+                ),
+                run_sync=run_sync,
+            )
+        except KioskValidationError as exc:
+            code = str(getattr(exc, "code", "") or "VALIDATION_FAILED")
+            msg = str(exc)
+            _dispatch_ui(
+                lambda m=msg, c=code: pin_controller.on_verification_error(m, error_code=c),
+                run_sync=run_sync,
+            )
+        except KioskNetworkError as exc:
+            logger.warning("verify_pin lỗi mạng (%s) -> thử fallback Offline PIN Vault", exc)
+            _dispatch_ui(
+                lambda m=str(exc): kiosk_view_model._on_network_status_changed(False, m),
+                run_sync=run_sync,
+            )
+            if resolved_sqlite is not None and _count_cached_pin_verifiers(resolved_sqlite) > 0:
+                _run_offline_pin_vault()
+            else:
+                msg = f"Không thể kết nối máy chủ xác thực PIN: {exc}"
+                _dispatch_ui(
+                    lambda m=msg: pin_controller.on_verification_error(
+                        m, error_code="NETWORK_ERROR"
+                    ),
+                    run_sync=run_sync,
+                )
+        except Exception as exc:
+            logger.warning("Lỗi xử lý xác thực PIN: %s", exc)
+            _dispatch_ui(
+                lambda: pin_controller.on_verification_error(
+                    "Đã xảy ra lỗi khi xác thực PIN. Vui lòng thử lại.",
+                    error_code="SYSTEM_ERROR",
+                ),
+                run_sync=run_sync,
+            )
+
+    if run_sync:
+        _worker()
+    else:
+        threading.Thread(target=_worker, daemon=True, name="pin-verify-worker").start()
 
 
 class DemoEnrollHandler(QObject):
-    """QObject sống ở main thread để xử lý --demo-enroll qua queued connection.
-
-    Tránh gọi đồng thời detector/extractor ONNX từ camera thread (race).
-    """
+    """QObject sống ở main thread để xử lý --demo-enroll qua queued connection."""
 
     def __init__(
         self,
@@ -203,7 +560,7 @@ class DemoEnrollHandler(QObject):
 
             if cnt % 3 == 0 and cnt < self._target_frames:
                 logger.info(
-                    "⏳ [DEMO-ENROLL] Đang giữ yên khuôn mặt để lấy nét... (%d/%d frames)",
+                    "[DEMO-ENROLL] Đang giữ yên khuôn mặt để lấy nét... (%d/%d frames)",
                     cnt,
                     self._target_frames,
                 )
@@ -214,7 +571,7 @@ class DemoEnrollHandler(QObject):
                 self._gallery_matcher.add_or_update_employee(self._employee_id, vec)
                 self._done = True
                 logger.info(
-                    "✅ [DEMO-ENROLL] Đã lấy nét thành công! Đã lưu khuôn mặt vào RAM Gallery cho Mã NV: %d!",
+                    "[DEMO-ENROLL] Đã lấy nét thành công! Đã lưu khuôn mặt vào RAM Gallery cho Mã NV: %d!",
                     self._employee_id,
                 )
         except Exception as exc:
@@ -246,6 +603,7 @@ def build_runtime_config(config: KioskConfig = settings) -> RuntimeConfig:
             )
         try:
             config.validate_production_secret(force_prod=True)
+            config.validate_production_transport(force_prod=True)
         except ValueError as exc:
             raise SystemExit(f"SECURITY ERROR: {exc}") from exc
 
@@ -362,6 +720,30 @@ def init_ai_pipeline(
     return detector, liveness_gate, extractor
 
 
+def _apply_enrollment_completed_to_gallery(
+    payload: dict[str, Any],
+    gallery_matcher: GalleryCacheManager | None,
+) -> None:
+    """Cập nhật tức thì 3 vector đa tư thế vào RAM Gallery sau khi đăng ký thành công (không dùng np.mean)."""
+    if gallery_matcher is None or not isinstance(payload, dict):
+        return
+    user_id = payload.get("userId") or payload.get("employeeId")
+    templates = payload.get("templates")
+    if not user_id or not templates or not isinstance(templates, list):
+        return
+    meta = {
+        "name": str(payload.get("employeeName") or payload.get("fullName") or ""),
+        "code": str(payload.get("employeeCode") or f"NV-{int(user_id)}"),
+        "dept": str(payload.get("department") or ""),
+    }
+    gallery_matcher.add_or_update_employee(int(user_id), templates, metadata=meta)
+    logger.info(
+        "Đã tự động cập nhật %d template cho userId=%d vào Gallery RAM sau khi hoàn tất đăng ký!",
+        len(templates),
+        int(user_id),
+    )
+
+
 def main() -> int:
     """Hàm khởi động chính của ứng dụng Kiosk Desktop."""
     logger.info("=" * 60)
@@ -383,21 +765,14 @@ def main() -> int:
         settings.camera_frame_height,
         settings.camera_fps,
     )
-    # Xác định cấu hình thực thi và thực thi cô lập nghiêm ngặt cho Production (F-03, F-04)
     runtime = build_runtime_config(settings)
 
     if runtime.demo_mode:
-        logger.info(
-            "Chế độ vận hành: [DEMO DEV] (Tự động bật bỏ qua liveness qua .env để kiểm thử linh hoạt)"
-        )
+        logger.info("Chế độ vận hành: [DEMO DEV]")
     elif runtime.is_dev_mode:
-        logger.info(
-            "Chế độ vận hành: [DEVELOPMENT MODE] (Hiển thị công cụ thử nghiệm, phím tắt mô phỏng)"
-        )
+        logger.info("Chế độ vận hành: [DEVELOPMENT MODE]")
     else:
-        logger.info(
-            "Chế độ vận hành: [PRODUCTION CLEAN] (Dữ liệu thực, giao diện sạch sẽ, kiểm soát sinh trắc chuẩn)"
-        )
+        logger.info("Chế độ vận hành: [PRODUCTION CLEAN]")
 
     if runtime.allow_no_liveness:
         logger.info("Ngưỡng Liveness: [ĐÃ BỎ QUA (KIOSK_NO_LIVENESS / KIOSK_DEMO_MODE)]")
@@ -417,9 +792,18 @@ def main() -> int:
     # 2. Khởi tạo CSDL SQLite WAL và hàng đợi ngoại tuyến
     queue_manager = SQLiteQueueManager(settings.db_path)
 
-    # 3. Khởi tạo Bộ nhớ đệm Cooldown và Gallery RAM Matcher
+    # 3. Khởi tạo CooldownTracker, GalleryCacheManager và KioskHttpClient
     cooldown_tracker = CooldownTracker(settings.cooldown_seconds)
-    gallery_matcher = GalleryCacheManager(settings.cosine_similarity_threshold)
+    gallery_matcher = GalleryCacheManager(
+        default_threshold=settings.cosine_similarity_threshold,
+        site_id=settings.site_id,
+        offline_cache_ttl_hours=settings.offline_cache_ttl_hours,
+    )
+    http_client = KioskHttpClient(
+        base_url=settings.backend_url,
+        kiosk_id=settings.kiosk_id,
+        secret_token=settings.kiosk_secret_token,
+    )
 
     # 4. Nạp bộ 3 mô hình AI ONNX
     detector, liveness_gate, extractor = init_ai_pipeline(
@@ -427,13 +811,14 @@ def main() -> int:
         liveness_threshold=runtime.liveness_threshold,
     )
 
-    # 5. Khởi tạo tiến trình nền đồng bộ bù ngoại tuyến (chưa start — start SAU khi các signal
-    #    của KioskViewModel đã được kết nối để không mất sự kiện trạng thái mạng ban đầu)
+    # 5. Khởi tạo OfflineSyncWorker (20m reconcile, 60s ping, batch sync, TTL guard)
     sync_worker = OfflineSyncWorker(
         queue_manager=queue_manager,
         backend_url=settings.backend_url,
         kiosk_id=settings.kiosk_id,
         secret_token=settings.kiosk_secret_token,
+        http_client=http_client,
+        gallery_matcher=gallery_matcher,
     )
 
     # 6. Khởi tạo VideoImageProvider & Controllers
@@ -443,25 +828,36 @@ def main() -> int:
         detector=detector,
         extractor=extractor,
         liveness_gate=liveness_gate,
+        http_client=http_client,
         demo_mode=runtime.demo_mode,
         async_mode=True,
     )
     if getattr(enrollment_controller, "worker", None) is not None:
         enrollment_controller.worker.allow_no_liveness = runtime.allow_no_liveness
 
-    # 6a. Khởi tạo InferenceWorker để tách tính toán AI và SQLite WAL khỏi Main GUI Thread
+    # 6a. Khởi tạo InferenceWorker (nhận diện AI nền; persistence do KioskViewModel điều phối qua /kiosk/punch hoặc fallback SQLite)
     inference_worker = InferenceWorker(
         detector=detector,
         liveness_gate=liveness_gate,
         extractor=extractor,
         gallery_matcher=gallery_matcher,
         cooldown_tracker=cooldown_tracker,
-        queue_manager=queue_manager,
+        queue_manager=None,
         stability_threshold=8,
         allow_no_liveness=runtime.allow_no_liveness,
         demo_mode=runtime.demo_mode,
     )
     inference_worker.start()
+
+    # 6b. Khởi tạo KioskStompWorker (`/ws`, `/topic/kiosk-gallery/{siteId}`)
+    stomp_worker = KioskStompWorker(
+        gallery_matcher=gallery_matcher,
+        ws_url=settings.stomp_ws_url,
+        site_id=settings.site_id,
+        kiosk_id=settings.kiosk_id,
+        secret_token=settings.kiosk_secret_token,
+        sqlite_manager=queue_manager,
+    )
 
     kiosk_view_model = KioskViewModel(
         image_provider=image_provider,
@@ -472,6 +868,7 @@ def main() -> int:
         cooldown_tracker=cooldown_tracker,
         queue_manager=queue_manager,
         sync_worker=sync_worker,
+        http_client=http_client,
         stability_threshold=8,
         enrollment_controller=enrollment_controller,
         pin_controller=pin_controller,
@@ -479,40 +876,36 @@ def main() -> int:
         allow_no_liveness=runtime.allow_no_liveness,
         demo_mode=runtime.demo_mode,
         inference_worker=inference_worker,
+        stomp_worker=stomp_worker,
     )
 
-    # 6b. Khởi tạo HTTP Client (tải Gallery RAM ở luồng nền sau khi hiển thị cửa sổ QML)
-    http_client = KioskHttpClient(
-        base_url=settings.backend_url,
-        kiosk_id=settings.kiosk_id,
-        secret_token=settings.kiosk_secret_token,
-    )
-
-    # 6c. Khởi động luồng STOMP nạp nóng gallery (ADD/DELETE vector thời gian thực)
-    stomp_worker = KioskStompWorker(gallery_matcher=gallery_matcher)
-    stomp_worker.start()
-
-    # 6d. Kết nối luồng xác thực mã PIN dự phòng qua Backend (không bao giờ coi PIN là mã nhân viên)
+    # 6c. Kết nối luồng xác thực PIN dự phòng (online `/verify-pin` + Offline PIN Vault)
     pin_controller.pinSubmitted.connect(
         lambda employee_code, pin: _handle_pin_submission(
-            http_client, pin_controller, kiosk_view_model, employee_code, pin
+            http_client,
+            pin_controller,
+            kiosk_view_model,
+            employee_code,
+            pin,
+            sqlite_manager=queue_manager,
+            config=settings,
         )
     )
 
-    # 6e. Đối soát và cập nhật lại Gallery khi mạng khôi phục (SEC-03, SYNC-06)
-    def _reconcile_gallery() -> None:
-        threading.Thread(
-            target=_load_gallery_from_backend,
-            args=(http_client, gallery_matcher),
-            daemon=True,
-        ).start()
+    # 6d. Đối soát lại Gallery + PIN verifiers + DLQ khi mạng/STOMP khôi phục hoặc hụt watermark
+    def _reconcile_all() -> None:
+        def _bg() -> None:
+            sync_worker.reconcile()
 
-    kiosk_view_model.galleryReconcileRequested.connect(_reconcile_gallery)
+        threading.Thread(target=_bg, daemon=True, name="kiosk-reconcile-worker").start()
 
-    # 7. Khởi động luồng nền đồng bộ offline SAU khi view model đã kết nối signal
+    kiosk_view_model.galleryReconcileRequested.connect(_reconcile_all)
+
+    # 7. Khởi động luồng nền STOMP và Sync SAU khi view model đã kết nối signal
+    stomp_worker.start()
     sync_worker.start()
 
-    # 7. Khởi tạo luồng đọc camera nếu không tắt qua .env (KIOSK_NO_CAMERA)
+    # 7a. Khởi tạo luồng camera
     camera_worker = None
     if not runtime.no_camera:
         try:
@@ -522,8 +915,6 @@ def main() -> int:
                 height=settings.camera_frame_height,
                 target_fps=settings.camera_fps,
             )
-            # Nếu cấu hình KIOSK_DEMO_ENROLL_ID, tự động đăng ký khuôn mặt người ngồi trước camera vào Gallery
-            # (xử lý trên MAIN thread qua queued connection để tránh đua ONNX inference)
             demo_enroll_handler = None
             if (
                 runtime.demo_enroll_id is not None
@@ -535,7 +926,6 @@ def main() -> int:
                 )
                 camera_worker.frame_ready.connect(demo_enroll_handler.handle_frame)
 
-            # Kết nối frame camera trực tiếp vào KioskViewModel và EnrollmentController
             camera_worker.frame_ready.connect(kiosk_view_model.process_camera_frame)
             camera_worker.frame_ready.connect(enrollment_controller.process_capture_frame)
             camera_worker.start()
@@ -543,33 +933,9 @@ def main() -> int:
         except Exception as exc:
             logger.warning("Không thể mở webcam vật lý: %s. Chuyển sang chế độ không camera.", exc)
 
-    # Đăng ký callback khi nhân viên hoàn tất đăng ký khuôn mặt mới -> Nạp vào RAM Gallery
     def _on_enrollment_completed(payload: dict) -> None:
         try:
-            emp_id = payload.get("employeeId")
-            if not emp_id or gallery_matcher is None:
-                return
-
-            templates = payload.get("templates")
-            if templates and isinstance(templates, list):
-                gallery_matcher.add_or_update_employee(int(emp_id), templates)
-                logger.info(
-                    "✅ Đã tự động cập nhật %d template cho NV %d vào Gallery RAM sau khi hoàn tất đăng ký!",
-                    len(templates),
-                    int(emp_id),
-                )
-            else:
-                embs = payload.get("faceEmbeddings", [])
-                if embs:
-                    mean_vec = np.mean(np.array(embs, dtype=np.float32), axis=0)
-                    norm = float(np.linalg.norm(mean_vec))
-                    if norm > 1e-6:
-                        mean_vec = mean_vec / norm
-                    gallery_matcher.add_or_update(int(emp_id), mean_vec, pose_type="FRONTAL")
-                    logger.info(
-                        "✅ Đã tự động cập nhật nhân viên ID %d vào Gallery RAM sau khi hoàn tất đăng ký!",
-                        int(emp_id),
-                    )
+            _apply_enrollment_completed_to_gallery(payload, gallery_matcher)
         except Exception as exc:
             logger.warning("Không thể lưu nhân viên mới vào Gallery RAM: %s", exc)
 
@@ -585,7 +951,6 @@ def main() -> int:
     context.setContextProperty("pinController", pin_controller)
     context.setContextProperty("enrollmentController", enrollment_controller)
 
-    # Thêm đường dẫn tìm kiếm QML modules từ resources/qml
     qml_dir = Path(__file__).resolve().parent / "resources" / "qml"
     engine.addImportPath(str(qml_dir))
 
@@ -600,7 +965,6 @@ def main() -> int:
     lockdown_filter: KioskLockdownEventFilter | None = None
 
     if runtime.is_prod_mode:
-        # Chế độ Production: Toàn màn hình không viền + luôn trên cùng + khóa phím tắt thoát (F-09)
         root_window.setFlags(
             Qt.WindowType.Window
             | Qt.WindowType.FramelessWindowHint
@@ -614,7 +978,6 @@ def main() -> int:
             "Đã kích hoạt chế độ Kiosk Lockdown (Frameless FullScreen + WindowStaysOnTopHint + OS Shortcut Guard)."
         )
     else:
-        # Chế độ Dev: Cửa sổ dọc 9:16 vừa vặn màn hình để tiện phát triển và kiểm thử
         primary_screen = app.primaryScreen()
         if primary_screen:
             avail = primary_screen.availableGeometry()
@@ -632,19 +995,12 @@ def main() -> int:
             root_window.setGeometry(pos_x, pos_y, target_w, target_h)
             root_window.setMinimumSize(QSize(target_w, target_h))
             root_window.setMaximumSize(QSize(target_w, target_h))
-            logger.info(
-                "Gắn cứng kích thước cửa sổ Kiosk chuẩn dọc 9:16 (Dev): %dx%d (tọa độ: %d, %d)",
-                target_w,
-                target_h,
-                pos_x,
-                pos_y,
-            )
         root_window.show()
 
-    # Nạp danh mục vector khuôn mặt từ Backend ở luồng nền sau khi hiển thị cửa sổ (F-07)
+    # Nạp danh mục vector khuôn mặt & PIN verifiers từ Backend ở luồng nền sau khi hiển thị cửa sổ
     threading.Thread(
         target=_load_gallery_from_backend,
-        args=(http_client, gallery_matcher),
+        args=(http_client, gallery_matcher, kiosk_view_model, queue_manager, stomp_worker),
         daemon=True,
         name="startup-gallery-loader",
     ).start()
@@ -653,7 +1009,6 @@ def main() -> int:
     logger.info("Giao diện Kiosk QML Desktop đã hiển thị thành công qua Scene Graph.")
     logger.info("=" * 60)
 
-    # 9. Bắt đầu vòng lặp sự kiện đồ họa Qt
     exit_code = app.exec()
 
     # 10. Dọn dẹp tài nguyên khi thoát
@@ -663,15 +1018,9 @@ def main() -> int:
         camera_worker.stop()
     if inference_worker.isRunning():
         inference_worker.stop()
-    if hasattr(enrollment_controller, "stop"):
-        enrollment_controller.stop()
-    elif hasattr(enrollment_controller, "shutdown"):
-        enrollment_controller.shutdown()
-    elif (
-        getattr(enrollment_controller, "worker", None) is not None
-        and enrollment_controller.worker.isRunning()
-    ):
-        enrollment_controller.worker.stop()
+    enrollment_controller.stop()
+    pin_controller.shutdown()
+    kiosk_view_model.shutdown()
     if stomp_worker.isRunning():
         stomp_worker.stop()
     if sync_worker.isRunning():

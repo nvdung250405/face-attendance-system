@@ -1,3 +1,4 @@
+// Implements: FR-06, FR-07, UI-22, ADR-0001
 // qmllint disable unqualified
 // qmllint disable unresolved-type
 // qmllint disable missing-property
@@ -15,10 +16,33 @@ Item {
     opacity: 0.0
 
     property bool isOpen: false
+    property bool isCaptureStep: (typeof enrollmentController !== "undefined" && enrollmentController) ? (enrollmentController.isEnrolling && enrollmentController.currentStep === 2) : false
+    property string sessionPurpose: (typeof enrollmentController !== "undefined" && enrollmentController && enrollmentController.sessionPurpose) ? enrollmentController.sessionPurpose : "INITIAL_ENROLL"
+    property var enrollmentSessionId: (typeof enrollmentController !== "undefined" && enrollmentController && typeof enrollmentController.enrollmentSessionId !== "undefined") ? enrollmentController.enrollmentSessionId : 0
+    property string expiresAt: (typeof enrollmentController !== "undefined" && enrollmentController && enrollmentController.expiresAt) ? enrollmentController.expiresAt : ""
+    property bool kioskUnauthorized: (typeof kioskViewModel !== "undefined" && kioskViewModel) ? kioskViewModel.kioskUnauthorized : false
 
     onIsOpenChanged: {
         if (isOpen) {
             cardItem.forceActiveFocus()
+            inactivityTimer.restart()
+        } else if (!isCaptureStep) {
+            inactivityTimer.stop()
+        }
+    }
+
+    Timer {
+        id: inactivityTimer
+        objectName: "inactivityTimer"
+        interval: 45000
+        repeat: false
+        running: root.isOpen || root.isCaptureStep
+        onTriggered: root.close()
+    }
+
+    function resetInactivityTimer() {
+        if (root.isOpen || root.isCaptureStep) {
+            inactivityTimer.restart()
         }
     }
 
@@ -32,12 +56,14 @@ Item {
         }
         isOpen = true
         opacity = 1.0
+        inactivityTimer.restart()
         cardItem.forceActiveFocus()
     }
 
     function close() {
         isOpen = false
         opacity = 0.0
+        inactivityTimer.stop()
         if (typeof enrollmentController !== "undefined" && enrollmentController) {
             enrollmentController.setDialogOpen(false)
             enrollmentController.reset()
@@ -70,6 +96,7 @@ Item {
         }
 
         function onCurrentStepChanged(step) {
+            root.resetInactivityTimer()
             if (step === 1) {
                 if (typeof enrollmentController !== "undefined" && enrollmentController && enrollmentController.isDialogOpen) {
                     root.isOpen = true
@@ -85,9 +112,17 @@ Item {
                 root.showForCompletion()
             }
         }
+
+        function onPoseIndexChanged() {
+            root.resetInactivityTimer()
+        }
+
+        function onStatusMessageChanged() {
+            root.resetInactivityTimer()
+        }
     }
 
-    // 1. Lớp phủ nền tối (Backdrop Overlay) 1080x1920
+    // 1. Backdrop Overlay
     Rectangle {
         anchors.fill: parent
         color: Qt.rgba(0, 0, 0, 0.65)
@@ -98,9 +133,10 @@ Item {
         }
     }
 
-    // 2. Thẻ Card Modal chính giữa (Chuẩn Figma: width 800, height 1280)
+    // 2. Thẻ Card Modal chính giữa (800 x 1280)
     Rectangle {
         id: cardItem
+        objectName: "enrollmentCard"
         width: 800
         height: 1280
         anchors.centerIn: parent
@@ -110,7 +146,6 @@ Item {
         border.width: 1
         clip: true
 
-        // Hiệu ứng đổ bóng thẻ Card
         Rectangle {
             anchors.fill: parent
             anchors.topMargin: 16
@@ -119,21 +154,22 @@ Item {
             z: -1
         }
 
-        // Bắt sự kiện chuột không lọt ra ngoài nền
         MouseArea {
             anchors.fill: parent
-            onClicked: cardItem.forceActiveFocus()
-            // Chặn click xuyên qua backdrop và khôi phục active focus cho card
+            onClicked: {
+                cardItem.forceActiveFocus()
+                root.resetInactivityTimer()
+            }
         }
 
-        // Hỗ trợ gõ trực tiếp từ bàn phím vật lý
         focus: true
         Keys.onPressed: function(event) {
+            root.resetInactivityTimer()
             const isDigitKey = (event.key >= Qt.Key_0 && event.key <= Qt.Key_9);
             const isDigitText = (event.text && event.text.length === 1 && event.text >= "0" && event.text <= "9");
             if (isDigitKey || isDigitText) {
                 const digit = isDigitText ? event.text : String(event.key - Qt.Key_0)
-                if (typeof enrollmentController !== "undefined" && enrollmentController) {
+                if (!root.kioskUnauthorized && typeof enrollmentController !== "undefined" && enrollmentController) {
                     enrollmentController.appendOtpDigit(digit)
                     if (enrollmentController.currentOtp.length === 6) {
                         enrollmentController.verifyOtp()
@@ -146,7 +182,7 @@ Item {
                 }
                 event.accepted = true
             } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
-                if (typeof enrollmentController !== "undefined" && enrollmentController) {
+                if (!root.kioskUnauthorized && typeof enrollmentController !== "undefined" && enrollmentController) {
                     enrollmentController.verifyOtp()
                 }
                 event.accepted = true
@@ -159,25 +195,48 @@ Item {
         ColumnLayout {
             anchors.fill: parent
             anchors.margins: 40
-            spacing: 24
+            spacing: 22
 
             // ================= 1. HEADER MODAL =================
             RowLayout {
                 Layout.fillWidth: true
+                spacing: 12
 
                 Text {
-                    text: "Đăng ký khuôn mặt mới"
+                    objectName: "enrollmentModalTitle"
+                    text: root.sessionPurpose === "RE_ENROLL" ? "Đăng ký lại khuôn mặt" : "Đăng ký khuôn mặt mới"
                     font.family: Theme.fontFamily
                     font.pixelSize: 30
                     font.bold: true
                     color: "#111827"
                 }
 
+                Rectangle {
+                    objectName: "sessionPurposeBadge"
+                    visible: root.enrollmentSessionId > 0 || root.sessionPurpose === "RE_ENROLL"
+                    Layout.preferredHeight: 28
+                    Layout.preferredWidth: purposeTxt.implicitWidth + 20
+                    radius: 14
+                    color: root.sessionPurpose === "RE_ENROLL" ? "#FEF3C7" : "#EEF2FF"
+                    border.color: root.sessionPurpose === "RE_ENROLL" ? "#F59E0B" : Theme.brandPurple
+                    border.width: 1
+
+                    Text {
+                        id: purposeTxt
+                        anchors.centerIn: parent
+                        text: root.sessionPurpose
+                        font.family: Theme.fontFamily
+                        font.pixelSize: 12
+                        font.bold: true
+                        color: root.sessionPurpose === "RE_ENROLL" ? "#B45309" : Theme.brandPurple
+                    }
+                }
+
                 Item { Layout.fillWidth: true }
 
                 Rectangle {
-                    width: 48
-                    height: 48
+                    Layout.preferredWidth: 48
+                    Layout.preferredHeight: 48
                     radius: 14
                     color: mouseClose.pressed ? "#E5E7EB" : "#F3F4F6"
 
@@ -198,17 +257,42 @@ Item {
                 }
             }
 
-            // ================= 2. THANH TABS 3 BƯỚC (CHUẨN FIGMA) =================
+            // Thông tin phiên đăng ký (`enrollmentSessionId`, `expiresAt`)
+            Rectangle {
+                objectName: "sessionMetadataBanner"
+                visible: root.enrollmentSessionId > 0 || root.expiresAt !== ""
+                Layout.fillWidth: true
+                Layout.preferredHeight: 38
+                radius: 10
+                color: "#F8FAFC"
+                border.color: "#E2E8F0"
+                border.width: 1
+
+                Text {
+                    anchors.centerIn: parent
+                    text: {
+                        let parts = []
+                        if (root.enrollmentSessionId > 0) parts.push("Phiên #" + root.enrollmentSessionId)
+                        if (root.expiresAt !== "") parts.push("Hết hạn: " + root.expiresAt)
+                        return parts.join(" • ")
+                    }
+                    font.family: Theme.fontFamily
+                    font.pixelSize: 13
+                    font.weight: Font.DemiBold
+                    color: "#475569"
+                }
+            }
+
+            // ================= 2. THANH TABS 3 BƯỚC =================
             RowLayout {
                 Layout.fillWidth: true
                 spacing: 14
 
                 property int curStep: (typeof enrollmentController !== "undefined" && enrollmentController) ? enrollmentController.currentStep : 1
 
-                // Tab 1: Xác thực
                 Rectangle {
                     Layout.fillWidth: true
-                    height: 52
+                    Layout.preferredHeight: 52
                     radius: 12
                     color: parent.curStep === 1 ? "#EEF2FF" : "#F5F6F8"
 
@@ -217,8 +301,8 @@ Item {
                         spacing: 10
 
                         Rectangle {
-                            width: 28
-                            height: 28
+                            Layout.preferredWidth: 28
+                            Layout.preferredHeight: 28
                             radius: 14
                             color: parent.parent.parent.curStep === 1 ? Theme.brandPurple : "#D1D5DB"
 
@@ -242,10 +326,9 @@ Item {
                     }
                 }
 
-                // Tab 2: Căn chỉnh
                 Rectangle {
                     Layout.fillWidth: true
-                    height: 52
+                    Layout.preferredHeight: 52
                     radius: 12
                     color: parent.curStep === 2 ? "#EEF2FF" : "#F5F6F8"
 
@@ -254,8 +337,8 @@ Item {
                         spacing: 10
 
                         Rectangle {
-                            width: 28
-                            height: 28
+                            Layout.preferredWidth: 28
+                            Layout.preferredHeight: 28
                             radius: 14
                             color: parent.parent.parent.curStep === 2 ? Theme.brandPurple : "#D1D5DB"
 
@@ -279,10 +362,9 @@ Item {
                     }
                 }
 
-                // Tab 3: Hoàn tất
                 Rectangle {
                     Layout.fillWidth: true
-                    height: 52
+                    Layout.preferredHeight: 52
                     radius: 12
                     color: parent.curStep === 3 ? "#EEF2FF" : "#F5F6F8"
 
@@ -291,8 +373,8 @@ Item {
                         spacing: 10
 
                         Rectangle {
-                            width: 28
-                            height: 28
+                            Layout.preferredWidth: 28
+                            Layout.preferredHeight: 28
                             radius: 14
                             color: parent.parent.parent.curStep === 3 ? Theme.brandPurple : "#D1D5DB"
 
@@ -323,7 +405,6 @@ Item {
                 spacing: 20
                 visible: (typeof enrollmentController !== "undefined" && enrollmentController) ? enrollmentController.currentStep === 1 : true
 
-                // Tiêu đề & Hướng dẫn
                 ColumnLayout {
                     spacing: 6
                     Text {
@@ -342,7 +423,6 @@ Item {
                     }
                 }
 
-                // 6 Ô NHẬP OTP (Tương tác động, hiển thị số thực tế, không dùng ảnh tĩnh)
                 RowLayout {
                     Layout.alignment: Qt.AlignHCenter
                     spacing: 14
@@ -353,8 +433,8 @@ Item {
                         model: 6
                         delegate: Rectangle {
                             id: otpBox
-                            width: 96
-                            height: 96
+                            Layout.preferredWidth: 96
+                            Layout.preferredHeight: 96
                             radius: 16
                             color: "#FFFFFF"
 
@@ -364,7 +444,6 @@ Item {
                             border.color: isActiveBox ? Theme.brandPurple : (currentDigit.length > 0 ? "#6366F1" : "#E5E7EB")
                             border.width: isActiveBox ? 2.5 : (currentDigit.length > 0 ? 2 : 1.5)
 
-                            // Số OTP nhập vào
                             Text {
                                 anchors.centerIn: parent
                                 text: otpBox.currentDigit
@@ -375,7 +454,6 @@ Item {
                                 visible: otpBox.currentDigit.length > 0
                             }
 
-                            // Con trỏ nhấp nháy ở ô đang chờ nhập
                             Rectangle {
                                 anchors.centerIn: parent
                                 width: 2
@@ -393,17 +471,22 @@ Item {
                             MouseArea {
                                 anchors.fill: parent
                                 cursorShape: Qt.PointingHandCursor
-                                onClicked: cardItem.forceActiveFocus()
+                                onClicked: {
+                                    cardItem.forceActiveFocus()
+                                    root.resetInactivityTimer()
+                                }
                             }
                         }
                     }
                 }
 
-                // BÀN PHÍM SỐ ẢO (VIRTUAL KEYPAD) TÍCH HỢP TRỰC TIẾP
                 VirtualKeypad {
                     Layout.fillWidth: true
                     Layout.topMargin: 6
+                    enabled: !root.kioskUnauthorized
+                    opacity: enabled ? 1.0 : 0.4
                     onDigitClicked: (digit) => {
+                        root.resetInactivityTimer()
                         if (typeof enrollmentController !== "undefined" && enrollmentController) {
                             enrollmentController.appendOtpDigit(digit)
                             if (enrollmentController.currentOtp.length === 6) {
@@ -412,23 +495,24 @@ Item {
                         }
                     }
                     onBackspaceClicked: {
+                        root.resetInactivityTimer()
                         if (typeof enrollmentController !== "undefined" && enrollmentController) {
                             enrollmentController.backspaceOtp()
                         }
                     }
                     onClearClicked: {
+                        root.resetInactivityTimer()
                         if (typeof enrollmentController !== "undefined" && enrollmentController) {
                             enrollmentController.clearOtp()
                         }
                     }
                 }
 
-                // NÚT XÁC THỰC MÃ
                 Rectangle {
                     Layout.fillWidth: true
-                    height: 64
+                    Layout.preferredHeight: 64
                     radius: 14
-                    property bool canVerify: (typeof enrollmentController !== "undefined" && enrollmentController) ? (enrollmentController.currentOtp.length === 6) : false
+                    property bool canVerify: !root.kioskUnauthorized && ((typeof enrollmentController !== "undefined" && enrollmentController) ? (enrollmentController.currentOtp.length === 6 && !enrollmentController.isVerifyingOtp) : false)
                     color: canVerify ? (mouseVerify.pressed ? Qt.darker(Theme.brandPurple, 1.15) : Theme.brandPurple) : "#E0E7FF"
 
                     RowLayout {
@@ -447,32 +531,34 @@ Item {
                     MouseArea {
                         id: mouseVerify
                         anchors.fill: parent
-                        cursorShape: Qt.PointingHandCursor
+                        enabled: parent.canVerify
+                        cursorShape: parent.canVerify ? Qt.PointingHandCursor : Qt.ArrowCursor
                         onClicked: {
+                            root.resetInactivityTimer()
                             if (typeof enrollmentController !== "undefined" && enrollmentController) {
-                                const isDev = (typeof kioskViewModel !== "undefined" && kioskViewModel && kioskViewModel.isDevMode)
-                                if (isDev && enrollmentController.currentOtp.length === 0) {
-                                    // Tự động điền mã mẫu demo chỉ khi ở Dev Mode
-                                    for (let i = 0; i < "482619".length; i++) {
-                                        enrollmentController.appendOtpDigit("482619"[i])
-                                    }
-                                }
                                 enrollmentController.verifyOtp()
                             }
                         }
                     }
                 }
 
-                // Thông báo trạng thái / Hướng dẫn
                 Text {
+                    objectName: "enrollmentStatusMessage"
                     Layout.alignment: Qt.AlignHCenter
-                    text: (typeof enrollmentController !== "undefined" && enrollmentController) ? enrollmentController.statusMessage : ""
+                    Layout.fillWidth: true
+                    horizontalAlignment: Text.AlignHCenter
+                    wrapMode: Text.WordWrap
+                    property string errCode: (typeof enrollmentController !== "undefined" && enrollmentController && typeof enrollmentController.errorCode !== "undefined") ? enrollmentController.errorCode : ""
+                    property bool isErr: root.kioskUnauthorized || errCode !== "" || text.indexOf("lỗi") >= 0 || text.indexOf("không") >= 0 || text.indexOf("khóa") >= 0
+                    text: root.kioskUnauthorized
+                        ? "KIOSK_UNAUTHORIZED: Trạm chưa được cấp phép xác thực OTP."
+                        : ((typeof enrollmentController !== "undefined" && enrollmentController) ? enrollmentController.statusMessage : "")
                     font.family: Theme.fontFamily
                     font.pixelSize: 15
-                    color: text.indexOf("lỗi") >= 0 || text.indexOf("không") >= 0 ? "#EF4444" : "#6B7280"
+                    font.bold: isErr
+                    color: isErr ? "#EF4444" : "#6B7280"
                 }
 
-                // Gợi ý demo nhanh (CHỈ hiển thị trong môi trường Development / Demo, ẩn hoàn toàn ở Production)
                 RowLayout {
                     Layout.alignment: Qt.AlignHCenter
                     spacing: 8
@@ -486,8 +572,8 @@ Item {
                     }
 
                     Rectangle {
-                        height: 28
-                        width: 80
+                        Layout.preferredHeight: 28
+                        Layout.preferredWidth: 80
                         radius: 6
                         color: "#F3F4F6"
 
@@ -528,15 +614,13 @@ Item {
                 property bool matched: (typeof enrollmentController !== "undefined" && enrollmentController && typeof enrollmentController.isPoseMatched !== "undefined") ? enrollmentController.isPoseMatched : false
                 property real prog: (typeof enrollmentController !== "undefined" && enrollmentController) ? enrollmentController.progressPercent : 0.0
 
-                // 1. Row 3 Thẻ Tư Thế (3 Pose Cards)
                 RowLayout {
                     Layout.fillWidth: true
                     spacing: 12
 
-                    // Card 1: FRONTAL
                     Rectangle {
                         Layout.fillWidth: true
-                        height: 58
+                        Layout.preferredHeight: 58
                         radius: 12
                         color: parent.parent.prog >= 0.33 ? "#DEF7EC" : (parent.parent.curPose === "FRONTAL" ? "#EEF2FF" : "#F5F6F8")
                         border.color: parent.parent.prog >= 0.33 ? "#31C48D" : (parent.parent.curPose === "FRONTAL" ? Theme.brandPurple : "#E5E7EB")
@@ -560,10 +644,9 @@ Item {
                         }
                     }
 
-                    // Card 2: LEFT_TILT
                     Rectangle {
                         Layout.fillWidth: true
-                        height: 58
+                        Layout.preferredHeight: 58
                         radius: 12
                         color: parent.parent.prog >= 0.66 ? "#DEF7EC" : (parent.parent.curPose === "LEFT_TILT" ? "#EEF2FF" : "#F5F6F8")
                         border.color: parent.parent.prog >= 0.66 ? "#31C48D" : (parent.parent.curPose === "LEFT_TILT" ? Theme.brandPurple : "#E5E7EB")
@@ -587,10 +670,9 @@ Item {
                         }
                     }
 
-                    // Card 3: RIGHT_TILT
                     Rectangle {
                         Layout.fillWidth: true
-                        height: 58
+                        Layout.preferredHeight: 58
                         radius: 12
                         color: parent.parent.prog >= 1.0 ? "#DEF7EC" : (parent.parent.curPose === "RIGHT_TILT" ? "#EEF2FF" : "#F5F6F8")
                         border.color: parent.parent.prog >= 1.0 ? "#31C48D" : (parent.parent.curPose === "RIGHT_TILT" ? Theme.brandPurple : "#E5E7EB")
@@ -615,11 +697,10 @@ Item {
                     }
                 }
 
-                // 2. Camera Preview Circle with Directional Turn Cue Overlay
                 Item {
                     Layout.alignment: Qt.AlignHCenter
-                    width: 200
-                    height: 200
+                    Layout.preferredWidth: 200
+                    Layout.preferredHeight: 200
 
                     Rectangle {
                         anchors.centerIn: parent
@@ -639,7 +720,6 @@ Item {
                         }
                     }
 
-                    // Animated Left Turn Arrow
                     Text {
                         anchors.left: parent.left
                         anchors.verticalCenter: parent.verticalCenter
@@ -654,7 +734,6 @@ Item {
                         }
                     }
 
-                    // Animated Right Turn Arrow
                     Text {
                         anchors.right: parent.right
                         anchors.verticalCenter: parent.verticalCenter
@@ -670,29 +749,24 @@ Item {
                     }
                 }
 
-                // 3. Thanh Thước Đo Góc Yaw (Real-Time Yaw Angle Gauge)
                 ColumnLayout {
                     Layout.alignment: Qt.AlignHCenter
                     spacing: 6
 
                     Rectangle {
                         id: yawGauge
-                        width: 480
-                        height: 28
+                        Layout.preferredWidth: 480
+                        Layout.preferredHeight: 28
                         radius: 14
                         color: "#F3F4F6"
                         border.color: "#E5E7EB"
                         border.width: 1
                         clip: true
 
-                        // Chuyển đổi góc Yaw sang tọa độ x trên màn hình:
-                        // Hướng TRÁI (Left Tilt, Yaw dương) nằm bên TRÁI thanh đo
-                        // Hướng PHẢI (Right Tilt, Yaw âm) nằm bên PHẢI thanh đo
                         function yawToX(yaw) {
                             return Math.min(width, Math.max(0, ((30.0 - yaw) / 60.0) * width))
                         }
 
-                        // Vùng Mục Tiêu Đạt Chuẩn (Target Zone)
                         Rectangle {
                             id: targetZone
                             height: parent.height
@@ -708,7 +782,6 @@ Item {
                             width: Math.max(16, Math.abs(yawGauge.yawToX(targetRightDeg) - yawGauge.yawToX(targetLeftDeg)))
                         }
 
-                        // Vạch 0 độ chính giữa
                         Rectangle {
                             width: 2
                             height: parent.height
@@ -716,7 +789,6 @@ Item {
                             color: "#9CA3AF"
                         }
 
-                        // Con trỏ góc Yaw hiện tại (Dynamic Needle)
                         Rectangle {
                             width: 8
                             height: parent.height - 4
@@ -731,7 +803,6 @@ Item {
                         }
                     }
 
-                    // Nhãn góc độ
                     RowLayout {
                         Layout.preferredWidth: 480
                         Text { text: "◀ TRÁI (Nghiêng trái)"; font.pixelSize: 11; font.bold: parent.parent.curPose === "LEFT_TILT"; color: parent.parent.curPose === "LEFT_TILT" ? "#10B981" : "#9CA3AF" }
@@ -748,7 +819,6 @@ Item {
                     }
                 }
 
-                // 4. Thông điệp chỉ dẫn tiếng Việt
                 Text {
                     Layout.alignment: Qt.AlignHCenter
                     text: (typeof enrollmentController !== "undefined" && enrollmentController) ? enrollmentController.statusMessage : ""
@@ -759,7 +829,6 @@ Item {
                     horizontalAlignment: Text.AlignHCenter
                 }
 
-                // 5. Thanh tiến độ thu thập ảnh
                 ProgressBar {
                     Layout.alignment: Qt.AlignHCenter
                     Layout.preferredWidth: 480
@@ -767,11 +836,10 @@ Item {
                     value: parent.prog
                 }
 
-                // Nút mô phỏng hoàn tất ảnh chụp nếu test ngoại tuyến (CHỈ hiển thị ở Dev Mode)
                 Rectangle {
                     Layout.alignment: Qt.AlignHCenter
                     Layout.preferredWidth: 320
-                    height: 48
+                    Layout.preferredHeight: 48
                     radius: 12
                     color: "#F3F4F6"
                     visible: (typeof kioskViewModel !== "undefined" && kioskViewModel) ? kioskViewModel.isDevMode : false
@@ -811,8 +879,8 @@ Item {
 
                 Rectangle {
                     Layout.alignment: Qt.AlignHCenter
-                    width: 130
-                    height: 130
+                    Layout.preferredWidth: 130
+                    Layout.preferredHeight: 130
                     radius: 65
                     color: "#DEF7EC"
                     border.color: "#31C48D"
@@ -828,8 +896,9 @@ Item {
                 }
 
                 Text {
+                    objectName: "enrollmentCompletedTitle"
                     Layout.alignment: Qt.AlignHCenter
-                    text: "Đăng ký khuôn mặt thành công!"
+                    text: root.sessionPurpose === "RE_ENROLL" ? "Đăng ký lại khuôn mặt thành công!" : "Đăng ký khuôn mặt thành công!"
                     font.family: Theme.fontFamily
                     font.pixelSize: 26
                     font.bold: true
@@ -848,7 +917,7 @@ Item {
 
                 Rectangle {
                     Layout.fillWidth: true
-                    height: 60
+                    Layout.preferredHeight: 60
                     radius: 14
                     color: Theme.brandPurple
 

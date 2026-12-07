@@ -1,13 +1,9 @@
-"""Kiểm thử máy trạng thái Guided Multi-Pose và Controller (FEAT-ENROLL-001, Task 7).
+"""Kiểm thử máy trạng thái Guided Multi-Pose và Controller (v1.0 OpenAPI).
 
-Kiểm tra:
-1. Quy trình tuần tự 3 tư thế (FRONTAL -> LEFT_TILT -> RIGHT_TILT)
-2. Thẩm định góc Euler và câu nhắc điều hướng (Directional Yaw Feedback)
-3. Chốt thu nhận vector ArcFace 512D chuẩn hóa L2 = 1.0 cho từng tư thế
-4. Xử lý phản hồi từ Backend (200 OK thành công, 400 lỗi -> reset tư thế để thử lại)
-5. Tính năng hoàn tất thủ công (Demo mode)
+# Implements: FR-06, FR-07 | Ref: UI-22, ADR-0001
 """
 
+import json
 from unittest.mock import MagicMock
 
 import httpx
@@ -15,9 +11,7 @@ import numpy as np
 import pytest
 
 from core.vision.face_detector import FaceDetectionResult
-from presentation.controllers.enrollment_controller import (
-    EnrollmentController,
-)
+from presentation.controllers.enrollment_controller import EnrollmentController
 
 
 def _create_mock_detection(
@@ -36,8 +30,21 @@ def _create_mock_detection(
 
 
 def test_enrollment_state_machine_sequential_3_poses(qapp):
-    """Kiểm tra máy trạng thái tuần tự chuyển qua 3 tư thế: FRONTAL -> LEFT_TILT -> RIGHT_TILT."""
-    mock_client = MagicMock(spec=httpx.Client)
+    """Kiểm tra máy trạng thái tuần tự 3 tư thế và gửi {sessionToken, vectors}."""
+    sent_requests: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        sent_requests.append(request)
+        return httpx.Response(
+            200,
+            json={
+                "userId": 888,
+                "biometricStatus": "ENROLLED",
+                "enrolledAt": "2026-10-13T08:45:00+07:00",
+            },
+        )
+
+    mock_client = httpx.Client(transport=httpx.MockTransport(handler))
     detector = MagicMock()
     extractor = MagicMock()
     extractor.align_face.return_value = np.zeros((112, 112, 3), dtype=np.uint8)
@@ -57,12 +64,11 @@ def test_enrollment_state_machine_sequential_3_poses(qapp):
 
     controller._current_step = 2
     controller._employee_id = 888
-    controller._otp = "123456"
+    controller._session_token = "sess-888"
 
     rng = np.random.default_rng(42)
     dummy_frame = rng.integers(0, 256, (480, 640, 3), dtype=np.uint8)
 
-    # 1. Bước 1/3: FRONTAL (Yaw = 0.0°)
     detector.detect_face.return_value = _create_mock_detection(yaw=0.0)
     assert controller.currentPose == "FRONTAL"
     assert controller.poseIndex == 0
@@ -78,7 +84,6 @@ def test_enrollment_state_machine_sequential_3_poses(qapp):
     assert len(controller.capturedTemplates) == 1
     assert controller.capturedTemplates[0]["poseType"] == "FRONTAL"
 
-    # 2. Bước 2/3: LEFT_TILT (Yaw = 16.0°)
     detector.detect_face.return_value = _create_mock_detection(yaw=16.0)
     assert controller.targetYawMin == 10.0
     assert controller.targetYawMax == 25.0
@@ -91,13 +96,11 @@ def test_enrollment_state_machine_sequential_3_poses(qapp):
     assert len(controller.capturedTemplates) == 2
     assert controller.capturedTemplates[1]["poseType"] == "LEFT_TILT"
 
-    # 3. Bước 3/3: RIGHT_TILT (Yaw = -16.0°)
     detector.detect_face.return_value = _create_mock_detection(yaw=-16.0)
     assert controller.targetYawMin == -25.0
     assert controller.targetYawMax == -10.0
     assert controller.targetDirection == "RIGHT"
 
-    mock_client.post.return_value = httpx.Response(200, json={"status": "ACTIVATED"})
     controller.process_capture_frame(dummy_frame)
 
     assert controller.currentStep == 3
@@ -106,15 +109,13 @@ def test_enrollment_state_machine_sequential_3_poses(qapp):
     assert controller.capturedTemplates[2]["poseType"] == "RIGHT_TILT"
     assert "thành công" in controller.statusMessage.lower()
 
-    # Kiểm tra payload gửi lên Backend
-    submit_call = mock_client.post.call_args_list[0]
-    payload = submit_call[1]["json"]
-    assert "templates" in payload
-    assert len(payload["templates"]) == 3
-    assert [t["poseType"] for t in payload["templates"]] == ["FRONTAL", "LEFT_TILT", "RIGHT_TILT"]
-    assert "vector512" in payload
-    assert len(payload["vector512"]) == 512
-    vec_norm = float(np.linalg.norm(np.array(payload["vector512"])))
+    assert len(sent_requests) == 1
+    payload = json.loads(sent_requests[0].content.decode("utf-8"))
+    assert payload["sessionToken"] == "sess-888"
+    assert "vectors" in payload
+    assert len(payload["vectors"]) == 3
+    assert [t["poseType"] for t in payload["vectors"]] == ["FRONTAL", "LEFT_TILT", "RIGHT_TILT"]
+    vec_norm = float(np.linalg.norm(np.array(payload["vectors"][0]["vector"])))
     assert pytest.approx(vec_norm, 1e-4) == 1.0
 
 
@@ -131,13 +132,11 @@ def test_enrollment_directional_yaw_feedback(qapp):
 
     dummy_frame = np.ones((480, 640, 3), dtype=np.uint8) * 128
 
-    # FRONTAL nhưng quay mặt sang trái quá nhiều (Yaw = 12°) -> hướng dẫn quay sang phải về giữa
     detector.detect_face.return_value = _create_mock_detection(yaw=12.0)
     controller.process_capture_frame(dummy_frame)
     assert controller.isPoseValid is False
     assert "quay mặt sang phải một chút" in controller.statusMessage
 
-    # FRONTAL nhưng quay mặt sang phải quá nhiều (Yaw = -12°) -> hướng dẫn quay sang trái về giữa
     detector.detect_face.return_value = _create_mock_detection(yaw=-12.0)
     controller.process_capture_frame(dummy_frame)
     assert controller.isPoseValid is False
@@ -146,7 +145,14 @@ def test_enrollment_directional_yaw_feedback(qapp):
 
 def test_enrollment_backend_rejection_resets_for_retry(qapp):
     """Kiểm tra khi Backend từ chối (400 INVALID_TEMPLATE_SET) thì reset lại bước chụp để thử lại."""
-    mock_client = MagicMock(spec=httpx.Client)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            400,
+            json={"status": 400, "code": "INVALID_TEMPLATE_SET", "detail": "INVALID_TEMPLATE_SET"},
+        )
+
+    mock_client = httpx.Client(transport=httpx.MockTransport(handler))
     detector = MagicMock()
     extractor = MagicMock()
     extractor.align_face.return_value = np.zeros((112, 112, 3), dtype=np.uint8)
@@ -162,12 +168,11 @@ def test_enrollment_backend_rejection_resets_for_retry(qapp):
     )
     controller._current_step = 2
     controller._employee_id = 999
-    controller._otp = "123456"
+    controller._session_token = "sess-999"
 
     rng = np.random.default_rng(42)
     dummy_frame = rng.integers(0, 256, (480, 640, 3), dtype=np.uint8)
 
-    # Chụp đủ 3 bước
     detector.detect_face.return_value = _create_mock_detection(yaw=0.0)
     controller.process_capture_frame(dummy_frame)
 
@@ -175,11 +180,8 @@ def test_enrollment_backend_rejection_resets_for_retry(qapp):
     controller.process_capture_frame(dummy_frame)
 
     detector.detect_face.return_value = _create_mock_detection(yaw=-15.0)
-    # Giả lập backend từ chối
-    mock_client.post.return_value = httpx.Response(400, json={"message": "INVALID_TEMPLATE_SET"})
     controller.process_capture_frame(dummy_frame)
 
-    # Không được chuyển sang Bước 3, mà reset về tư thế đầu tiên để người dùng quét lại
     assert controller.currentStep == 2
     assert controller.poseIndex == 0
     assert controller.currentPose == "FRONTAL"
@@ -188,7 +190,7 @@ def test_enrollment_backend_rejection_resets_for_retry(qapp):
 
 
 def test_enrollment_manual_complete_step_demo(qapp):
-    """Kiểm tra chế độ completeCaptureStep trong demo mode tạo đủ 3 templates."""
+    """Kiểm tra chế độ completeCaptureStep trong demo mode tạo đủ 3 templates chuẩn v1.0."""
     controller = EnrollmentController(demo_mode=True)
     controller._current_step = 2
     completed_events = []
@@ -202,15 +204,14 @@ def test_enrollment_manual_complete_step_demo(qapp):
     event = completed_events[0]
     assert "templates" in event
     assert len(event["templates"]) == 3
-    assert "vector512" in event
-    assert len(event["vector512"]) == 512
+    assert len(event["templates"][0]["vector"]) == 512
+    assert "otp" not in event
 
 
 def test_enrollment_reset_clears_dialog_and_enrolling_state(qapp):
-    """FEAT-ENROLL-001 M3: c.reset() dứt khoát xóa isDialogOpen và isEnrolling về False, đồng thời phát tín hiệu."""
+    """FEAT-ENROLL-001 M3: c.reset() dứt khoát xóa isDialogOpen, isEnrolling và session metadata."""
     controller = EnrollmentController()
 
-    # 1. Giả lập mở dialog và chuyển sang Bước 2 (Guided Face Capture)
     controller.setDialogOpen(True)
     controller.setCurrentStep(2)
     controller._current_pose_index = 1
@@ -218,6 +219,8 @@ def test_enrollment_reset_clears_dialog_and_enrolling_state(qapp):
     controller._captured_embeddings = [[0.1] * 512]
     controller._otp = "123456"
     controller._session_token = "sess_xyz"
+    controller._session_purpose = "RE_ENROLL"
+    controller._enrollment_session_id = 4091
     controller._employee_id = 999
     controller._employee_name = "Nguyen Van A"
 
@@ -225,7 +228,6 @@ def test_enrollment_reset_clears_dialog_and_enrolling_state(qapp):
     assert controller.isEnrolling is True
     assert controller.currentStep == 2
 
-    # Lắng nghe các tín hiệu bắt buộc phải phát ra khi reset
     dialog_signals = []
     step_signals = []
     cancel_signals = []
@@ -233,47 +235,38 @@ def test_enrollment_reset_clears_dialog_and_enrolling_state(qapp):
     controller.currentStepChanged.connect(lambda s: step_signals.append(s))
     controller.enrollmentCancelled.connect(lambda: cancel_signals.append(True))
 
-    # 2. Thực hiện reset()
     controller.reset()
 
-    # 3. Khẳng định trạng thái sau reset:
-    assert controller.isDialogOpen is False, "isDialogOpen bắt buộc phải là False sau khi reset"
-    assert controller.isEnrolling is False, "isEnrolling bắt buộc phải là False sau khi reset"
-    assert controller.currentStep == 1, "currentStep bắt buộc phải quay về 1"
-    assert controller.poseIndex == 0, "poseIndex bắt buộc phải quay về 0"
-    assert controller.currentPose == "FRONTAL", "currentPose bắt buộc phải là FRONTAL"
-    assert controller.progressPercent == 0.0, "progressPercent bắt buộc phải là 0.0"
-    assert controller.currentOtp == "", "currentOtp bắt buộc phải rỗng"
-    assert len(controller.capturedTemplates) == 0, "capturedTemplates bắt buộc phải được dọn dẹp"
-    assert len(controller._captured_embeddings) == 0, (
-        "captured_embeddings bắt buộc phải được dọn dẹp"
-    )
+    assert controller.isDialogOpen is False
+    assert controller.isEnrolling is False
+    assert controller.currentStep == 1
+    assert controller.poseIndex == 0
+    assert controller.currentPose == "FRONTAL"
+    assert controller.progressPercent == 0.0
+    assert controller.currentOtp == ""
+    assert controller.sessionPurpose == "INITIAL_ENROLL"
+    assert controller.enrollmentSessionId == 0
+    assert len(controller.capturedTemplates) == 0
+    assert len(controller._captured_embeddings) == 0
 
-    # 4. Khẳng định tín hiệu được phát:
-    assert dialog_signals == [False], (
-        "dialogOpenChanged(False) bắt buộc phải được phát ra khi reset"
-    )
-    assert step_signals == [1], "currentStepChanged(1) bắt buộc phải được phát ra khi reset"
-    assert len(cancel_signals) == 1, "enrollmentCancelled bắt buộc phải được phát ra khi reset"
+    assert dialog_signals == [False]
+    assert step_signals == [1]
+    assert len(cancel_signals) == 1
 
 
 def test_is_enrolling_property_notify_signal_binding(qapp):
-    """FEAT-ENROLL-001 M3: isEnrolling khai báo notify=dialogOpenChanged để QML cập nhật ngay khi đóng/mở dialog."""
+    """FEAT-ENROLL-001 M3: isEnrolling khai báo notify=dialogOpenChanged."""
     controller = EnrollmentController()
 
-    # 1. Kiểm tra Qt MetaObject signal binding
     mo = controller.metaObject()
     prop_enrolling = mo.property(mo.indexOfProperty("isEnrolling"))
     prop_dialog = mo.property(mo.indexOfProperty("isDialogOpen"))
 
-    assert prop_enrolling.isValid(), "Thuộc tính isEnrolling phải hợp lệ trong MetaObject"
-    assert prop_enrolling.hasNotifySignal(), "Thuộc tính isEnrolling phải có notify signal"
-    assert prop_enrolling.notifySignal().name().data().decode() == "dialogOpenChanged", (
-        "isEnrolling bắt buộc phải thông báo qua tín hiệu dialogOpenChanged"
-    )
+    assert prop_enrolling.isValid()
+    assert prop_enrolling.hasNotifySignal()
+    assert prop_enrolling.notifySignal().name().data().decode() == "dialogOpenChanged"
     assert prop_dialog.notifySignal().name().data().decode() == "dialogOpenChanged"
 
-    # 2. Kiểm tra thay đổi setDialogOpen độc lập với currentStep
     controller.setDialogOpen(True)
     assert controller.isEnrolling is True
     assert controller.isDialogOpen is True
@@ -286,11 +279,12 @@ def test_is_enrolling_property_notify_signal_binding(qapp):
 
 
 def test_enrollment_zero_photo_upload_decree_13(qapp):
-    """FIND-SEC-001: Đảm bảo tuân thủ Nghị định 13/2023/NĐ-CP (Zero-Photo-Upload).
+    """FIND-SEC-001: Đảm bảo tuân thủ Zero-Photo-Upload (ADR-0001)."""
 
-    avatarBase64 phải luôn rỗng ('') trong event_payload và không upload ảnh khuôn mặt thô.
-    """
-    mock_client = MagicMock(spec=httpx.Client)
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={"userId": 123, "biometricStatus": "ENROLLED"})
+
+    mock_client = httpx.Client(transport=httpx.MockTransport(handler))
     detector = MagicMock()
     extractor = MagicMock()
     extractor.align_face.return_value = np.zeros((112, 112, 3), dtype=np.uint8)
@@ -309,16 +303,14 @@ def test_enrollment_zero_photo_upload_decree_13(qapp):
     )
     controller._current_step = 2
     controller._employee_id = 123
-    controller._otp = "654321"
+    controller._session_token = "sess-123"
 
     completed_events = []
     controller.enrollmentCompleted.connect(lambda p: completed_events.append(p))
 
-    mock_client.post.return_value = httpx.Response(200, json={"status": "ACTIVATED"})
     rng = np.random.default_rng(42)
     dummy_frame = rng.integers(0, 256, (480, 640, 3), dtype=np.uint8)
 
-    # Chụp 3 tư thế
     for yaw in (0.0, 16.0, -16.0):
         detector.detect_face.return_value = _create_mock_detection(yaw=yaw)
         controller.process_capture_frame(dummy_frame)
@@ -327,7 +319,6 @@ def test_enrollment_zero_photo_upload_decree_13(qapp):
     assert len(completed_events) == 1
     event = completed_events[0]
 
-    # Kiểm tra không upload ảnh thô, avatarBase64 rỗng
     assert event["avatarBase64"] == ""
     assert "templates" in event
     assert len(event["templates"]) == 3
@@ -380,7 +371,6 @@ def test_enrollment_aborts_capture_on_none_or_zero_vector(qapp):
         target_pose=PoseType.FRONTAL,
     )
 
-    # Case 1: vector=None (async_mode=True với frame=None)
     res_none = EnrollmentFrameResult(
         detection=_create_mock_detection(yaw=0.0),
         is_aligned=True,
@@ -393,7 +383,6 @@ def test_enrollment_aborts_capture_on_none_or_zero_vector(qapp):
     assert len(controller.capturedTemplates) == 0
     assert controller.poseIndex == 0
 
-    # Case 2: zero-norm vector
     res_zero = EnrollmentFrameResult(
         detection=_create_mock_detection(yaw=0.0),
         is_aligned=True,
@@ -418,29 +407,28 @@ def test_enrollment_controller_stop_stops_worker(qapp):
 def test_enrollment_submitting_guard_prevents_reopen_after_reset(qapp):
     """Ngăn gửi trùng lặp ở async_mode và chặn callback trễ mở lại màn hình thành công sau reset()."""
     controller = EnrollmentController(demo_mode=True, async_mode=False)
-    controller.worker.submit_enrollment_async = MagicMock()
-    controller.worker.execute_submission_post = MagicMock(
-        return_value=(True, 200, {"employeeId": 1001}, "")
+    controller._execute_enroll_face_call = MagicMock(
+        return_value=(True, 200, {"userId": 1001}, "", "")
     )
 
     controller._current_step = 2
     controller._current_pose_index = 2
     controller._captured_templates = [
-        {"poseType": "FRONTAL", "vector512": [1.0] + [0.0] * 511},
-        {"poseType": "LEFT_TILT", "vector512": [1.0] + [0.0] * 511},
-        {"poseType": "RIGHT_TILT", "vector512": [1.0] + [0.0] * 511},
+        {"poseType": "FRONTAL", "vector": [1.0] + [0.0] * 511},
+        {"poseType": "LEFT_TILT", "vector": [1.0] + [0.0] * 511},
+        {"poseType": "RIGHT_TILT", "vector": [1.0] + [0.0] * 511},
     ]
 
-    # Mô phỏng async submission đang chờ: không cho phép submit lần 2
     controller._async_mode = True
+    controller._is_submitting = True
+    # Đang submitting -> gọi lại _submit_enrollment() phải bị chặn
     controller._submit_enrollment()
-    controller._submit_enrollment()
-    assert controller.worker.submit_enrollment_async.call_count == 1
+    controller._execute_enroll_face_call.assert_not_called()
 
-    # Nếu người dùng đóng dialog (reset) trong khi callback trễ tới sau -> không được chuyển về bước 3
+    # Nếu người dùng đóng dialog (reset) trong khi callback trễ tới sau -> không chuyển về bước 3
     controller.reset()
     step_signals = []
     controller.currentStepChanged.connect(lambda s: step_signals.append(s))
-    controller._handle_submission_result(True, 200, {"employeeId": 1001}, "")
+    controller._handle_submission_result(True, 200, {"userId": 1001}, "", "")
     assert controller.currentStep == 1
     assert step_signals == []

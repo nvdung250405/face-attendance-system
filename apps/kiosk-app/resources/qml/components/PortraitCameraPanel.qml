@@ -1,3 +1,4 @@
+// Implements: FR-01, FR-02, FR-06, UI-20, ADR-0001
 // qmllint disable unqualified
 // qmllint disable unresolved-type
 // qmllint disable missing-property
@@ -15,12 +16,15 @@ Rectangle {
     clip: true
 
     property int frameCounter: 0
+    property string kioskCode: (typeof kioskViewModel !== "undefined" && kioskViewModel && kioskViewModel.kioskCode) ? kioskViewModel.kioskCode : "KIOSK"
     property string recognitionState: (typeof kioskViewModel !== "undefined" && kioskViewModel) ? kioskViewModel.ovalState : "IDLE"
     property string instructionMessage: (typeof kioskViewModel !== "undefined" && kioskViewModel) ? kioskViewModel.message : "Vui lòng đứng trước camera để điểm danh"
+    property string lastErrorCode: (typeof kioskViewModel !== "undefined" && kioskViewModel) ? kioskViewModel.lastPunchErrorCode : ""
     property bool isEnrolling: (typeof enrollmentController !== "undefined" && enrollmentController) ? enrollmentController.isEnrolling : false
     property bool isCaptureMode: root.isEnrolling && (typeof enrollmentController !== "undefined" && enrollmentController && enrollmentController.currentStep === 2)
     property string enrollmentStatus: (typeof enrollmentController !== "undefined" && enrollmentController) ? enrollmentController.statusMessage : ""
     property real enrollmentProgress: (typeof enrollmentController !== "undefined" && enrollmentController) ? enrollmentController.progressPercent : 0.0
+    property string sessionPurpose: (typeof enrollmentController !== "undefined" && enrollmentController && enrollmentController.sessionPurpose) ? enrollmentController.sessionPurpose : "INITIAL_ENROLL"
 
     Connections {
         target: (typeof kioskViewModel !== "undefined" && kioskViewModel) ? kioskViewModel : null
@@ -49,17 +53,19 @@ Rectangle {
         }
     }
 
-    // 0. Huy hiệu định danh luồng Camera hoặc Chế độ Đăng ký mới
+    // 0. Huy hiệu định danh luồng Camera hoặc Chế độ Đăng ký / Đăng ký lại
     Rectangle {
         anchors.top: parent.top
         anchors.left: parent.left
         anchors.margins: 24
         height: 38
+        width: badgeRow.implicitWidth + (root.isEnrolling ? 28 : 0)
         radius: 19
         color: root.isEnrolling ? Theme.brandPurple : "transparent"
         z: 2
 
         RowLayout {
+            id: badgeRow
             anchors.fill: parent
             anchors.leftMargin: root.isEnrolling ? 14 : 0
             anchors.rightMargin: root.isEnrolling ? 14 : 0
@@ -72,12 +78,14 @@ Rectangle {
             }
 
             Text {
+                objectName: "cameraHeaderLabel"
                 text: {
                     if (root.isEnrolling && typeof enrollmentController !== "undefined" && enrollmentController) {
                         const name = enrollmentController.employeeName ? enrollmentController.employeeName : ("ID: " + enrollmentController.employeeId)
-                        return "ĐĂNG KÝ MẪU KHUÔN MẶT • " + name
+                        const prefix = root.sessionPurpose === "RE_ENROLL" ? "ĐĂNG KÝ LẠI KHUÔN MẶT • " : "ĐĂNG KÝ MẪU KHUÔN MẶT • "
+                        return prefix + name
                     }
-                    return "CAMERA • NVD-K01"
+                    return "CAMERA • " + root.kioskCode
                 }
                 font.family: Theme.fontFamily
                 font.pixelSize: 14
@@ -134,7 +142,40 @@ Rectangle {
         }
     }
 
-    // 1. Luồng video camera trực tiếp (PreserveAspectCrop)
+    // Nút Thử gửi lại khi gửi 3 mẫu khuôn mặt gặp lỗi mạng tạm thời
+    Rectangle {
+        anchors.top: parent.top
+        anchors.right: parent.right
+        anchors.topMargin: 72
+        anchors.rightMargin: 24
+        height: 40
+        width: 156
+        radius: 20
+        color: Theme.brandPurple
+        z: 2
+        visible: root.isCaptureMode && (typeof enrollmentController !== "undefined" && enrollmentController && enrollmentController.hasSubmissionError)
+
+        Text {
+            anchors.centerIn: parent
+            text: "Thử gửi lại"
+            font.family: Theme.fontFamily
+            font.pixelSize: 14
+            font.bold: true
+            color: "#FFFFFF"
+        }
+
+        MouseArea {
+            anchors.fill: parent
+            cursorShape: Qt.PointingHandCursor
+            onClicked: {
+                if (typeof enrollmentController !== "undefined" && enrollmentController) {
+                    enrollmentController.retrySubmission()
+                }
+            }
+        }
+    }
+
+    // 1. Luồng video camera trực tiếp
     Image {
         id: cameraFeed
         anchors.fill: parent
@@ -143,7 +184,7 @@ Rectangle {
         cache: false
     }
 
-    // Component Canvas vẽ lớp tối nhẹ + khung Oval trung tâm theo chuẩn Figma (470 x 604 px)
+    // Khung Oval trung tâm 470 x 604 px (4-State)
     Canvas {
         id: ovalCanvas
         anchors.fill: parent
@@ -181,21 +222,18 @@ Rectangle {
             const ctx = getContext("2d");
             ctx.clearRect(0, 0, width, height);
 
-            // 1. Phủ mờ không gian camera ngoài khung Oval nhẹ nhàng
             ctx.fillStyle = "rgba(23, 25, 29, 0.35)";
             ctx.fillRect(0, 0, width, height);
 
-            // 2. Khoét rỗng khung Oval (470 x 604px) căn đúng tầm mắt người đứng
             ctx.globalCompositeOperation = "destination-out";
             const cx = width / 2;
-            const cy = height * 0.40; // Tầm mắt tự nhiên
-            const rx = Theme.ovalWidth / 2;  // 235px
-            const ry = Theme.ovalHeight / 2; // 302px
+            const cy = height * 0.40;
+            const rx = Theme.ovalWidth / 2;
+            const ry = Theme.ovalHeight / 2;
             ctx.beginPath();
             ctx.ellipse(cx - rx, cy - ry, rx * 2, ry * 2);
             ctx.fill();
 
-            // 3. Vẽ viền Oval thanh thoát 4px chuẩn Figma (không có vạch phụ)
             ctx.globalCompositeOperation = "source-over";
             ctx.beginPath();
             ctx.ellipse(cx - rx, cy - ry, rx * 2, ry * 2);
@@ -205,7 +243,7 @@ Rectangle {
         }
     }
 
-    // Tia quét ánh sáng tím di chuyển tuần hoàn từ trên xuống dưới
+    // Tia quét ánh sáng tím
     Rectangle {
         id: scanBeam
         width: Theme.ovalWidth - 32
@@ -238,7 +276,7 @@ Rectangle {
         }
     }
 
-    // 2. Dải chỉ dẫn trạng thái đáy (Instruction strip - Node 5:23720: 920 x 120 px)
+    // 2. Dải chỉ dẫn trạng thái đáy
     Rectangle {
         id: instructionStrip
         width: Math.min(920, parent.width - 48)
@@ -257,9 +295,9 @@ Rectangle {
             }
             switch (root.recognitionState) {
                 case "ALIGNING": return Theme.statusAligningBg
-                case "SUCCESS": return "#E8F7ED" // Figma green card
+                case "SUCCESS": return "#E8F7ED"
                 case "ERROR": return Theme.statusErrorBg
-                default: return "#FFFFFF"        // Figma white card
+                default: return "#FFFFFF"
             }
         }
 
@@ -311,7 +349,9 @@ Rectangle {
                             return root.enrollmentStatus ? root.enrollmentStatus : "Vui lòng nhìn vào khung hình camera..."
                         }
                         if (root.recognitionState === "SUCCESS") {
-                            return "Điểm danh thành công"
+                            return (typeof kioskViewModel !== "undefined" && kioskViewModel && kioskViewModel.lastPunchOfflineQueued)
+                                ? "Đã lưu hàng đợi ngoại tuyến (OFFLINE_QUEUED)"
+                                : "Điểm danh thành công"
                         }
                         if (root.recognitionState === "IDLE") {
                             return "Vui lòng đứng trước camera để điểm danh"
@@ -362,10 +402,9 @@ Rectangle {
         property string curPose: (typeof enrollmentController !== "undefined" && enrollmentController && typeof enrollmentController.currentPose !== "undefined") ? enrollmentController.currentPose : "FRONTAL"
         property real prog: root.enrollmentProgress
 
-        // Card 1: FRONTAL
         Rectangle {
             Layout.fillWidth: true
-            height: 52
+            Layout.preferredHeight: 52
             radius: 12
             color: parent.prog >= 0.33 ? Qt.rgba(0.082, 0.580, 0.278, 0.85) : (parent.curPose === "FRONTAL" ? Qt.rgba(0.459, 0.404, 1.0, 0.90) : Qt.rgba(0.1, 0.1, 0.15, 0.60))
             border.color: parent.curPose === "FRONTAL" ? "#FFFFFF" : Qt.rgba(1, 1, 1, 0.2)
@@ -379,10 +418,9 @@ Rectangle {
             }
         }
 
-        // Card 2: LEFT_TILT
         Rectangle {
             Layout.fillWidth: true
-            height: 52
+            Layout.preferredHeight: 52
             radius: 12
             color: parent.prog >= 0.66 ? Qt.rgba(0.082, 0.580, 0.278, 0.85) : (parent.curPose === "LEFT_TILT" ? Qt.rgba(0.459, 0.404, 1.0, 0.90) : Qt.rgba(0.1, 0.1, 0.15, 0.60))
             border.color: parent.curPose === "LEFT_TILT" ? "#FFFFFF" : Qt.rgba(1, 1, 1, 0.2)
@@ -396,10 +434,9 @@ Rectangle {
             }
         }
 
-        // Card 3: RIGHT_TILT
         Rectangle {
             Layout.fillWidth: true
-            height: 52
+            Layout.preferredHeight: 52
             radius: 12
             color: parent.prog >= 1.0 ? Qt.rgba(0.082, 0.580, 0.278, 0.85) : (parent.curPose === "RIGHT_TILT" ? Qt.rgba(0.459, 0.404, 1.0, 0.90) : Qt.rgba(0.1, 0.1, 0.15, 0.60))
             border.color: parent.curPose === "RIGHT_TILT" ? "#FFFFFF" : Qt.rgba(1, 1, 1, 0.2)
@@ -414,7 +451,7 @@ Rectangle {
         }
     }
 
-    // 2.2. Mũi Tên Chỉ Hướng Bên Cạnh Khung Oval (Directional Turn Cues)
+    // 2.2. Mũi Tên Chỉ Hướng Bên Cạnh Khung Oval
     Item {
         anchors.fill: parent
         visible: root.isCaptureMode
@@ -422,7 +459,6 @@ Rectangle {
 
         property string curPose: (typeof enrollmentController !== "undefined" && enrollmentController && typeof enrollmentController.currentPose !== "undefined") ? enrollmentController.currentPose : "FRONTAL"
 
-        // Mũi tên chỉ hướng sang Trái (Left Turn Arrow)
         Rectangle {
             x: root.width / 2 - Theme.ovalWidth / 2 - 90
             y: root.height * 0.40 - 45
@@ -446,7 +482,6 @@ Rectangle {
             }
         }
 
-        // Mũi tên chỉ hướng sang Phải (Right Turn Arrow)
         Rectangle {
             x: root.width / 2 + Theme.ovalWidth / 2 + 10
             y: root.height * 0.40 - 45
@@ -471,7 +506,7 @@ Rectangle {
         }
     }
 
-    // 2.3. Thước Đo Góc Yaw Thời Gian Thực Khi Đăng Ký (Real-time Yaw Gauge)
+    // 2.3. Thước Đo Góc Yaw Thời Gian Thực Khi Đăng Ký
     Rectangle {
         id: yawGaugeStrip
         anchors.horizontalCenter: parent.horizontalCenter
@@ -491,15 +526,10 @@ Rectangle {
         property real curYaw: (typeof enrollmentController !== "undefined" && enrollmentController && typeof enrollmentController.currentYaw !== "undefined") ? enrollmentController.currentYaw : 0.0
         property bool matched: (typeof enrollmentController !== "undefined" && enrollmentController && typeof enrollmentController.isPoseMatched !== "undefined") ? enrollmentController.isPoseMatched : false
 
-        // Chuyển đổi góc Yaw sang tọa độ x trên màn hình:
-        // Hướng TRÁI (Left Tilt, Yaw dương) nằm bên TRÁI thanh đo (x = 0..33%) đồng bộ với mũi tên ◀ TRÁI
-        // Hướng PHẢI (Right Tilt, Yaw âm) nằm bên PHẢI thanh đo (x = 66..100%) đồng bộ với mũi tên ▶ PHẢI
-        // Giữa (Frontal, Yaw ~ 0°) nằm chính giữa (x = 50%)
         function yawToX(yaw) {
             return Math.min(width, Math.max(0, ((30.0 - yaw) / 60.0) * width))
         }
 
-        // Vùng mục tiêu hợp lệ (Target Zone đồng bộ trực quan cùng phía với hướng TRÁI / PHẢI)
         Rectangle {
             height: parent.height
             color: Qt.rgba(0.063, 0.725, 0.506, 0.30)
@@ -514,7 +544,6 @@ Rectangle {
             width: Math.max(16, Math.abs(yawGaugeStrip.yawToX(targetRightDeg) - yawGaugeStrip.yawToX(targetLeftDeg)))
         }
 
-        // Vạch 0 độ chính giữa
         Rectangle {
             width: 2
             height: parent.height
@@ -522,7 +551,6 @@ Rectangle {
             color: Qt.rgba(1, 1, 1, 0.45)
         }
 
-        // Nhãn chỉ hướng TRÁI bên trái thanh đo
         Text {
             anchors.left: parent.left
             anchors.leftMargin: 14
@@ -534,7 +562,6 @@ Rectangle {
             color: parent.curPose === "LEFT_TILT" ? "#10B981" : Qt.rgba(1, 1, 1, 0.45)
         }
 
-        // Nhãn chỉ hướng PHẢI bên phải thanh đo
         Text {
             anchors.right: parent.right
             anchors.rightMargin: 14
@@ -546,7 +573,6 @@ Rectangle {
             color: parent.curPose === "RIGHT_TILT" ? "#10B981" : Qt.rgba(1, 1, 1, 0.45)
         }
 
-        // Con trỏ góc Yaw hiện tại (Di chuyển cùng chiều với hướng quay mặt)
         Rectangle {
             width: 8
             height: parent.height - 4
@@ -561,9 +587,10 @@ Rectangle {
         }
     }
 
-    // 3. Thiệp kết quả điểm danh nổi bật (Bật nổi khi SUCCESS)
+    // 3. Thiệp kết quả điểm danh nổi bật (hiển thị khi SUCCESS, bao gồm cả OFFLINE_QUEUED)
     PortraitResultCard {
         id: resultCard
+        objectName: "portraitResultCard"
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.bottom: instructionStrip.top
         anchors.bottomMargin: 16

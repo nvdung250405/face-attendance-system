@@ -1,5 +1,7 @@
 """Bộ ca kiểm thử đơn vị cho VideoImageProvider (Phase 1: Foundation).
 
+# Implements: UI-19 | Ref: ADR-0001
+
 Kiểm tra:
 - Khởi tạo provider mặc định
 - Cập nhật frame từ OpenCV numpy ndarray

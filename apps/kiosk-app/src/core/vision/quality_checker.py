@@ -1,4 +1,7 @@
-"""Core Vision: Thẩm định chất lượng khuôn mặt đăng ký mẫu (ISO/IEC 30107-3 và FEAT-ENROLL-001)."""
+"""Core Vision: Thẩm định chất lượng khuôn mặt đăng ký mẫu (ISO/IEC 30107-3 và FEAT-ENROLL-001).
+
+# Implements: FR-06, ADR-0001
+"""
 
 from dataclasses import dataclass
 from enum import StrEnum
@@ -44,7 +47,7 @@ class EnrollmentQualityChecker:
         max_angle_deg: float = 5.0,
         max_pitch_deg: float = 15.0,
         max_roll_deg: float = 15.0,
-        min_face_size: int = 120,
+        min_face_size: int = 80,
         min_sharpness: float = 30.0,
         min_liveness: float | None = None,
         left_tilt_min_yaw: float = 10.0,

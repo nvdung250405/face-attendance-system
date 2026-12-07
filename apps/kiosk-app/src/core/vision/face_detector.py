@@ -1,5 +1,7 @@
 """Module phát hiện khuôn mặt và ước lượng góc quay tư thế bằng mô hình YuNet.
 
+# Implements: FR-01, FR-06, ADR-0001
+
 Tài liệu tham chiếu:
 - BP-KIOSK-01 (Mục 1.2 & FR-01 - YuNetFaceDetector)
 - DDS.md (Mục 3.2 - Bước 2: Phát hiện khuôn mặt & kiểm tra góc Euler)
@@ -27,7 +29,7 @@ class FaceDetectionResult:
     landmarks: np.ndarray  # shape (5, 2): [right_eye, left_eye, nose, mouth_right, mouth_left]
     score: float  # Độ tin cậy phát hiện (0.0 - 1.0)
     euler_angles: tuple[float, float, float]  # (yaw, pitch, roll) tính theo độ (degrees)
-    is_valid_size: bool  # True nếu diện tích đạt tối thiểu 120x120 px
+    is_valid_size: bool  # True nếu kích thước tối thiểu đạt 80x80 px (ADR-0001, SRS FR-01/FR-06)
     is_tilted: bool  # True nếu bất kỳ góc yaw, pitch, roll nào vượt quá 15 độ
 
 

@@ -7,10 +7,44 @@ Tuân thủ:
 """
 
 import logging
+import re
 import sys
 from logging.handlers import RotatingFileHandler
 
 from config.settings import settings
+
+_BEARER_PATTERN = re.compile(r"(?i)(Bearer\s+)[A-Za-z0-9\-._~+/]+=*")
+_SECRET_KV_PATTERN = re.compile(
+    r"""(?i)(['"]?(?:x-kiosk-secret|kiosk[_-]?secret|secret[_-]?token|kiosk_secret_token|session[_-]?token|access[_-]?token|refresh[_-]?token)['"]?\s*[:=]\s*['"]?)([^\s'",;}\]]+)(['"]?)"""
+)
+_OTP_PIN_KV_PATTERN = re.compile(
+    r"""(?i)(\b(?:otp|otp[_-]?code|pin|pin[_-]?code)\b['"]?\s*[:=]\s*['"]?)([^\s'",;}\]]+)(['"]?)"""
+)
+_EMAIL_PATTERN = re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b")
+
+
+def redact_pii(text: str) -> str:
+    """Che giấu OTP, PIN, X-Kiosk-Secret, Bearer token và email trong chuỗi log."""
+    masked = _BEARER_PATTERN.sub(r"\1[REDACTED]", text)
+    masked = _SECRET_KV_PATTERN.sub(r"\1[REDACTED]\3", masked)
+    masked = _OTP_PIN_KV_PATTERN.sub(r"\1[REDACTED]\3", masked)
+    masked = _EMAIL_PATTERN.sub("[REDACTED_EMAIL]", masked)
+    return masked
+
+
+class PiiRedactionFilter(logging.Filter):
+    """Bộ lọc logging che giấu PII/OTP/PIN/secret trước khi ghi ra console hoặc tệp."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        try:
+            rendered = record.getMessage()
+        except Exception:
+            rendered = str(record.msg)
+        redacted = redact_pii(rendered)
+        if redacted != rendered or record.args:
+            record.msg = redacted
+            record.args = ()
+        return True
 
 
 def setup_kiosk_logger(log_name: str = "kiosk_app") -> logging.Logger:
@@ -28,6 +62,7 @@ def setup_kiosk_logger(log_name: str = "kiosk_app") -> logging.Logger:
         return logger
 
     logger.setLevel(logging.INFO)
+    redaction_filter = PiiRedactionFilter()
 
     log_format = logging.Formatter(
         fmt="%(asctime)s [%(levelname)s] [%(name)s:%(lineno)d] - %(message)s",
@@ -38,6 +73,7 @@ def setup_kiosk_logger(log_name: str = "kiosk_app") -> logging.Logger:
     console_handler = logging.StreamHandler(sys.stdout)
     console_handler.setFormatter(log_format)
     console_handler.setLevel(logging.INFO)
+    console_handler.addFilter(redaction_filter)
     logger.addHandler(console_handler)
 
     # 2. Rotating File Handler (10MB x 5 backups)
@@ -54,6 +90,7 @@ def setup_kiosk_logger(log_name: str = "kiosk_app") -> logging.Logger:
         )
         file_handler.setFormatter(log_format)
         file_handler.setLevel(logging.INFO)
+        file_handler.addFilter(redaction_filter)
         logger.addHandler(file_handler)
     except Exception as exc:
         logger.warning("Không thể khởi tạo file log handler tại %s: %s", log_file_path, exc)

@@ -1,13 +1,15 @@
-"""Module máy khách HTTP REST (KioskHttpClient) cho phân hệ Kiosk Desktop.
+"""Module máy khách HTTP REST (KioskHttpClient) tuân thủ OpenAPI v1.0 & RFC 9457.
 
-Tài liệu tham chiếu:
-- API SPECS: API-KSK-001 đến API-KSK-005 (docs/service-docs/kiosk-app/api/api-specs.md)
-- API DESIGN: APD-KSK-001 - KioskHttpClient (docs/service-docs/kiosk-app/api/api-design.md)
-- API BUILD PLAN: ABL-KSK-001 (docs/service-docs/kiosk-app/api/api-build-plan.md)
+# Implements: FR-02, FR-03, FR-04, FR-05, FR-06, FR-07, FR-20 | Ref: ADR-0001, ADR-0002, ADR-0005
 """
 
+from __future__ import annotations
+
 import email.utils
+import time
 import uuid
+from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
@@ -15,50 +17,292 @@ import httpx
 import numpy as np
 
 from config.logger import get_logger
-from config.settings import settings
+from config.settings import settings, validate_https_backend_url
 
 logger = get_logger("http_client")
 
+_NON_RETRYABLE_STATUS_CODES = frozenset({400, 401, 403, 404, 409, 422, 423})
+
+
+@dataclass(frozen=True)
+class ProblemDetail:
+    """Biểu diễn chuẩn RFC 9457 ProblemDetails (application/problem+json)."""
+
+    status: int | None
+    code: str
+    detail: str
+    title: str = ""
+    type_uri: str = ""
+    instance: str = ""
+    timestamp: str = ""
+    invalid_params: tuple[dict[str, str], ...] = ()
+    correlation_id: str | None = None
+
+
+def _parse_json_dict(resp: httpx.Response) -> dict[str, Any]:
+    """Phân tích JSON body phản hồi HTTP an toàn thành dict."""
+    if not resp.text:
+        return {}
+    try:
+        data = resp.json()
+        return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+
+def _unwrap_data(body: dict[str, Any], expected_keys: tuple[str, ...] = ()) -> dict[str, Any]:
+    """Đọc payload JSON chuẩn (unwrapped), giữ fallback `.get("data")` chỉ khi migrating."""
+    if not isinstance(body, dict):
+        return {}
+    if expected_keys and any(k in body for k in expected_keys):
+        return body
+    nested = body.get("data")
+    if isinstance(nested, dict):
+        return nested
+    return body
+
+
+def parse_problem_detail(resp: httpx.Response, default_detail: str = "") -> ProblemDetail:
+    """Phân tích phản hồi lỗi RFC 9457 `ProblemDetails` từ backend."""
+    body = _parse_json_dict(resp)
+    raw_invalid = body.get("invalidParams") or []
+    invalid_params: list[dict[str, str]] = []
+    if isinstance(raw_invalid, list):
+        for item in raw_invalid:
+            if isinstance(item, dict):
+                invalid_params.append(
+                    {
+                        "field": str(item.get("field") or ""),
+                        "reason": str(item.get("reason") or item.get("message") or ""),
+                    }
+                )
+
+    raw_status = body.get("status")
+    try:
+        status = int(raw_status) if raw_status is not None else resp.status_code
+    except (TypeError, ValueError):
+        status = resp.status_code
+
+    detail = (
+        body.get("detail")
+        or body.get("message")
+        or body.get("title")
+        or default_detail
+        or f"HTTP {resp.status_code}"
+    )
+    corr_id = body.get("correlationId") or resp.headers.get("X-Correlation-Id")
+    return ProblemDetail(
+        status=status,
+        code=str(body.get("code") or "").strip(),
+        detail=str(detail),
+        title=str(body.get("title") or ""),
+        type_uri=str(body.get("type") or ""),
+        instance=str(body.get("instance") or ""),
+        timestamp=str(body.get("timestamp") or ""),
+        invalid_params=tuple(invalid_params),
+        correlation_id=str(corr_id) if corr_id else None,
+    )
+
+
+def _extract_error_message(err: dict[str, Any], default: str) -> str:
+    """Trích xuất thông điệp lỗi theo chuẩn RFC 9457 ('detail') với fallback sang 'message'."""
+    msg = err.get("detail") or err.get("message") or err.get("title")
+    return str(msg) if msg else default
+
+
+def parse_sync_batch_response(raw_body: dict[str, Any]) -> dict[str, Any]:
+    """Chuẩn hóa phản hồi `POST /api/v1/kiosk/sync-batch` (OpenAPI + migration fallback).
+
+    Xử lý an toàn `failedLocalIds` chứa object `KioskSyncFailedItem` mà không ép `int(dict)`.
+    """
+    data = _unwrap_data(
+        raw_body,
+        expected_keys=("syncedLocalIds", "failedLocalIds", "acceptedCount", "failedRecords"),
+    )
+
+    raw_synced = data.get("syncedLocalIds") or []
+    synced_ids = [str(item) for item in raw_synced if item is not None and str(item).strip()]
+
+    raw_failed = data.get("failedLocalIds") or data.get("failedRecords") or []
+    default_reason = str(data.get("errorReason") or "REJECTED_BY_BACKEND")
+    failed_items: list[dict[str, str]] = []
+    failed_records: list[dict[str, str]] = []
+
+    for entry in raw_failed:
+        if isinstance(entry, dict):
+            local_id = str(
+                entry.get("localRecordId")
+                or entry.get("localQueueId")
+                or entry.get("localId")
+                or entry.get("id")
+                or ""
+            ).strip()
+            failure_code = str(entry.get("failureCode") or entry.get("code") or "REJECTED").strip()
+            failure_detail = str(
+                entry.get("failureDetail")
+                or entry.get("reason")
+                or entry.get("detail")
+                or entry.get("message")
+                or failure_code
+                or default_reason
+            ).strip()
+        else:
+            local_id = str(entry).strip()
+            failure_code = "REJECTED"
+            failure_detail = default_reason
+
+        if not local_id:
+            continue
+
+        failed_items.append(
+            {
+                "localRecordId": local_id,
+                "failureCode": failure_code,
+                "failureDetail": failure_detail,
+            }
+        )
+        failed_records.append(
+            {
+                "localRecordId": local_id,
+                "reason": failure_detail,
+                "failureCode": failure_code,
+                "failureDetail": failure_detail,
+            }
+        )
+
+    raw_accepted = data.get("acceptedCount")
+    if raw_accepted is None:
+        raw_accepted = data.get("syncedCount")
+    accepted_count = int(raw_accepted) if raw_accepted is not None else len(synced_ids)
+
+    return {
+        "syncedCount": accepted_count,
+        "acceptedCount": accepted_count,
+        "syncedLocalIds": synced_ids,
+        "failedLocalIds": failed_items,
+        "failedRecords": failed_records,
+    }
+
 
 class KioskNetworkError(Exception):
-    """Lỗi mạng (timeout, mất kết nối, lỗi máy chủ 5xx)."""
+    """Lỗi mạng tạm thời (timeout, mất kết nối, lỗi máy chủ 5xx) - có thể retry."""
 
-    pass
+    retryable: bool = True
+
+    def __init__(
+        self,
+        message: str,
+        status_code: int | None = None,
+        problem: ProblemDetail | None = None,
+    ) -> None:
+        super().__init__(message)
+        self.status_code = status_code
+        self.problem = problem
+        self.code = problem.code if problem else "NETWORK_ERROR"
+
+
+class KioskUnauthorizedError(Exception):
+    """Lỗi xác thực trạm Kiosk (401/403 KIOSK_UNAUTHORIZED) - KHÔNG retry."""
+
+    retryable: bool = False
+
+    def __init__(
+        self,
+        message: str,
+        code: str = "KIOSK_UNAUTHORIZED",
+        status_code: int = 401,
+        problem: ProblemDetail | None = None,
+    ) -> None:
+        super().__init__(message)
+        self.code = code
+        self.status_code = status_code
+        self.problem = problem
+
+
+class KioskValidationError(Exception):
+    """Lỗi dữ liệu đầu vào hoặc quy tắc nghiệp vụ không hợp lệ (400/422) - KHÔNG retry."""
+
+    retryable: bool = False
+
+    def __init__(
+        self,
+        message: str,
+        code: str = "VALIDATION_FAILED",
+        invalid_params: tuple[dict[str, str], ...] = (),
+        problem: ProblemDetail | None = None,
+    ) -> None:
+        super().__init__(message)
+        self.code = code
+        self.invalid_params = list(invalid_params)
+        self.problem = problem
+
+
+class KioskConflictError(Exception):
+    """Lỗi xung đột trạng thái nghiệp vụ (409 Conflict) - KHÔNG retry."""
+
+    retryable: bool = False
+
+    def __init__(
+        self,
+        message: str = "",
+        code: str = "CONFLICT",
+        problem: ProblemDetail | None = None,
+    ) -> None:
+        super().__init__(message)
+        self.code = code
+        self.problem = problem
+
+
+class KioskCooldownConflict(KioskConflictError):
+    """Lỗi trùng lặp điểm danh trong cửa sổ Cooldown 120s (409 COOLDOWN_ACTIVE)."""
+
+    def __init__(
+        self,
+        message: str = "",
+        code: str = "COOLDOWN_ACTIVE",
+        problem: ProblemDetail | None = None,
+    ) -> None:
+        super().__init__(message, code=code, problem=problem)
 
 
 class KioskOtpError(Exception):
-    """Lỗi xác thực mã OTP kích hoạt (không hợp lệ, đã hết hạn, đã dùng)."""
+    """Lỗi xác thực mã OTP kích hoạt (không hợp lệ, đã hết hạn, đã dùng, khóa OTP)."""
 
-    def __init__(self, message: str, code: str = "OTP_INVALID") -> None:
+    retryable: bool = False
+
+    def __init__(
+        self,
+        message: str,
+        code: str = "OTP_INVALID",
+        problem: ProblemDetail | None = None,
+    ) -> None:
         super().__init__(message)
         self.code = code
+        self.problem = problem
+        self.invalid_params = list(problem.invalid_params) if problem else []
 
 
 class KioskPinError(Exception):
     """Lỗi xác thực mã PIN dự phòng (sai mã PIN, mã PIN bị khóa)."""
 
+    retryable: bool = False
+
     def __init__(
-        self, message: str, code: str = "PIN_INVALID", locked_until: str | None = None
+        self,
+        message: str,
+        code: str = "PIN_INVALID",
+        locked_until: str | None = None,
+        problem: ProblemDetail | None = None,
     ) -> None:
         super().__init__(message)
         self.code = code
         self.locked_until = locked_until
-
-
-class KioskCooldownConflict(Exception):
-    """Lỗi trùng lặp quẹt thẻ trong khoảng Cooldown (409 Conflict)."""
-
-    pass
-
-
-class KioskUnauthorizedError(Exception):
-    """Lỗi xác thực trạm Kiosk (401 Unauthorized - sai kiosk_id hoặc secret_token)."""
-
-    pass
+        self.problem = problem
+        self.invalid_params = list(problem.invalid_params) if problem else []
 
 
 class KioskHttpClient:
-    """Đóng gói httpx.Client thực hiện gọi REST API với tự động tiêm Header và xử lý lỗi chuẩn."""
+    """Đóng gói httpx.Client gọi 10 endpoint Kiosk OpenAPI v1.0 kèm Correlation-Id & RFC 9457."""
 
     def __init__(
         self,
@@ -67,46 +311,58 @@ class KioskHttpClient:
         secret_token: str | None = None,
         timeout: float = 3.0,
         client: httpx.Client | None = None,
+        clock: Callable[[], float] | None = None,
+        monotonic_fn: Callable[[], float] | None = None,
+        sleep_fn: Callable[[float], None] | None = None,
+        max_retries: int = 0,
+        retry_backoff_base: float = 0.2,
     ) -> None:
-        """Khởi tạo KioskHttpClient.
-
-        Args:
-            base_url: URL gốc của REST API (mặc định lấy từ settings: http://localhost:8080/api/v1).
-            kiosk_id: Mã định danh trạm Kiosk (mặc định từ settings).
-            secret_token: Khóa bảo mật Bearer token của Kiosk.
-            timeout: Thời gian chờ tối đa cho mỗi request (mặc định 3.0s theo API Specs).
-            client: Tuỳ chọn nạp client bên ngoài (hữu ích cho mock testing).
-        """
+        """Khởi tạo KioskHttpClient với tùy chọn tiêm `clock` và `monotonic_fn`."""
         self.base_url: str = (base_url or settings.backend_url).rstrip("/")
+        validate_https_backend_url(self.base_url, settings.is_production)
         self.kiosk_id: str = kiosk_id or settings.kiosk_id
         self.secret_token: str = secret_token or settings.kiosk_secret_token
         self.timeout: float = timeout
         self.clock_drift_offset: float = 0.0
+        self.clock_skew_ms: int = 0
+
+        self._clock: Callable[[], float] = clock if clock is not None else time.time
+        self._monotonic: Callable[[], float] = (
+            monotonic_fn if monotonic_fn is not None else time.monotonic
+        )
+        self._sleep: Callable[[float], None] = sleep_fn if sleep_fn is not None else time.sleep
+        self.max_retries: int = max(0, int(max_retries))
+        self.retry_backoff_base: float = max(0.0, float(retry_backoff_base))
 
         self._custom_client = client
         self._internal_client: httpx.Client | None = None
 
-    def _get_headers(self) -> dict[str, str]:
-        """Tạo các header bắt buộc theo chuẩn API SPECS Mục 1."""
-        return {
+    def _get_headers(
+        self,
+        idempotency_key: str | None = None,
+        correlation_id: str | None = None,
+    ) -> dict[str, str]:
+        """Tạo header chuẩn cho mọi request Kiosk (`X-Kiosk-Id`, `X-Kiosk-Secret`, `X-Correlation-Id`)."""
+        headers = {
             "Content-Type": "application/json; charset=UTF-8",
             "X-Kiosk-Id": self.kiosk_id,
             "X-Kiosk-Secret": self.secret_token,
+            "X-Correlation-Id": correlation_id or str(uuid.uuid4()),
         }
+        if idempotency_key:
+            headers["Idempotency-Key"] = str(idempotency_key)
+        return headers
 
     def _get_client(self) -> httpx.Client:
         """Lấy client hiện hành hoặc khởi tạo client mới với connection pooling."""
         if self._custom_client is not None:
             return self._custom_client
         if self._internal_client is None or self._internal_client.is_closed:
-            self._internal_client = httpx.Client(
-                timeout=self.timeout,
-                headers=self._get_headers(),
-            )
+            self._internal_client = httpx.Client(timeout=self.timeout)
         return self._internal_client
 
     def _check_clock_drift(self, response: httpx.Response) -> None:
-        """Phân tích HTTP Date header từ phản hồi backend và kiểm tra lệch đồng hồ."""
+        """Phân tích HTTP Date header từ phản hồi backend và cập nhật độ lệch đồng hồ."""
         date_header = response.headers.get("Date") if hasattr(response, "headers") else None
         if not date_header:
             return
@@ -114,18 +370,116 @@ class KioskHttpClient:
             server_time = email.utils.parsedate_to_datetime(date_header)
             if server_time.tzinfo is None:
                 server_time = server_time.replace(tzinfo=UTC)
-            local_time = datetime.now(UTC)
+            local_time = datetime.fromtimestamp(self._clock(), tz=UTC)
             drift = (local_time - server_time).total_seconds()
             self.clock_drift_offset = drift
+            self.clock_skew_ms = int(round(drift * 1000.0))
             if abs(drift) > 5.0:
                 logger.warning(
-                    "CẢNH BÁO: Lệch đồng hồ Kiosk và Server vượt ngưỡng 5.0s (độ lệch: %.2fs). Kiosk UTC: %s, Server UTC: %s",
+                    "CẢNH BÁO: Lệch đồng hồ Kiosk và Server vượt ngưỡng 5.0s (độ lệch: %.2fs). "
+                    "Kiosk UTC: %s, Server UTC: %s",
                     drift,
                     local_time.isoformat(),
                     server_time.isoformat(),
                 )
         except Exception as exc:
             logger.debug("Lỗi phân tích cú pháp HTTP Date header: %s", exc)
+
+    def _request(
+        self,
+        method: str,
+        path: str,
+        *,
+        json_body: dict[str, Any] | None = None,
+        params: dict[str, Any] | None = None,
+        idempotency_key: str | None = None,
+        timeout: float | None = None,
+    ) -> httpx.Response:
+        """Thực thi HTTP request với `X-Correlation-Id` và retry có giới hạn CHỈ cho 5xx/mạng."""
+        url = f"{self.base_url}{path}"
+        req_timeout = self.timeout if timeout is None else timeout
+        client = self._get_client()
+
+        for attempt in range(self.max_retries + 1):
+            headers = self._get_headers(idempotency_key=idempotency_key)
+            start_mono = self._monotonic()
+            try:
+                resp = client.request(
+                    method=method,
+                    url=url,
+                    json=json_body,
+                    params=params,
+                    headers=headers,
+                    timeout=req_timeout,
+                )
+                self._check_clock_drift(resp)
+            except (httpx.RequestError, httpx.TimeoutException) as exc:
+                if attempt < self.max_retries:
+                    delay = min(self.retry_backoff_base * (2**attempt), 2.0)
+                    logger.debug(
+                        "Retry %s %s sau %.2fs (lỗi mạng lần %d): %s",
+                        method,
+                        path,
+                        delay,
+                        attempt + 1,
+                        exc,
+                    )
+                    self._sleep(delay)
+                    continue
+                raise KioskNetworkError(str(exc)) from exc
+
+            if resp.status_code >= 500:
+                problem = parse_problem_detail(resp, f"HTTP {resp.status_code}")
+                if attempt < self.max_retries:
+                    delay = min(self.retry_backoff_base * (2**attempt), 2.0)
+                    logger.debug(
+                        "Retry %s %s sau %.2fs (HTTP %d lần %d)",
+                        method,
+                        path,
+                        delay,
+                        resp.status_code,
+                        attempt + 1,
+                    )
+                    self._sleep(delay)
+                    continue
+                raise KioskNetworkError(
+                    f"HTTP {resp.status_code}: {problem.detail}",
+                    status_code=resp.status_code,
+                    problem=problem,
+                )
+
+            _ = self._monotonic() - start_mono
+            return resp
+
+        raise KioskNetworkError(f"Hết số lần thử lại cho {method} {path}")
+
+    def _raise_for_non_2xx(self, resp: httpx.Response, default_msg: str = "") -> None:
+        """Phân tách lỗi không retry (401/403, 400/422, 409) theo chuẩn RFC 9457."""
+        problem = parse_problem_detail(resp, default_msg)
+        if resp.status_code in (401, 403):
+            raise KioskUnauthorizedError(
+                problem.detail or f"Trạm {self.kiosk_id} không được phép truy cập.",
+                code=problem.code or "KIOSK_UNAUTHORIZED",
+                status_code=resp.status_code,
+                problem=problem,
+            )
+        if resp.status_code in (400, 422):
+            raise KioskValidationError(
+                problem.detail or "Dữ liệu đầu vào không hợp lệ.",
+                code=problem.code or "VALIDATION_FAILED",
+                invalid_params=problem.invalid_params,
+                problem=problem,
+            )
+        if resp.status_code == 409:
+            code = problem.code or "CONFLICT"
+            if code == "COOLDOWN_ACTIVE":
+                raise KioskCooldownConflict(problem.detail, code=code, problem=problem)
+            raise KioskConflictError(problem.detail, code=code, problem=problem)
+        raise KioskNetworkError(
+            f"HTTP {resp.status_code}: {problem.detail}",
+            status_code=resp.status_code,
+            problem=problem,
+        )
 
     def close(self) -> None:
         """Đóng kết nối client nội bộ an toàn."""
@@ -136,344 +490,543 @@ class KioskHttpClient:
                 logger.debug("Lỗi khi đóng client HTTP nội bộ: %s", exc)
             self._internal_client = None
 
-    def ping(self) -> dict[str, Any]:
-        """Gửi tín hiệu nhịp tim Kiosk lên backend (POST /api/v1/kiosk/ping)."""
-        client = self._get_client()
-        url = f"{self.base_url}/kiosk/ping"
+    def health(self) -> dict[str, Any]:
+        """Kiểm tra trạng thái sức khỏe và giờ máy chủ (`GET /api/v1/kiosk/health`)."""
+        resp = self._request("GET", "/kiosk/health")
+        if resp.status_code not in (200, 204):
+            self._raise_for_non_2xx(resp, "Kiểm tra sức khỏe backend thất bại")
+        body = _parse_json_dict(resp)
+        data = _unwrap_data(body, expected_keys=("status", "serverTime"))
+        return {
+            "status": str(data.get("status") or ("UP" if resp.status_code in (200, 204) else "")),
+            "serverTime": data.get("serverTime"),
+        }
+
+    def is_healthy(self, raise_on_unauthorized: bool = False) -> bool:
+        """Trả về True nếu `GET /api/v1/kiosk/health` phản hồi sẵn sàng (`UP`)."""
         try:
-            resp = client.post(url, headers=self._get_headers(), timeout=self.timeout)
-            self._check_clock_drift(resp)
-            resp.raise_for_status()
-            return resp.json()
-        except httpx.HTTPStatusError as exc:
-            if exc.response.status_code == 401:
-                raise KioskUnauthorizedError(
-                    f"Trạm {self.kiosk_id} không có quyền gửi nhịp tim (sai mã bí mật)."
-                ) from exc
-            raise KioskNetworkError(
-                f"Lỗi phản hồi khi ping: HTTP {exc.response.status_code}"
-            ) from exc
-        except httpx.RequestError as exc:
-            raise KioskNetworkError(f"Không thể kết nối đến máy chủ khi ping: {exc}") from exc
+            res = self.health()
+            status = str(res.get("status") or "").upper()
+            return status in ("UP", "OK", "HEALTHY", "ONLINE", "")
+        except KioskUnauthorizedError:
+            if raise_on_unauthorized:
+                raise
+            return False
+        except KioskNetworkError as exc:
+            logger.debug("Kiểm tra /kiosk/health không thành công: %s", exc)
+            return False
 
     def check_health(self) -> bool:
-        """Kiểm tra độ sẵn sàng và duy trì nhịp tim kết nối của máy chủ backend."""
-        client = self._get_client()
-        # Ưu tiên gửi ping kèm header định danh để cập nhật trạng thái trực tuyến
-        try:
-            resp = client.post(
-                f"{self.base_url}/kiosk/ping",
-                headers=self._get_headers(),
-                timeout=self.timeout,
-            )
-            self._check_clock_drift(resp)
-            if resp.status_code in (200, 204):
-                return True
-        except (httpx.RequestError, httpx.HTTPStatusError) as exc:
-            logger.debug("Kiểm tra ping check_health không thành công: %s", exc)
+        """Kiểm tra độ sẵn sàng của backend qua endpoint chuẩn `/kiosk/health`."""
+        return self.is_healthy(raise_on_unauthorized=False)
 
-        candidates = [
-            f"{self.base_url}/kiosk/health",
-            f"{self.base_url}",
-        ]
-        for url in candidates:
-            try:
-                resp = client.get(url, timeout=self.timeout)
-                self._check_clock_drift(resp)
-                if resp.status_code in (200, 204):
-                    return True
-            except (httpx.RequestError, httpx.HTTPStatusError) as exc:
-                logger.debug("Kiểm tra candidate health không thành công (%s): %s", url, exc)
+    def ping(
+        self,
+        app_version: str = "1.0.0",
+        dlq_count: int = 0,
+        clock_skew_ms: int | None = None,
+        dlq_resolution_cursor: str | None = None,
+    ) -> dict[str, Any]:
+        """Gửi tín hiệu nhịp tim Kiosk lên backend (`POST /api/v1/kiosk/ping`)."""
+        payload: dict[str, Any] = {
+            "appVersion": app_version,
+            "dlqCount": max(0, int(dlq_count)),
+            "clockSkewMs": self.clock_skew_ms if clock_skew_ms is None else int(clock_skew_ms),
+            "dlqResolutionCursor": dlq_resolution_cursor,
+        }
+        resp = self._request("POST", "/kiosk/ping", json_body=payload)
+        if resp.status_code not in (200, 204):
+            self._raise_for_non_2xx(resp, "Lỗi phản hồi khi ping")
+        body = _parse_json_dict(resp)
+        data = _unwrap_data(
+            body,
+            expected_keys=(
+                "offlineCacheTtlHours",
+                "serverTime",
+                "resolvedLocalIds",
+                "nextDlqCursor",
+            ),
+        )
+        next_cursor = data.get("nextDlqCursor")
+        if next_cursor is None:
+            next_cursor = data.get("nextCursor")
+        resolved_ids = [str(x) for x in (data.get("resolvedLocalIds") or []) if x is not None]
+        result = dict(data)
+        result.setdefault("offlineCacheTtlHours", settings.offline_cache_ttl_hours)
+        result["resolvedLocalIds"] = resolved_ids
+        result["nextDlqCursor"] = next_cursor
+        return result
+
+    def fetch_gallery(self) -> dict[str, Any]:
+        """Tải toàn bộ tập mẫu sinh trắc học 512D phân vùng theo Site (`GET /api/v1/kiosk/gallery`)."""
+        resp = self._request("GET", "/kiosk/gallery")
+        if resp.status_code != 200:
+            self._raise_for_non_2xx(resp, "Không thể tải danh mục khuôn mặt")
+        body = _parse_json_dict(resp)
+        data = _unwrap_data(
+            body,
+            expected_keys=("siteId", "watermark", "offlineCacheTtlHours", "templates"),
+        )
+        raw_templates = data.get("templates")
+        if raw_templates is None:
+            raw_templates = data.get("items") or []
+
+        normalized_templates: list[dict[str, Any]] = []
+        for item in raw_templates:
+            if not isinstance(item, dict):
                 continue
-        return False
+            uid = item.get("userId") if item.get("userId") is not None else item.get("employeeId")
+            vec = item.get("vector") if item.get("vector") is not None else item.get("vector512")
+            normalized_templates.append(
+                {
+                    "userId": int(uid) if uid is not None else 0,
+                    "employeeCode": str(item.get("employeeCode") or ""),
+                    "fullName": str(item.get("fullName") or ""),
+                    "poseType": str(item.get("poseType") or item.get("pose_type") or "FRONTAL"),
+                    "vector": vec if vec is not None else [],
+                }
+            )
+
+        watermark = data.get("watermark")
+        if watermark is None:
+            watermark = data.get("galleryVersion")
+
+        result = {
+            "siteId": int(data["siteId"]) if data.get("siteId") is not None else None,
+            "watermark": int(watermark) if watermark is not None else 0,
+            "offlineCacheTtlHours": int(
+                data.get("offlineCacheTtlHours") or settings.offline_cache_ttl_hours
+            ),
+            "templates": normalized_templates,
+        }
+        logger.info(
+            "fetch_gallery thành công: site_id=%s, watermark=%s, templates=%d",
+            result["siteId"],
+            result["watermark"],
+            len(normalized_templates),
+        )
+        return result
+
+    def fetch_pin_verifiers(self) -> dict[str, Any]:
+        """Tải kho xác thực PIN ngoại tuyến gắn thiết bị (`GET /api/v1/kiosk/pin-verifiers`)."""
+        resp = self._request("GET", "/kiosk/pin-verifiers")
+        if resp.status_code != 200:
+            self._raise_for_non_2xx(resp, "Không thể tải bộ xác thực PIN ngoại tuyến")
+        body = _parse_json_dict(resp)
+        data = _unwrap_data(
+            body,
+            expected_keys=("siteId", "watermark", "offlineCacheTtlHours", "verifiers"),
+        )
+        verifiers: list[dict[str, Any]] = []
+        for item in data.get("verifiers") or []:
+            if not isinstance(item, dict):
+                continue
+            verifiers.append(
+                {
+                    "userId": int(item["userId"]),
+                    "employeeCode": str(item.get("employeeCode") or ""),
+                    "fullName": str(item.get("fullName") or ""),
+                    "userPinSalt": str(item.get("userPinSalt") or ""),
+                    "kioskVerifier": str(item.get("kioskVerifier") or ""),
+                    "verifierPinUpdatedAt": str(item.get("verifierPinUpdatedAt") or ""),
+                    "pinLockedUntil": item.get("pinLockedUntil"),
+                }
+            )
+
+        return {
+            "siteId": int(data["siteId"]) if data.get("siteId") is not None else None,
+            "watermark": int(data.get("watermark") or 0),
+            "offlineCacheTtlHours": int(
+                data.get("offlineCacheTtlHours") or settings.offline_cache_ttl_hours
+            ),
+            "verifiers": verifiers,
+        }
+
+    def fetch_dlq_resolutions(
+        self,
+        since: str | None = None,
+        *,
+        dlq_resolution_cursor: str | None = None,
+    ) -> dict[str, Any]:
+        """Truy vấn danh sách localRecordId DLQ đã được giải tỏa (`GET /api/v1/kiosk/dlq-resolutions`)."""
+        cursor = dlq_resolution_cursor if dlq_resolution_cursor is not None else since
+        params = {"dlqResolutionCursor": cursor} if cursor is not None else None
+        resp = self._request("GET", "/kiosk/dlq-resolutions", params=params)
+        if resp.status_code != 200:
+            self._raise_for_non_2xx(resp, "Không thể tải danh sách giải tỏa DLQ")
+        body = _parse_json_dict(resp)
+        data = _unwrap_data(
+            body,
+            expected_keys=("resolvedLocalIds", "nextDlqCursor", "nextCursor"),
+        )
+        next_cursor = data.get("nextDlqCursor")
+        if next_cursor is None:
+            next_cursor = data.get("nextCursor")
+        resolved_ids = [str(x) for x in (data.get("resolvedLocalIds") or []) if x is not None]
+        return {
+            "resolvedLocalIds": resolved_ids,
+            "nextDlqCursor": next_cursor,
+            "nextCursor": next_cursor,
+        }
 
     def send_punch(
         self,
-        employee_id: int,
-        verification_method: str = "VERIFICATION_FACE",
+        user_id: int | None = None,
+        punch_timestamp: str | None = None,
+        capture_source: str = "KIOSK_FACE",
+        similarity_score: float | None = None,
+        liveness_score: float | None = None,
+        idempotency_key: str | None = None,
+        *,
+        employee_id: int | None = None,
+        verification_method: str | None = None,
         confidence_score: float | None = None,
+    ) -> dict[str, Any]:
+        """Gửi lượt chấm công khuôn mặt trực tuyến (`POST /api/v1/kiosk/punch`)."""
+        resolved_uid = user_id if user_id is not None else employee_id
+        if resolved_uid is None:
+            raise ValueError("user_id is required")
+
+        _ = verification_method  # giữ chữ ký tương thích ngược
+        resolved_similarity = similarity_score if similarity_score is not None else confidence_score
+        p_time = punch_timestamp or datetime.fromtimestamp(self._clock(), tz=UTC).isoformat()
+
+        payload: dict[str, Any] = {
+            "userId": int(resolved_uid),
+            "punchTimestamp": p_time,
+            "captureSource": capture_source or "KIOSK_FACE",
+        }
+        if resolved_similarity is not None:
+            payload["similarityScore"] = float(resolved_similarity)
+        if liveness_score is not None:
+            payload["livenessScore"] = float(liveness_score)
+
+        idem_key = idempotency_key or str(uuid.uuid4())
+        resp = self._request("POST", "/kiosk/punch", json_body=payload, idempotency_key=idem_key)
+        if resp.status_code == 200:
+            body = _parse_json_dict(resp)
+            data = _unwrap_data(body, expected_keys=("attendanceLogId", "userId", "punchType"))
+            logger.info(
+                "send_punch thành công: user_id=%d, score=%s",
+                int(resolved_uid),
+                resolved_similarity,
+            )
+            return data
+
+        if resp.status_code == 409:
+            problem = parse_problem_detail(resp, "Nhân viên đang trong thời gian Cooldown")
+            code = problem.code or "COOLDOWN_ACTIVE"
+            logger.warning("send_punch gặp 409 Conflict (%s): %s", code, problem.detail)
+            if code == "PERIOD_LOCKED":
+                raise KioskConflictError(problem.detail, code=code, problem=problem)
+            raise KioskCooldownConflict(problem.detail, code=code, problem=problem)
+
+        self._raise_for_non_2xx(resp, "Gửi điểm danh thất bại")
+        return {}
+
+    def verify_pin(
+        self,
+        employee_code: str,
+        pin: str,
         punch_timestamp: str | None = None,
         idempotency_key: str | None = None,
     ) -> dict[str, Any]:
-        """Gửi điểm danh trực tiếp lên máy chủ trung tâm (API-KSK-001).
-
-        Args:
-            employee_id: Mã ID nhân viên khớp từ Gallery RAM.
-            verification_method: 'VERIFICATION_FACE' hoặc 'VERIFICATION_PIN'.
-            confidence_score: Điểm tương đồng Cosine (null nếu dùng PIN).
-            punch_timestamp: Mốc thời gian ISO-8601 kèm múi giờ.
-
-        Returns:
-            dict[str, Any]: Dữ liệu phản hồi từ backend khi ghi nhận thành công.
-
-        Raises:
-            KioskCooldownConflict: Khi máy chủ trả về 409 COOLDOWN_ACTIVE.
-            KioskNetworkError: Khi lỗi mạng hoặc timeout.
-        """
-        url = f"{self.base_url}/kiosk/punch"
-        p_time = punch_timestamp or datetime.now(UTC).isoformat()
+        """Xác thực PIN 6 số trực tuyến và chấm công (`POST /api/v1/kiosk/verify-pin`)."""
+        p_time = punch_timestamp or datetime.fromtimestamp(self._clock(), tz=UTC).isoformat()
         payload = {
-            "employeeId": employee_id,
+            "employeeCode": employee_code,
+            "pin": pin,
             "punchTimestamp": p_time,
-            "verificationMethod": verification_method,
-            "confidenceScore": confidence_score,
         }
+        idem_key = idempotency_key or str(uuid.uuid4())
+        resp = self._request(
+            "POST",
+            "/kiosk/verify-pin",
+            json_body=payload,
+            idempotency_key=idem_key,
+        )
+        if resp.status_code == 200:
+            body = _parse_json_dict(resp)
+            data = _unwrap_data(body, expected_keys=("attendanceLogId", "userId", "punchType"))
+            logger.info("verify_pin thành công cho mã NV: %s", employee_code)
+            return data
 
-        headers = self._get_headers()
-        headers["Idempotency-Key"] = idempotency_key or str(uuid.uuid4())
-
-        client = self._get_client()
-        try:
-            resp = client.post(url, json=payload, headers=headers, timeout=self.timeout)
-            self._check_clock_drift(resp)
-            if resp.status_code == 200:
-                data = resp.json()
-                logger.info(
-                    "send_punch thành công: emp_id=%d, score=%s", employee_id, confidence_score
+        problem = parse_problem_detail(resp)
+        if resp.status_code == 400:
+            code = problem.code or "VALIDATION_FAILED"
+            if code == "PIN_INVALID":
+                raise KioskPinError(
+                    problem.detail or "Mã PIN không chính xác",
+                    code=code,
+                    problem=problem,
                 )
-                return data
-            elif resp.status_code == 409:
-                err_data = resp.json() if resp.text else {}
-                logger.warning("send_punch gặp 409 Conflict: %s", err_data)
-                raise KioskCooldownConflict(
-                    err_data.get("message", "Nhân viên đang trong thời gian Cooldown")
+            raise KioskValidationError(
+                problem.detail or "Dữ liệu xác thực PIN không hợp lệ",
+                code=code,
+                invalid_params=problem.invalid_params,
+                problem=problem,
+            )
+
+        if resp.status_code in (401, 403):
+            if problem.code == "PIN_INVALID":
+                raise KioskPinError(
+                    problem.detail or "Mã PIN không chính xác",
+                    code="PIN_INVALID",
+                    problem=problem,
                 )
-            else:
-                msg = f"Máy chủ trả về HTTP {resp.status_code}: {resp.text}"
-                logger.warning("send_punch thất bại: %s", msg)
-                raise KioskNetworkError(msg)
-        except (httpx.RequestError, httpx.TimeoutException) as exc:
-            logger.warning("Lỗi mạng khi gọi send_punch: %s", exc)
-            raise KioskNetworkError(str(exc)) from exc
-
-    def sync_batch(
-        self,
-        records: list[dict[str, Any]],
-        idempotency_key: str | None = None,
-    ) -> dict[str, Any]:
-        """Đồng bộ bù danh sách bản ghi điểm danh ngoại tuyến (API-KSK-002).
-
-        Args:
-            records: Danh sách tối đa 50 bản ghi ngoại tuyến từ SQLite.
-            idempotency_key: Khóa chống trùng lặp gửi lô (tự sinh UUID nếu bỏ trống).
-
-        Returns:
-            dict[str, Any]: Dữ liệu phản hồi gồm syncedLocalIds, failedLocalIds.
-        """
-        url = f"{self.base_url}/kiosk/sync-batch"
-        formatted_records = []
-        for r in records:
-            item = {
-                "localQueueId": r.get("id") or r.get("localQueueId") or r.get("localId"),
-                "employeeId": r.get("employee_id") or r.get("employeeId"),
-                "punchTimestamp": r.get("punch_timestamp")
-                or r.get("punchTimestamp")
-                or r.get("punch_time"),
-                "verificationMethod": r.get("verification_method")
-                or r.get("verificationMethod")
-                or "VERIFICATION_FACE",
-                "confidenceScore": r.get("confidence_score")
-                if r.get("confidence_score") is not None
-                else r.get("confidenceScore"),
-            }
-            rec_idem = r.get("idempotency_key") or r.get("idempotencyKey")
-            if rec_idem:
-                item["idempotencyKey"] = str(rec_idem)
-            formatted_records.append(item)
-
-        payload = {
-            "records": formatted_records,
-        }
-
-        if idempotency_key:
-            batch_idem_key = idempotency_key
-        elif len(records) == 1 and (
-            records[0].get("idempotency_key") or records[0].get("idempotencyKey")
-        ):
-            batch_idem_key = str(
-                records[0].get("idempotency_key") or records[0].get("idempotencyKey")
+            raise KioskUnauthorizedError(
+                problem.detail or "Trạm Kiosk không được xác thực",
+                code=problem.code or "KIOSK_UNAUTHORIZED",
+                status_code=resp.status_code,
+                problem=problem,
             )
-        elif records and all(r.get("idempotency_key") or r.get("idempotencyKey") for r in records):
-            joined = ",".join(
-                str(r.get("idempotency_key") or r.get("idempotencyKey")) for r in records
+
+        if resp.status_code == 409:
+            code = problem.code or "COOLDOWN_ACTIVE"
+            if code == "COOLDOWN_ACTIVE":
+                raise KioskCooldownConflict(problem.detail, code=code, problem=problem)
+            raise KioskConflictError(problem.detail, code=code, problem=problem)
+
+        if resp.status_code == 423:
+            raw_body = _parse_json_dict(resp)
+            nested = raw_body.get("data") if isinstance(raw_body.get("data"), dict) else {}
+            locked_until = raw_body.get("lockedUntil") or nested.get("lockedUntil")
+            raise KioskPinError(
+                problem.detail or "Mã PIN đang bị khóa do nhập sai nhiều lần",
+                code=problem.code or "PIN_LOCKED",
+                locked_until=str(locked_until) if locked_until else None,
+                problem=problem,
             )
-            batch_idem_key = str(uuid.uuid5(uuid.NAMESPACE_OID, joined))
-        else:
-            batch_idem_key = str(uuid.uuid4())
 
-        headers = self._get_headers()
-        headers["Idempotency-Key"] = batch_idem_key
-
-        client = self._get_client()
-        try:
-            resp = client.post(url, json=payload, headers=headers, timeout=10.0)
-            self._check_clock_drift(resp)
-            if resp.status_code == 200:
-                data = resp.json()
-                logger.info("sync_batch thành công: gửi %d bản ghi", len(formatted_records))
-                return data
-            else:
-                raise KioskNetworkError(f"HTTP {resp.status_code}: {resp.text}")
-        except (httpx.RequestError, httpx.TimeoutException) as exc:
-            raise KioskNetworkError(str(exc)) from exc
-
-    def fetch_gallery(self) -> dict[str, Any]:
-        """Tải toàn bộ danh mục vector 512D của nhân viên ACTIVE khi khởi động (API-KSK-003).
-
-        Returns:
-            dict[str, Any]: Dữ liệu gồm galleryVersion, totalCount, items.
-        """
-        url = f"{self.base_url}/kiosk/gallery"
-        client = self._get_client()
-        try:
-            resp = client.get(url, headers=self._get_headers(), timeout=self.timeout)
-            self._check_clock_drift(resp)
-            if resp.status_code == 200:
-                data = resp.json()
-                logger.info("fetch_gallery thành công: %s", data.get("code", "GALLERY_FETCHED"))
-                return data
-            else:
-                raise KioskNetworkError(f"HTTP {resp.status_code}: {resp.text}")
-        except (httpx.RequestError, httpx.TimeoutException) as exc:
-            raise KioskNetworkError(str(exc)) from exc
+        self._raise_for_non_2xx(resp, "Xác thực PIN thất bại")
+        return {}
 
     def verify_otp(self, otp: str) -> dict[str, Any]:
-        """Xác minh mã OTP 6 số để kích hoạt phiên đăng ký khuôn mặt (API-KSK-004).
+        """Xác minh OTP 6 chữ số để mở phiên đăng ký khuôn mặt (`POST /api/v1/kiosk/verify-otp`)."""
+        resp = self._request("POST", "/kiosk/verify-otp", json_body={"otp": otp})
+        if resp.status_code == 200:
+            body = _parse_json_dict(resp)
+            data = _unwrap_data(
+                body,
+                expected_keys=("sessionToken", "enrollmentSessionId", "userId", "sessionPurpose"),
+            )
+            logger.info(
+                "verify_otp thành công: enrollment_session_id=%s, purpose=%s",
+                data.get("enrollmentSessionId", ""),
+                data.get("sessionPurpose", ""),
+            )
+            return data
 
-        Args:
-            otp: Chuỗi 6 chữ số.
+        problem = parse_problem_detail(resp)
+        if resp.status_code in (401, 403):
+            raise KioskUnauthorizedError(
+                problem.detail or "Trạm Kiosk không có quyền xác thực OTP",
+                code=problem.code or "KIOSK_UNAUTHORIZED",
+                status_code=resp.status_code,
+                problem=problem,
+            )
+        if resp.status_code in (400, 404):
+            raise KioskOtpError(
+                problem.detail or "Mã OTP không chính xác hoặc đã hết hạn",
+                code=problem.code or "OTP_INVALID",
+                problem=problem,
+            )
+        if resp.status_code == 409:
+            raise KioskOtpError(
+                problem.detail or "Mã OTP này đã được sử dụng",
+                code=problem.code or "OTP_ALREADY_USED",
+                problem=problem,
+            )
+        if resp.status_code == 423:
+            raise KioskOtpError(
+                problem.detail or "Xác thực OTP tạm khóa do thử sai quá nhiều lần",
+                code=problem.code or "OTP_LOCKED",
+                problem=problem,
+            )
 
-        Returns:
-            dict[str, Any]: Dữ liệu phiên đăng ký (sessionToken, employeeId, fullName, dept).
-
-        Raises:
-            KioskOtpError: Khi mã OTP sai hoặc hết hạn.
-            KioskNetworkError: Khi lỗi mạng.
-        """
-        url = f"{self.base_url}/kiosk/verify-otp"
-        payload = {
-            "otp": otp,
-        }
-        client = self._get_client()
-        try:
-            resp = client.post(url, json=payload, headers=self._get_headers(), timeout=self.timeout)
-            self._check_clock_drift(resp)
-            if resp.status_code == 200:
-                data = resp.json()
-                logger.info("verify_otp thành công: otp=%s", otp)
-                return data
-            elif resp.status_code in (400, 404):
-                err = resp.json() if resp.text else {}
-                msg = err.get("message", "Mã OTP không chính xác hoặc đã hết hạn")
-                raise KioskOtpError(msg, code=err.get("code", "OTP_INVALID"))
-            elif resp.status_code == 409:
-                err = resp.json() if resp.text else {}
-                msg = err.get("message", "Mã OTP này đã được sử dụng")
-                raise KioskOtpError(msg, code="OTP_ALREADY_USED")
-            else:
-                raise KioskNetworkError(f"HTTP {resp.status_code}: {resp.text}")
-        except (httpx.RequestError, httpx.TimeoutException) as exc:
-            raise KioskNetworkError(str(exc)) from exc
+        self._raise_for_non_2xx(resp, "Xác thực OTP thất bại")
+        return {}
 
     def enroll_face(
         self,
-        otp: str,
         session_token: str,
+        vectors: list[dict[str, Any]] | None = None,
+        *,
+        otp: str | None = None,
         vector512: list[float] | np.ndarray | None = None,
         templates: list[dict[str, Any]] | None = None,
     ) -> dict[str, Any]:
-        """Nạp bộ vector đặc trưng đa tư thế lên máy chủ trung tâm (API-KSK-005, FEAT-ENROLL-001).
+        """Nạp 3 vector 512D đa tư thế lên backend (`POST /api/v1/kiosk/enroll-face`)."""
+        # Tương thích ngược nếu caller truyền positional `(otp, session_token, ...)`
+        if isinstance(vectors, str):
+            _ = otp
+            session_token = vectors
+            vectors = None
 
-        Args:
-            otp: Mã OTP đã xác minh.
-            session_token: Token phiên nhận được từ verify_otp.
-            vector512: Vector 512D chuẩn hóa L2 = 1.0 (fallback tương thích ngược).
-            templates: Danh sách 3 mẫu đa tư thế [{"poseType": "...", "vector512": [...]}, ...].
+        raw_items = vectors if vectors is not None else templates
+        normalized_vectors: list[dict[str, Any]] = []
 
-        Returns:
-            dict[str, Any]: Dữ liệu hoàn tất đăng ký (employeeId, templateCount, status).
-        """
-        url = f"{self.base_url}/kiosk/enroll-face"
-        payload: dict[str, Any] = {
-            "otp": otp,
-            "sessionToken": session_token,
-        }
-
-        if templates is not None:
-            if len(templates) != 3:
+        if raw_items is not None:
+            if len(raw_items) != 3:
                 raise ValueError(
-                    "templates bắt buộc phải có đúng 3 phần tử (FRONTAL, LEFT_TILT, RIGHT_TILT)"
+                    "templates/vectors bắt buộc phải có đúng 3 phần tử (FRONTAL, LEFT_TILT, RIGHT_TILT)"
                 )
-            payload["templates"] = templates
-
-        if vector512 is not None:
+            for item in raw_items:
+                if not isinstance(item, dict):
+                    raise ValueError("Mỗi phần tử vector đăng ký phải là dict hợp lệ")
+                raw_vec = (
+                    item.get("vector") if item.get("vector") is not None else item.get("vector512")
+                )
+                flat_vec = np.asarray(raw_vec, dtype=np.float32).flatten()
+                if flat_vec.shape[0] != 512:
+                    raise ValueError(
+                        f"Vector phải có đúng 512 chiều, hiện tại: {flat_vec.shape[0]}D"
+                    )
+                norm = float(np.linalg.norm(flat_vec))
+                if norm > 1e-6:
+                    flat_vec = flat_vec / norm
+                pose = str(item.get("poseType") or item.get("pose_type") or "FRONTAL").upper()
+                normalized_vectors.append({"poseType": pose, "vector": flat_vec.tolist()})
+        elif vector512 is not None:
             flat_vec = np.asarray(vector512, dtype=np.float32).flatten()
             if flat_vec.shape[0] != 512:
                 raise ValueError(f"Vector phải có đúng 512 chiều, hiện tại: {flat_vec.shape[0]}D")
             norm = float(np.linalg.norm(flat_vec))
             if norm > 1e-6:
                 flat_vec = flat_vec / norm
-            payload["vector512"] = flat_vec.tolist()
+            vec_list = flat_vec.tolist()
+            normalized_vectors = [
+                {"poseType": pose, "vector": vec_list}
+                for pose in ("FRONTAL", "LEFT_TILT", "RIGHT_TILT")
+            ]
+        else:
+            raise ValueError("Cần cung cấp ít nhất vectors, templates hoặc vector512")
 
-        if templates is None and vector512 is None:
-            raise ValueError("Cần cung cấp ít nhất templates hoặc vector512")
-
-        client = self._get_client()
-        try:
-            resp = client.post(url, json=payload, headers=self._get_headers(), timeout=self.timeout)
-            self._check_clock_drift(resp)
-            if resp.status_code in (200, 201):
-                data = resp.json()
-                logger.info("enroll_face thành công: session=%s", session_token[:8])
-                return data
-            else:
-                raise KioskNetworkError(f"HTTP {resp.status_code}: {resp.text}")
-        except (httpx.RequestError, httpx.TimeoutException) as exc:
-            raise KioskNetworkError(str(exc)) from exc
-
-    def verify_pin(self, employee_code: str, pin: str) -> dict[str, Any]:
-        """Xác thực mã PIN 6 số qua Backend trước khi ghi nhận điểm danh (API-KSK-007).
-
-        Args:
-            employee_code: Mã nhân viên (ví dụ: 'NV-1042').
-            pin: Chuỗi mã PIN 6 số.
-
-        Returns:
-            dict[str, Any]: Dữ liệu thẩm định (employeeId, employeeCode, fullName, department).
-
-        Raises:
-            KioskPinError: Khi mã PIN sai (401) hoặc đang bị khóa (423).
-            KioskNetworkError: Khi gặp sự cố mạng hoặc timeout.
-        """
-        url = f"{self.base_url}/kiosk/verify-pin"
         payload = {
-            "employeeCode": employee_code,
-            "pin": pin,
+            "sessionToken": session_token,
+            "vectors": normalized_vectors,
         }
-        client = self._get_client()
-        try:
-            resp = client.post(url, json=payload, headers=self._get_headers(), timeout=self.timeout)
-            self._check_clock_drift(resp)
-            if resp.status_code == 200:
-                data = resp.json()
-                logger.info("verify_pin thành công cho mã NV: %s", employee_code)
-                return data
-            elif resp.status_code == 401:
-                err = resp.json() if resp.text else {}
-                msg = err.get("message", "Mã PIN không chính xác")
-                raise KioskPinError(msg, code=err.get("code", "PIN_INVALID"))
-            elif resp.status_code == 423:
-                err = resp.json() if resp.text else {}
-                msg = err.get("message", "Mã PIN đang bị khóa do nhập sai nhiều lần")
-                locked_until = (
-                    err.get("data", {}).get("lockedUntil")
-                    if isinstance(err.get("data"), dict)
-                    else None
+        resp = self._request("POST", "/kiosk/enroll-face", json_body=payload)
+        if resp.status_code in (200, 201):
+            body = _parse_json_dict(resp)
+            data = _unwrap_data(body, expected_keys=("userId", "biometricStatus", "enrolledAt"))
+            logger.info("enroll_face thành công: session=%s", session_token[:8])
+            return data
+
+        self._raise_for_non_2xx(resp, "Đăng ký khuôn mặt thất bại")
+        return {}
+
+    def sync_batch(
+        self,
+        records: list[dict[str, Any]],
+        idempotency_key: str | None = None,
+    ) -> dict[str, Any]:
+        """Đồng bộ lô bản ghi ngoại tuyến theo chuẩn `KioskSyncBatchRequest` (`POST /api/v1/kiosk/sync-batch`)."""
+        formatted_records: list[dict[str, Any]] = []
+        default_iso_now = datetime.fromtimestamp(self._clock(), tz=UTC).isoformat()
+
+        for r in records:
+            local_rec_id = (
+                r.get("local_record_id")
+                or r.get("localRecordId")
+                or r.get("id")
+                or r.get("localQueueId")
+                or r.get("localId")
+            )
+            uid = (
+                r.get("user_id")
+                if r.get("user_id") is not None
+                else r.get("userId")
+                if r.get("userId") is not None
+                else r.get("employee_id")
+                if r.get("employee_id") is not None
+                else r.get("employeeId")
+            )
+            raw_source = str(
+                r.get("capture_source")
+                or r.get("captureSource")
+                or r.get("verification_method")
+                or r.get("verificationMethod")
+                or "KIOSK_FACE"
+            ).upper()
+            capture_source = (
+                "KIOSK_PIN"
+                if raw_source in ("KIOSK_PIN", "VERIFICATION_PIN", "PIN")
+                else "KIOSK_FACE"
+            )
+            rec_idem = r.get("idempotency_key") or r.get("idempotencyKey") or str(uuid.uuid4())
+            p_ts = (
+                r.get("punch_timestamp")
+                or r.get("punchTimestamp")
+                or r.get("punch_time")
+                or default_iso_now
+            )
+            raw_skew = (
+                r.get("clock_skew_ms")
+                if r.get("clock_skew_ms") is not None
+                else r.get("clockSkewMs")
+            )
+            if raw_skew is None:
+                raw_drift = (
+                    r.get("clock_drift_offset")
+                    if r.get("clock_drift_offset") is not None
+                    else r.get("clockDriftOffset")
                 )
-                raise KioskPinError(
-                    msg, code=err.get("code", "PIN_LOCKED"), locked_until=locked_until
+                skew_ms = (
+                    int(round(float(raw_drift) * 1000.0))
+                    if raw_drift is not None
+                    else self.clock_skew_ms
                 )
             else:
-                raise KioskNetworkError(f"HTTP {resp.status_code}: {resp.text}")
-        except (httpx.RequestError, httpx.TimeoutException) as exc:
-            raise KioskNetworkError(str(exc)) from exc
+                skew_ms = int(raw_skew)
+
+            offline_pin_verified = bool(
+                r.get("offline_pin_verified")
+                if "offline_pin_verified" in r
+                else r.get("offlinePinVerified", False)
+            )
+            verifier_pin_updated_at = r.get("verifier_pin_updated_at") or r.get(
+                "verifierPinUpdatedAt"
+            )
+
+            formatted_records.append(
+                {
+                    "localRecordId": str(local_rec_id if local_rec_id is not None else ""),
+                    "idempotencyKey": str(rec_idem),
+                    "userId": int(uid) if uid is not None else 0,
+                    "punchTimestamp": str(p_ts),
+                    "captureSource": capture_source,
+                    "siteTimezone": str(
+                        r.get("site_timezone") or r.get("siteTimezone") or "Asia/Ho_Chi_Minh"
+                    ),
+                    "offlinePinVerified": offline_pin_verified,
+                    "verifierPinUpdatedAt": verifier_pin_updated_at,
+                    "clockSkewMs": skew_ms,
+                }
+            )
+
+        if idempotency_key:
+            batch_idem_key = idempotency_key
+        elif len(formatted_records) == 1:
+            batch_idem_key = formatted_records[0]["idempotencyKey"]
+        elif formatted_records:
+            joined = ",".join(item["idempotencyKey"] for item in formatted_records)
+            batch_idem_key = str(uuid.uuid5(uuid.NAMESPACE_OID, joined))
+        else:
+            batch_idem_key = str(uuid.uuid4())
+
+        resp = self._request(
+            "POST",
+            "/kiosk/sync-batch",
+            json_body={"records": formatted_records},
+            idempotency_key=batch_idem_key,
+            timeout=10.0,
+        )
+        if resp.status_code == 200:
+            raw_body = _parse_json_dict(resp)
+            parsed = parse_sync_batch_response(raw_body)
+            logger.info("sync_batch thành công: gửi %d bản ghi", len(formatted_records))
+            return parsed
+
+        self._raise_for_non_2xx(resp, "Đồng bộ lô ngoại tuyến thất bại")
+        return {}

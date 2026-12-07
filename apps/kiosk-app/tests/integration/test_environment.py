@@ -1,5 +1,6 @@
 """Kiểm thử tính sẵn sàng và tính toàn vẹn của môi trường phân hệ Kiosk.
 
+# Implements: NFR-01 | Ref: ADR-0001
 Tuân thủ:
 - BP-KIOSK-01 (Mục 2.2, 2.3, 2.4 & 4.3)
 """

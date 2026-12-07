@@ -1,7 +1,12 @@
-"""Unit tests for F-05 and F-07 vision & camera remediation."""
+"""Unit tests for F-05 and F-07 vision & camera remediation.
 
+# Implements: FR-01, FR-02, FR-06 | Ref: PR-01, PR-05, ADR-0001
+"""
+
+import ast
 import threading
 import time
+from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import numpy as np
@@ -122,6 +127,7 @@ def test_yunet_min_face_size_aligns_with_oval_alignment_guidance():
 
 def test_yunet_detect_is_thread_safe():
     """F-07: Concurrent YuNetFaceDetector.detect() calls are serialized by _lock."""
+    # Arrange
     detector = YuNetFaceDetector.__new__(YuNetFaceDetector)
     detector.input_size = (320, 320)
     detector._current_input_size = (320, 320)
@@ -132,42 +138,83 @@ def test_yunet_detect_is_thread_safe():
 
     active_calls = 0
     max_concurrent = 0
+    call_count = 0
+    first_entered = threading.Event()
+    allow_first_finish = threading.Event()
 
-    def slow_detect(det_frame):
-        nonlocal active_calls, max_concurrent
+    def gated_detect(det_frame):
+        nonlocal active_calls, max_concurrent, call_count
+        call_count += 1
         active_calls += 1
         max_concurrent = max(max_concurrent, active_calls)
-        time.sleep(0.02)
+        if call_count == 1:
+            first_entered.set()
+            allow_first_finish.wait(timeout=2.0)
         active_calls -= 1
         return (0, None)
 
     mock_yunet = MagicMock()
-    mock_yunet.detect.side_effect = slow_detect
+    mock_yunet.detect.side_effect = gated_detect
     detector._detector = mock_yunet
-
     frame = np.zeros((320, 320, 3), dtype=np.uint8)
     threads = [threading.Thread(target=detector.detect, args=(frame,)) for _ in range(4)]
-    for t in threads:
+
+    # Act
+    threads[0].start()
+    assert first_entered.wait(timeout=2.0)
+    for t in threads[1:]:
         t.start()
+    allow_first_finish.set()
     for t in threads:
         t.join(timeout=2.0)
 
+    # Assert
     assert max_concurrent == 1
+    assert call_count == 4
 
 
 def test_camera_worker_stop_interrupts_reconnect_wait(qapp):
     """F-07: CameraWorker.stop() wakes the 3.0s reconnect wait immediately and finishes within timeout."""
+    # Arrange
+    from PySide6.QtCore import Qt
+
     mock_cap = MagicMock()
     mock_cap.isOpened.return_value = False
+    reconnect_entered = threading.Event()
 
     with patch("cv2.VideoCapture", return_value=mock_cap):
         worker = CameraWorker(device_index=99)
+        worker.camera_status.connect(
+            lambda _ok, msg: reconnect_entered.set() if "kết nối lại" in msg else None,
+            Qt.ConnectionType.DirectConnection,
+        )
+
+        # Act
         worker.start()
-        # Give thread a moment to enter reconnect wait
-        time.sleep(0.15)
+        assert reconnect_entered.wait(timeout=2.0)
         start = time.monotonic()
         worker.stop()
         elapsed = time.monotonic() - start
 
+        # Assert
         assert not worker.isRunning()
         assert elapsed < 1.0
+
+
+def test_zero_photo_upload_invariant_in_vision_and_workers():
+    """ADR-0001 & SRS NFR-07: Không sử dụng imwrite/imencode hay ghi ảnh thô ra đĩa trong vision/workers."""
+    kiosk_root = Path(__file__).resolve().parents[2]
+    target_dirs = [
+        kiosk_root / "src" / "core" / "vision",
+        kiosk_root / "src" / "presentation" / "workers",
+    ]
+    forbidden_calls = {"imwrite", "imencode"}
+
+    for directory in target_dirs:
+        for py_file in directory.glob("*.py"):
+            tree = ast.parse(py_file.read_text(encoding="utf-8"), filename=str(py_file))
+            for node in ast.walk(tree):
+                if isinstance(node, ast.Attribute) and node.attr in forbidden_calls:
+                    raise AssertionError(f"Vi phạm Zero-Photo-Upload tại {py_file}:{node.lineno}")
+                if isinstance(node, ast.Name) and node.id in forbidden_calls:
+                    raise AssertionError(f"Vi phạm Zero-Photo-Upload tại {py_file}:{node.lineno}")

@@ -1,22 +1,27 @@
-import QtQuick 2.15
-import QtQuick.Layouts 1.15
+// Implements: FR-01, FR-04, FR-20, UI-19, ADR-0002
+// qmllint disable unqualified
+// qmllint disable unresolved-type
+// qmllint disable missing-property
+import QtQuick
+import QtQuick.Layouts
 import "../theme"
 
 Rectangle {
     id: root
 
-    property string organizationName: "NVD"
-    property string stationTitle: "Trạm sảnh chính"
-    property string stationSubtitle: "NVD-K01 • Tầng 1"
+    property string organizationName: (typeof kioskViewModel !== "undefined" && kioskViewModel && kioskViewModel.organizationName) ? kioskViewModel.organizationName : "FAS Kiosk"
+    property string stationTitle: (typeof kioskViewModel !== "undefined" && kioskViewModel && kioskViewModel.stationTitle) ? kioskViewModel.stationTitle : "Trạm điểm danh"
+    property string stationSubtitle: (typeof kioskViewModel !== "undefined" && kioskViewModel && kioskViewModel.stationLabel) ? kioskViewModel.stationLabel : "KIOSK"
     property bool isOnline: (typeof kioskViewModel !== "undefined" && kioskViewModel) ? kioskViewModel.isOnline : true
     property int offlineCount: (typeof kioskViewModel !== "undefined" && kioskViewModel) ? kioskViewModel.pendingSyncCount : 0
+    property int dlqCount: (typeof kioskViewModel !== "undefined" && kioskViewModel) ? kioskViewModel.dlqCount : 0
+    property bool isUnauthorized: (typeof kioskViewModel !== "undefined" && kioskViewModel) ? kioskViewModel.kioskUnauthorized : false
 
     implicitWidth: Theme.canvasWidth - (Theme.canvasPadding * 2) // 968px
     implicitHeight: Theme.headerHeight                           // 120px
     radius: Theme.radiusLg                                       // 18px
     color: Theme.bgCard                                          // #FFFFFF
 
-    // Đổ bóng mềm Drop shadow theo chuẩn Figma
     Rectangle {
         anchors.fill: parent
         anchors.topMargin: 4
@@ -42,18 +47,18 @@ Rectangle {
         anchors.fill: parent
         anchors.leftMargin: 24
         anchors.rightMargin: 24
-        spacing: 0
+        spacing: 10
 
-        // 1. Nhận diện tổ chức (AI Logo + AN HÒA • TRẠM ĐIỂM DANH)
+        // 1. Nhận diện tổ chức động
         RowLayout {
             Layout.alignment: Qt.AlignVCenter
-            spacing: 16
+            spacing: 14
 
             Rectangle {
-                width: 56
-                height: 56
+                Layout.preferredWidth: 56
+                Layout.preferredHeight: 56
                 radius: 14
-                color: Theme.brandPurple // Solid #7567FF
+                color: Theme.brandPurple
 
                 Text {
                     anchors.centerIn: parent
@@ -72,14 +77,14 @@ Rectangle {
                     Text {
                         text: root.organizationName
                         font.family: Theme.fontFamily
-                        font.pixelSize: 24
+                        font.pixelSize: 22
                         font.bold: true
                         color: Theme.textPrimary
                     }
                     Rectangle {
                         visible: (typeof kioskViewModel !== "undefined" && kioskViewModel && kioskViewModel.isDevMode)
-                        height: 18
-                        width: 36
+                        Layout.preferredHeight: 18
+                        Layout.preferredWidth: 36
                         radius: 5
                         color: "#FEF3C7"
                         border.color: "#F59E0B"
@@ -107,20 +112,22 @@ Rectangle {
             Layout.fillWidth: true
         }
 
-        // 2. Trạm Kiosk (Trạm sảnh chính • AH-K01 • Tầng 1)
+        // 2. Thông tin trạm / cơ sở động
         ColumnLayout {
             Layout.alignment: Qt.AlignVCenter
             spacing: 2
 
             Text {
+                objectName: "headerStationTitle"
                 text: root.stationTitle
                 font.family: Theme.fontFamily
-                font.pixelSize: 22
+                font.pixelSize: 20
                 font.bold: true
                 color: Theme.textPrimary
             }
 
             Text {
+                objectName: "headerStationSubtitle"
                 text: root.stationSubtitle
                 font.family: Theme.fontFamily
                 font.pixelSize: 14
@@ -132,25 +139,25 @@ Rectangle {
             Layout.fillWidth: true
         }
 
-        // 3. Đồng hồ số và Lịch ngày (Clock and date)
+        // 3. Đồng hồ số và Lịch ngày
         ColumnLayout {
             Layout.alignment: Qt.AlignVCenter
             spacing: 4
 
             Text {
                 id: clockText
-                text: "08:42:15"
+                text: "00:00:00"
                 font.family: Theme.fontFamily
-                font.pixelSize: Theme.fontClockHeader // 34px
+                font.pixelSize: Theme.fontClockHeader
                 font.bold: true
                 color: Theme.textPrimary
             }
 
             Text {
                 id: dateText
-                text: "Thứ Hai, 26/09/2026"
+                text: ""
                 font.family: Theme.fontFamily
-                font.pixelSize: 16
+                font.pixelSize: 15
                 color: Theme.textSecondary
             }
         }
@@ -159,13 +166,84 @@ Rectangle {
             Layout.fillWidth: true
         }
 
-        // 4. Huy hiệu mạng (Network badge)
+        // 4a. Huy hiệu cảnh báo hàng đợi lỗi FAILED_DLQ (hiển thị cả khi online hoặc offline)
         Rectangle {
+            objectName: "dlqBadge"
+            visible: root.dlqCount > 0
             Layout.alignment: Qt.AlignVCenter
-            width: Math.max(140, networkContent.implicitWidth + 28)
-            height: 48
-            radius: 24 // Full pill shape
-            color: root.isOnline ? "#E8F7ED" : (root.offlineCount > 0 ? Theme.statusWarningBg : Theme.statusErrorBg)
+            Layout.preferredWidth: Math.max(132, dlqContent.implicitWidth + 24)
+            Layout.preferredHeight: 44
+            radius: 22
+            color: Theme.statusErrorBg
+            border.color: Theme.statusError
+            border.width: 1
+
+            RowLayout {
+                id: dlqContent
+                anchors.centerIn: parent
+                spacing: 6
+
+                Rectangle {
+                    Layout.preferredWidth: 8
+                    Layout.preferredHeight: 8
+                    radius: 4
+                    color: Theme.statusError
+                }
+
+                Text {
+                    objectName: "dlqBadgeText"
+                    text: "Lỗi đồng bộ: " + root.dlqCount
+                    font.family: Theme.fontFamily
+                    font.pixelSize: 14
+                    font.bold: true
+                    color: Theme.statusError
+                }
+            }
+        }
+
+        // 4b. Huy hiệu hàng đợi chờ đồng bộ (hiển thị ngay cả khi isOnline == true nếu backlog > 0)
+        Rectangle {
+            objectName: "pendingSyncBadge"
+            visible: root.offlineCount > 0
+            Layout.alignment: Qt.AlignVCenter
+            Layout.preferredWidth: Math.max(140, pendingContent.implicitWidth + 24)
+            Layout.preferredHeight: 44
+            radius: 22
+            color: Theme.statusWarningBg
+            border.color: Theme.statusWarning
+            border.width: 1
+
+            RowLayout {
+                id: pendingContent
+                anchors.centerIn: parent
+                spacing: 6
+
+                Rectangle {
+                    Layout.preferredWidth: 8
+                    Layout.preferredHeight: 8
+                    radius: 4
+                    color: Theme.statusWarning
+                }
+
+                Text {
+                    objectName: "pendingSyncBadgeText"
+                    text: root.isOnline ? ("Đang đồng bộ: " + root.offlineCount) : ("Chờ đồng bộ: " + root.offlineCount)
+                    font.family: Theme.fontFamily
+                    font.pixelSize: 14
+                    font.bold: true
+                    color: Theme.statusWarning
+                }
+            }
+        }
+
+        // 4c. Huy hiệu mạng (Network badge)
+        Rectangle {
+            objectName: "networkBadge"
+            Layout.alignment: Qt.AlignVCenter
+            Layout.preferredWidth: Math.max(128, networkContent.implicitWidth + 24)
+            Layout.preferredHeight: 44
+            radius: 22
+            color: root.isUnauthorized ? Theme.statusErrorBg : (root.isOnline ? "#E8F7ED" : Theme.statusErrorBg)
 
             RowLayout {
                 id: networkContent
@@ -173,18 +251,19 @@ Rectangle {
                 spacing: 8
 
                 Rectangle {
-                    width: 8
-                    height: 8
+                    Layout.preferredWidth: 8
+                    Layout.preferredHeight: 8
                     radius: 4
-                    color: root.isOnline ? "#20A464" : (root.offlineCount > 0 ? Theme.statusWarning : Theme.statusError)
+                    color: root.isUnauthorized ? Theme.statusError : (root.isOnline ? "#20A464" : Theme.statusError)
                 }
 
                 Text {
-                    text: root.isOnline ? "Trực tuyến" : (root.offlineCount > 0 ? "Chờ đồng bộ: " + root.offlineCount : "Ngoại tuyến")
+                    objectName: "networkBadgeText"
+                    text: root.isUnauthorized ? "Không hợp lệ" : (root.isOnline ? "Trực tuyến" : "Ngoại tuyến")
                     font.family: Theme.fontFamily
                     font.pixelSize: 15
                     font.bold: true
-                    color: root.isOnline ? "#159447" : (root.offlineCount > 0 ? Theme.statusWarning : Theme.statusError)
+                    color: root.isUnauthorized ? Theme.statusError : (root.isOnline ? "#159447" : Theme.statusError)
                 }
             }
         }

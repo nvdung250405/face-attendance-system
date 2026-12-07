@@ -1,5 +1,11 @@
-"""EnrollmentController: Điều phối quy trình tự đăng ký nhân viên mới qua OTP cho QML (FEAT-ENROLL-001, Task 7)."""
+"""EnrollmentController: Điều phối quy trình tự đăng ký / đăng ký lại khuôn mặt qua OTP cho QML.
 
+# Implements: FR-06, FR-07 | Ref: UI-22, ADR-0001, openapi.yaml
+"""
+
+from __future__ import annotations
+
+import threading
 import time
 from typing import Any
 
@@ -13,6 +19,14 @@ from core.vision.face_detector import FaceDetectionResult, YuNetFaceDetector
 from core.vision.feature_extractor import ArcFaceFeatureExtractor
 from core.vision.liveness_gate import MiniFASNetLivenessGate
 from core.vision.quality_checker import EnrollmentQualityChecker, PoseType
+from network.http_client import (
+    KioskConflictError,
+    KioskHttpClient,
+    KioskNetworkError,
+    KioskOtpError,
+    KioskUnauthorizedError,
+    KioskValidationError,
+)
 from presentation.workers.enrollment_worker import EnrollmentFrameResult, EnrollmentWorker
 
 logger = get_logger("enrollment_controller")
@@ -76,8 +90,13 @@ class EnrollmentController(QObject):
     enrollmentCompleted = Signal(dict)
     enrollmentCancelled = Signal()
     dialogOpenChanged = Signal(bool)
+    isVerifyingOtpChanged = Signal(bool)
+    submissionErrorChanged = Signal(bool)
+    sessionMetadataChanged = Signal()
+    errorCodeChanged = Signal(str)
+    unauthorizedDetected = Signal(str, str)
 
-    # Tín hiệu bổ sung phục vụ hướng dẫn trực quan Guided Multi-Pose (Task 7 & Task 8)
+    # Tín hiệu bổ sung phục vụ hướng dẫn trực quan Guided Multi-Pose
     currentPoseChanged = Signal(str)
     poseIndexChanged = Signal(int)
     yawChanged = Signal(float)
@@ -86,12 +105,16 @@ class EnrollmentController(QObject):
     poseValidityChanged = Signal(bool)
     poseStepCompleted = Signal(str, int)  # (poseType, stepIndex 1..3)
 
+    _otpTaskFinished = Signal(bool, int, dict, str, str)
+    _submitTaskFinished = Signal(bool, int, dict, str, str)
+
     def __init__(
         self,
         detector: YuNetFaceDetector | None = None,
         extractor: ArcFaceFeatureExtractor | None = None,
         liveness_gate: MiniFASNetLivenessGate | None = None,
         client: httpx.Client | None = None,
+        http_client: KioskHttpClient | None = None,
         capture_interval: float = 0.35,
         pose_hold_duration: float = 0.25,
         demo_mode: bool = False,
@@ -99,15 +122,7 @@ class EnrollmentController(QObject):
         async_mode: bool = False,
         parent: QObject | None = None,
     ) -> None:
-        """Khởi tạo EnrollmentController.
-
-        Args:
-            capture_interval: Khoảng cách thời gian tối thiểu giữa 2 lần chụp (giây).
-            pose_hold_duration: Thời gian cần giữ ổn định tư thế trước khi chốt mẫu (giây).
-            demo_mode: Chỉ cho phép fallback demo khi True. Trong production luôn False.
-            allow_no_liveness: Cho phép bỏ qua kiểm tra thực thể sống (chỉ dùng cho dev/test).
-            async_mode: Phân tách tác vụ mạng và suy luận sang luồng nền QThread (PERF-01, PERF-02, PERF-03).
-        """
+        """Khởi tạo EnrollmentController."""
         super().__init__(parent)
         self.detector = detector
         self.extractor = extractor
@@ -123,7 +138,14 @@ class EnrollmentController(QObject):
             min_sharpness=30.0,
             min_liveness=settings.enrollment_liveness_threshold,
         )
-        self._client = client or httpx.Client(timeout=10.0)
+        self._client = client
+        self.http_client: KioskHttpClient = http_client or KioskHttpClient(
+            base_url=settings.backend_url,
+            kiosk_id=settings.kiosk_id,
+            secret_token=settings.kiosk_secret_token,
+            timeout=10.0,
+            client=client,
+        )
         self._capture_interval: float = capture_interval
         self._pose_hold_duration: float = pose_hold_duration
 
@@ -137,6 +159,8 @@ class EnrollmentController(QObject):
         self.worker.frame_processed.connect(self._apply_frame_result)
         self.worker.otp_completed.connect(self._on_worker_otp_completed)
         self.worker.submission_completed.connect(self._on_worker_submission_completed)
+        self._otpTaskFinished.connect(self._handle_otp_result)
+        self._submitTaskFinished.connect(self._handle_submission_result)
         if self._async_mode:
             self.worker.start()
 
@@ -145,11 +169,15 @@ class EnrollmentController(QObject):
         self._progress_percent: float = 0.0
         self._status_message: str = "Vui lòng nhập mã OTP 6 chữ số để kích hoạt"
         self._otp: str = ""
+        self._error_code: str = ""
 
         self._employee_id: int | None = None
         self._employee_code: str = ""
         self._employee_name: str = ""
         self._session_token: str = ""
+        self._enrollment_session_id: int | None = None
+        self._session_purpose: str = "INITIAL_ENROLL"
+        self._expires_at: str = ""
 
         # Quản lý máy trạng thái Guided Multi-Pose
         self._current_pose_index: int = 0
@@ -158,6 +186,8 @@ class EnrollmentController(QObject):
         self._last_capture_time: float = 0.0
         self._pose_hold_start: float | None = None
         self._is_submitting: bool = False
+        self._is_verifying_otp: bool = False
+        self._has_submission_error: bool = False
 
         # Góc Euler ước lượng thời gian thực cho QML
         self._current_yaw: float = 0.0
@@ -170,6 +200,14 @@ class EnrollmentController(QObject):
     def currentStep(self) -> int:
         return self._current_step
 
+    @Property(bool, notify=isVerifyingOtpChanged)
+    def isVerifyingOtp(self) -> bool:
+        return self._is_verifying_otp
+
+    @Property(bool, notify=submissionErrorChanged)
+    def hasSubmissionError(self) -> bool:
+        return self._has_submission_error
+
     @currentStep.setter
     def currentStep(self, step: int) -> None:
         self.setCurrentStep(step)
@@ -179,6 +217,26 @@ class EnrollmentController(QObject):
         if self._current_step != step:
             self._current_step = step
             self.currentStepChanged.emit(self._current_step)
+
+    @Property(str, notify=sessionMetadataChanged)
+    def sessionPurpose(self) -> str:
+        """Mục đích phiên đăng ký (`INITIAL_ENROLL` hoặc `RE_ENROLL`)."""
+        return self._session_purpose
+
+    @Property("QVariant", notify=sessionMetadataChanged)
+    def enrollmentSessionId(self) -> int:
+        """Mã định danh phiên đăng ký từ backend (`enrollmentSessionId`)."""
+        return int(self._enrollment_session_id or 0)
+
+    @Property(str, notify=sessionMetadataChanged)
+    def expiresAt(self) -> str:
+        """Mốc hết hạn phiên đăng ký ISO-8601 (`expiresAt`)."""
+        return self._expires_at
+
+    @Property(str, notify=errorCodeChanged)
+    def errorCode(self) -> str:
+        """Mã lỗi hiện tại (`OTP_INVALID`, `OTP_EXPIRED`, `OTP_ALREADY_USED`, `OTP_LOCKED`, ...)."""
+        return self._error_code
 
     @Property(str, notify=currentPoseChanged)
     def currentPose(self) -> str:
@@ -258,6 +316,10 @@ class EnrollmentController(QObject):
     def employeeId(self) -> int:
         return self._employee_id or 0
 
+    @Property(int, notify=currentStepChanged)
+    def userId(self) -> int:
+        return self._employee_id or 0
+
     @Property(float, notify=progressPercentChanged)
     def progressPercent(self) -> float:
         return self._progress_percent
@@ -274,12 +336,20 @@ class EnrollmentController(QObject):
     def capturedTemplates(self) -> list:
         return self._captured_templates
 
+    def _set_error_code(self, code: str) -> None:
+        cleaned = (code or "").strip()
+        if self._error_code != cleaned:
+            self._error_code = cleaned
+            self.errorCodeChanged.emit(cleaned)
+
     # ------------------ OTP Slots ------------------
     @Slot(str)
     def appendOtpDigit(self, digit: str) -> None:
         if len(self._otp) >= 6:
             return
         self._otp += digit
+        if self._error_code:
+            self._set_error_code("")
         self.otpChanged.emit(self._otp)
 
     @Slot()
@@ -292,22 +362,51 @@ class EnrollmentController(QObject):
     @Slot()
     def clearOtp(self) -> None:
         self._otp = ""
+        if self._error_code:
+            self._set_error_code("")
         self.otpChanged.emit(self._otp)
+
+    def _execute_verify_otp_call(self, otp: str) -> tuple[bool, int, dict[str, Any], str, str]:
+        """Gọi `KioskHttpClient.verify_otp` và chuẩn hóa kết quả (không bao giờ log OTP thô)."""
+        try:
+            data = self.http_client.verify_otp(otp)
+            return True, 200, data, "", ""
+        except KioskUnauthorizedError as exc:
+            return False, exc.status_code, {}, str(exc), exc.code or "KIOSK_UNAUTHORIZED"
+        except KioskOtpError as exc:
+            status_code = exc.problem.status if exc.problem and exc.problem.status else 400
+            return False, int(status_code), {}, str(exc), exc.code or "OTP_INVALID"
+        except KioskValidationError as exc:
+            return False, 400, {}, str(exc), exc.code or "VALIDATION_FAILED"
+        except KioskNetworkError as exc:
+            status_code = exc.status_code or 0
+            return False, int(status_code), {}, str(exc), "NETWORK_ERROR"
+        except Exception as exc:
+            logger.warning("Lỗi không mong đợi khi gọi verify_otp: %s", exc)
+            return False, 0, {}, str(exc), "NETWORK_ERROR"
 
     @Slot()
     def verifyOtp(self) -> bool:
+        if self._is_verifying_otp:
+            logger.warning("EnrollmentController: Bỏ qua verifyOtp() song song khi đang xác thực.")
+            return False
+
         if len(self._otp) < 6:
+            self._set_error_code("VALIDATION_FAILED")
             self._status_message = "Mã OTP phải có đúng 6 chữ số!"
             self.statusMessageChanged.emit(self._status_message)
             return False
 
-        # Trong chế độ phát triển / demo: Tự động chấp nhận mã mẫu thử nghiệm '482619'
+        # Trong chế độ phát triển / demo: Tự động chấp nhận mã mẫu thử nghiệm (không log OTP thô)
         if self._otp == "482619" and self._demo_mode:
-            logger.info("Xác thực thành công với mã OTP mẫu thử nghiệm: %s (Dev Mode)", self._otp)
+            logger.info("Xác thực thành công với mã OTP mẫu thử nghiệm (Dev Mode)")
             self._session_token = "demo-session-token"
             self._employee_id = 1001
             self._employee_code = "NV-DEMO"
             self._employee_name = "Nhân viên Demo (Thử nghiệm)"
+            self._enrollment_session_id = 1
+            self._session_purpose = "INITIAL_ENROLL"
+            self._expires_at = ""
             self._current_step = 2
             self._current_pose_index = 0
             self._captured_templates = []
@@ -315,11 +414,13 @@ class EnrollmentController(QObject):
             self._progress_percent = 0.0
             self._pose_hold_start = None
             self._last_capture_time = time.time()
+            self._set_error_code("")
             self._status_message = (
                 f"Xác thực thành công (Dev/Demo): {self._employee_name}. "
                 f"{POSE_CONFIGS[PoseType.FRONTAL]['instruction']}"
             )
 
+            self.sessionMetadataChanged.emit()
             self.currentStepChanged.emit(self._current_step)
             self.poseIndexChanged.emit(0)
             self.currentPoseChanged.emit("FRONTAL")
@@ -327,37 +428,62 @@ class EnrollmentController(QObject):
             self.statusMessageChanged.emit(self._status_message)
             return True
 
-        base_url = settings.backend_url.rstrip("/")
-        url = f"{base_url}/kiosk/verify-otp"
-        headers = {
-            "X-Kiosk-Id": settings.kiosk_id,
-            "X-Kiosk-Secret": settings.kiosk_secret_token,
-            "Content-Type": "application/json",
-        }
-        payload = {
-            "otp": self._otp,
-        }
-
+        otp_value = self._otp
         if self._async_mode:
+            self._is_verifying_otp = True
+            self._set_error_code("")
+            self.isVerifyingOtpChanged.emit(True)
             self._status_message = "Đang xác thực mã OTP qua máy chủ..."
             self.statusMessageChanged.emit(self._status_message)
-            self.worker.verify_otp_async(self._client, url, payload, headers)
+
+            def _run_otp() -> None:
+                ok, status_code, data, err_msg, err_code = self._execute_verify_otp_call(otp_value)
+                self._otpTaskFinished.emit(ok, status_code, data, err_msg, err_code)
+
+            threading.Thread(target=_run_otp, daemon=True).start()
             return True
 
-        ok, status_code, data, err_msg = self.worker.execute_otp_post(
-            self._client, url, payload, headers
-        )
-        return self._handle_otp_result(ok, status_code, data, err_msg)
+        self._is_verifying_otp = True
+        self._set_error_code("")
+        self.isVerifyingOtpChanged.emit(True)
+        try:
+            ok, status_code, data, err_msg, err_code = self._execute_verify_otp_call(otp_value)
+            return self._handle_otp_result(ok, status_code, data, err_msg, err_code)
+        finally:
+            if self._is_verifying_otp:
+                self._is_verifying_otp = False
+                self.isVerifyingOtpChanged.emit(False)
 
+    @Slot(bool, int, dict, str, str)
     def _handle_otp_result(
-        self, ok: bool, status_code: int, data: dict[str, Any], err_msg: str
+        self,
+        ok: bool,
+        status_code: int,
+        data: dict[str, Any],
+        err_msg: str,
+        err_code: str = "",
     ) -> bool:
-        """Xử lý kết quả trả về từ tác vụ xác thực OTP (PERF-01)."""
+        """Xử lý kết quả trả về từ `verify-otp` (`sessionPurpose`, `enrollmentSessionId`, `expiresAt`)."""
+        if self._is_verifying_otp:
+            self._is_verifying_otp = False
+            self.isVerifyingOtpChanged.emit(False)
+
         if ok:
-            self._session_token = data.get("sessionToken", "")
-            self._employee_id = data.get("employeeId", 0)
-            self._employee_code = data.get("employeeCode", "")
-            self._employee_name = data.get("fullName") or data.get("employeeName", "")
+            self._session_token = str(data.get("sessionToken") or "")
+            raw_uid = (
+                data.get("userId") if data.get("userId") is not None else data.get("employeeId")
+            )
+            self._employee_id = int(raw_uid or 0)
+            self._employee_code = str(data.get("employeeCode") or "")
+            self._employee_name = str(data.get("fullName") or data.get("employeeName") or "")
+            raw_sid = data.get("enrollmentSessionId")
+            self._enrollment_session_id = int(raw_sid) if raw_sid is not None else None
+            raw_purpose = str(data.get("sessionPurpose") or "INITIAL_ENROLL").strip().upper()
+            self._session_purpose = (
+                raw_purpose if raw_purpose in ("INITIAL_ENROLL", "RE_ENROLL") else "INITIAL_ENROLL"
+            )
+            self._expires_at = str(data.get("expiresAt") or "")
+            self._set_error_code("")
 
             self._current_step = 2
             self._current_pose_index = 0
@@ -366,60 +492,76 @@ class EnrollmentController(QObject):
             self._progress_percent = 0.0
             self._pose_hold_start = None
             self._last_capture_time = time.time()
+            purpose_label = (
+                "Đăng ký lại khuôn mặt"
+                if self._session_purpose == "RE_ENROLL"
+                else "Đăng ký khuôn mặt"
+            )
             self._status_message = (
-                f"Xác thực thành công: {self._employee_name}. "
+                f"{purpose_label}: {self._employee_name}. "
                 f"{POSE_CONFIGS[PoseType.FRONTAL]['instruction']}"
             )
 
+            self.sessionMetadataChanged.emit()
             self.currentStepChanged.emit(self._current_step)
             self.poseIndexChanged.emit(0)
             self.currentPoseChanged.emit("FRONTAL")
             self.progressPercentChanged.emit(0.0)
             self.statusMessageChanged.emit(self._status_message)
             return True
-        else:
-            if self._demo_mode:
-                self._session_token = "demo-session-token"
-                self._employee_id = 1001
-                self._employee_code = "NV-DEMO"
-                self._employee_name = "Nhân viên Demo (Ngoại tuyến)"
-                self._current_step = 2
-                self._current_pose_index = 0
-                self._captured_templates = []
-                self._captured_embeddings = []
-                self._progress_percent = 0.0
-                self._pose_hold_start = None
-                self._last_capture_time = time.time()
-                self._status_message = (
-                    f"Xác thực thành công (Demo): {self._employee_name}. "
-                    f"{POSE_CONFIGS[PoseType.FRONTAL]['instruction']}"
-                )
 
-                self.currentStepChanged.emit(self._current_step)
-                self.poseIndexChanged.emit(0)
-                self.currentPoseChanged.emit("FRONTAL")
-                self.progressPercentChanged.emit(0.0)
-                self.statusMessageChanged.emit(self._status_message)
-                return True
-
-            msg = (
-                err_msg
-                or "Không thể kết nối máy chủ xác thực OTP. Vui lòng kiểm tra mạng và thử lại."
+        if self._demo_mode:
+            self._session_token = "demo-session-token"
+            self._employee_id = 1001
+            self._employee_code = "NV-DEMO"
+            self._employee_name = "Nhân viên Demo (Ngoại tuyến)"
+            self._enrollment_session_id = 1
+            self._session_purpose = "INITIAL_ENROLL"
+            self._expires_at = ""
+            self._set_error_code("")
+            self._current_step = 2
+            self._current_pose_index = 0
+            self._captured_templates = []
+            self._captured_embeddings = []
+            self._progress_percent = 0.0
+            self._pose_hold_start = None
+            self._last_capture_time = time.time()
+            self._status_message = (
+                f"Xác thực thành công (Demo): {self._employee_name}. "
+                f"{POSE_CONFIGS[PoseType.FRONTAL]['instruction']}"
             )
-            self._status_message = msg
+
+            self.sessionMetadataChanged.emit()
+            self.currentStepChanged.emit(self._current_step)
+            self.poseIndexChanged.emit(0)
+            self.currentPoseChanged.emit("FRONTAL")
+            self.progressPercentChanged.emit(0.0)
             self.statusMessageChanged.emit(self._status_message)
-            return False
+            return True
+
+        if status_code in (401, 403) or err_code == "KIOSK_UNAUTHORIZED":
+            self._set_error_code("KIOSK_UNAUTHORIZED")
+            self.unauthorizedDetected.emit("KIOSK_UNAUTHORIZED", err_msg or "KIOSK_UNAUTHORIZED")
+        elif err_code:
+            self._set_error_code(err_code)
+
+        msg = (
+            err_msg or "Không thể kết nối máy chủ xác thực OTP. Vui lòng kiểm tra mạng và thử lại."
+        )
+        self._status_message = msg
+        self.statusMessageChanged.emit(self._status_message)
+        return False
 
     def _on_worker_otp_completed(
         self, ok: bool, status_code: int, data: dict[str, Any], err_msg: str
     ) -> None:
-        """Khe tiếp nhận tín hiệu hoàn tất xác thực OTP từ EnrollmentWorker ngầm."""
-        self._handle_otp_result(ok, status_code, data, err_msg)
+        """Khe tiếp nhận tín hiệu hoàn tất xác thực OTP (tương thích EnrollmentWorker)."""
+        self._handle_otp_result(ok, status_code, data, err_msg, "")
 
     # ------------------ Guided Multi-Pose Capture Loop ------------------
     @Slot(object)
     def process_capture_frame(self, frame: np.ndarray | None) -> None:
-        """Xử lý thẩm định và thu thập vector khuôn mặt đa tư thế tại Bước 2 (PERF-03)."""
+        """Xử lý thẩm định và thu thập vector khuôn mặt đa tư thế tại Bước 2."""
         if self._current_step != 2 or self._is_submitting or frame is None or frame.size == 0:
             return
         if self.detector is None or self.extractor is None:
@@ -430,7 +572,6 @@ class EnrollmentController(QObject):
         target_pose = CAPTURE_SEQUENCE[self._current_pose_index]
         target_cfg = POSE_CONFIGS[target_pose]
 
-        # Đồng bộ tham chiếu sang worker an toàn luồng
         self.worker.update_dependencies(
             detector=self.detector,
             extractor=self.extractor,
@@ -547,14 +688,15 @@ class EnrollmentController(QObject):
             return
 
         flat_vec = flat_vec / norm
-        vector512_list = [float(x) for x in flat_vec]
+        vector_list = [float(x) for x in flat_vec]
 
         sharpness_val = float(getattr(report, "sharpness", 40.0))
         liveness_val = float(getattr(report, "liveness_score", res.liveness_score))
 
         template_record: dict[str, Any] = {
             "poseType": target_cfg["name"],
-            "vector512": vector512_list,
+            "vector": vector_list,
+            "vector512": vector_list,
             "yaw": round(float(yaw), 2),
             "pitch": round(float(pitch), 2),
             "laplacian": round(sharpness_val, 2),
@@ -562,7 +704,7 @@ class EnrollmentController(QObject):
         }
 
         self._captured_templates.append(template_record)
-        self._captured_embeddings.append(vector512_list)
+        self._captured_embeddings.append(vector_list)
         self._last_capture_time = now
         self._pose_hold_start = None
 
@@ -572,7 +714,7 @@ class EnrollmentController(QObject):
         self.poseStepCompleted.emit(target_cfg["name"], cnt)
 
         logger.info(
-            "📸 [ENROLL] Đã chụp thành công tư thế %s (%d/3) [Yaw=%.1f°, Sharpness=%.1f, Liveness=%.2f]",
+            "[ENROLL] Đã chụp thành công tư thế %s (%d/3) [Yaw=%.1f, Sharpness=%.1f, Liveness=%.2f]",
             target_cfg["name"],
             cnt,
             yaw,
@@ -591,7 +733,7 @@ class EnrollmentController(QObject):
         else:
             self._status_message = "Đã thu thập đủ 3 ảnh mẫu! Đang hoàn tất đăng ký..."
             self.statusMessageChanged.emit(self._status_message)
-            logger.info("✅ [ENROLL] Đã thu thập đủ 3 tư thế chuẩn -> Gửi gói đa mẫu lên máy chủ")
+            logger.info("[ENROLL] Đã thu thập đủ 3 tư thế chuẩn -> Gửi gói đa mẫu lên máy chủ")
             self._submit_enrollment(frame, res.detection)
 
     def _on_worker_frame_processed(self, res: EnrollmentFrameResult) -> None:
@@ -599,44 +741,8 @@ class EnrollmentController(QObject):
         self._apply_frame_result(res)
 
     # ------------------ Submission & Completion ------------------
-    def _submit_enrollment(
-        self,
-        final_frame: np.ndarray | None = None,
-        detection: FaceDetectionResult | None = None,
-    ) -> None:
-        """Gửi gói dữ liệu đăng ký đa mẫu hoàn chỉnh lên máy chủ trung tâm (PERF-02)."""
-        if self._is_submitting:
-            return
-        self._is_submitting = True
-        self._status_message = "Đang gửi dữ liệu đăng ký lên máy chủ..."
-        self.statusMessageChanged.emit(self._status_message)
-
-        base_url = settings.backend_url.rstrip("/")
-        url = f"{base_url}/kiosk/enroll-face"
-        headers = {
-            "X-Kiosk-Id": settings.kiosk_id,
-            "X-Kiosk-Secret": settings.kiosk_secret_token,
-            "Content-Type": "application/json",
-        }
-
-        # Lấy vector FRONTAL làm fallback vector512 tương thích ngược
-        frontal_vec = None
-        for t in self._captured_templates:
-            if t.get("poseType") == "FRONTAL":
-                frontal_vec = t.get("vector512")
-                break
-        if frontal_vec is None and self._captured_embeddings:
-            frontal_vec = self._captured_embeddings[0]
-        if frontal_vec is None:
-            frontal_vec = [1.0] + [0.0] * 511
-
-        f_arr = np.asarray(frontal_vec, dtype=np.float32).flatten()
-        f_norm = float(np.linalg.norm(f_arr))
-        if f_norm > 1e-6:
-            f_arr = f_arr / f_norm
-        frontal_vec = [float(x) for x in f_arr]
-
-        # Đảm bảo captured_templates đầy đủ 3 mẫu nếu bị thiếu do test inject embeddings
+    def _build_vectors_payload(self) -> list[dict[str, Any]]:
+        """Chuẩn hóa đúng 3 phần tử `{poseType, vector}` cho `KioskEnrollFaceRequest`."""
         if len(self._captured_templates) < 3 and self._captured_embeddings:
             self._captured_templates = []
             for i, p in enumerate(CAPTURE_SEQUENCE):
@@ -646,11 +752,13 @@ class EnrollmentController(QObject):
                 v_norm = float(np.linalg.norm(v_arr))
                 if v_norm > 1e-6:
                     v_arr = v_arr / v_norm
+                vec_list = [float(x) for x in v_arr]
                 cfg = POSE_CONFIGS[p]
                 self._captured_templates.append(
                     {
                         "poseType": cfg["name"],
-                        "vector512": [float(x) for x in v_arr],
+                        "vector": vec_list,
+                        "vector512": vec_list,
                         "yaw": 0.0
                         if p == PoseType.FRONTAL
                         else (18.0 if p == PoseType.LEFT_TILT else -18.0),
@@ -660,77 +768,226 @@ class EnrollmentController(QObject):
                     }
                 )
 
-        payload: dict[str, Any] = {
-            "otp": self._otp,
-            "sessionToken": getattr(self, "_session_token", "") or "demo-session-token",
-            "templates": self._captured_templates,
-            "vector512": frontal_vec,
-        }
+        vectors: list[dict[str, Any]] = []
+        for tmpl in self._captured_templates[:3]:
+            raw_v = tmpl.get("vector") if tmpl.get("vector") is not None else tmpl.get("vector512")
+            v_arr = np.asarray(raw_v, dtype=np.float32).flatten()
+            v_norm = float(np.linalg.norm(v_arr))
+            if v_norm > 1e-6:
+                v_arr = v_arr / v_norm
+            vectors.append(
+                {
+                    "poseType": str(tmpl.get("poseType") or "FRONTAL").upper(),
+                    "vector": [float(x) for x in v_arr],
+                }
+            )
+        return vectors
 
-        # Zero-Photo-Upload theo Nghị định 13/2023/NĐ-CP (FIND-SEC-001)
+    def _execute_enroll_face_call(
+        self,
+        session_token: str,
+        vectors: list[dict[str, Any]],
+        event_payload: dict[str, Any],
+    ) -> tuple[bool, int, dict[str, Any], str, str]:
+        """Gọi `KioskHttpClient.enroll_face` với `{sessionToken, vectors}`."""
+        try:
+            resp = self.http_client.enroll_face(session_token=session_token, vectors=vectors)
+            merged_payload = dict(event_payload)
+            if resp.get("userId") is not None:
+                merged_payload["userId"] = int(resp["userId"])
+                merged_payload["employeeId"] = int(resp["userId"])
+            if resp.get("biometricStatus"):
+                merged_payload["biometricStatus"] = resp["biometricStatus"]
+            if resp.get("enrolledAt"):
+                merged_payload["enrolledAt"] = resp["enrolledAt"]
+            return True, 200, merged_payload, "", ""
+        except KioskUnauthorizedError as exc:
+            return False, exc.status_code, event_payload, str(exc), exc.code or "KIOSK_UNAUTHORIZED"
+        except KioskConflictError as exc:
+            return False, 409, event_payload, str(exc), exc.code or "CONFLICT"
+        except KioskValidationError as exc:
+            return False, 400, event_payload, str(exc), exc.code or "VALIDATION_FAILED"
+        except KioskNetworkError as exc:
+            status_code = exc.status_code or 0
+            return False, int(status_code), event_payload, str(exc), "NETWORK_ERROR"
+        except Exception as exc:
+            logger.warning("Lỗi không mong đợi khi gọi enroll_face: %s", exc)
+            return False, 0, event_payload, str(exc), "NETWORK_ERROR"
+
+    def _submit_enrollment(
+        self,
+        final_frame: np.ndarray | None = None,
+        detection: FaceDetectionResult | None = None,
+    ) -> None:
+        """Gửi gói `{sessionToken, vectors}` lên `POST /api/v1/kiosk/enroll-face`."""
+        _ = (final_frame, detection)
+        if self._is_submitting:
+            return
+        self._is_submitting = True
+        self._status_message = "Đang gửi dữ liệu đăng ký lên máy chủ..."
+        self.statusMessageChanged.emit(self._status_message)
+
+        vectors_payload = self._build_vectors_payload()
+        session_token = self._session_token or "demo-session-token"
+        uid = int(self._employee_id or 1001)
+
+        # Zero-Photo-Upload (ADR-0001) & không đưa OTP thô vào event_payload
         event_payload = {
-            "employeeId": self._employee_id or 1001,
-            "employeeCode": getattr(self, "_employee_code", ""),
+            "userId": uid,
+            "employeeId": uid,
+            "employeeCode": self._employee_code,
             "employeeName": self._employee_name,
-            "otp": self._otp,
-            "vector512": frontal_vec,
-            "templates": self._captured_templates,
-            "faceEmbeddings": self._captured_embeddings,
+            "enrollmentSessionId": self._enrollment_session_id,
+            "sessionPurpose": self._session_purpose,
+            "expiresAt": self._expires_at,
+            "templates": [
+                {
+                    "poseType": item["poseType"],
+                    "vector": item["vector"],
+                    "vector512": item["vector"],
+                }
+                for item in vectors_payload
+            ],
             "avatarBase64": "",
         }
 
         if self._async_mode:
-            self.worker.submit_enrollment_async(self._client, url, payload, headers, event_payload)
+
+            def _run_submit() -> None:
+                ok, status_code, ep, err_msg, err_code = self._execute_enroll_face_call(
+                    session_token, vectors_payload, event_payload
+                )
+                self._submitTaskFinished.emit(ok, status_code, ep, err_msg, err_code)
+
+            threading.Thread(target=_run_submit, daemon=True).start()
             return
 
-        ok, status_code, ep, err_msg = self.worker.execute_submission_post(
-            self._client, url, payload, headers, event_payload
+        ok, status_code, ep, err_msg, err_code = self._execute_enroll_face_call(
+            session_token, vectors_payload, event_payload
         )
-        self._handle_submission_result(ok, status_code, ep, err_msg)
+        self._handle_submission_result(ok, status_code, ep, err_msg, err_code)
 
+    @Slot(bool, int, dict, str, str)
     def _handle_submission_result(
-        self, ok: bool, status_code: int, event_payload: dict[str, Any], err_msg: str
+        self,
+        ok: bool,
+        status_code: int,
+        event_payload: dict[str, Any],
+        err_msg: str,
+        err_code: str = "",
     ) -> None:
-        """Xử lý kết quả trả về từ tác vụ gửi đăng ký biometric (PERF-02)."""
+        """Xử lý kết quả trả về từ tác vụ gửi đăng ký biometric."""
         if not self._is_submitting:
             return
         self._is_submitting = False
         if ok or self._demo_mode:
+            if self._has_submission_error:
+                self._has_submission_error = False
+                self.submissionErrorChanged.emit(False)
+            self._set_error_code("")
             self._current_step = 3
+            action_label = (
+                "Đăng ký lại khuôn mặt"
+                if self._session_purpose == "RE_ENROLL"
+                else "Đăng ký khuôn mặt"
+            )
             msg = (
-                "Chúc mừng! Đăng ký khuôn mặt thành công."
+                f"Chúc mừng! {action_label} thành công."
                 if ok
-                else "Chúc mừng! Đăng ký khuôn mặt thành công (Chế độ demo)."
+                else f"Chúc mừng! {action_label} thành công (Chế độ demo)."
             )
             self._status_message = msg
             self.currentStepChanged.emit(self._current_step)
             self.statusMessageChanged.emit(self._status_message)
             self.enrollmentCompleted.emit(event_payload)
-        else:
-            logger.warning("Backend từ chối nạp khuôn mặt: %s", err_msg)
-            if (
-                "refused" in err_msg.lower()
-                or "connect" in err_msg.lower()
-                or "kết nối" in err_msg.lower()
-            ):
-                self._status_message = "Không thể kết nối máy chủ đăng ký. Vui lòng thử lại."
-            else:
-                self._status_message = f"Đăng ký không thành công qua máy chủ: {err_msg}"
+            return
+
+        logger.warning(
+            "Backend từ chối nạp khuôn mặt (status=%s, code=%s): %s",
+            status_code,
+            err_code,
+            err_msg,
+        )
+        if status_code == 403 or err_code == "KIOSK_UNAUTHORIZED":
+            self._set_error_code("KIOSK_UNAUTHORIZED")
+            self.unauthorizedDetected.emit("KIOSK_UNAUTHORIZED", err_msg or "KIOSK_UNAUTHORIZED")
+
+        if status_code in (401, 409):
+            if self._has_submission_error:
+                self._has_submission_error = False
+                self.submissionErrorChanged.emit(False)
+            self._set_error_code(
+                err_code or ("KIOSK_UNAUTHORIZED" if status_code == 401 else "CONFLICT")
+            )
+            self._current_step = 1
+            self._otp = ""
+            self._session_token = ""
+            self._enrollment_session_id = None
+            self._expires_at = ""
             self._progress_percent = 0.0
             self._current_pose_index = 0
             self._captured_templates = []
             self._captured_embeddings = []
             self._pose_hold_start = None
+            self._status_message = (
+                err_msg or "Phiên OTP đã hết hạn hoặc đã được sử dụng. Vui lòng nhập mã OTP mới."
+            )
+            self.sessionMetadataChanged.emit()
+            self.currentStepChanged.emit(1)
+            self.otpChanged.emit("")
             self.poseIndexChanged.emit(0)
             self.currentPoseChanged.emit("FRONTAL")
             self.progressPercentChanged.emit(0.0)
             self.statusMessageChanged.emit(self._status_message)
+        elif status_code in (400, 422):
+            if self._has_submission_error:
+                self._has_submission_error = False
+                self.submissionErrorChanged.emit(False)
+            self._set_error_code(err_code or "VALIDATION_FAILED")
+            self._progress_percent = 0.0
+            self._current_pose_index = 0
+            self._captured_templates = []
+            self._captured_embeddings = []
+            self._pose_hold_start = None
+            self._status_message = f"Đăng ký không thành công qua máy chủ: {err_msg}"
+            self.poseIndexChanged.emit(0)
+            self.currentPoseChanged.emit("FRONTAL")
+            self.progressPercentChanged.emit(0.0)
+            self.statusMessageChanged.emit(self._status_message)
+        else:
+            if not self._has_submission_error:
+                self._has_submission_error = True
+                self.submissionErrorChanged.emit(True)
+            self._set_error_code(err_code or "NETWORK_ERROR")
+            if (
+                "refused" in err_msg.lower()
+                or "connect" in err_msg.lower()
+                or "kết nối" in err_msg.lower()
+            ):
+                self._status_message = (
+                    "Không thể kết nối máy chủ đăng ký. Vui lòng bấm Thử gửi lại."
+                )
+            else:
+                self._status_message = (
+                    f"Gửi đăng ký tạm thời thất bại: {err_msg}. Vui lòng bấm Thử gửi lại."
+                )
+            self.statusMessageChanged.emit(self._status_message)
+
+    @Slot()
+    def retrySubmission(self) -> None:
+        """Gửi lại 3 mẫu khuôn mặt đã chụp mà không phải chụp lại từ đầu."""
+        if self._is_submitting or len(self._captured_templates) < len(CAPTURE_SEQUENCE):
+            return
+        if self._has_submission_error:
+            self._has_submission_error = False
+            self.submissionErrorChanged.emit(False)
+        self._submit_enrollment()
 
     def _on_worker_submission_completed(
         self, ok: bool, status_code: int, event_payload: dict[str, Any], err_msg: str
     ) -> None:
-        """Khe tiếp nhận tín hiệu hoàn tất gửi đăng ký từ EnrollmentWorker ngầm."""
-        self._handle_submission_result(ok, status_code, event_payload, err_msg)
+        """Khe tiếp nhận tín hiệu hoàn tất gửi đăng ký (tương thích EnrollmentWorker)."""
+        self._handle_submission_result(ok, status_code, event_payload, err_msg, "")
 
     @Slot()
     def completeCaptureStep(self) -> None:
@@ -740,7 +997,6 @@ class EnrollmentController(QObject):
             self.statusMessageChanged.emit(self._status_message)
             return
 
-        # Tạo 3 mock templates nếu chưa chụp đủ
         if len(self._captured_templates) < 3:
             self._captured_templates = []
             self._captured_embeddings = []
@@ -756,6 +1012,7 @@ class EnrollmentController(QObject):
                 self._captured_templates.append(
                     {
                         "poseType": cfg["name"],
+                        "vector": vec,
                         "vector512": vec,
                         "yaw": y_val,
                         "pitch": 0.0,
@@ -772,15 +1029,23 @@ class EnrollmentController(QObject):
         self.progressPercentChanged.emit(self._progress_percent)
         self.statusMessageChanged.emit(self._status_message)
 
-        frontal_v = self._captured_templates[0]["vector512"]
+        uid = int(self._employee_id or 1001)
         payload = {
-            "employeeId": self._employee_id or 1001,
-            "employeeCode": getattr(self, "_employee_code", "NV-DEMO"),
+            "userId": uid,
+            "employeeId": uid,
+            "employeeCode": self._employee_code or "NV-DEMO",
             "employeeName": self._employee_name or "Nhân viên Demo (Ngoại tuyến)",
-            "otp": self._otp or "123456",
-            "vector512": frontal_v,
-            "templates": self._captured_templates,
-            "faceEmbeddings": self._captured_embeddings,
+            "enrollmentSessionId": self._enrollment_session_id,
+            "sessionPurpose": self._session_purpose,
+            "expiresAt": self._expires_at,
+            "templates": [
+                {
+                    "poseType": item["poseType"],
+                    "vector": item.get("vector") or item.get("vector512"),
+                    "vector512": item.get("vector") or item.get("vector512"),
+                }
+                for item in self._captured_templates
+            ],
             "avatarBase64": "",
         }
         self.enrollmentCompleted.emit(payload)
@@ -796,10 +1061,20 @@ class EnrollmentController(QObject):
         self._employee_code = ""
         self._employee_name = ""
         self._employee_id = None
+        self._enrollment_session_id = None
+        self._session_purpose = "INITIAL_ENROLL"
+        self._expires_at = ""
+        self._set_error_code("")
         self._captured_templates = []
         self._captured_embeddings = []
         self._pose_hold_start = None
         self._is_submitting = False
+        if self._is_verifying_otp:
+            self._is_verifying_otp = False
+            self.isVerifyingOtpChanged.emit(False)
+        if self._has_submission_error:
+            self._has_submission_error = False
+            self.submissionErrorChanged.emit(False)
         self._current_yaw = 0.0
         self._current_pitch = 0.0
         self._current_roll = 0.0
@@ -807,6 +1082,7 @@ class EnrollmentController(QObject):
         self._status_message = "Vui lòng nhập mã OTP 6 chữ số để kích hoạt"
         self._is_dialog_open = False
 
+        self.sessionMetadataChanged.emit()
         self.dialogOpenChanged.emit(False)
         self.currentStepChanged.emit(self._current_step)
         self.poseIndexChanged.emit(0)
