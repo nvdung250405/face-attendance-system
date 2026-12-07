@@ -32,6 +32,10 @@ Window {
 
     property string viewState: (typeof kioskViewModel !== "undefined" && kioskViewModel && kioskViewModel.isStandby) ? "STANDBY" : "ACTIVE"
     readonly property bool isUnauthorized: (typeof kioskViewModel !== "undefined" && kioskViewModel) ? kioskViewModel.kioskUnauthorized : false
+    readonly property string revocationCode: (typeof kioskViewModel !== "undefined" && kioskViewModel && typeof kioskViewModel.kioskRevocationCode !== "undefined" && kioskViewModel.kioskRevocationCode)
+        ? kioskViewModel.kioskRevocationCode
+        : (window.isUnauthorized ? "KIOSK_UNAUTHORIZED" : "")
+    readonly property bool isRevoked: window.isUnauthorized || window.revocationCode !== ""
     readonly property bool isCacheExpired: (typeof kioskViewModel !== "undefined" && kioskViewModel) ? kioskViewModel.offlineCacheExpired : false
 
     Item {
@@ -71,11 +75,11 @@ Window {
                         Layout.preferredHeight: Theme.headerHeight
                     }
 
-                    // ================= 1a. BANNER KIOSK_UNAUTHORIZED (UI-19..UI-22) =================
+                    // ================= 1a. BANNER KIOSK_UNAUTHORIZED / DEACTIVATED / SECRET_ROTATED (UI-19..UI-22) =================
                     Rectangle {
                         id: kioskUnauthorizedBanner
                         objectName: "kioskUnauthorizedBanner"
-                        visible: window.isUnauthorized
+                        visible: window.isRevoked
                         Layout.fillWidth: true
                         Layout.preferredHeight: Math.max(76, unauthRow.implicitHeight + 24)
                         radius: Theme.radiusMd
@@ -91,7 +95,7 @@ Window {
                             spacing: 14
 
                             Text {
-                                text: "⛔"
+                                text: window.revocationCode === "KIOSK_SECRET_ROTATED" ? "🔑" : "⛔"
                                 font.pixelSize: 26
                                 color: Theme.statusError
                             }
@@ -101,7 +105,17 @@ Window {
                                 spacing: 2
 
                                 Text {
-                                    text: "KIOSK_UNAUTHORIZED — Trạm Kiosk chưa được cấp phép hoặc đã bị thu hồi"
+                                    objectName: "kioskRevocationTitle"
+                                    text: {
+                                        switch (window.revocationCode) {
+                                            case "KIOSK_DEACTIVATED":
+                                                return "KIOSK_DEACTIVATED — Trạm Kiosk đã bị vô hiệu hóa"
+                                            case "KIOSK_SECRET_ROTATED":
+                                                return "KIOSK_SECRET_ROTATED — Khóa xác thực Kiosk đã được xoay"
+                                            default:
+                                                return "KIOSK_UNAUTHORIZED — Trạm Kiosk chưa được cấp phép hoặc đã bị thu hồi"
+                                        }
+                                    }
                                     font.family: Theme.fontFamily
                                     font.pixelSize: 16
                                     font.bold: true
@@ -111,9 +125,20 @@ Window {
                                 }
 
                                 Text {
-                                    text: (typeof kioskViewModel !== "undefined" && kioskViewModel && kioskViewModel.kioskUnauthorizedMessage)
-                                        ? kioskViewModel.kioskUnauthorizedMessage
-                                        : "Vui lòng liên hệ Quản trị viên kiểm tra X-Kiosk-Id / X-Kiosk-Secret."
+                                    objectName: "kioskRevocationSubtitle"
+                                    text: {
+                                        if (typeof kioskViewModel !== "undefined" && kioskViewModel && kioskViewModel.kioskUnauthorizedMessage) {
+                                            return kioskViewModel.kioskUnauthorizedMessage
+                                        }
+                                        switch (window.revocationCode) {
+                                            case "KIOSK_DEACTIVATED":
+                                                return "Thiết bị này đã ngừng hoạt động bởi Quản trị viên. Vui lòng liên hệ IT/HR."
+                                            case "KIOSK_SECRET_ROTATED":
+                                                return "Khóa X-Kiosk-Secret đã thay đổi. Vui lòng cập nhật cấu hình bảo mật mới trên trạm."
+                                            default:
+                                                return "Vui lòng liên hệ Quản trị viên kiểm tra X-Kiosk-Id / X-Kiosk-Secret."
+                                        }
+                                    }
                                     font.family: Theme.fontFamily
                                     font.pixelSize: 14
                                     color: "#7F1D1D"
@@ -128,7 +153,7 @@ Window {
                     Rectangle {
                         id: offlineCacheExpiredBanner
                         objectName: "offlineCacheExpiredBanner"
-                        visible: window.isCacheExpired && !window.isUnauthorized
+                        visible: window.isCacheExpired && !window.isRevoked
                         Layout.fillWidth: true
                         Layout.preferredHeight: Math.max(76, ttlRow.implicitHeight + 24)
                         radius: Theme.radiusMd

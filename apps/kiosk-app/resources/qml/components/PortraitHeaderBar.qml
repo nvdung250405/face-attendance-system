@@ -16,6 +16,7 @@ Rectangle {
     property int offlineCount: (typeof kioskViewModel !== "undefined" && kioskViewModel) ? kioskViewModel.pendingSyncCount : 0
     property int dlqCount: (typeof kioskViewModel !== "undefined" && kioskViewModel) ? kioskViewModel.dlqCount : 0
     property bool isUnauthorized: (typeof kioskViewModel !== "undefined" && kioskViewModel) ? kioskViewModel.kioskUnauthorized : false
+    property bool syncingGallery: (typeof kioskViewModel !== "undefined" && kioskViewModel && typeof kioskViewModel.syncingGallery !== "undefined") ? kioskViewModel.syncingGallery : false
 
     implicitWidth: Theme.canvasWidth - (Theme.canvasPadding * 2) // 968px
     implicitHeight: Theme.headerHeight                           // 120px
@@ -166,7 +167,42 @@ Rectangle {
             Layout.fillWidth: true
         }
 
-        // 4a. Huy hiệu cảnh báo hàng đợi lỗi FAILED_DLQ (hiển thị cả khi online hoặc offline)
+        // 4a. Huy hiệu đang đồng bộ tập mẫu khuôn mặt (syncing_gallery)
+        Rectangle {
+            objectName: "syncingGalleryBadge"
+            visible: root.syncingGallery
+            Layout.alignment: Qt.AlignVCenter
+            Layout.preferredWidth: Math.max(140, syncGalleryContent.implicitWidth + 24)
+            Layout.preferredHeight: 44
+            radius: 22
+            color: "#EEF2FF"
+            border.color: Theme.brandPurple
+            border.width: 1
+
+            RowLayout {
+                id: syncGalleryContent
+                anchors.centerIn: parent
+                spacing: 6
+
+                Text {
+                    text: "↻"
+                    font.pixelSize: 15
+                    font.bold: true
+                    color: Theme.brandPurple
+                }
+
+                Text {
+                    objectName: "syncingGalleryBadgeText"
+                    text: "Đang đồng bộ mẫu"
+                    font.family: Theme.fontFamily
+                    font.pixelSize: 14
+                    font.bold: true
+                    color: Theme.brandPurple
+                }
+            }
+        }
+
+        // 4b. Huy hiệu cảnh báo hàng đợi lỗi FAILED_DLQ (hiển thị cả khi online hoặc offline)
         Rectangle {
             objectName: "dlqBadge"
             visible: root.dlqCount > 0

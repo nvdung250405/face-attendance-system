@@ -14,10 +14,12 @@ from unittest.mock import MagicMock
 
 import httpx
 import numpy as np
-from PySide6.QtCore import QEvent, QMetaObject, QObject, Qt, QUrl
-from PySide6.QtGui import QGuiApplication, QKeyEvent
+import pytest
+from PySide6.QtCore import QEvent, QMetaObject, QObject, QPointF, Qt, QUrl
+from PySide6.QtGui import QAccessible, QGuiApplication, QKeyEvent
 from PySide6.QtQml import QQmlComponent, QQmlEngine
 from PySide6.QtQuick import QQuickItem, QQuickWindow
+from PySide6.QtTest import QTest
 
 KIOSK_ROOT = Path(__file__).resolve().parents[2]
 if str(KIOSK_ROOT) not in sys.path:
@@ -634,3 +636,451 @@ def test_main_enrollment_completed_ignores_legacy_face_embeddings_without_templa
     )
     assert matcher.get_count() == 1
     assert matcher.get_template_count() == 3
+
+
+# ------------------------------------------------------------------------------
+# Wave 2: UI-19..UI-23 Deterministic QML / WCAG / Touch-Target / Revocation Tests
+# ------------------------------------------------------------------------------
+
+
+def _click_quick_item(item: QQuickItem, window: QQuickWindow) -> None:
+    """Click tâm một QQuickItem trên QQuickWindow một cách tất định (0 time.sleep)."""
+    scene_pt = item.mapToScene(QPointF(item.width() / 2.0, item.height() / 2.0)).toPoint()
+    QTest.mouseClick(window, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, scene_pt)
+
+
+def _accessible_texts(item: QObject) -> tuple[str, str]:
+    """Đọc Accessible.name và Accessible.description qua QAccessible."""
+    iface = QAccessible.queryAccessibleInterface(item)
+    if iface is None:
+        return ("", "")
+    return (
+        iface.text(QAccessible.Text.Name) or "",
+        iface.text(QAccessible.Text.Description) or "",
+    )
+
+
+def _find_child_with_text(root: QObject, needle: str) -> QObject | None:
+    """Tìm phần tử con có thuộc tính text chứa chuỗi chỉ định."""
+    for child in root.findChildren(QObject):
+        txt = child.property("text")
+        if isinstance(txt, str) and needle in txt:
+            return child
+    return None
+
+
+@pytest.mark.parametrize(
+    ("qml_rel_path", "expected_seconds"),
+    [
+        ("dialogs/PinDialog.qml", 30),
+        ("dialogs/EnrollmentDialog.qml", 45),
+        ("dialogs/HelpDialog.qml", 30),
+    ],
+)
+def test_qml_dialog_inactivity_timer_reset_and_standby_vs_manual_close(
+    qapp, qml_rel_path: str, expected_seconds: int
+):
+    """# Implements: FR-03, FR-06, FR-13 | Ref: UI-21, UI-22, UI-23 - inactivityTimer, key/touch reset, timeout->standby vs manual close."""
+    # Arrange
+    vm = KioskViewModel()
+    vm.setStandby(False)
+    pin_ctrl = PinController()
+    enroll_ctrl = EnrollmentController()
+    engine, dlg = _load_qml_component(
+        qml_rel_path,
+        view_model=vm,
+        pin_controller=pin_ctrl,
+        enrollment_controller=enroll_ctrl,
+    )
+    try:
+        timer = dlg.findChild(QObject, "inactivityTimer")
+        assert timer is not None
+        assert timer.property("interval") == expected_seconds * 1000
+        assert dlg.findChild(QObject, "extendTimeoutButton") is None
+        assert dlg.property("timeoutWarningVisible") is None
+        assert dlg.property("timeoutRemainingSeconds") is None
+
+        # Act 1: Mở dialog -> timer chạy
+        QMetaObject.invokeMethod(dlg, "open")
+        if not dlg.property("visible"):
+            QTest.qWait(250)
+        qapp.processEvents()
+        assert dlg.property("isOpen") is True
+        assert timer.property("running") is True
+
+        # Act 2: Tương tác phím & chạm (touch/click) -> reset inactivityTimer
+        timer.stop()
+        assert timer.property("running") is False
+        win = engine._keepalive[-1]
+        focus_item = win.activeFocusItem() or dlg
+        key_ev = QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_Shift, Qt.KeyboardModifier.NoModifier)
+        QGuiApplication.sendEvent(focus_item, key_ev)
+        qapp.processEvents()
+        assert timer.property("running") is True
+
+        timer.stop()
+        assert timer.property("running") is False
+        _click_quick_item(dlg, win)
+        qapp.processEvents()
+        assert timer.property("running") is True
+
+        # Act 3: Đóng thủ công -> isStandby vẫn False
+        QMetaObject.invokeMethod(dlg, "close")
+        qapp.processEvents()
+        assert dlg.property("isOpen") is False
+        assert vm.isStandby is False
+
+        # Act 4: Mở lại và kích hoạt hết giờ inactivityTimer -> tự đóng & chuyển standby
+        QMetaObject.invokeMethod(dlg, "open")
+        qapp.processEvents()
+        timer.triggered.emit()
+        qapp.processEvents()
+        assert dlg.property("isOpen") is False
+        assert vm.isStandby is True
+    finally:
+        dlg.deleteLater()
+        vm.shutdown()
+        pin_ctrl.shutdown()
+        del engine
+
+
+def test_qml_simplified_contract_removed_controls_and_action_dock_pin_flow(qapp):
+    """# Implements: FR-03, FR-06 | Ref: UI-20, UI-21, UI-22 - Đã gỡ các nút/signal dư thừa; ActionDock mở PinDialog & ResultCard Zero-Photo-Upload."""
+    # Arrange
+    vm = KioskViewModel()
+    vm.setStandby(False)
+    pin_ctrl = PinController()
+    enroll_ctrl = EnrollmentController()
+
+    eng_enroll, enroll_dlg = _load_qml_component(
+        "dialogs/EnrollmentDialog.qml",
+        view_model=vm,
+        enrollment_controller=enroll_ctrl,
+    )
+    eng_cam, cam_panel = _load_qml_component(
+        "components/PortraitCameraPanel.qml",
+        view_model=vm,
+        enrollment_controller=enroll_ctrl,
+    )
+    eng_card, card = _load_qml_component("components/PortraitResultCard.qml", view_model=vm)
+    eng_main, main_win = _load_qml_component(
+        "main.qml",
+        view_model=vm,
+        pin_controller=pin_ctrl,
+        enrollment_controller=enroll_ctrl,
+    )
+    try:
+        # Assert 1: Không còn các control & signal dư thừa trên EnrollmentDialog và PortraitCameraPanel
+        assert enroll_dlg.findChild(QObject, "enrollmentEscalateToPinButton") is None
+        assert enroll_dlg.findChild(QObject, "poseGuidanceRetryBanner") is None
+        assert not hasattr(enroll_dlg, "switchToPinRequested")
+        assert cam_panel.findChild(QObject, "cameraEscalateToPinButton") is None
+        assert not hasattr(cam_panel, "escalateToPinRequested")
+
+        # Assert 2: PortraitCameraPanel nhắc dùng Mã PIN dự phòng trên ActionDock khi unavailable/ERROR
+        vm.set_camera_status("camera_unavailable")
+        qapp.processEvents()
+        assert "Mã PIN dự phòng" in cam_panel.property("guidanceText")
+
+        vm.set_camera_status("ready")
+        vm.set_state(OvalState.ERROR, "Không nhận diện được khuôn mặt")
+        qapp.processEvents()
+        assert "Mã PIN dự phòng" in cam_panel.property("guidanceText")
+
+        # Assert 3: PortraitResultCard chỉ dùng monogram/vector avatar, không chứa Image (Zero-Photo-Upload)
+        card_images = [
+            c for c in card.findChildren(QQuickItem) if "Image" in c.metaObject().className()
+        ]
+        assert card_images == []
+
+        # Assert 4: main.qml ActionDock mở PinDialog trực tiếp khi người dùng chọn PIN
+        main_pin = main_win.findChild(QObject, "pinDialog")
+        assert main_pin is not None
+        assert main_pin.property("isOpen") is False
+        dock_pin_text = _find_child_with_text(main_win, "Điểm danh bằng")
+        assert dock_pin_text is not None
+        dock_btn = dock_pin_text.parentItem().parentItem()
+        _click_quick_item(dock_btn, main_win)
+        qapp.processEvents()
+        assert main_pin.property("isOpen") is True
+    finally:
+        enroll_dlg.deleteLater()
+        cam_panel.deleteLater()
+        card.deleteLater()
+        main_win.deleteLater()
+        vm.shutdown()
+        pin_ctrl.shutdown()
+        del eng_enroll, eng_cam, eng_card, eng_main
+
+
+def test_qml_revocation_banners_and_syncing_gallery_indicators(qapp):
+    """# Implements: UI-19..UI-23 - Banner thu hồi KIOSK_DEACTIVATED / KIOSK_SECRET_ROTATED / KIOSK_UNAUTHORIZED và syncingGallery indicator."""
+    # Arrange
+    vm = KioskViewModel()
+    pin_ctrl = PinController()
+    enroll_ctrl = EnrollmentController()
+    eng_main, main_win = _load_qml_component(
+        "main.qml",
+        view_model=vm,
+        pin_controller=pin_ctrl,
+        enrollment_controller=enroll_ctrl,
+    )
+    eng_w, welcome = _load_qml_component("components/WelcomeCanvas.qml", view_model=vm)
+    eng_h, header = _load_qml_component("components/PortraitHeaderBar.qml", view_model=vm)
+    try:
+        banner = main_win.findChild(QObject, "kioskUnauthorizedBanner")
+        welcome_sync = welcome.findChild(QObject, "welcomeSyncingGalleryIndicator")
+        header_sync = header.findChild(QObject, "syncingGalleryBadge")
+        assert banner is not None
+        assert welcome_sync is not None
+        assert header_sync is not None
+        assert welcome_sync.property("visible") is False
+        assert header_sync.property("visible") is False
+
+        # Act & Assert 1: KIOSK_DEACTIVATED banner
+        vm.set_kiosk_unauthorized(True, "Thiết bị đã bị khóa", revocation_code="KIOSK_DEACTIVATED")
+        qapp.processEvents()
+        assert banner.property("visible") is True
+        assert _find_child_with_text(banner, "KIOSK_DEACTIVATED") is not None
+
+        # Act & Assert 2: KIOSK_SECRET_ROTATED banner khác biệt
+        vm.set_kiosk_unauthorized(
+            True, "Khóa bí mật đã xoay", revocation_code="KIOSK_SECRET_ROTATED"
+        )
+        qapp.processEvents()
+        assert banner.property("visible") is True
+        assert _find_child_with_text(banner, "KIOSK_SECRET_ROTATED") is not None
+        assert _find_child_with_text(banner, "KIOSK_DEACTIVATED") is None
+
+        # Act & Assert 3: KIOSK_UNAUTHORIZED banner khác biệt
+        vm.set_kiosk_unauthorized(
+            True, "Thiết bị chưa được cấp phép", revocation_code="KIOSK_UNAUTHORIZED"
+        )
+        qapp.processEvents()
+        assert banner.property("visible") is True
+        assert _find_child_with_text(banner, "KIOSK_UNAUTHORIZED") is not None
+        assert _find_child_with_text(banner, "KIOSK_SECRET_ROTATED") is None
+
+        # Act & Assert 4: syncingGallery indicator trên WelcomeCanvas & PortraitHeaderBar
+        vm.set_syncing_gallery(True)
+        qapp.processEvents()
+        assert welcome_sync.property("visible") is True
+        assert header_sync.property("visible") is True
+
+        vm.set_syncing_gallery(False)
+        qapp.processEvents()
+        assert welcome_sync.property("visible") is False
+        assert header_sync.property("visible") is False
+    finally:
+        main_win.deleteLater()
+        welcome.deleteLater()
+        header.deleteLater()
+        vm.shutdown()
+        pin_ctrl.shutdown()
+        del eng_main, eng_w, eng_h
+
+
+@pytest.mark.parametrize(
+    ("camera_status", "oval_state", "expected_icon", "expect_pin_hint"),
+    [
+        ("camera_initializing", OvalState.IDLE, "⏳", False),
+        ("camera_unavailable", OvalState.IDLE, "📷", True),
+        ("ready", OvalState.IDLE, "⛶", False),
+        ("ready", OvalState.ALIGNING, "⚠", False),
+        ("ready", OvalState.SUCCESS, "✓", False),
+        ("ready", OvalState.ERROR, "✕", True),
+    ],
+)
+def test_qml_portrait_camera_panel_non_color_icons_and_accessibility(
+    qapp, camera_status: str, oval_state: str, expected_icon: str, expect_pin_hint: bool
+):
+    """# Implements: UI-19..UI-23 - PortraitCameraPanel.qml icon phân biệt, guidance text và Accessible.* đầy đủ."""
+    # Arrange
+    vm = KioskViewModel()
+    vm.setStandby(False)
+    enroll_ctrl = EnrollmentController()
+    eng, cam = _load_qml_component(
+        "components/PortraitCameraPanel.qml",
+        view_model=vm,
+        enrollment_controller=enroll_ctrl,
+    )
+    try:
+        strip = cam.findChild(QObject, "cameraInstructionStrip")
+        icon_obj = cam.findChild(QObject, "cameraGuidanceIcon")
+        text_obj = cam.findChild(QObject, "cameraGuidanceText")
+        assert strip is not None
+        assert icon_obj is not None
+        assert text_obj is not None
+
+        # Act
+        vm.set_camera_status(camera_status)
+        vm.set_state(oval_state, f"Trạng thái {oval_state}")
+        qapp.processEvents()
+
+        # Assert
+        expected_overlay = (
+            camera_status
+            if camera_status in ("camera_initializing", "camera_unavailable")
+            else oval_state
+        )
+        assert cam.property("effectiveOverlayState") == expected_overlay
+        assert icon_obj.property("text") == expected_icon
+        guidance_str = text_obj.property("text")
+        assert isinstance(guidance_str, str) and len(guidance_str) > 0
+        if expect_pin_hint:
+            assert "Mã PIN dự phòng" in guidance_str
+        cam_acc_name, cam_acc_desc = _accessible_texts(cam)
+        strip_acc_name, strip_acc_desc = _accessible_texts(strip)
+        assert cam_acc_name == expected_overlay
+        assert cam_acc_desc == guidance_str
+        assert strip_acc_name == expected_overlay
+        assert strip_acc_desc == guidance_str
+    finally:
+        cam.deleteLater()
+        vm.shutdown()
+        del eng
+
+
+def test_qml_touch_target_minimum_sizes(qapp):
+    """# Implements: UI-19..UI-23 - Kích thước vùng chạm >= 64px trên các nút chính, ActionDock, VirtualKeypad và Help/Enrollment."""
+    # Arrange
+    vm = KioskViewModel()
+    pin_ctrl = PinController()
+    enroll_ctrl = EnrollmentController()
+
+    eng_pin, pin_dlg = _load_qml_component(
+        "dialogs/PinDialog.qml", view_model=vm, pin_controller=pin_ctrl
+    )
+    eng_enroll, enroll_dlg = _load_qml_component(
+        "dialogs/EnrollmentDialog.qml", view_model=vm, enrollment_controller=enroll_ctrl
+    )
+    eng_help, help_dlg = _load_qml_component("dialogs/HelpDialog.qml", view_model=vm)
+    eng_dock, dock = _load_qml_component("components/PortraitActionDock.qml")
+    eng_pad, keypad = _load_qml_component("components/VirtualKeypad.qml")
+
+    try:
+        # Act: Mở các dialog và chuyển Enrollment sang Step 3 để kiểm tra CTA >= 64px
+        QMetaObject.invokeMethod(pin_dlg, "open")
+        QMetaObject.invokeMethod(enroll_dlg, "open")
+        enroll_ctrl.setCurrentStep(3)
+        QMetaObject.invokeMethod(help_dlg, "open")
+        qapp.processEvents()
+
+        # Assert: PinDialog nút xác nhận >= 64px và nút hủy >= 48px
+        pin_confirm_btn = pin_dlg.findChild(QQuickItem, "pinConfirmButton")
+        assert pin_confirm_btn is not None
+        assert pin_confirm_btn.height() >= 64
+        pin_cancel_txt = _find_child_with_text(pin_dlg, "Hủy • Esc")
+        assert pin_cancel_txt is not None
+        pin_cancel_item = pin_cancel_txt.parentItem()
+        assert pin_cancel_item.width() >= 48 and pin_cancel_item.height() >= 48
+
+        # Assert: EnrollmentDialog Step 3 CTA button >= 64px
+        enroll_done_txt = _find_child_with_text(enroll_dlg, "Hoàn tất & Quay về màn hình chính")
+        assert enroll_done_txt is not None
+        enroll_done_btn = enroll_done_txt.parentItem()
+        assert enroll_done_btn.height() >= 64
+        assert enroll_done_btn.width() >= 64
+
+        # Assert: HelpDialog helpCloseButton >= 64px [UX-03] và có Accessible properties
+        help_close_btn = help_dlg.findChild(QQuickItem, "helpCloseButton")
+        assert help_close_btn is not None
+        assert help_close_btn.height() >= 64
+        assert help_close_btn.width() >= 64
+        help_acc_name, _ = _accessible_texts(help_close_btn)
+        assert help_acc_name == "Đã hiểu & Quay lại"
+
+        # Assert: PortraitActionDock các DockButton >= 64px
+        dock_buttons = [
+            c
+            for c in dock.findChildren(QQuickItem)
+            if c.metaObject().className().startswith("DockButton")
+        ]
+        assert len(dock_buttons) == 3
+        for btn in dock_buttons:
+            assert btn.width() >= 64
+            assert btn.height() >= 64
+
+        # Assert: VirtualKeypad tất cả phím >= 64px
+        keypad.setWidth(900)
+        keypad.setHeight(360)
+        qapp.processEvents()
+        key_items = [
+            c
+            for c in keypad.childItems()
+            if isinstance(c, QQuickItem) and c.height() > 0 and c.width() > 0
+        ]
+        assert len(key_items) == 12
+        for key in key_items:
+            assert key.width() >= 64
+            assert key.height() >= 64
+    finally:
+        pin_dlg.deleteLater()
+        enroll_dlg.deleteLater()
+        help_dlg.deleteLater()
+        dock.deleteLater()
+        keypad.deleteLater()
+        vm.shutdown()
+        pin_ctrl.shutdown()
+        del eng_pin, eng_enroll, eng_help, eng_dock, eng_pad
+
+
+def test_main_load_gallery_updates_syncing_gallery_flag_on_success_and_error(qapp, tmp_path):
+    """UI-19: _load_gallery_from_backend bật syncingGallery=True rồi luôn tắt False trong finally.
+
+    # Implements: FR-01, FR-04 | Ref: UI-19
+    """
+
+    # Arrange
+    def ok_handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/gallery"):
+            return httpx.Response(
+                200,
+                json={"siteId": 1, "watermark": 10, "offlineCacheTtlHours": 24, "templates": []},
+            )
+        if request.url.path.endswith("/pin-verifiers"):
+            return httpx.Response(200, json={"verifiers": []})
+        return httpx.Response(404)
+
+    vm = KioskViewModel()
+    syncing_history: list[bool] = []
+    vm.syncingGalleryChanged.connect(syncing_history.append)
+    gallery = GalleryCacheManager()
+    queue_mgr = SQLiteQueueManager(db_path=tmp_path / "sync_flag.db")
+    client_ok = KioskHttpClient(
+        base_url="http://localhost:8080/api/v1",
+        kiosk_id="KSK-01",
+        secret_token="sec",
+        client=httpx.Client(transport=httpx.MockTransport(ok_handler)),
+    )
+
+    # Act 1: Đồng bộ thành công
+    count = kiosk_main._load_gallery_from_backend(
+        http_client=client_ok,
+        gallery_matcher=gallery,
+        sqlite_manager=queue_mgr,
+        kiosk_view_model=vm,
+        run_sync=True,
+    )
+
+    # Assert 1: syncingGallery chuyển [True, False]
+    assert count == 0
+    assert vm.syncingGallery is False
+    assert syncing_history == [True, False]
+
+    # Act 2: Đồng bộ lỗi kết nối -> finally vẫn phải tắt syncingGallery=False
+    bad_client = MagicMock()
+    bad_client.fetch_gallery.side_effect = RuntimeError("network down")
+    count_err = kiosk_main._load_gallery_from_backend(
+        http_client=bad_client,
+        gallery_matcher=gallery,
+        sqlite_manager=queue_mgr,
+        kiosk_view_model=vm,
+        run_sync=True,
+    )
+
+    # Assert 2: trả về 0 và syncingGallery vẫn về False
+    assert count_err == 0
+    assert vm.syncingGallery is False
+    assert syncing_history == [True, False, True, False]
+    vm.shutdown()

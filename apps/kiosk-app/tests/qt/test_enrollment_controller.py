@@ -432,3 +432,66 @@ def test_enrollment_submitting_guard_prevents_reopen_after_reset(qapp):
     controller._handle_submission_result(True, 200, {"userId": 1001}, "", "")
     assert controller.currentStep == 1
     assert step_signals == []
+
+
+def test_enrollment_inline_status_guidance_and_reset(qapp):
+    """Kiểm tra inline statusMessage khi lệch tư thế, tiến trình pose tiếp theo và reset sạch.
+
+    # Implements: FR-06, FR-07 | Ref: UI-22, ADR-0001
+    """
+    # Arrange
+    detector = MagicMock()
+    extractor = MagicMock()
+    extractor.align_face.return_value = np.zeros((112, 112, 3), dtype=np.uint8)
+    extractor.extract_vector.return_value = np.ones(512, dtype=np.float32)
+    liveness = MagicMock()
+    liveness.predict.return_value = 0.95
+
+    ctrl = EnrollmentController(
+        detector=detector,
+        extractor=extractor,
+        liveness_gate=liveness,
+        capture_interval=0.0,
+        pose_hold_duration=0.0,
+        demo_mode=False,
+    )
+    ctrl._current_step = 2
+    ctrl._session_token = "tok-inline-guidance"
+    status_messages: list[str] = []
+    ctrl.statusMessageChanged.connect(status_messages.append)
+    rng = np.random.default_rng(7)
+    sharp_frame = rng.integers(0, 256, (480, 640, 3), dtype=np.uint8)
+
+    assert not hasattr(ctrl, "poseGuidanceRetry")
+    assert not hasattr(ctrl, "escalateToPinSuggested")
+    assert not hasattr(ctrl, "poseGuidanceChanged")
+
+    # Act: Lệch góc mặt -> cập nhật inline statusMessage tiếng Việt
+    detector.detect_face.return_value = _create_mock_detection(yaw=22.0)
+    ctrl.process_capture_frame(sharp_frame)
+
+    # Assert: Chưa qua tư thế FRONTAL và có hướng dẫn inline rõ ràng
+    assert ctrl.isPoseValid is False
+    assert ctrl.poseIndex == 0
+    assert "quay mặt" in ctrl.statusMessage.lower()
+
+    # Act: Chụp đúng tư thế FRONTAL -> chuyển sang tư thế tiếp theo
+    detector.detect_face.return_value = _create_mock_detection(yaw=0.0)
+    ctrl.process_capture_frame(sharp_frame)
+
+    # Assert: Đã ghi nhận FRONTAL và chuyển sang LEFT_TILT
+    assert ctrl.poseIndex == 1
+    assert ctrl.currentPose == "LEFT_TILT"
+    assert ctrl.progressPercent > 0.0
+
+    # Act: reset() đưa toàn bộ trạng thái về mặc định
+    ctrl.reset()
+
+    # Assert: Sạch trạng thái
+    assert ctrl.currentStep == 1
+    assert ctrl.poseIndex == 0
+    assert ctrl.currentPose == "FRONTAL"
+    assert ctrl.progressPercent == 0.0
+    assert ctrl.isDialogOpen is False
+    assert ctrl.isEnrolling is False
+    assert len(status_messages) >= 2

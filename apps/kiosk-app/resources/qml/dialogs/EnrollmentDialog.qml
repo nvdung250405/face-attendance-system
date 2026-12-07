@@ -37,7 +37,12 @@ Item {
         interval: 45000
         repeat: false
         running: root.isOpen || root.isCaptureStep
-        onTriggered: root.close()
+        onTriggered: {
+            root.close()
+            if (typeof kioskViewModel !== "undefined" && kioskViewModel && typeof kioskViewModel.setStandby === "function") {
+                kioskViewModel.setStandby(true)
+            }
+        }
     }
 
     function resetInactivityTimer() {
@@ -917,7 +922,7 @@ Item {
 
                 Rectangle {
                     Layout.fillWidth: true
-                    Layout.preferredHeight: 60
+                    Layout.preferredHeight: 64
                     radius: 14
                     color: Theme.brandPurple
 
@@ -941,13 +946,19 @@ Item {
             Item { Layout.fillHeight: true }
 
             // ================= 6. FOOTER: HỦY ĐĂNG KÝ =================
-            Text {
+            Item {
                 Layout.alignment: Qt.AlignHCenter
-                text: "Hủy đăng ký • Esc"
-                font.family: Theme.fontFamily
-                font.pixelSize: 16
-                font.weight: Font.DemiBold
-                color: "#6B7280"
+                Layout.preferredWidth: 220
+                Layout.preferredHeight: 48
+
+                Text {
+                    anchors.centerIn: parent
+                    text: "Hủy đăng ký • Esc"
+                    font.family: Theme.fontFamily
+                    font.pixelSize: 16
+                    font.weight: Font.DemiBold
+                    color: "#6B7280"
+                }
 
                 MouseArea {
                     anchors.fill: parent

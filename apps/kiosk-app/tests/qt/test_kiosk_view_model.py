@@ -867,3 +867,108 @@ def test_kiosk_view_model_sync_worker_unauthorized_and_cache_expired_signals(qap
     assert expired_events[0][1] == "OFFLINE_TTL_EXPIRED"
 
     vm.shutdown()
+
+
+# ------------------------------------------------------------------------------
+# Wave 2: UI-19..UI-23 ViewModel tests (syncingGallery, cameraStatus, revocationCode)
+# ------------------------------------------------------------------------------
+
+
+def test_kiosk_view_model_syncing_gallery_and_camera_status(qapp):
+    """# Implements: UI-19..UI-23 - syncingGallery và cameraStatus phát signal đúng và chuyển ready khi có frame."""
+    # Arrange
+    vm = KioskViewModel()
+    sync_events: list[bool] = []
+    cam_events: list[str] = []
+    vm.syncingGalleryChanged.connect(sync_events.append)
+    vm.cameraStatusChanged.connect(cam_events.append)
+
+    # Act
+    vm.set_syncing_gallery(True)
+    vm.set_syncing_gallery(True)
+    vm.set_syncing_gallery(False)
+
+    vm.set_camera_status("camera_initializing")
+    vm.set_camera_status("camera_unavailable")
+    vm.set_camera_status("invalid_status")
+    vm.setStandby(False)
+    vm.process_camera_frame(np.zeros((120, 160, 3), dtype=np.uint8))
+    qapp.processEvents()
+
+    # Assert
+    assert sync_events == [True, False]
+    assert vm.syncingGallery is False
+    assert cam_events == ["camera_unavailable", "ready"]
+    assert vm.cameraStatus == "ready"
+    vm.shutdown()
+
+
+def test_kiosk_view_model_stomp_error_revocation_codes(qapp):
+    """# Implements: UI-19..UI-23 - STOMP ERROR phân biệt KIOSK_DEACTIVATED, KIOSK_SECRET_ROTATED và KIOSK_UNAUTHORIZED."""
+    from PySide6.QtCore import QObject, Signal
+
+    class _FakeStompWorker(QObject):
+        connection_status_changed = Signal(bool, str)
+        unauthorized_error = Signal(str, str)
+        stomp_error_received = Signal(str, str)
+        gallery_event_received = Signal(str, int, int, int)
+        pin_verifier_event = Signal(str, int, int, int)
+
+    # Arrange
+    stomp = _FakeStompWorker()
+    vm = KioskViewModel(stomp_worker=stomp)
+    rev_codes: list[str] = []
+    vm.kioskRevocationCodeChanged.connect(rev_codes.append)
+
+    # Act & Assert: KIOSK_DEACTIVATED
+    stomp.stomp_error_received.emit("KIOSK_DEACTIVATED", "Kiosk disabled")
+    qapp.processEvents()
+    assert vm.kioskUnauthorized is True
+    assert vm.kioskRevocationCode == "KIOSK_DEACTIVATED"
+
+    # Act & Assert: KIOSK_SECRET_ROTATED
+    stomp.stomp_error_received.emit("KIOSK_SECRET_ROTATED", "Secret rotated")
+    qapp.processEvents()
+    assert vm.kioskUnauthorized is True
+    assert vm.kioskRevocationCode == "KIOSK_SECRET_ROTATED"
+
+    # Act & Assert: FORBIDDEN_SITE_SCOPE -> fallback KIOSK_UNAUTHORIZED
+    stomp.stomp_error_received.emit("FORBIDDEN_SITE_SCOPE", "Wrong site")
+    qapp.processEvents()
+    assert vm.kioskUnauthorized is True
+    assert vm.kioskRevocationCode == "KIOSK_UNAUTHORIZED"
+    assert rev_codes == ["KIOSK_DEACTIVATED", "KIOSK_SECRET_ROTATED", "KIOSK_UNAUTHORIZED"]
+    vm.shutdown()
+
+
+def test_kiosk_view_model_camera_ready_transition_and_standby_reset(qapp):
+    """Kiểm tra cameraStatus chuyển ready khi có frame, không tồn tại guidanceState, và standby reset ovalState.
+
+    # Implements: FR-01, FR-02, FR-03 | Ref: UI-20, ADR-0001
+    """
+    # Arrange
+    vm = KioskViewModel()
+    vm.setStandby(False)
+    cam_events: list[str] = []
+    vm.cameraStatusChanged.connect(cam_events.append)
+
+    assert not hasattr(vm, "guidanceState")
+    assert not hasattr(vm, "guidanceStateChanged")
+
+    # Act: camera_unavailable -> nhận frame hợp lệ -> ready
+    vm.set_camera_status("camera_unavailable")
+    vm.process_camera_frame(np.zeros((16, 16, 3), dtype=np.uint8))
+
+    # Assert: cameraStatus chuyển từ camera_unavailable sang ready
+    assert vm.cameraStatus == "ready"
+    assert cam_events == ["camera_unavailable", "ready"]
+
+    # Act: trạng thái ERROR rồi chuyển về Standby
+    vm.set_state(OvalState.ERROR, "Cảnh báo liveness")
+    assert vm.ovalState == OvalState.ERROR
+    vm.setStandby(True)
+
+    # Assert: ovalState reset về IDLE khi Standby
+    assert vm.isStandby is True
+    assert vm.ovalState == OvalState.IDLE
+    vm.shutdown()

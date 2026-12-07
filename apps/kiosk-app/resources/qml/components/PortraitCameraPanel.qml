@@ -18,6 +18,7 @@ Rectangle {
     property int frameCounter: 0
     property string kioskCode: (typeof kioskViewModel !== "undefined" && kioskViewModel && kioskViewModel.kioskCode) ? kioskViewModel.kioskCode : "KIOSK"
     property string recognitionState: (typeof kioskViewModel !== "undefined" && kioskViewModel) ? kioskViewModel.ovalState : "IDLE"
+    property string cameraStatus: (typeof kioskViewModel !== "undefined" && kioskViewModel && typeof kioskViewModel.cameraStatus !== "undefined" && kioskViewModel.cameraStatus) ? kioskViewModel.cameraStatus : "ready"
     property string instructionMessage: (typeof kioskViewModel !== "undefined" && kioskViewModel) ? kioskViewModel.message : "Vui lòng đứng trước camera để điểm danh"
     property string lastErrorCode: (typeof kioskViewModel !== "undefined" && kioskViewModel) ? kioskViewModel.lastPunchErrorCode : ""
     property bool isEnrolling: (typeof enrollmentController !== "undefined" && enrollmentController) ? enrollmentController.isEnrolling : false
@@ -25,6 +26,44 @@ Rectangle {
     property string enrollmentStatus: (typeof enrollmentController !== "undefined" && enrollmentController) ? enrollmentController.statusMessage : ""
     property real enrollmentProgress: (typeof enrollmentController !== "undefined" && enrollmentController) ? enrollmentController.progressPercent : 0.0
     property string sessionPurpose: (typeof enrollmentController !== "undefined" && enrollmentController && enrollmentController.sessionPurpose) ? enrollmentController.sessionPurpose : "INITIAL_ENROLL"
+
+    readonly property string effectiveOverlayState: {
+        if (root.cameraStatus === "camera_unavailable") return "camera_unavailable"
+        if (root.cameraStatus === "camera_initializing") return "camera_initializing"
+        return root.recognitionState
+    }
+
+    readonly property string guidanceIcon: {
+        switch (root.effectiveOverlayState) {
+            case "camera_initializing": return "⏳"
+            case "camera_unavailable": return "📷"
+            case "ALIGNING": return "⚠"
+            case "SUCCESS": return "✓"
+            case "ERROR": return "✕"
+            default: return "⛶"
+        }
+    }
+
+    readonly property string guidanceText: {
+        switch (root.effectiveOverlayState) {
+            case "camera_initializing": return "Đang khởi tạo camera, vui lòng chờ..."
+            case "camera_unavailable": return "Không thể kết nối camera. Vui lòng dùng Mã PIN dự phòng bên dưới."
+            case "SUCCESS":
+                return (typeof kioskViewModel !== "undefined" && kioskViewModel && kioskViewModel.lastPunchOfflineQueued)
+                    ? "Đã lưu hàng đợi ngoại tuyến (OFFLINE_QUEUED)"
+                    : "Điểm danh thành công"
+            case "ERROR":
+                return root.instructionMessage
+                    ? (root.instructionMessage + " (hoặc dùng Mã PIN dự phòng bên dưới)")
+                    : "Nhận diện chưa thành công. Vui lòng dùng Mã PIN dự phòng bên dưới."
+            case "IDLE": return "Vui lòng đứng trước camera để điểm danh"
+            default: return root.instructionMessage
+        }
+    }
+
+    Accessible.role: Accessible.Grouping
+    Accessible.name: root.effectiveOverlayState
+    Accessible.description: root.guidanceText
 
     Connections {
         target: (typeof kioskViewModel !== "undefined" && kioskViewModel) ? kioskViewModel : null
@@ -200,10 +239,13 @@ Rectangle {
                 }
                 return Theme.brandPurple
             }
-            switch (root.recognitionState) {
-                case "ALIGNING": return Theme.ovalAligning
+            switch (root.effectiveOverlayState) {
+                case "ALIGNING":
+                    return Theme.ovalAligning
                 case "SUCCESS": return Theme.ovalSuccess
-                case "ERROR": return Theme.ovalRejected
+                case "ERROR":
+                case "camera_unavailable":
+                    return Theme.ovalRejected
                 default: return Theme.ovalStandby
             }
         }
@@ -279,12 +321,16 @@ Rectangle {
     // 2. Dải chỉ dẫn trạng thái đáy
     Rectangle {
         id: instructionStrip
+        objectName: "cameraInstructionStrip"
         width: Math.min(920, parent.width - 48)
         height: root.isEnrolling ? 130 : 110
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.bottom: parent.bottom
         anchors.bottomMargin: 28
         radius: 18
+        Accessible.role: Accessible.StaticText
+        Accessible.name: root.effectiveOverlayState
+        Accessible.description: root.guidanceText
 
         color: {
             if (root.isEnrolling) {
@@ -293,10 +339,13 @@ Rectangle {
                 }
                 return "#EEF2FF"
             }
-            switch (root.recognitionState) {
-                case "ALIGNING": return Theme.statusAligningBg
+            switch (root.effectiveOverlayState) {
+                case "ALIGNING":
+                    return Theme.statusAligningBg
                 case "SUCCESS": return "#E8F7ED"
-                case "ERROR": return Theme.statusErrorBg
+                case "ERROR":
+                case "camera_unavailable":
+                    return Theme.statusErrorBg
                 default: return "#FFFFFF"
             }
         }
@@ -311,6 +360,7 @@ Rectangle {
                 spacing: 14
 
                 Text {
+                    objectName: "cameraGuidanceIcon"
                     anchors.verticalCenter: parent.verticalCenter
                     text: {
                         if (root.isEnrolling) {
@@ -318,12 +368,7 @@ Rectangle {
                             if (root.enrollmentStatus.indexOf("Vui lòng") !== -1 && root.enrollmentStatus.indexOf("nhìn vào khung") === -1) return "⚠"
                             return "👤⁺"
                         }
-                        switch (root.recognitionState) {
-                            case "ALIGNING": return "⚠"
-                            case "SUCCESS": return "✓"
-                            case "ERROR": return "✕"
-                            default: return "⛶"
-                        }
+                        return root.guidanceIcon
                     }
                     font.pixelSize: 26
                     font.bold: true
@@ -333,30 +378,26 @@ Rectangle {
                             if (root.enrollmentStatus.indexOf("Vui lòng") !== -1 && root.enrollmentStatus.indexOf("nhìn vào khung") === -1) return Theme.statusAligning
                             return Theme.brandPurple
                         }
-                        switch (root.recognitionState) {
-                            case "ALIGNING": return Theme.statusAligning
+                        switch (root.effectiveOverlayState) {
+                            case "ALIGNING":
+                                return Theme.statusAligning
                             case "SUCCESS": return Theme.statusSuccess
-                            case "ERROR": return Theme.statusError
+                            case "ERROR":
+                            case "camera_unavailable":
+                                return Theme.statusError
                             default: return Theme.brandPurple
                         }
                     }
                 }
 
                 Text {
+                    objectName: "cameraGuidanceText"
                     anchors.verticalCenter: parent.verticalCenter
                     text: {
                         if (root.isEnrolling) {
                             return root.enrollmentStatus ? root.enrollmentStatus : "Vui lòng nhìn vào khung hình camera..."
                         }
-                        if (root.recognitionState === "SUCCESS") {
-                            return (typeof kioskViewModel !== "undefined" && kioskViewModel && kioskViewModel.lastPunchOfflineQueued)
-                                ? "Đã lưu hàng đợi ngoại tuyến (OFFLINE_QUEUED)"
-                                : "Điểm danh thành công"
-                        }
-                        if (root.recognitionState === "IDLE") {
-                            return "Vui lòng đứng trước camera để điểm danh"
-                        }
-                        return root.instructionMessage
+                        return root.guidanceText
                     }
                     font.family: Theme.fontFamily
                     font.pixelSize: 20
