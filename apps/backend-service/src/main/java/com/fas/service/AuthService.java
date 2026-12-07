@@ -48,7 +48,7 @@ import java.util.UUID;
 public class AuthService {
 
     private static final long ACCESS_TOKEN_EXPIRATION_SECONDS = 900L;
-    private static final int REFRESH_TOKEN_VALIDITY_DAYS = 7;
+    public static final int REFRESH_TOKEN_VALIDITY_DAYS = 7;
     private static final String TOKEN_TYPE_BEARER = "Bearer";
 
     private final UserRepository userRepository;

@@ -41,12 +41,12 @@ import java.util.Optional;
 public class StompChannelInterceptor implements ChannelInterceptor {
 
     public static final String TOPIC_LIVE_ATTENDANCE = "/topic/live-attendance";
-    public static final String TOPIC_ATTENDANCE_EVENTS = "/topic/attendance-events";
     public static final String TOPIC_KIOSK_GALLERY = "/topic/kiosk-gallery";
     public static final String PREFIX_TOPIC_KIOSK_GALLERY = "/topic/kiosk-gallery/";
     public static final String TOPIC_KIOSK_STATUS = "/topic/kiosk-status";
     public static final String USER_QUEUE_ENROLLMENT = "/user/queue/enrollment";
     public static final String PREFIX_TOPIC_ENROLLMENT = "/topic/enrollment";
+    private static final String LEGACY_TOPIC_ATTENDANCE_EVENTS = "/topic/attendance-events";
 
     private static final String KIOSK_PRINCIPAL_PREFIX = "KIOSK:";
 
@@ -197,14 +197,14 @@ public class StompChannelInterceptor implements ChannelInterceptor {
 
         Kiosk kiosk = kioskOpt.get();
         String kioskSecret = getHeader(accessor, "X-Kiosk-Secret", "x-kiosk-secret", "kiosk-secret");
-        if (StringUtils.hasText(kiosk.getSecretTokenHash())) {
-            if (!StringUtils.hasText(kioskSecret)
-                    || !passwordEncoder.matches(kioskSecret, kiosk.getSecretTokenHash())) {
-                log.warn("Từ chối kết nối WebSocket: Mã bí mật của trạm Kiosk '{}' không chính xác", kioskId);
-                throw new StompAccessDeniedException(
-                        StompErrorPayload.CODE_KIOSK_SECRET_ROTATED,
-                        "Mã bí mật của trạm Kiosk không chính xác: " + kioskId);
-            }
+        if (!StringUtils.hasText(kiosk.getSecretTokenHash())
+                || !StringUtils.hasText(kioskSecret)
+                || !passwordEncoder.matches(kioskSecret, kiosk.getSecretTokenHash())) {
+            log.warn("Từ chối kết nối WebSocket: Mã bí mật của trạm Kiosk '{}' không chính xác hoặc chưa được cấu hình",
+                    kioskId);
+            throw new StompAccessDeniedException(
+                    StompErrorPayload.CODE_KIOSK_SECRET_ROTATED,
+                    "Mã bí mật của trạm Kiosk không chính xác: " + kioskId);
         }
 
         Long siteId = kiosk.getSite() != null ? kiosk.getSite().getId() : null;
@@ -240,8 +240,8 @@ public class StompChannelInterceptor implements ChannelInterceptor {
         boolean isAdmin = hasRole(principal, "ROLE_ADMIN");
         boolean isHr = hasRole(principal, "ROLE_HR_MANAGER");
 
-        // 1. /topic/live-attendance (and /topic/attendance-events): HR_MANAGER & ADMIN only
-        if (matchesTopic(destination, TOPIC_LIVE_ATTENDANCE) || matchesTopic(destination, TOPIC_ATTENDANCE_EVENTS)) {
+        // 1. /topic/live-attendance: HR_MANAGER & ADMIN only
+        if (matchesTopic(destination, TOPIC_LIVE_ATTENDANCE)) {
             if (!isAdmin && !isHr) {
                 log.warn("Từ chối truy cập: Người dùng '{}' không có quyền subscribe {}",
                         principal.getName(), destination);
@@ -250,6 +250,14 @@ public class StompChannelInterceptor implements ChannelInterceptor {
                         "Kênh điểm danh trực tiếp yêu cầu quyền HR_MANAGER hoặc ADMIN");
             }
             return;
+        }
+
+        // Reject undocumented legacy /topic/attendance-events
+        if (matchesTopic(destination, LEGACY_TOPIC_ATTENDANCE_EVENTS)) {
+            log.warn("Từ chối truy cập kênh legacy '{}' bởi '{}'", destination, principal.getName());
+            throw new StompAccessDeniedException(
+                    StompErrorPayload.CODE_UNAUTHORIZED_TOPIC,
+                    "Kênh /topic/attendance-events đã ngừng hỗ trợ; sử dụng /topic/live-attendance");
         }
 
         // 2. /topic/kiosk-gallery/{siteId}: exclusive to ROLE_KIOSK matching siteId
