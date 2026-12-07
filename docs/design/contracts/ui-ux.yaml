@@ -188,30 +188,25 @@ navigation:
         surface: "kiosk://modal/pin"
         screen_id: "UI-21"
         inactivity_timeout_ms: 30000
-        timeout_warning_ms: 10000
         transitions:
           - trigger: "Hoàn tất xác thực hoặc nhấn Đóng/Hủy"
             target: "ACTIVE"
-          - trigger: "Hết thời gian chờ không tương tác (sau cảnh báo 10 giây kèm nút Gia hạn theo WCAG SC 2.2.1)"
+          - trigger: "Hết 30 giây không tương tác (mọi thao tác chạm/phím tự đặt lại bộ đếm)"
             target: "STANDBY"
       - state: "MODAL_ENROLLMENT"
         surface: "kiosk://modal/enrollment"
         screen_id: "UI-22"
         inactivity_timeout_ms: 45000
-        timeout_warning_ms: 10000
         steps: ["STEP_1_OTP_INPUT", "STEP_2_THREE_POSE_CAPTURE", "STEP_3_COMPLETION"]
         transitions:
           - trigger: "Hoàn tất bước 3 hoặc nhấn Đóng/Hủy"
             target: "ACTIVE"
-          - trigger: "Chuyển sang chấm công bằng Mã PIN dự phòng"
-            target: "MODAL_PIN"
-          - trigger: "Hết thời gian chờ không tương tác (sau cảnh báo 10 giây kèm nút Gia hạn theo WCAG SC 2.2.1)"
+          - trigger: "Hết 45 giây không tương tác (mọi thao tác chạm/phím tự đặt lại bộ đếm)"
             target: "STANDBY"
       - state: "MODAL_HELP"
         surface: "kiosk://modal/help"
         screen_id: "UI-23"
         inactivity_timeout_ms: 30000
-        timeout_warning_ms: 10000
         transitions:
           - trigger: "Nhấn Đóng"
             target: "ACTIVE"
@@ -339,7 +334,7 @@ screens:
     route: "/admin/holidays-leave"
     roles: ["HR_MANAGER", "ADMIN"]
     traces: ["[FR-12]"]
-    description: "Quản lý ngày nghỉ lễ toàn công ty/theo cơ sở và ghi nhận/hủy nghỉ phép cho nhân viên khác; áp dụng nghiêm ngặt quy tắc No Self-Approval (SELF_APPROVAL_FORBIDDEN) và khóa kỳ công (PERIOD_LOCKED)."
+    description: "Quản lý ngày nghỉ lễ toàn công ty/theo cơ sở và ghi nhận/hủy nghỉ phép cho nhân viên khác (kèm tóm tắt tác động trong CancelLeaveModal); áp dụng nghiêm ngặt quy tắc No Self-Approval (SELF_APPROVAL_FORBIDDEN) và khóa kỳ công (PERIOD_LOCKED)."
     states: ["loading", "holidays_tab", "leave_records_tab", "empty", "creating", "updating", "cancelling", "SELF_APPROVAL_FORBIDDEN", "PERIOD_LOCKED", "VALIDATION_FAILED", "CONFLICT", "error"]
     components: ["AdminShellLayout", "FilterToolbar", "HolidayTable", "HolidayFormModal", "LeaveRecordTable", "LeaveRecordFormModal", "CancelLeaveModal", "PaginationBar", "Toast"]
     api_operations:
@@ -518,8 +513,8 @@ screens:
     surface: "kiosk://active"
     roles: ["KIOSK_DEVICE"]
     traces: ["[FR-01]", "[FR-02]", "[FR-03]", "[FR-04]", "[FR-13]"]
-    description: "Quét khuôn mặt trực tiếp theo nguyên tắc Zero-Photo-Upload (ADR-0001: không lưu và không gửi ảnh khuôn mặt); hướng dẫn sửa tư thế/chống giả mạo (alignment_retry, liveness_retry) kèm chuyển sang PIN dự phòng (escalate_to_pin) và xử lý ngắt kết nối cưỡng bức KIOSK_DEACTIVATED / KIOSK_SECRET_ROTATED."
-    states: ["camera_initializing", "camera_unavailable", "IDLE", "ALIGNING", "alignment_retry", "liveness_retry", "escalate_to_pin", "SUCCESS", "OFFLINE_QUEUED", "ERROR", "COOLDOWN_ACTIVE", "PERIOD_LOCKED", "OFFLINE_CACHE_EXPIRED", "KIOSK_UNAUTHORIZED", "KIOSK_DEACTIVATED", "KIOSK_SECRET_ROTATED", "ENROLLMENT_CAPTURE"]
+    description: "Quét khuôn mặt trực tiếp theo nguyên tắc Zero-Photo-Upload (ADR-0001: không lưu và không gửi ảnh khuôn mặt); hiển thị gợi ý căn chỉnh/chống giả mạo nội tuyến (nhắc sử dụng nút Mã PIN dự phòng sẵn có trên ActionDock khi cần) và xử lý ngắt kết nối cưỡng bức KIOSK_DEACTIVATED / KIOSK_SECRET_ROTATED."
+    states: ["camera_initializing", "camera_unavailable", "IDLE", "ALIGNING", "SUCCESS", "OFFLINE_QUEUED", "ERROR", "COOLDOWN_ACTIVE", "PERIOD_LOCKED", "OFFLINE_CACHE_EXPIRED", "KIOSK_UNAUTHORIZED", "KIOSK_DEACTIVATED", "KIOSK_SECRET_ROTATED", "ENROLLMENT_CAPTURE"]
     components: ["KioskHeaderBar", "OfflineCacheExpiredBanner", "CameraPanel", "OvalCameraOverlay", "ResultCard", "StatusBadge", "ActionDock"]
     api_operations:
       - "POST /api/v1/kiosk/punch"
@@ -541,8 +536,8 @@ screens:
     surface: "kiosk://modal/enrollment"
     roles: ["KIOSK_DEVICE"]
     traces: ["[FR-06]", "[FR-07]"]
-    description: "Hỗ trợ cả luồng INITIAL_ENROLL và RE_ENROLL bằng xác thực mã OTP 6 chữ số do hệ thống cấp, mở phiên thu thập 15 phút cho 3 góc mặt (FRONTAL, LEFT_TILT, RIGHT_TILT); cung cấp hướng dẫn căn chỉnh từng góc mặt khi thất bại (pose_guidance_retry) và lối thoát bình đẳng sang Mã PIN dự phòng (escalate_to_pin) nếu người dùng không thể hoàn tất."
-    states: ["entering_otp", "otp_verifying", "OTP_INVALID", "OTP_EXPIRED", "OTP_ALREADY_USED", "OTP_LOCKED", "capturing_frontal", "capturing_left_tilt", "capturing_right_tilt", "pose_guidance_retry", "escalate_to_pin", "uploading_embeddings", "completed", "KIOSK_UNAUTHORIZED", "VALIDATION_FAILED", "failed"]
+    description: "Hỗ trợ cả luồng INITIAL_ENROLL và RE_ENROLL bằng xác thực mã OTP 6 chữ số do hệ thống cấp, mở phiên thu thập 15 phút cho 3 góc mặt (FRONTAL, LEFT_TILT, RIGHT_TILT) kèm hướng dẫn căn chỉnh từng góc mặt nội tuyến; đóng hộp thoại quay về ACTIVE nơi ActionDock cung cấp sẵn nút Mã PIN dự phòng."
+    states: ["entering_otp", "otp_verifying", "OTP_INVALID", "OTP_EXPIRED", "OTP_ALREADY_USED", "OTP_LOCKED", "capturing_frontal", "capturing_left_tilt", "capturing_right_tilt", "uploading_embeddings", "completed", "KIOSK_UNAUTHORIZED", "VALIDATION_FAILED", "failed"]
     components: ["EnrollmentDialog", "VirtualKeypad", "OvalCameraOverlay", "StatusBadge"]
     api_operations:
       - "POST /api/v1/kiosk/verify-otp"
@@ -596,7 +591,7 @@ components:
     - name: "Organization, Shift, Holiday & Leave Views"
       description: "Bộ giao diện quản lý Cơ sở (Sites), Phòng ban, lịch phân ca theo tuần không chồng chéo, ngày nghỉ lễ theo cơ sở và quản lý nghỉ phép kèm rào chắn No Self-Approval"
     - name: "DlqConflictTable & ResolveDlqConflictModal"
-      description: "Giao diện theo dõi và giải tỏa lỗi đồng bộ ngoại tuyến (DLQ) theo hai quyết định RESOLVED_MANUAL và DISMISSED kèm lý do bắt buộc và bảo vệ No Self-Approval"
+      description: "Giao diện theo dõi và giải tỏa lỗi đồng bộ ngoại tuyến (DLQ) theo hai quyết định RESOLVED_MANUAL và DISMISSED kèm tóm tắt tác động xác nhận, lý do bắt buộc và bảo vệ No Self-Approval"
     - name: "PersonalPinCard & OtpDisplayCard"
       description: "Thẻ quản lý trạng thái PIN cá nhân (thiết lập, đổi, tự đặt lại bằng mật khẩu, hiển thị trạng thái PIN_LOCKED) và thẻ hiển thị OTP 48 giờ cho INITIAL_ENROLL / RE_ENROLL"
 
@@ -604,12 +599,14 @@ components:
     - name: "KioskHeaderBar & OfflineCacheExpiredBanner"
       description: "Thanh tiêu đề trạm Kiosk 120px hiển thị nhận diện tổ chức, tên trạm/cơ sở, đồng hồ thời gian thực, trạng thái mạng, bộ đếm hàng đợi ngoại tuyến và huy hiệu dlqCount (tự xóa khi đối soát qua ping/dlq-resolutions), kèm biểu ngữ khóa cục bộ OFFLINE_CACHE_EXPIRED khi quá hạn bộ đệm ngoại tuyến"
     - name: "OvalCameraOverlay"
-      description: "Lớp phủ Canvas khoét lỗ hình bầu dục (Oval) căn chỉnh khuôn mặt với viền màu, biểu tượng trạng thái, văn bản hướng dẫn và thông báo aria-live cho mọi trạng thái (IDLE, ALIGNING, alignment_retry, liveness_retry, SUCCESS, ERROR) kèm 4 vạch định vị góc (tuân thủ WCAG SC 1.4.1 & 1.3.3)"
+      description: "Lớp phủ Canvas khoét lỗ hình bầu dục (Oval) căn chỉnh khuôn mặt với viền màu, biểu tượng trạng thái, văn bản hướng dẫn nội tuyến (căn chỉnh/liveness/camera) và nhãn Accessibility cho mọi trạng thái (IDLE, ALIGNING, SUCCESS, ERROR) kèm 4 vạch định vị góc (tuân thủ WCAG SC 1.4.1 & 1.3.3)"
     - name: "ResultCard"
       description: "Thẻ kết quả nhận diện nổi hiển thị huy hiệu monogram chữ cái đầu / biểu tượng vector tối giản (tuyệt đối không hiển thị ảnh khuôn mặt hay khung hình camera theo nguyên tắc Zero-Photo-Upload ADR-0001), họ tên, mã nhân viên, phòng ban, thời gian chấm công và nhãn trạng thái (bao gồm xác nhận hàng đợi ngoại tuyến và COOLDOWN_ACTIVE)"
     - name: "ActionDock"
       description: "Thanh tác vụ đáy 144px cung cấp 3 nút chạm lớn (kích thước vùng chạm tối thiểu >= 44x44px, khuyến nghị >= 64x64px cho Kiosk): Mã PIN dự phòng, Đăng ký / Đăng ký lại khuôn mặt và Hướng dẫn"
     - name: "PinDialog"
-      description: "Hộp thoại xác thực mã PIN 6 chữ số (hỗ trợ trực tuyến xuyên cơ sở và ngoại tuyến qua Device-Bound Offline PIN Vault) kèm bàn phím ảo VirtualKeypad (vùng chạm >= 44x44px, khuyến nghị >= 64x64px), hiển thị cảnh báo đếm ngược 10 giây kèm nút Gia hạn trước khi tự đóng sau 30 giây không tương tác (WCAG SC 2.2.1) và đếm ngược khóa 15 phút khi PIN_LOCKED"
+      description: "Hộp thoại xác thực mã PIN 6 chữ số (hỗ trợ trực tuyến xuyên cơ sở và ngoại tuyến qua Device-Bound Offline PIN Vault) kèm bàn phím ảo VirtualKeypad (vùng chạm >= 44x44px, khuyến nghị >= 64x64px), tự đóng sau 30 giây không tương tác (mọi thao tác chạm/phím tự đặt lại bộ đếm) và đếm ngược khóa 15 phút khi PIN_LOCKED"
     - name: "EnrollmentDialog"
-      description: "Quy trình đăng ký và đăng ký lại sinh trắc học 3 bước: nhập mã OTP 6 chữ số (otp), thu thập 3 góc mặt (FRONTAL, LEFT_TILT, RIGHT_TILT) trên CameraPanel với vùng chạm >= 44x44px (khuyến nghị >= 64x64px), hiển thị cảnh báo 10 giây kèm nút Gia hạn trước timeout 45 giây (WCAG SC 2.2.1), hướng dẫn sửa góc mặt và nút chuyển sang Mã PIN dự phòng"
+      description: "Quy trình đăng ký và đăng ký lại sinh trắc học 3 bước: nhập mã OTP 6 chữ số (otp), thu thập 3 góc mặt (FRONTAL, LEFT_TILT, RIGHT_TILT) trên CameraPanel với vùng chạm >= 44x44px (khuyến nghị >= 64x64px), hướng dẫn căn chỉnh nội tuyến và tự đóng sau 45 giây không tương tác (mọi thao tác chạm/phím tự đặt lại bộ đếm)"
+    - name: "HelpDialog"
+      description: "Hộp thoại hướng dẫn sử dụng Kiosk (chế độ đọc tĩnh) với nút đóng kích thước vùng chạm >= 44x44px (khuyến nghị >= 64x64px) và tự đóng về STANDBY sau 30 giây không tương tác"
