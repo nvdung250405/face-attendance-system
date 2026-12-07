@@ -56,7 +56,7 @@ Mỗi hợp đồng giao tiếp sử dụng cú pháp khóa truy xuất chuẩn 
 | :--- | :--- | :--- |
 | `openapi.yaml` | Gắn `[FR-xx]` trong trường `summary` của từng operation và tổng hợp phạm vi tại `info.description` | `summary: "Nhập hàng loạt hồ sơ nhân sự [FR-22]"` |
 | `schema.sql` | Chú thích SQL dạng `-- ... [FR-xx]` ngay trên định nghĩa bảng liên quan | `-- Bảng nhật ký chấm công [FR-13]` |
-| `stomp-websocket.yaml` | Gắn `[FR-xx]` trong mô tả kênh (`channels.*.description`) và mô tả header | `description: "Kênh sự kiện chấm công thời gian thực [FR-14]"` |
+| `stomp-websocket.yaml` | Gắn `[FR-xx]` trong mô tả kênh (`destinations.outbound[].summary`) và mô tả header | `summary: "[FR-14] Luồng phát sóng sự kiện điểm danh hợp lệ theo thời gian thực tới Bảng điều khiển Web Portal"` |
 | `ui-ux.yaml` | Danh sách mảng khóa `traces: ["[FR-xx]"]` trên từng màn hình | `traces: ["[FR-19]", "[FR-22]"]` |
 
 ---

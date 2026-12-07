@@ -1827,16 +1827,29 @@ paths:
   /api/v1/admin/employees/import/template:
     get:
       tags: [Users & Kiosks]
-      summary: Tải tệp mẫu .xlsx để nhập hàng loạt hồ sơ nhân sự (HR_MANAGER / ADMIN) [FR-22]
+      summary: Tải tệp mẫu .xlsx/.csv để nhập hàng loạt hồ sơ nhân sự (HR_MANAGER / ADMIN) [FR-22]
       description: >
-        Trả về tệp mẫu Excel (.xlsx) chứa đầy đủ tiêu đề cột chuẩn (employeeCode, fullName, email,
+        Trả về tệp mẫu Excel (.xlsx) hoặc CSV (.csv) chứa đầy đủ tiêu đề cột chuẩn (employeeCode, fullName, email,
         siteCode, departmentCode, role) và dòng hướng dẫn định dạng cho chức năng nhập hàng loạt.
       operationId: downloadEmployeeImportTemplate
+      parameters:
+        - name: format
+          in: query
+          required: false
+          description: Định dạng tệp mẫu cần tải xuống (`xlsx` mặc định hoặc `csv`).
+          schema:
+            type: string
+            enum: [xlsx, csv]
+            default: xlsx
       responses:
         '200':
-          description: Tệp mẫu nhập nhân sự định dạng .xlsx
+          description: Tệp mẫu nhập nhân sự định dạng .xlsx hoặc .csv
           content:
             application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+              schema:
+                type: string
+                format: binary
+            text/csv:
               schema:
                 type: string
                 format: binary
