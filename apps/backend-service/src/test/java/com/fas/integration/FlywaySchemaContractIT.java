@@ -3,13 +3,11 @@ package com.fas.integration;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.core.io.FileSystemResource;
+import org.springframework.core.io.ClassPathResource;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.init.ScriptUtils;
 
 import javax.sql.DataSource;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.sql.Connection;
 import java.sql.Statement;
 import java.util.List;
@@ -178,11 +176,10 @@ class FlywaySchemaContractIT extends AbstractPostgresIT {
     @Test
     void downScriptsU15AndU14ExecuteCleanlyOnIsolatedSchema() throws Exception {
         String scratchSchema = "flyway_rollback_scratch";
-        Path downDir = resolveMigrationsDownDir();
-        Path u15Script = downDir.resolve("U15__rollback_pg_gist_partial_indexes.sql");
-        Path u14Script = downDir.resolve("U14__rollback_v1_sync_schema.sql");
-        assertThat(u15Script).exists();
-        assertThat(u14Script).exists();
+        ClassPathResource u15Script = new ClassPathResource("db/rollback/U15__rollback_pg_gist_partial_indexes.sql");
+        ClassPathResource u14Script = new ClassPathResource("db/rollback/U14__rollback_v1_sync_schema.sql");
+        assertThat(u15Script.exists()).isTrue();
+        assertThat(u14Script.exists()).isTrue();
 
         jdbcTemplate.execute("DROP SCHEMA IF EXISTS " + scratchSchema + " CASCADE");
         jdbcTemplate.execute("CREATE SCHEMA " + scratchSchema);
@@ -200,8 +197,8 @@ class FlywaySchemaContractIT extends AbstractPostgresIT {
                 try (Statement stmt = conn.createStatement()) {
                     stmt.execute("SET search_path TO " + scratchSchema + ", public");
                 }
-                ScriptUtils.executeSqlScript(conn, new FileSystemResource(u15Script));
-                ScriptUtils.executeSqlScript(conn, new FileSystemResource(u14Script));
+                ScriptUtils.executeSqlScript(conn, u15Script);
+                ScriptUtils.executeSqlScript(conn, u14Script);
             }
 
             Integer remainingExcl = jdbcTemplate.queryForObject(
@@ -239,13 +236,5 @@ class FlywaySchemaContractIT extends AbstractPostgresIT {
         } finally {
             jdbcTemplate.execute("DROP SCHEMA IF EXISTS " + scratchSchema + " CASCADE");
         }
-    }
-
-    private static Path resolveMigrationsDownDir() {
-        Path fromBackendDir = Path.of("../../.agents/storage/migrations-down").toAbsolutePath().normalize();
-        if (Files.isDirectory(fromBackendDir)) {
-            return fromBackendDir;
-        }
-        return Path.of(".agents/storage/migrations-down").toAbsolutePath().normalize();
     }
 }
