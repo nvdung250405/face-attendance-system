@@ -5,9 +5,11 @@ import com.fas.common.error.ApiErrorCode;
 import com.fas.common.error.ApiException;
 import com.fas.data.entity.User;
 import com.fas.data.enums.EmployeeStatus;
+import com.fas.data.enums.EmploymentStatus;
 import com.fas.data.enums.Role;
 import com.fas.data.repository.AuditLogRepository;
 import com.fas.data.repository.UserRepository;
+import com.fas.security.jwt.JwtAuthenticationFilter;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -24,10 +26,12 @@ import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
-import static org.mockito.Mockito.*;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 /**
- * Kiểm thử đơn vị cho RoleManagementService (SOL-BE-026, FR-BE-023, DD-BE-026, BLD-BE-033, TASK-BE-038).
+ * Kiểm thử đơn vị cho RoleManagementService (SOL-BE-026, FR-BE-023, DD-BE-026, ADR-0007).
  */
 @ExtendWith(MockitoExtension.class)
 class RoleManagementServiceTest {
@@ -38,6 +42,12 @@ class RoleManagementServiceTest {
     @Mock
     private AuditLogRepository auditLogRepository;
 
+    @Mock
+    private SessionService sessionService;
+
+    @Mock
+    private JwtAuthenticationFilter jwtAuthenticationFilter;
+
     private RoleManagementService roleService;
 
     private User actorAdmin;
@@ -46,7 +56,8 @@ class RoleManagementServiceTest {
 
     @BeforeEach
     void setUp() {
-        roleService = new RoleManagementService(userRepository, auditLogRepository);
+        roleService = new RoleManagementService(
+                userRepository, auditLogRepository, sessionService, jwtAuthenticationFilter);
 
         actorAdmin = User.builder()
                 .id(1L)
@@ -55,6 +66,7 @@ class RoleManagementServiceTest {
                 .email("admin@fas.com")
                 .role(Role.ADMIN)
                 .status(EmployeeStatus.ACTIVE)
+                .tokenVersion(1)
                 .build();
 
         employeeUser = User.builder()
@@ -64,6 +76,7 @@ class RoleManagementServiceTest {
                 .email("nva@fas.com")
                 .role(Role.EMPLOYEE)
                 .status(EmployeeStatus.ACTIVE)
+                .tokenVersion(1)
                 .build();
 
         adminTarget = User.builder()
@@ -73,6 +86,7 @@ class RoleManagementServiceTest {
                 .email("admin2@fas.com")
                 .role(Role.ADMIN)
                 .status(EmployeeStatus.ACTIVE)
+                .tokenVersion(1)
                 .build();
     }
 
@@ -93,7 +107,11 @@ class RoleManagementServiceTest {
             assertThat(response.userId()).isEqualTo(100L);
             assertThat(response.role()).isEqualTo(Role.HR_MANAGER);
             assertThat(employeeUser.getRole()).isEqualTo(Role.HR_MANAGER);
+            assertThat(employeeUser.getTokenVersion()).isEqualTo(2);
 
+            verify(sessionService).revokeAllSessionsForUser(100L);
+            verify(jwtAuthenticationFilter).evictTokenVersionCache("nva@fas.com");
+            verify(jwtAuthenticationFilter).evictTokenVersionCache("EMP001");
             verify(auditLogRepository).save(argThat(log ->
                     "UPDATE_USER_ROLE".equals(log.getAction()) &&
                     "USER".equals(log.getEntityType()) &&
@@ -155,7 +173,7 @@ class RoleManagementServiceTest {
             when(userRepository.findById(2L)).thenReturn(Optional.of(adminTarget));
             when(userRepository.findById(1L)).thenReturn(Optional.of(actorAdmin));
             // Còn 2 ADMIN đang active (actorAdmin và adminTarget)
-            when(userRepository.findByRoleAndStatusForUpdate(Role.ADMIN, EmployeeStatus.ACTIVE))
+            when(userRepository.findByRoleAndEmploymentStatusForUpdate(Role.ADMIN, EmploymentStatus.ACTIVE))
                     .thenReturn(List.of(actorAdmin, adminTarget));
             when(userRepository.save(any(User.class))).thenAnswer(inv -> inv.getArgument(0));
 
@@ -167,18 +185,34 @@ class RoleManagementServiceTest {
         }
 
         @Test
-        @DisplayName("Từ chối 409 LAST_ADMIN_CANNOT_BE_DEMOTED khi cố hạ cấp ADMIN đang hoạt động duy nhất")
-        void updateUserRole_demoteLastAdmin_throwsConflict() {
+        @DisplayName("No Self-Approval: từ chối 403 SELF_APPROVAL_FORBIDDEN khi tự đổi vai trò chính mình")
+        void updateUserRole_selfApproval_throwsForbidden() {
             when(userRepository.findById(1L)).thenReturn(Optional.of(actorAdmin));
-            // Chỉ còn duy nhất 1 ADMIN active trong hệ thống
-            when(userRepository.findByRoleAndStatusForUpdate(Role.ADMIN, EmployeeStatus.ACTIVE))
-                    .thenReturn(List.of(actorAdmin));
 
             assertThatThrownBy(() -> roleService.updateUserRole(1L, Role.EMPLOYEE, 1L))
                     .isInstanceOf(ApiException.class)
-                    .satisfies(e -> assertThat(((ApiException) e).getErrorCode()).isEqualTo(ApiErrorCode.LAST_ADMIN_CANNOT_BE_DEMOTED));
+                    .satisfies(e -> assertThat(((ApiException) e).getErrorCode())
+                            .isEqualTo(ApiErrorCode.SELF_APPROVAL_FORBIDDEN));
 
-            // Không thay đổi trạng thái và không ghi audit log
+            verify(userRepository, never()).save(any());
+            verify(auditLogRepository).save(argThat(log -> "SELF_APPROVAL_BLOCKED".equals(log.getAction())));
+        }
+
+        @Test
+        @DisplayName("Từ chối 409 LAST_ADMIN_CANNOT_BE_DEMOTED khi cố hạ cấp ADMIN đang hoạt động duy nhất")
+        void updateUserRole_demoteLastAdmin_throwsConflict() {
+            when(userRepository.findById(2L)).thenReturn(Optional.of(adminTarget));
+            when(userRepository.findById(1L)).thenReturn(Optional.of(actorAdmin));
+            // Chỉ còn duy nhất 1 ADMIN active trong hệ thống
+            when(userRepository.findByRoleAndEmploymentStatusForUpdate(Role.ADMIN, EmploymentStatus.ACTIVE))
+                    .thenReturn(List.of(adminTarget));
+
+            assertThatThrownBy(() -> roleService.updateUserRole(2L, Role.EMPLOYEE, 1L))
+                    .isInstanceOf(ApiException.class)
+                    .satisfies(e -> assertThat(((ApiException) e).getErrorCode())
+                            .isEqualTo(ApiErrorCode.LAST_ADMIN_CANNOT_BE_DEMOTED));
+
+            // Không thay đổi trạng thái và không ghi audit log UPDATE_USER_ROLE
             verify(userRepository, never()).save(any());
             verify(auditLogRepository, never()).save(any());
         }
@@ -187,7 +221,7 @@ class RoleManagementServiceTest {
         @DisplayName("assertCanDeactivateAdmin ném 409 khi tài khoản là ADMIN đang hoạt động cuối cùng")
         void assertCanDeactivateAdmin_lastAdmin_throwsConflict() {
             when(userRepository.findById(1L)).thenReturn(Optional.of(actorAdmin));
-            when(userRepository.findByRoleAndStatusForUpdate(Role.ADMIN, EmployeeStatus.ACTIVE))
+            when(userRepository.findByRoleAndEmploymentStatusForUpdate(Role.ADMIN, EmploymentStatus.ACTIVE))
                     .thenReturn(List.of(actorAdmin));
 
             assertThatThrownBy(() -> roleService.assertCanDeactivateAdmin(1L))
@@ -202,7 +236,7 @@ class RoleManagementServiceTest {
             assertThatCode(() -> roleService.assertCanDeactivateAdmin(100L)).doesNotThrowAnyException();
 
             when(userRepository.findById(2L)).thenReturn(Optional.of(adminTarget));
-            when(userRepository.findByRoleAndStatusForUpdate(Role.ADMIN, EmployeeStatus.ACTIVE))
+            when(userRepository.findByRoleAndEmploymentStatusForUpdate(Role.ADMIN, EmploymentStatus.ACTIVE))
                     .thenReturn(List.of(actorAdmin, adminTarget));
             assertThatCode(() -> roleService.assertCanDeactivateAdmin(2L)).doesNotThrowAnyException();
         }

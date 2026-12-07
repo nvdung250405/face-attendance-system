@@ -1,8 +1,8 @@
 package com.fas.api.controller;
 
+import com.fas.api.dto.PageResponse;
 import com.fas.api.dto.request.AssignShiftRequest;
 import com.fas.api.dto.request.BatchAssignShiftRequest;
-import com.fas.api.dto.response.BatchAssignShiftResponse;
 import com.fas.api.dto.response.EmployeeShiftResponse;
 import com.fas.common.error.ApiErrorCode;
 import com.fas.common.error.ApiException;
@@ -17,6 +17,9 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.web.PageableHandlerMethodArgumentResolver;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
@@ -52,6 +55,7 @@ class EmployeeShiftControllerTest {
     void setUp() {
         this.mockMvc = MockMvcBuilders
                 .standaloneSetup(employeeShiftController)
+                .setCustomArgumentResolvers(new PageableHandlerMethodArgumentResolver())
                 .setControllerAdvice(new GlobalExceptionHandler())
                 .build();
     }
@@ -88,12 +92,10 @@ class EmployeeShiftControllerTest {
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(objectMapper.writeValueAsString(request)))
                     .andExpect(status().isCreated())
-                    .andExpect(jsonPath("$.success").value(true))
-                    .andExpect(jsonPath("$.code").value("EMPLOYEE_SHIFT_ASSIGNED"))
-                    .andExpect(jsonPath("$.data.id").value(501L))
-                    .andExpect(jsonPath("$.data.userId").value(1042L))
-                    .andExpect(jsonPath("$.data.employeeCode").value("NV-1042"))
-                    .andExpect(jsonPath("$.data.shiftCode").value("CA-SANG"));
+                    .andExpect(jsonPath("$.id").value(501L))
+                    .andExpect(jsonPath("$.userId").value(1042L))
+                    .andExpect(jsonPath("$.employeeCode").value("NV-1042"))
+                    .andExpect(jsonPath("$.shiftCode").value("CA-SANG"));
 
             verify(shiftManagementService).assignShift(any(AssignShiftRequest.class));
         }
@@ -242,19 +244,20 @@ class EmployeeShiftControllerTest {
             when(shiftManagementService.getEmployeeShifts(
                     eq(1042L),
                     isNull(),
+                    isNull(),
                     eq(LocalDate.of(2026, 11, 1)),
-                    eq(LocalDate.of(2026, 11, 30))
-            )).thenReturn(List.of(item1, item2));
+                    eq(LocalDate.of(2026, 11, 30)),
+                    any(Pageable.class)
+            )).thenReturn(PageResponse.from(new PageImpl<>(List.of(item1, item2))));
 
             mockMvc.perform(get("/api/v1/admin/employee-shifts")
                             .param("userId", "1042")
                             .param("fromDate", "2026-11-01")
                             .param("toDate", "2026-11-30"))
                     .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.code").value("EMPLOYEE_SHIFTS_FETCHED"))
-                    .andExpect(jsonPath("$.data", hasSize(2)))
-                    .andExpect(jsonPath("$.data[0].employeeCode").value("NV-1042"))
-                    .andExpect(jsonPath("$.data[1].shiftCode").value("CA-CHIEU"));
+                    .andExpect(jsonPath("$.content", hasSize(2)))
+                    .andExpect(jsonPath("$.content[0].employeeCode").value("NV-1042"))
+                    .andExpect(jsonPath("$.content[1].shiftCode").value("CA-CHIEU"));
         }
     }
 
@@ -263,8 +266,8 @@ class EmployeeShiftControllerTest {
     class BatchAssignShiftTests {
 
         @Test
-        @DisplayName("Phân ca hàng loạt thành công trả về 200 OK và báo cáo chi tiết")
-        void assignShiftBatch_Success_Returns200() throws Exception {
+        @DisplayName("Phân ca hàng loạt nguyên tử thành công trả về 201 Created và danh sách đã tạo")
+        void assignShiftBatch_Success_Returns201() throws Exception {
             BatchAssignShiftRequest request = new BatchAssignShiftRequest(
                     List.of(101L, 102L),
                     1L,
@@ -276,31 +279,23 @@ class EmployeeShiftControllerTest {
                     501L, 101L, "NV-101", "Nguyễn Văn Nam", 1L, "CA-SANG", "Ca sáng",
                     LocalDate.of(2026, 11, 1), LocalDate.of(2026, 11, 30)
             );
-
-            BatchAssignShiftResponse response = new BatchAssignShiftResponse(
-                    2, 1, 1,
-                    List.of(item1),
-                    List.of(new BatchAssignShiftResponse.BatchAssignmentFailure(
-                            102L, "NV-102", "Trần Văn Bình", "Trùng ca hiện có"
-                    ))
+            EmployeeShiftResponse item2 = new EmployeeShiftResponse(
+                    502L, 102L, "NV-102", "Trần Văn Bình", 1L, "CA-SANG", "Ca sáng",
+                    LocalDate.of(2026, 11, 1), LocalDate.of(2026, 11, 30)
             );
 
-            when(shiftManagementService.assignShiftBatch(any(BatchAssignShiftRequest.class))).thenReturn(response);
+            when(shiftManagementService.assignShiftBatchAtomic(any(BatchAssignShiftRequest.class)))
+                    .thenReturn(List.of(item1, item2));
 
             mockMvc.perform(post("/api/v1/admin/employee-shifts/batch")
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(objectMapper.writeValueAsString(request)))
-                    .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.success").value(true))
-                    .andExpect(jsonPath("$.code").value("BATCH_SHIFTS_ASSIGNED"))
-                    .andExpect(jsonPath("$.data.total").value(2))
-                    .andExpect(jsonPath("$.data.successCount").value(1))
-                    .andExpect(jsonPath("$.data.failedCount").value(1))
-                    .andExpect(jsonPath("$.data.successfulAssignments", hasSize(1)))
-                    .andExpect(jsonPath("$.data.failures", hasSize(1)))
-                    .andExpect(jsonPath("$.data.failures[0].employeeCode").value("NV-102"));
+                    .andExpect(status().isCreated())
+                    .andExpect(jsonPath("$", hasSize(2)))
+                    .andExpect(jsonPath("$[0].employeeCode").value("NV-101"))
+                    .andExpect(jsonPath("$[1].employeeCode").value("NV-102"));
 
-            verify(shiftManagementService).assignShiftBatch(any(BatchAssignShiftRequest.class));
+            verify(shiftManagementService).assignShiftBatchAtomic(any(BatchAssignShiftRequest.class));
         }
 
         @Test
@@ -319,7 +314,7 @@ class EmployeeShiftControllerTest {
                     .andExpect(status().isBadRequest())
                     .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
 
-            verify(shiftManagementService, never()).assignShiftBatch(any());
+            verify(shiftManagementService, never()).assignShiftBatchAtomic(any());
         }
     }
 }

@@ -1,9 +1,12 @@
 package com.fas.api.controller;
 
+import com.fas.api.dto.recovery.ResetCredentialsRequest;
 import com.fas.api.dto.request.PinResetRequest;
 import com.fas.api.dto.response.PinOperationResult;
 import com.fas.api.dto.response.ResetCredentialsResponse;
 import com.fas.api.error.GlobalExceptionHandler;
+import com.fas.common.error.ApiErrorCode;
+import com.fas.common.error.ApiException;
 import com.fas.data.entity.User;
 import com.fas.security.CurrentUserService;
 import com.fas.service.CredentialRecoveryService;
@@ -21,7 +24,9 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.*;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -54,20 +59,44 @@ class CredentialRecoveryControllerTest {
     }
 
     @Test
-    @DisplayName("Admin cấp lại mật khẩu tạm thành công -> trả về 200 OK kèm temporaryPassword")
-    void resetCredentials_Success() throws Exception {
-        ResetCredentialsResponse response = new ResetCredentialsResponse(
-                1042L, "NV-1042", "dung.ngo@fas.com", "Temp@1234567"
-        );
-        when(credentialRecoveryService.resetPassword(1042L)).thenReturn(response);
+    @DisplayName("Admin đặt lại thông tin xác thực (BOTH) thành công -> trả về userId, resetType, sessionsRevoked")
+    void resetCredentials_WithBody_Success() throws Exception {
+        ResetCredentialsRequest request = new ResetCredentialsRequest(
+                ResetCredentialsRequest.ResetType.BOTH, "NewPass@123", "654321");
+        ResetCredentialsResponse response = new ResetCredentialsResponse(1042L, "BOTH", true, null);
 
-        mockMvc.perform(post("/api/v1/admin/employees/1042/credentials/reset"))
+        when(currentUserService.getCurrentUserId(any())).thenReturn(1L);
+        when(credentialRecoveryService.resetCredentials(eq(1042L), any(ResetCredentialsRequest.class), eq(1L)))
+                .thenReturn(response);
+
+        mockMvc.perform(post("/api/v1/admin/employees/1042/credentials/reset")
+                        .principal(() -> "admin@fas.com")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.success").value(true))
-                .andExpect(jsonPath("$.code").value("CREDENTIALS_RESET"))
-                .andExpect(jsonPath("$.data.temporaryPassword").value("Temp@1234567"));
+                .andExpect(jsonPath("$.userId").value(1042))
+                .andExpect(jsonPath("$.resetType").value("BOTH"))
+                .andExpect(jsonPath("$.sessionsRevoked").value(true));
 
-        verify(credentialRecoveryService).resetPassword(1042L);
+        verify(credentialRecoveryService).resetCredentials(eq(1042L), any(ResetCredentialsRequest.class), eq(1L));
+    }
+
+    @Test
+    @DisplayName("HR_MANAGER đặt lại cho ADMIN -> trả về 403 SOD_VIOLATION")
+    void resetCredentials_SodViolation_Returns403() throws Exception {
+        ResetCredentialsRequest request = new ResetCredentialsRequest(
+                ResetCredentialsRequest.ResetType.PASSWORD, null, null);
+
+        when(currentUserService.getCurrentUserId(any())).thenReturn(10L);
+        when(credentialRecoveryService.resetCredentials(eq(1L), any(), eq(10L)))
+                .thenThrow(new ApiException(ApiErrorCode.SOD_VIOLATION, "SoD Violation"));
+
+        mockMvc.perform(post("/api/v1/admin/employees/1/credentials/reset")
+                        .principal(() -> "hr@fas.com")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("SOD_VIOLATION"));
     }
 
     @Test
@@ -85,9 +114,7 @@ class CredentialRecoveryControllerTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.success").value(true))
-                .andExpect(jsonPath("$.code").value("PIN_RESET"))
-                .andExpect(jsonPath("$.data.hasPin").value(true));
+                .andExpect(jsonPath("$.hasPin").value(true));
 
         verify(credentialRecoveryService).resetPin(eq(1042L), any(PinResetRequest.class));
     }

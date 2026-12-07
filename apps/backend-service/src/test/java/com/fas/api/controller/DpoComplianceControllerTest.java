@@ -1,9 +1,13 @@
 package com.fas.api.controller;
 
 import com.fas.api.dto.PageResponse;
+import com.fas.api.dto.request.AuditLogFilterCriteria;
+import com.fas.api.dto.response.AuditLogItemResponse;
 import com.fas.api.dto.response.ConsentRecordItem;
 import com.fas.api.dto.response.RetentionScheduleItem;
 import com.fas.api.error.GlobalExceptionHandler;
+import com.fas.common.error.ApiErrorCode;
+import com.fas.common.error.ApiException;
 import com.fas.service.AuditQueryService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -19,8 +23,10 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -60,18 +66,19 @@ class DpoComplianceControllerTest {
         );
         PageResponse<ConsentRecordItem> pageResponse = new PageResponse<>(List.of(item), 0, 20, 1L, 1, true, true);
 
-        when(auditQueryService.queryConsents(any(Pageable.class))).thenReturn(pageResponse);
+        when(auditQueryService.queryConsents(eq(1042L), eq("v1.0"), any(Pageable.class)))
+                .thenReturn(pageResponse);
 
         mockMvc.perform(get("/api/v1/dpo/consents")
+                        .param("userId", "1042")
+                        .param("consentVersion", "v1.0")
                         .param("page", "0")
                         .param("size", "20"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.success").value(true))
-                .andExpect(jsonPath("$.code").value("CONSENTS_FETCHED"))
-                .andExpect(jsonPath("$.data.content[0].employeeCode").value("NV-1042"))
-                .andExpect(jsonPath("$.data.content[0].consentVersion").value("v1.0"));
+                .andExpect(jsonPath("$.content[0].employeeCode").value("NV-1042"))
+                .andExpect(jsonPath("$.content[0].consentVersion").value("v1.0"));
 
-        verify(auditQueryService).queryConsents(any(Pageable.class));
+        verify(auditQueryService).queryConsents(eq(1042L), eq("v1.0"), any(Pageable.class));
     }
 
     @Test
@@ -89,11 +96,45 @@ class DpoComplianceControllerTest {
                         .param("page", "0")
                         .param("size", "20"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.success").value(true))
-                .andExpect(jsonPath("$.code").value("RETENTION_SCHEDULE_FETCHED"))
-                .andExpect(jsonPath("$.data.content[0].employeeCode").value("NV-1042"))
-                .andExpect(jsonPath("$.data.content[0].retentionType").value("EMPLOYEE_TERMINATION"));
+                .andExpect(jsonPath("$.content[0].employeeCode").value("NV-1042"))
+                .andExpect(jsonPath("$.content[0].retentionType").value("EMPLOYEE_TERMINATION"));
 
         verify(auditQueryService).queryRetentionSchedule(any(Pageable.class));
+    }
+
+    @Test
+    @DisplayName("DPO tra cứu lát cắt audit logs tuân thủ -> trả về HTTP 200 OK")
+    void getComplianceAuditLogs_Success_Returns200() throws Exception {
+        AuditLogItemResponse item = new AuditLogItemResponse(
+                5L, 20L, "dpo@fas.com",
+                "DELETE_BIOMETRIC_DATA", "biometric_templates", "1042",
+                Map.of("reason", "DSR_ERASURE"), Map.of("biometricStatus", "WITHDRAWN"),
+                "127.0.0.1", false, Instant.parse("2026-10-10T10:00:00Z")
+        );
+        PageResponse<AuditLogItemResponse> pageResponse = new PageResponse<>(List.of(item), 0, 20, 1L, 1, true, true);
+
+        when(auditQueryService.queryComplianceAuditLogs(any(AuditLogFilterCriteria.class), any(Pageable.class)))
+                .thenReturn(pageResponse);
+
+        mockMvc.perform(get("/api/v1/dpo/audit-logs")
+                        .param("action", "DELETE_BIOMETRIC_DATA"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content[0].action").value("DELETE_BIOMETRIC_DATA"))
+                .andExpect(jsonPath("$.content[0].beforeState.reason").value("DSR_ERASURE"))
+                .andExpect(jsonPath("$.content[0].isFallbackOverride").value(false));
+
+        verify(auditQueryService).queryComplianceAuditLogs(any(AuditLogFilterCriteria.class), any(Pageable.class));
+    }
+
+    @Test
+    @DisplayName("DPO lọc action ngoài phạm vi tuân thủ -> trả về HTTP 403 ACCESS_DENIED")
+    void getComplianceAuditLogs_NonComplianceAction_Returns403() throws Exception {
+        when(auditQueryService.queryComplianceAuditLogs(any(AuditLogFilterCriteria.class), any(Pageable.class)))
+                .thenThrow(new ApiException(ApiErrorCode.ACCESS_DENIED, "Outside DPO scope"));
+
+        mockMvc.perform(get("/api/v1/dpo/audit-logs")
+                        .param("action", "RESET_PASSWORD"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("ACCESS_DENIED"));
     }
 }

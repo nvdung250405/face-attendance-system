@@ -1,18 +1,25 @@
 package com.fas.api.dto.response;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
+
 /**
- * Phản hồi cấp lại mật khẩu tạm cho nhân sự
- * (API-BE-036, APD-BE-020, FR-BE-019, SOL-BE-022, TASK-BE-036).
+ * Phản hồi đặt lại thông tin xác thực cho nhân sự
+ * ({@code POST /api/v1/admin/employees/{id}/credentials/reset}).
  *
- * @param employeeId        mã định danh nhân viên
- * @param employeeCode      mã nhân viên
- * @param email             email nhân viên
- * @param temporaryPassword mật khẩu tạm ngẫu nhiên hiển thị duy nhất một lần
+ * @param userId            mã định danh nhân viên
+ * @param resetType         loại thông tin đã đặt lại (PASSWORD, PIN, BOTH)
+ * @param sessionsRevoked   xác nhận toàn bộ phiên đăng nhập cũ đã bị thu hồi
+ * @param temporaryPassword mật khẩu tạm nếu hệ thống tự sinh
  */
+@JsonInclude(JsonInclude.Include.NON_NULL)
 public record ResetCredentialsResponse(
-        Long employeeId,
-        String employeeCode,
-        String email,
+        Long userId,
+        String resetType,
+        boolean sessionsRevoked,
         String temporaryPassword
 ) {
+
+    public ResetCredentialsResponse(Long userId, String resetType, boolean sessionsRevoked) {
+        this(userId, resetType, sessionsRevoked, null);
+    }
 }

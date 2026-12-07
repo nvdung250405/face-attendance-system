@@ -1,13 +1,14 @@
 package com.fas.api.controller;
 
+import com.fas.api.dto.attendance.AttendanceCalendarDayResponse;
+import com.fas.api.dto.attendance.AttendanceCalendarResponse;
 import com.fas.api.dto.response.AttendanceLogItem;
-import com.fas.api.dto.response.DailyAttendanceItem;
-import com.fas.api.dto.response.PersonalAttendanceResponse;
 import com.fas.api.error.GlobalExceptionHandler;
 import com.fas.common.error.ApiErrorCode;
 import com.fas.common.error.ApiException;
 import com.fas.data.entity.User;
 import com.fas.data.enums.AttendanceStatus;
+import com.fas.data.enums.CalendarDayStatus;
 import com.fas.data.enums.PunchType;
 import com.fas.data.enums.VerificationMethod;
 import com.fas.security.CurrentUserService;
@@ -29,10 +30,8 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 import java.security.Principal;
 import java.time.LocalDate;
-import java.time.LocalTime;
 import java.time.OffsetDateTime;
 import java.util.List;
-import java.util.Optional;
 
 import static org.hamcrest.Matchers.hasSize;
 import static org.mockito.ArgumentMatchers.any;
@@ -79,83 +78,75 @@ class AttendanceEmployeeControllerTest {
     }
 
     @Nested
-    @DisplayName("1. Tra cứu Lịch sử Chấm công Tháng (GET /api/v1/employee/attendance)")
-    class GetMonthlyAttendanceTests {
+    @DisplayName("1. Tra cứu Lịch sử Chấm công Cá nhân Phân trang (GET /api/v1/employee/attendance)")
+    class ListPersonalAttendanceTests {
 
         @Test
-        @DisplayName("Tra cứu thành công với thông tin Principal")
-        void getMonthlyAttendance_WithPrincipal_Success() throws Exception {
+        @DisplayName("Tra cứu thành công với khoảng ngày fromDate/toDate")
+        void listMyAttendance_WithDateRange_Success() throws Exception {
             Principal mockPrincipal = () -> "dung.nv@company.com";
             when(currentUserService.getCurrentUserId(any())).thenReturn(sampleUser.getId());
 
-            DailyAttendanceItem daily = new DailyAttendanceItem(
-                    LocalDate.of(2026, 10, 8),
-                    LocalTime.of(8, 25),
-                    LocalTime.of(17, 30),
-                    AttendanceStatus.ON_TIME,
-                    0,
-                    201L,
-                    202L
+            AttendanceLogItem item = new AttendanceLogItem(
+                    201L, 1042L, "NV-1042", "Ngô Văn Dũng", "Phòng Kỹ thuật",
+                    OffsetDateTime.parse("2026-10-08T08:25:00+07:00"),
+                    PunchType.CHECK_IN, VerificationMethod.VERIFICATION_FACE,
+                    AttendanceStatus.ON_TIME, 0, "KIOSK-HN-01"
             );
+            Page<AttendanceLogItem> page = new PageImpl<>(List.of(item));
 
-            PersonalAttendanceResponse response = new PersonalAttendanceResponse(
-                    10, 2026, 1, 1, 0, List.of(daily)
-            );
-
-            when(employeeAttendanceQueryService.getMonthlyPersonalAttendance(eq(1042L), eq(2026), eq(10)))
-                    .thenReturn(response);
+            when(employeeAttendanceQueryService.getPersonalAttendanceLogs(
+                    eq(1042L),
+                    eq(LocalDate.of(2026, 10, 1)),
+                    eq(LocalDate.of(2026, 10, 31)),
+                    any(Pageable.class)))
+                    .thenReturn(page);
 
             mockMvc.perform(get("/api/v1/employee/attendance")
                             .principal(mockPrincipal)
-                            .param("year", "2026")
-                            .param("month", "10"))
+                            .param("fromDate", "2026-10-01")
+                            .param("toDate", "2026-10-31"))
                     .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.success").value(true))
-                    .andExpect(jsonPath("$.code").value("PERSONAL_ATTENDANCE_FETCHED"))
-                    .andExpect(jsonPath("$.data.year").value(2026))
-                    .andExpect(jsonPath("$.data.month").value(10))
-                    .andExpect(jsonPath("$.data.totalWorkDays").value(1))
-                    .andExpect(jsonPath("$.data.records", hasSize(1)));
+                    .andExpect(jsonPath("$.content", hasSize(1)))
+                    .andExpect(jsonPath("$.content[0].recordId").value(201));
 
-            verify(employeeAttendanceQueryService).getMonthlyPersonalAttendance(1042L, 2026, 10);
+            verify(employeeAttendanceQueryService).getPersonalAttendanceLogs(
+                    eq(1042L), eq(LocalDate.of(2026, 10, 1)), eq(LocalDate.of(2026, 10, 31)), any(Pageable.class));
         }
 
         @Test
-        @DisplayName("Tra cứu thành công với principal là mã nhân viên")
-        void getMonthlyAttendance_WithEmployeeCodePrincipal_Success() throws Exception {
-            DailyAttendanceItem daily = new DailyAttendanceItem(
-                    LocalDate.of(2026, 10, 8),
-                    LocalTime.of(8, 25),
-                    null,
-                    AttendanceStatus.ON_TIME,
-                    0,
-                    201L,
-                    null
-            );
-
-            PersonalAttendanceResponse response = new PersonalAttendanceResponse(
-                    10, 2026, 1, 1, 0, List.of(daily)
-            );
-
-            when(employeeAttendanceQueryService.getMonthlyPersonalAttendance(eq(1042L), eq(2026), eq(10)))
-                    .thenReturn(response);
-
+        @DisplayName("Tra cứu lịch công tháng thành công (GET /api/v1/employee/attendance/calendar)")
+        void getMonthlyAttendanceCalendar_Success() throws Exception {
             Principal mockPrincipal = () -> "NV-1042";
             when(currentUserService.getCurrentUserId(any())).thenReturn(sampleUser.getId());
 
-            mockMvc.perform(get("/api/v1/employee/attendance")
+            AttendanceCalendarDayResponse day = new AttendanceCalendarDayResponse(
+                    LocalDate.of(2026, 10, 8),
+                    CalendarDayStatus.ON_TIME,
+                    OffsetDateTime.parse("2026-10-08T08:25:00+07:00"),
+                    OffsetDateTime.parse("2026-10-08T17:30:00+07:00"),
+                    0, 0, null, null
+            );
+            AttendanceCalendarResponse calendar = new AttendanceCalendarResponse(2026, 10, List.of(day));
+
+            when(employeeAttendanceQueryService.getMonthlyAttendanceCalendar(1042L, 2026, 10))
+                    .thenReturn(calendar);
+
+            mockMvc.perform(get("/api/v1/employee/attendance/calendar")
                             .principal(mockPrincipal)
                             .param("year", "2026")
                             .param("month", "10"))
                     .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.code").value("PERSONAL_ATTENDANCE_FETCHED"));
+                    .andExpect(jsonPath("$.year").value(2026))
+                    .andExpect(jsonPath("$.month").value(10))
+                    .andExpect(jsonPath("$.days[0].dayStatus").value("ON_TIME"));
 
-            verify(employeeAttendanceQueryService).getMonthlyPersonalAttendance(1042L, 2026, 10);
+            verify(employeeAttendanceQueryService).getMonthlyAttendanceCalendar(1042L, 2026, 10);
         }
 
         @Test
         @DisplayName("Không có thông tin xác thực -> trả về 403 Forbidden ACCESS_DENIED")
-        void getMonthlyAttendance_Unauthenticated_Returns403() throws Exception {
+        void getPersonalAttendance_Unauthenticated_Returns403() throws Exception {
             when(currentUserService.getCurrentUserId(any()))
                     .thenThrow(new ApiException(ApiErrorCode.ACCESS_DENIED, "Người dùng chưa đăng nhập"));
 
@@ -192,9 +183,8 @@ class AttendanceEmployeeControllerTest {
                             .param("year", "2026")
                             .param("month", "10"))
                     .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.code").value("PERSONAL_LOGS_FETCHED"))
-                    .andExpect(jsonPath("$.data.content", hasSize(1)))
-                    .andExpect(jsonPath("$.data.content[0].recordId").value(201));
+                    .andExpect(jsonPath("$.content", hasSize(1)))
+                    .andExpect(jsonPath("$.content[0].recordId").value(201));
 
             verify(employeeAttendanceQueryService).getPersonalAttendanceLogs(eq(1042L), eq(2026), eq(10), any(Pageable.class));
         }

@@ -6,24 +6,77 @@ import com.fas.data.enums.PayrollPeriodStatus;
 import java.time.Instant;
 
 /**
- * Phản hồi chi tiết Kỳ công (DATA-BE-021, FR-BE-021, API-BE-039..040).
+ * Response DTO representing a monthly payroll period.
  */
 public record PayrollPeriodResponse(
         Long id,
         Integer periodYear,
         Integer periodMonth,
         PayrollPeriodStatus status,
-        Long lockedById,
+        Long lockedBy,
         String lockedByName,
         Instant lockedAt,
-        Long unlockedById,
+        Long unlockedBy,
         String unlockedByName,
         Instant unlockedAt,
         String unlockReason,
         Instant createdAt,
-        Instant updatedAt
+        Instant updatedAt,
+        long pendingExcuses,
+        long incompleteLogs,
+        long openConflicts
 ) {
+
+    public PayrollPeriodResponse(
+            Long id,
+            Integer periodYear,
+            Integer periodMonth,
+            PayrollPeriodStatus status,
+            Long lockedBy,
+            String lockedByName,
+            Instant lockedAt,
+            Long unlockedBy,
+            String unlockedByName,
+            Instant unlockedAt,
+            String unlockReason,
+            Instant createdAt,
+            Instant updatedAt) {
+        this(
+                id,
+                periodYear,
+                periodMonth,
+                status,
+                lockedBy,
+                lockedByName,
+                lockedAt,
+                unlockedBy,
+                unlockedByName,
+                unlockedAt,
+                unlockReason,
+                createdAt,
+                updatedAt,
+                0L,
+                0L,
+                0L);
+    }
+
+    public Long lockedById() {
+        return lockedBy;
+    }
+
+    public Long unlockedById() {
+        return unlockedBy;
+    }
+
     public static PayrollPeriodResponse fromEntity(PayrollPeriod entity) {
+        return fromEntity(entity, 0L, 0L, 0L);
+    }
+
+    public static PayrollPeriodResponse fromEntity(
+            PayrollPeriod entity,
+            long pendingExcuses,
+            long incompleteLogs,
+            long openConflicts) {
         Long lockedById = entity.getLockedBy() != null ? entity.getLockedBy().getId() : null;
         String lockedByName = entity.getLockedBy() != null ? entity.getLockedBy().getFullName() : null;
         Long unlockedById = entity.getUnlockedBy() != null ? entity.getUnlockedBy().getId() : null;
@@ -42,7 +95,10 @@ public record PayrollPeriodResponse(
                 entity.getUnlockedAt(),
                 entity.getUnlockReason(),
                 entity.getCreatedAt(),
-                entity.getUpdatedAt()
+                entity.getUpdatedAt(),
+                pendingExcuses,
+                incompleteLogs,
+                openConflicts
         );
     }
 }

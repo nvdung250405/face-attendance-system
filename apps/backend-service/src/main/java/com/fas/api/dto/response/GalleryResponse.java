@@ -1,17 +1,26 @@
 package com.fas.api.dto.response;
 
+import com.fas.api.dto.kiosk.KioskGalleryTemplate;
+
 import java.util.List;
 
 /**
- * Danh mục đầy đủ vector ArcFace 512D của nhân viên đang ACTIVE
- * ({@code GET /api/v1/kiosk/gallery} - APD-BE-001).
- *
- * @param galleryVersion phiên bản danh mục vector hiện hành
- * @param totalCount     tổng số vector trong danh mục
- * @param items          danh sách vector chi tiết
+ * Response DTO for {@code GET /api/v1/kiosk/gallery}.
+ * Includes both V2 site/watermark/TTL/templates fields and legacy gallery fields.
  */
 public record GalleryResponse(
         int galleryVersion,
         int totalCount,
-        List<GalleryItem> items) {
+        List<GalleryItem> items,
+        Long siteId,
+        Long watermark,
+        Integer offlineCacheTtlHours,
+        List<KioskGalleryTemplate> templates) {
+
+    public GalleryResponse(
+            int galleryVersion,
+            int totalCount,
+            List<GalleryItem> items) {
+        this(galleryVersion, totalCount, items, null, null, null, null);
+    }
 }

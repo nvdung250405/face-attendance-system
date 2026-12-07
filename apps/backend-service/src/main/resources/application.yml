@@ -27,7 +27,7 @@ spring:
     password: ${DB_PASSWORD}
     driver-class-name: org.postgresql.Driver
     hikari:
-      maximum-pool-size: 10
+      maximum-pool-size: 20
       minimum-idle: 10
       idle-timeout: 30000
       connection-timeout: 20000
@@ -45,7 +45,7 @@ spring:
 
   flyway:
     enabled: true
-    locations: classpath:db/migration
+    locations: classpath:db/migration,classpath:db/postgresql
     baseline-on-migrate: true
 
   # Cấu hình đa luồng ảo Java 21 (Virtual Threads - Project Loom)
@@ -60,13 +60,17 @@ fas:
   security:
     # BẮT BUỘC cấp qua biến môi trường (không có giá trị mặc định trong mã nguồn để tránh lộ khóa)
     jwt-secret: ${JWT_SECRET}
-    jwt-expiration-hours: ${JWT_EXPIRATION_HOURS:1}
+    jwt-expiration-minutes: ${JWT_EXPIRATION_MINUTES:15}
     encryption-master-key: ${ENCRYPTION_MASTER_KEY}
+    pin-pepper: ${SERVER_PIN_PEPPER:dev-pin-pepper-change-in-prod}
+    cookie:
+      secure: ${FAS_COOKIE_SECURE:true}
     cors:
       allowed-origins: ${FAS_CORS_ALLOWED_ORIGINS:*}
 
   kiosk:
     secret-token: ${KIOSK_SECRET_TOKEN}
+    auth-cache-seconds: ${KIOSK_AUTH_CACHE_SECONDS:60}
 
   attendance:
     cooldown-seconds: ${COOLDOWN_SECONDS:120}

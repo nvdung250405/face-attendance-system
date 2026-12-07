@@ -85,12 +85,10 @@ class ShiftControllerTest {
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(objectMapper.writeValueAsString(request)))
                     .andExpect(status().isCreated())
-                    .andExpect(jsonPath("$.success").value(true))
-                    .andExpect(jsonPath("$.code").value("SHIFT_CREATED"))
-                    .andExpect(jsonPath("$.data.id").value(1L))
-                    .andExpect(jsonPath("$.data.shiftCode").value("CA-SANG"))
-                    .andExpect(jsonPath("$.data.shiftName").value("Ca sáng tiêu chuẩn"))
-                    .andExpect(jsonPath("$.data.isActive").value(true));
+                    .andExpect(jsonPath("$.id").value(1L))
+                    .andExpect(jsonPath("$.shiftCode").value("CA-SANG"))
+                    .andExpect(jsonPath("$.shiftName").value("Ca sáng tiêu chuẩn"))
+                    .andExpect(jsonPath("$.isActive").value(true));
 
             verify(shiftManagementService).createShift(any(CreateShiftRequest.class));
         }
@@ -122,8 +120,7 @@ class ShiftControllerTest {
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(objectMapper.writeValueAsString(request)))
                     .andExpect(status().isCreated())
-                    .andExpect(jsonPath("$.success").value(true))
-                    .andExpect(jsonPath("$.data.shiftCode").value("SHF-ABC123"));
+                    .andExpect(jsonPath("$.shiftCode").value("SHF-ABC123"));
         }
 
         @Test
@@ -224,9 +221,7 @@ class ShiftControllerTest {
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(objectMapper.writeValueAsString(request)))
                     .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.success").value(true))
-                    .andExpect(jsonPath("$.code").value("SHIFT_UPDATED"))
-                    .andExpect(jsonPath("$.data.shiftName").value("Ca sáng mới"));
+                    .andExpect(jsonPath("$.shiftName").value("Ca sáng mới"));
         }
 
         @Test
@@ -286,8 +281,7 @@ class ShiftControllerTest {
 
             mockMvc.perform(get("/api/v1/admin/shifts"))
                     .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.code").value("SHIFT_LIST_FETCHED"))
-                    .andExpect(jsonPath("$.data", hasSize(2)));
+                    .andExpect(jsonPath("$", hasSize(2)));
         }
 
         @Test
@@ -298,8 +292,7 @@ class ShiftControllerTest {
 
             mockMvc.perform(get("/api/v1/admin/shifts/1"))
                     .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.code").value("SHIFT_FETCHED"))
-                    .andExpect(jsonPath("$.data.shiftCode").value("CA-1"));
+                    .andExpect(jsonPath("$.shiftCode").value("CA-1"));
         }
 
         @Test
@@ -310,8 +303,7 @@ class ShiftControllerTest {
 
             mockMvc.perform(post("/api/v1/admin/shifts/1/deactivate"))
                     .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.code").value("SHIFT_DEACTIVATED"))
-                    .andExpect(jsonPath("$.data.isActive").value(false));
+                    .andExpect(jsonPath("$.isActive").value(false));
         }
 
         @Test
@@ -322,8 +314,7 @@ class ShiftControllerTest {
 
             mockMvc.perform(post("/api/v1/admin/shifts/1/activate"))
                     .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.code").value("SHIFT_ACTIVATED"))
-                    .andExpect(jsonPath("$.data.isActive").value(true));
+                    .andExpect(jsonPath("$.isActive").value(true));
         }
     }
 }

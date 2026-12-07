@@ -1,25 +1,31 @@
 package com.fas.api.controller;
 
-import com.fas.api.dto.ApiResponse;
+import com.fas.api.dto.PageResponse;
 import com.fas.api.dto.request.AssignShiftRequest;
 import com.fas.api.dto.request.BatchAssignShiftRequest;
-import com.fas.api.dto.response.BatchAssignShiftResponse;
 import com.fas.api.dto.response.EmployeeShiftResponse;
 import com.fas.service.ShiftManagementService;
 import jakarta.validation.Valid;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.web.PageableDefault;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
-import org.springframework.web.bind.annotation.*;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.ResponseStatus;
+import org.springframework.web.bind.annotation.RestController;
 
 import java.time.LocalDate;
 import java.util.List;
 
 /**
- * REST Controller Phân công & Quản lý Ca làm việc của Nhân sự
- * (APD-BE-014, API-BE-024, API-BE-025, FR-BE-013, BLD-BE-027, TASK-BE-032).
- *
- * <p>Yêu cầu quyền: {@code HR_MANAGER} hoặc {@code ADMIN}.
+ * REST controller for employee shift assignments.
  */
 @RestController
 @RequestMapping("/api/v1/admin/employee-shifts")
@@ -33,37 +39,26 @@ public class EmployeeShiftController {
     }
 
     /**
-     * Phân công ca làm việc cho nhân viên theo khoảng hiệu lực (POST /api/v1/admin/employee-shifts - API-BE-024).
-     *
-     * @param request dữ liệu phân công ca
-     * @return kết quả phân công kèm mã 201 Created
+     * Assigns a shift to a single employee ({@code POST /api/v1/admin/employee-shifts}).
      */
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
-    public ApiResponse<EmployeeShiftResponse> assignShift(@Valid @RequestBody AssignShiftRequest request) {
-        EmployeeShiftResponse response = shiftManagementService.assignShift(request);
-        return ApiResponse.ok("EMPLOYEE_SHIFT_ASSIGNED", "Phân công ca làm việc cho nhân viên thành công", response);
+    public EmployeeShiftResponse assignShift(@Valid @RequestBody AssignShiftRequest request) {
+        return shiftManagementService.assignShift(request);
     }
 
     /**
-     * Phân công ca làm việc hàng loạt cho danh sách nhân viên (POST /api/v1/admin/employee-shifts/batch - API-BE-037).
-     *
-     * @param request dữ liệu phân công ca hàng loạt
-     * @return báo cáo tổng hợp kết quả phân công ca kèm HTTP 200 OK
+     * Atomically assigns a shift to a batch of employees ({@code POST /api/v1/admin/employee-shifts/batch}).
      */
     @PostMapping("/batch")
-    @ResponseStatus(HttpStatus.OK)
-    public ApiResponse<BatchAssignShiftResponse> assignShiftBatch(@Valid @RequestBody BatchAssignShiftRequest request) {
-        BatchAssignShiftResponse response = shiftManagementService.assignShiftBatch(request);
-        return ApiResponse.ok("BATCH_SHIFTS_ASSIGNED", "Phân công ca làm việc hàng loạt hoàn tất", response);
+    @ResponseStatus(HttpStatus.CREATED)
+    public List<EmployeeShiftResponse> assignShiftBatch(
+            @Valid @RequestBody BatchAssignShiftRequest request) {
+        return shiftManagementService.assignShiftBatchAtomic(request);
     }
 
     /**
-     * Gỡ bỏ phân công ca làm việc của nhân sự (DELETE /api/v1/admin/employee-shifts/{id} - API-BE-024).
-     *
-     * <p>Không làm mất lịch sử điểm danh đã ghi nhận.
-     *
-     * @param id mã định danh bản ghi phân ca
+     * Deletes an employee shift assignment ({@code DELETE /api/v1/admin/employee-shifts/{id}}).
      */
     @DeleteMapping("/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
@@ -72,24 +67,19 @@ public class EmployeeShiftController {
     }
 
     /**
-     * Tra cứu lịch phân ca theo nhân viên và khoảng ngày (GET /api/v1/admin/employee-shifts - API-BE-025).
-     *
-     * @param userId   định danh nhân viên (tùy chọn)
-     * @param shiftId  định danh ca làm việc (tùy chọn)
-     * @param fromDate ngày bắt đầu khoảng tra cứu (tùy chọn)
-     * @param toDate   ngày kết thúc khoảng tra cứu (tùy chọn)
-     * @return danh sách các phân ca thỏa mãn điều kiện lọc kèm mã 200 OK
+     * Lists paginated employee shift assignments ({@code GET /api/v1/admin/employee-shifts}).
      */
     @GetMapping
     @ResponseStatus(HttpStatus.OK)
-    public ApiResponse<List<EmployeeShiftResponse>> getEmployeeShifts(
+    public PageResponse<EmployeeShiftResponse> getEmployeeShifts(
             @RequestParam(name = "userId", required = false) Long userId,
             @RequestParam(name = "shiftId", required = false) Long shiftId,
+            @RequestParam(name = "siteId", required = false) Long siteId,
             @RequestParam(name = "fromDate", required = false)
             @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fromDate,
             @RequestParam(name = "toDate", required = false)
-            @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate toDate) {
-        List<EmployeeShiftResponse> response = shiftManagementService.getEmployeeShifts(userId, shiftId, fromDate, toDate);
-        return ApiResponse.ok("EMPLOYEE_SHIFTS_FETCHED", "Lấy danh sách phân ca thành công", response);
+            @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate toDate,
+            @PageableDefault(size = 20) Pageable pageable) {
+        return shiftManagementService.getEmployeeShifts(userId, shiftId, siteId, fromDate, toDate, pageable);
     }
 }

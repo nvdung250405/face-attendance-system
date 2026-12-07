@@ -1,27 +1,47 @@
 package com.fas.api.controller;
 
-import com.fas.api.dto.ApiResponse;
 import com.fas.api.dto.PageResponse;
+import com.fas.api.dto.attendance.AttendanceModificationHistoryResponse;
+import com.fas.api.dto.attendance.CreateManualAttendanceRequest;
+import com.fas.api.dto.attendance.DashboardSummaryResponse;
 import com.fas.api.dto.request.AdjustAttendanceRequest;
 import com.fas.api.dto.request.AttendanceSearchCriteria;
 import com.fas.api.dto.request.EmployeeSearchCriteria;
 import com.fas.api.dto.response.AttendanceLogItem;
+import com.fas.api.dto.response.AttendanceStatsResponse;
 import com.fas.api.dto.response.EmployeeItem;
+import com.fas.security.CurrentUserService;
 import com.fas.service.AccountManagementService;
 import com.fas.service.AttendanceService;
 import jakarta.validation.Valid;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.web.PageableDefault;
+import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
-import org.springframework.web.bind.annotation.*;
+import org.springframework.security.authentication.AnonymousAuthenticationToken;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.ModelAttribute;
+import org.springframework.web.bind.annotation.PatchMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.ResponseStatus;
+import org.springframework.web.bind.annotation.RestController;
+
+import java.security.Principal;
+import java.time.LocalDate;
+import java.util.List;
 
 /**
- * REST Controller Quản trị Điểm danh & Danh sách Nhân sự Web Portal
- * (APD-BE-002, API-BE-008, API-BE-011, FR-BE-008, BLD-BE-007, TASK-BE-020).
- *
- * <p>Yêu cầu vai trò: {@code HR_MANAGER} hoặc {@code ADMIN}.</p>
+ * REST Controller for HR/Admin attendance management, live dashboard summary,
+ * manual attendance entry, adjustment, and modification history.
  */
 @RestController
 @RequestMapping("/api/v1/admin")
@@ -30,77 +50,119 @@ public class AttendanceAdminController {
 
     private final AttendanceService attendanceService;
     private final AccountManagementService accountManagementService;
+    private final CurrentUserService currentUserService;
+
+    @Autowired
+    public AttendanceAdminController(
+            AttendanceService attendanceService,
+            AccountManagementService accountManagementService,
+            CurrentUserService currentUserService) {
+        this.attendanceService = attendanceService;
+        this.accountManagementService = accountManagementService;
+        this.currentUserService = currentUserService;
+    }
 
     public AttendanceAdminController(
             AttendanceService attendanceService,
             AccountManagementService accountManagementService) {
-        this.attendanceService = attendanceService;
-        this.accountManagementService = accountManagementService;
+        this(attendanceService, accountManagementService, null);
     }
 
     /**
-     * Tra cứu, lọc và phân trang lịch sử điểm danh toàn công ty (GET /api/v1/admin/attendance - API-BE-008).
-     *
-     * @param criteria tiêu chí lọc (thời gian, phòng ban, trạng thái, từ khóa)
-     * @param pageable thông số phân trang và sắp xếp
-     * @return danh sách lịch sử điểm danh phân trang kèm HTTP 200 OK
+     * Live attendance dashboard KPI summary ({@code GET /api/v1/admin/dashboard/summary}).
+     */
+    @GetMapping("/dashboard/summary")
+    @ResponseStatus(HttpStatus.OK)
+    public DashboardSummaryResponse getDashboardSummary(
+            @RequestParam(value = "date", required = false)
+            @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date,
+            @RequestParam(value = "siteId", required = false) Long siteId,
+            @RequestParam(value = "departmentId", required = false) Long departmentId) {
+        return attendanceService.getDashboardSummary(date, siteId, departmentId);
+    }
+
+    /**
+     * Queries paged company-wide attendance logs ({@code GET /api/v1/admin/attendance}).
      */
     @GetMapping("/attendance")
     @ResponseStatus(HttpStatus.OK)
-    public ApiResponse<PageResponse<AttendanceLogItem>> getAttendanceLogs(
+    public PageResponse<AttendanceLogItem> getAttendanceLogs(
             @Valid @ModelAttribute AttendanceSearchCriteria criteria,
             @PageableDefault(size = 20, sort = "punchTimestamp", direction = Sort.Direction.DESC) Pageable pageable) {
-
-        PageResponse<AttendanceLogItem> response = attendanceService.queryAttendanceLogs(criteria, pageable);
-        return ApiResponse.ok("ATTENDANCE_QUERY_SUCCESS", "Truy vấn danh sách điểm danh thành công", response);
+        return attendanceService.queryAttendanceLogs(criteria, pageable);
     }
 
     /**
-     * Thống kê KPI điểm danh toàn công ty theo ngày thực tế (GET /api/v1/admin/attendance/stats - API-BE-009).
-     *
-     * @param date ngày cần thống kê định dạng YYYY-MM-DD (tuỳ chọn)
-     * @return các chỉ số KPI thực tế
+     * Creates a manual HR attendance log ({@code POST /api/v1/admin/attendance}).
      */
+    @PostMapping("/attendance")
+    @ResponseStatus(HttpStatus.CREATED)
+    public AttendanceLogItem createManualAttendance(
+            @Valid @RequestBody CreateManualAttendanceRequest request,
+            Principal principal) {
+        Long actorUserId = resolveActorUserIdIfPresent(principal);
+        return attendanceService.createManualAttendance(request, actorUserId);
+    }
+
+    /**
+     * Legacy KPI stats endpoint ({@code GET /api/v1/admin/attendance/stats}).
+     */
+    @Deprecated(forRemoval = true)
     @GetMapping("/attendance/stats")
     @ResponseStatus(HttpStatus.OK)
-    public ApiResponse<com.fas.api.dto.response.AttendanceStatsResponse> getAttendanceStats(
-            @RequestParam(value = "date", required = false) @org.springframework.format.annotation.DateTimeFormat(iso = org.springframework.format.annotation.DateTimeFormat.ISO.DATE) java.time.LocalDate date) {
-
-        com.fas.api.dto.response.AttendanceStatsResponse response = attendanceService.getAttendanceStats(date);
-        return ApiResponse.ok("ATTENDANCE_STATS_FETCHED", "Lấy thống kê điểm danh thành công", response);
+    public AttendanceStatsResponse getAttendanceStats(
+            @RequestParam(value = "date", required = false)
+            @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date) {
+        return attendanceService.getAttendanceStats(date);
     }
 
     /**
-     * Điều chỉnh thủ công bản ghi điểm danh phục vụ HR/Admin sửa giờ công (PATCH /api/v1/admin/attendance/{id}).
-     *
-     * @param id      mã định danh bản ghi điểm danh
-     * @param request dữ liệu thông số điều chỉnh
-     * @return thông tin bản ghi sau khi điều chỉnh kèm HTTP 200 OK
+     * Adjusts an attendance log ({@code PATCH /api/v1/admin/attendance/{id}}).
      */
     @PatchMapping("/attendance/{id}")
     @ResponseStatus(HttpStatus.OK)
-    public ApiResponse<AttendanceLogItem> adjustAttendance(
+    public AttendanceLogItem adjustAttendance(
             @PathVariable("id") Long id,
-            @Valid @RequestBody AdjustAttendanceRequest request) {
-
-        AttendanceLogItem response = attendanceService.adjustAttendanceLog(id, request);
-        return ApiResponse.ok("ATTENDANCE_ADJUSTED", "Điều chỉnh bản ghi điểm danh thành công", response);
+            @Valid @RequestBody AdjustAttendanceRequest request,
+            Principal principal) {
+        Long actorUserId = resolveActorUserIdIfPresent(principal);
+        return actorUserId != null
+                ? attendanceService.adjustAttendanceLog(id, request, actorUserId)
+                : attendanceService.adjustAttendanceLog(id, request);
     }
 
     /**
-     * Quản lý danh sách nhân sự, phòng ban và trạng thái kích hoạt khuôn mặt (GET /api/v1/admin/employees - API-BE-011).
-     *
-     * @param criteria tiêu chí lọc (trạng thái, phòng ban, từ khóa)
-     * @param pageable thông số phân trang và sắp xếp
-     * @return danh sách hồ sơ nhân sự phân trang kèm HTTP 200 OK
+     * Returns immutable modification history for an attendance log ({@code GET /api/v1/admin/attendance/{id}/history}).
+     */
+    @GetMapping("/attendance/{id}/history")
+    @ResponseStatus(HttpStatus.OK)
+    public List<AttendanceModificationHistoryResponse> getAttendanceHistory(
+            @PathVariable("id") Long id) {
+        return attendanceService.getAttendanceModificationHistory(id);
+    }
+
+    /**
+     * Lists employees with filters and pagination ({@code GET /api/v1/admin/employees}).
      */
     @GetMapping("/employees")
     @ResponseStatus(HttpStatus.OK)
-    public ApiResponse<PageResponse<EmployeeItem>> getEmployees(
+    public PageResponse<EmployeeItem> getEmployees(
             @Valid @ModelAttribute EmployeeSearchCriteria criteria,
             @PageableDefault(size = 20, sort = "id", direction = Sort.Direction.ASC) Pageable pageable) {
+        return accountManagementService.getEmployees(criteria, pageable);
+    }
 
-        PageResponse<EmployeeItem> response = accountManagementService.getEmployees(criteria, pageable);
-        return ApiResponse.ok("EMPLOYEES_FETCHED", "Lấy danh sách nhân sự thành công", response);
+    private Long resolveActorUserIdIfPresent(Principal principal) {
+        if (currentUserService == null) {
+            return null;
+        }
+        if (principal != null) {
+            return currentUserService.getCurrentUserId(principal);
+        }
+        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+        if (auth != null && auth.isAuthenticated() && !(auth instanceof AnonymousAuthenticationToken)) {
+            return currentUserService.getCurrentUserId(null);
+        }
+        return null;
     }
 }

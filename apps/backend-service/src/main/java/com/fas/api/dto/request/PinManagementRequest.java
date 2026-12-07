@@ -1,6 +1,5 @@
 package com.fas.api.dto.request;
 
-import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Pattern;
 
 /**
@@ -9,8 +8,8 @@ import jakarta.validation.constraints.Pattern;
  *
  * @param currentPin mã PIN hiện tại (bắt buộc khi đổi mã PIN)
  * @param pin        mã PIN 6 chữ số cần thiết lập (khi thiết lập lần đầu)
- * @param newPin     mã PIN mới gồm 6 chữ số (khi đổi mã PIN)
- * @param confirmPin mã PIN xác nhận lại
+ * @param newPin     mã PIN mới gồm 6 chữ số (khi đổi mã PIN hoặc OpenAPI SetPinRequest)
+ * @param confirmPin mã PIN xác nhận lại (tùy chọn khi dùng OpenAPI SetPinRequest)
  */
 public record PinManagementRequest(
         @Pattern(regexp = "\\d{6}", message = "Mã PIN hiện tại phải gồm đúng 6 chữ số")
@@ -22,7 +21,6 @@ public record PinManagementRequest(
         @Pattern(regexp = "\\d{6}", message = "Mã PIN mới phải gồm đúng 6 chữ số")
         String newPin,
 
-        @NotBlank(message = "Mã PIN xác nhận không được để trống")
         @Pattern(regexp = "\\d{6}", message = "Mã PIN xác nhận phải gồm đúng 6 chữ số")
         String confirmPin) {
 

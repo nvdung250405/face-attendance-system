@@ -1,0 +1,10 @@
+# ==============================================================================
+# FAS BACKEND SERVICE - PRODUCTION PROFILE CONFIGURATION
+# ==============================================================================
+
+fas:
+  security:
+    # Require explicit SERVER_PIN_PEPPER in production (no default fallback)
+    pin-pepper: ${SERVER_PIN_PEPPER}
+    cookie:
+      secure: true

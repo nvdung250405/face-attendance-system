@@ -10,7 +10,6 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.http.MediaType;
@@ -40,11 +39,12 @@ class LogoutControllerTest {
     @Mock
     private SessionService sessionService;
 
-    @InjectMocks
     private AuthController authController;
 
     @BeforeEach
     void setUp() {
+        authController = new AuthController(
+                authService, accountManagementService, currentUserService, sessionService, true);
         mockMvc = MockMvcBuilders.standaloneSetup(authController).build();
     }
 

@@ -113,7 +113,7 @@ Hệ thống áp dụng kiến trúc **Site-Partitioned Edge-First Biometric AI 
 
 | Phân hệ | Runtime & Framework | Thư viện & Giao thức Chính |
 | :--- | :--- | :--- |
-| **Backend Service** | Java 21 LTS (Virtual Threads), Spring Boot 3.4+ | Spring Security, Spring Data JPA, Spring WebSocket (STOMP 1.2 + SockJS), Flyway, Caffeine Cache, Apache POI (`.xlsx`), JJWT, Spring Boot Actuator |
+| **Backend Service** | Java 21 LTS (Virtual Threads), Spring Boot 3.4+ / 4.x (baseline hiện tại 4.1.1) | Spring Security, Spring Data JPA, Spring WebSocket (STOMP 1.2 + SockJS), Flyway, Caffeine Cache, Apache POI (`.xlsx`), JJWT, Spring Boot Actuator |
 | **Database** | PostgreSQL 16 LTS | Lưu trữ quan hệ ACID, `BYTEA` cho vector mã hóa AES-256-GCM, `JSONB` cho ảnh chụp `AuditLog`, WAL archiving & `pg_basebackup` |
 | **Edge Kiosk** | Python 3.11+, PySide6 (Qt Quick/QML) | ONNX Runtime (YuNet, MiniFASNet, ArcFace 512D), OpenCV headless, NumPy (BLAS), SQLite WAL, kho khóa OS Keyring / mã hóa gắn thiết bị (cho PIN ngoại tuyến), HTTPX, STOMP 1.2 client |
 | **Web Portal** | React 19, TypeScript 5+, Vite 6+ | Tailwind CSS, Zustand, TanStack Query, React Router, Radix UI, Axios, `@stomp/stompjs`, `sockjs-client`, DOMPurify |

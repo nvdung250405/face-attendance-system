@@ -1,6 +1,7 @@
 package com.fas.api.dto.request;
 
 import com.fas.api.validation.L2Normalized;
+import com.fasterxml.jackson.annotation.JsonAlias;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Pattern;
@@ -14,7 +15,7 @@ import java.util.List;
  *
  * @param otp          mã OTP kích hoạt đã dùng ở bước verify-otp
  * @param sessionToken token tạm thời được cấp từ {@code verify-otp}
- * @param templates    danh sách 3 mẫu khuôn mặt theo 3 tư thế chuẩn (FRONTAL, LEFT_TILT, RIGHT_TILT)
+ * @param vectors      danh sách 3 mẫu khuôn mặt theo 3 tư thế chuẩn (FRONTAL, LEFT_TILT, RIGHT_TILT)
  * @param vector512    mảng số thực 512 chiều (fallback tương thích ngược cho trạm Kiosk phiên bản cũ)
  */
 public record KioskEnrollFaceRequest(
@@ -25,7 +26,8 @@ public record KioskEnrollFaceRequest(
         @NotBlank(message = "sessionToken không được để trống")
         String sessionToken,
 
-        List<@Valid PoseTemplateDto> templates,
+        @JsonAlias("templates")
+        List<@Valid PoseTemplateDto> vectors,
 
         @Size(min = 512, max = 512, message = "vector512 phải có đúng 512 phần tử")
         @L2Normalized
@@ -36,5 +38,12 @@ public record KioskEnrollFaceRequest(
      */
     public KioskEnrollFaceRequest(String otp, String sessionToken, List<Float> vector512) {
         this(otp, sessionToken, null, vector512);
+    }
+
+    /**
+     * Backward-compatible accessor for callers reading {@code templates()}.
+     */
+    public List<PoseTemplateDto> templates() {
+        return vectors;
     }
 }

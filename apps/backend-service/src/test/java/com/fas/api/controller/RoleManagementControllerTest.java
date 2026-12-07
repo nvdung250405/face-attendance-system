@@ -74,11 +74,29 @@ class RoleManagementControllerTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.success").value(true))
-                .andExpect(jsonPath("$.code").value("ROLE_UPDATED"))
-                .andExpect(jsonPath("$.data.role").value("HR_MANAGER"));
+                .andExpect(jsonPath("$.id").value(100L))
+                .andExpect(jsonPath("$.role").value("HR_MANAGER"));
 
         verify(roleManagementService).updateUserRole(100L, Role.HR_MANAGER, 1L);
+    }
+
+    @Test
+    @DisplayName("Tự đổi vai trò chính mình -> trả về 403 Forbidden SELF_APPROVAL_FORBIDDEN")
+    void updateUserRole_SelfApproval_Returns403() throws Exception {
+        UpdateUserRoleRequest request = new UpdateUserRoleRequest(Role.EMPLOYEE);
+
+        when(roleManagementService.updateUserRole(1L, Role.EMPLOYEE, 1L))
+                .thenThrow(new ApiException(ApiErrorCode.SELF_APPROVAL_FORBIDDEN,
+                        "Không được tự thay đổi vai trò của chính mình"));
+
+        when(currentUserService.getCurrentUserId(any())).thenReturn(adminUser().getId());
+
+        mockMvc.perform(patch("/api/v1/admin/users/1/role")
+                        .principal(() -> "admin@company.com")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("SELF_APPROVAL_FORBIDDEN"));
     }
 
     @Test
@@ -86,12 +104,12 @@ class RoleManagementControllerTest {
     void updateUserRole_LastAdmin_Returns409() throws Exception {
         UpdateUserRoleRequest request = new UpdateUserRoleRequest(Role.EMPLOYEE);
 
-        when(roleManagementService.updateUserRole(1L, Role.EMPLOYEE, 1L))
+        when(roleManagementService.updateUserRole(2L, Role.EMPLOYEE, 1L))
                 .thenThrow(new ApiException(ApiErrorCode.LAST_ADMIN_CANNOT_BE_DEMOTED, "Không thể hạ cấp ADMIN cuối cùng"));
 
         when(currentUserService.getCurrentUserId(any())).thenReturn(adminUser().getId());
 
-        mockMvc.perform(patch("/api/v1/admin/users/1/role")
+        mockMvc.perform(patch("/api/v1/admin/users/2/role")
                         .principal(() -> "admin@company.com")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(request)))

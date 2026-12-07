@@ -1,21 +1,32 @@
 package com.fas.api.controller;
 
-import com.fas.api.dto.ApiResponse;
+import com.fas.api.dto.auth.UserProfile;
 import com.fas.api.dto.request.ChangePasswordRequest;
+import com.fas.api.dto.request.ForgotPasswordRequest;
 import com.fas.api.dto.request.LoginRequest;
 import com.fas.api.dto.request.LogoutRequest;
 import com.fas.api.dto.request.RefreshTokenRequest;
-import com.fas.api.dto.response.AuthenticatedUser;
+import com.fas.api.dto.request.ResetPasswordRequest;
 import com.fas.api.dto.response.LoginResponse;
 import com.fas.api.dto.response.TokenResponse;
+import com.fas.common.error.ApiErrorCode;
+import com.fas.common.error.ApiException;
 import com.fas.security.CurrentUserService;
 import com.fas.service.AccountManagementService;
 import com.fas.service.AuthService;
+import com.fas.service.PasswordResetService;
 import com.fas.service.SessionService;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseCookie;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.util.StringUtils;
+import org.springframework.web.bind.annotation.CookieValue;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -24,6 +35,8 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.security.Principal;
+import java.time.Duration;
+import java.util.Map;
 
 /**
  * REST Controller Xác thực & Quản lý Phiên làm việc Cổng Web Portal
@@ -34,10 +47,46 @@ import java.security.Principal;
 @RequestMapping("/api/v1/auth")
 public class AuthController {
 
+    public static final String REFRESH_TOKEN_COOKIE_NAME = "fas_refresh_token";
+    public static final String REFRESH_TOKEN_COOKIE_PATH = "/api/v1/auth";
+    public static final String FORGOT_PASSWORD_NEUTRAL_MESSAGE =
+            "Nếu email hợp lệ và tài khoản đang hoạt động, liên kết đặt lại mật khẩu đã được gửi.";
+    private static final Duration REFRESH_TOKEN_COOKIE_MAX_AGE =
+            Duration.ofDays(AuthService.REFRESH_TOKEN_VALIDITY_DAYS);
+
     private final AuthService authService;
     private final AccountManagementService accountManagementService;
     private final CurrentUserService currentUserService;
     private final SessionService sessionService;
+    private final PasswordResetService passwordResetService;
+    private final boolean refreshCookieSecure;
+
+    @Autowired
+    public AuthController(
+            AuthService authService,
+            AccountManagementService accountManagementService,
+            CurrentUserService currentUserService,
+            SessionService sessionService,
+            @Autowired(required = false) PasswordResetService passwordResetService,
+            @Value("${fas.security.cookie.secure:true}") boolean refreshCookieSecure
+    ) {
+        this.authService = authService;
+        this.accountManagementService = accountManagementService;
+        this.currentUserService = currentUserService;
+        this.sessionService = sessionService;
+        this.passwordResetService = passwordResetService;
+        this.refreshCookieSecure = refreshCookieSecure;
+    }
+
+    public AuthController(
+            AuthService authService,
+            AccountManagementService accountManagementService,
+            CurrentUserService currentUserService,
+            SessionService sessionService,
+            boolean refreshCookieSecure
+    ) {
+        this(authService, accountManagementService, currentUserService, sessionService, null, refreshCookieSecure);
+    }
 
     public AuthController(
             AuthService authService,
@@ -45,71 +94,85 @@ public class AuthController {
             CurrentUserService currentUserService,
             SessionService sessionService
     ) {
-        this.authService = authService;
-        this.accountManagementService = accountManagementService;
-        this.currentUserService = currentUserService;
-        this.sessionService = sessionService;
+        this(authService, accountManagementService, currentUserService, sessionService, null, true);
     }
 
     /**
      * Xác thực tài khoản người dùng và cấp phát cặp token (POST /api/v1/auth/login - API-BE-001).
      *
-     * @param request thông tin email và mật khẩu
+     * @param request thông tin đăng nhập (email hoặc mã nhân viên) và mật khẩu
      * @return kết quả đăng nhập kèm Access Token và Refresh Token với mã HTTP 200 OK
      */
     @PostMapping("/login")
     @ResponseStatus(HttpStatus.OK)
-    public ApiResponse<LoginResponse> login(@Valid @RequestBody LoginRequest request) {
+    public LoginResponse login(@Valid @RequestBody LoginRequest request, HttpServletResponse httpResponse) {
         LoginResponse response = authService.login(request);
-        return ApiResponse.ok("AUTH_SUCCESS", "Đăng nhập thành công", response);
+        if (response != null && StringUtils.hasText(response.refreshToken())) {
+            httpResponse.addHeader(HttpHeaders.SET_COOKIE,
+                    buildRefreshTokenCookie(response.refreshToken(), REFRESH_TOKEN_COOKIE_MAX_AGE).toString());
+        }
+        return response;
     }
 
     /**
      * Làm mới Access Token từ Refresh Token hợp lệ (POST /api/v1/auth/refresh - API-BE-002).
+     * Ưu tiên đọc Refresh Token từ cookie {@code fas_refresh_token}, fallback về JSON body nếu cookie vắng mặt.
      *
-     * @param request chuỗi Refresh Token hiện tại
-     * @return cặp Access Token mới và Refresh Token được luân chuyển với mã HTTP 200 OK
+     * @param refreshTokenCookie Refresh Token từ HttpOnly cookie (nếu có)
+     * @param request            chuỗi Refresh Token hiện tại trong JSON body (fallback)
+     * @param httpResponse       HTTP servlet response để ghi cookie xoay vòng
+     * @return cặp Access Token mới, Refresh Token được luân chuyển và hồ sơ người dùng với mã HTTP 200 OK
      */
     @PostMapping("/refresh")
     @ResponseStatus(HttpStatus.OK)
-    public ApiResponse<TokenResponse> refreshToken(@Valid @RequestBody RefreshTokenRequest request) {
-        TokenResponse response = authService.refreshToken(request);
-        return ApiResponse.ok("TOKEN_REFRESHED", "Cấp phát token mới thành công", response);
+    public TokenResponse refreshToken(
+            @CookieValue(name = REFRESH_TOKEN_COOKIE_NAME, required = false) String refreshTokenCookie,
+            @RequestBody(required = false) RefreshTokenRequest request,
+            HttpServletResponse httpResponse) {
+        String effectiveRefreshToken = resolveRefreshToken(
+                refreshTokenCookie, request != null ? request.refreshToken() : null);
+        if (!StringUtils.hasText(effectiveRefreshToken)) {
+            throw new ApiException(ApiErrorCode.VALIDATION_FAILED, "Refresh Token không được để trống");
+        }
+
+        TokenResponse response = authService.refreshToken(new RefreshTokenRequest(effectiveRefreshToken));
+        if (response != null && StringUtils.hasText(response.refreshToken())) {
+            httpResponse.addHeader(HttpHeaders.SET_COOKIE,
+                    buildRefreshTokenCookie(response.refreshToken(), REFRESH_TOKEN_COOKIE_MAX_AGE).toString());
+        }
+        return response;
     }
 
     /**
      * Lấy thông tin tài khoản và trạng thái hồ sơ người dùng đang đăng nhập (GET /api/v1/auth/me).
      *
      * @param principal thông tin xác thực của người dùng
-     * @return hồ sơ người dùng kèm cờ hasBiometric và hasPin mới nhất
+     * @return hồ sơ người dùng chuẩn hóa kèm trạng thái nhân sự và sinh trắc học
      */
     @GetMapping("/me")
     @ResponseStatus(HttpStatus.OK)
     @PreAuthorize("isAuthenticated()")
-    public ApiResponse<AuthenticatedUser> getCurrentUser(Principal principal) {
+    public UserProfile getCurrentUser(Principal principal) {
         Long userId = currentUserService.getCurrentUserId(principal);
-        AuthenticatedUser user = authService.getUserProfile(userId);
-        return ApiResponse.ok("PROFILE_FETCHED", "Lấy thông tin tài khoản thành công", user);
+        return authService.getUserProfile(userId);
     }
 
     /**
      * Đổi mật khẩu tự nguyện của chính người dùng đang đăng nhập
      * (POST /api/v1/auth/change-password - API-BE-020, APD-BE-010, FR-BE-011).
      *
-     * @param request   dữ liệu gồm mật khẩu hiện tại, mật khẩu mới và xác nhận mật khẩu mới
+     * @param request   dữ liệu gồm mật khẩu hiện tại và mật khẩu mới
      * @param principal thông tin người dùng đang đăng nhập
-     * @return phản hồi HTTP 200 OK thông báo đổi mật khẩu thành công
      */
     @PostMapping("/change-password")
-    @ResponseStatus(HttpStatus.OK)
+    @ResponseStatus(HttpStatus.NO_CONTENT)
     @PreAuthorize("isAuthenticated()")
-    public ApiResponse<Void> changePassword(
+    public void changePassword(
             @Valid @RequestBody ChangePasswordRequest request,
             Principal principal
     ) {
         Long userId = currentUserService.getCurrentUserId(principal);
         accountManagementService.changePassword(userId, request);
-        return ApiResponse.ok("PASSWORD_CHANGED", "Đổi mật khẩu thành công", null);
     }
 
     /**
@@ -121,9 +184,88 @@ public class AuthController {
     @PostMapping("/logout")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     @PreAuthorize("isAuthenticated()")
-    public void logout(@Valid @RequestBody(required = false) LogoutRequest request) {
-        if (request != null && StringUtils.hasText(request.refreshToken())) {
-            sessionService.logout(request.refreshToken());
+    public void logout(
+            @CookieValue(name = REFRESH_TOKEN_COOKIE_NAME, required = false) String refreshTokenCookie,
+            @Valid @RequestBody(required = false) LogoutRequest request,
+            HttpServletResponse httpResponse) {
+        String effectiveRefreshToken = resolveRefreshToken(
+                refreshTokenCookie, request != null ? request.refreshToken() : null);
+        if (StringUtils.hasText(effectiveRefreshToken)) {
+            sessionService.logout(effectiveRefreshToken);
         }
+        httpResponse.addHeader(HttpHeaders.SET_COOKIE,
+                buildRefreshTokenCookie("", Duration.ZERO).toString());
+    }
+
+    /**
+     * Yêu cầu gửi liên kết tự đặt lại mật khẩu hoặc kích hoạt tài khoản qua email nội bộ
+     * (POST /api/v1/auth/forgot-password - FR-23, ADR-0008).
+     *
+     * @param request     yêu cầu chứa địa chỉ email
+     * @param httpRequest yêu cầu HTTP để trích xuất địa chỉ IP nguồn phục vụ rate limit
+     * @return phản hồi 202 Accepted trung tính không tiết lộ sự tồn tại của email
+     */
+    @PostMapping("/forgot-password")
+    @ResponseStatus(HttpStatus.ACCEPTED)
+    public Map<String, String> forgotPassword(
+            @Valid @RequestBody ForgotPasswordRequest request,
+            HttpServletRequest httpRequest) {
+        if (passwordResetService != null) {
+            passwordResetService.forgotPassword(request.email(), resolveClientIp(httpRequest));
+        }
+        return Map.of("message", FORGOT_PASSWORD_NEUTRAL_MESSAGE);
+    }
+
+    /**
+     * Xác nhận token một lần (TTL 15 phút) để đặt mật khẩu mới và thu hồi toàn bộ phiên
+     * (POST /api/v1/auth/reset-password - FR-23, ADR-0008).
+     *
+     * @param request dữ liệu gồm token thô và mật khẩu mới
+     */
+    @PostMapping("/reset-password")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void resetPassword(@Valid @RequestBody ResetPasswordRequest request) {
+        if (passwordResetService != null) {
+            passwordResetService.resetPassword(request.token(), request.newPassword());
+        }
+    }
+
+    private String resolveClientIp(HttpServletRequest request) {
+        if (request == null) {
+            return "127.0.0.1";
+        }
+        String xForwardedFor = request.getHeader("X-Forwarded-For");
+        if (StringUtils.hasText(xForwardedFor)) {
+            String firstIp = xForwardedFor.split(",")[0].trim();
+            if (StringUtils.hasText(firstIp)) {
+                return firstIp;
+            }
+        }
+        String xRealIp = request.getHeader("X-Real-IP");
+        if (StringUtils.hasText(xRealIp)) {
+            return xRealIp.trim();
+        }
+        String remoteAddr = request.getRemoteAddr();
+        return StringUtils.hasText(remoteAddr) ? remoteAddr : "127.0.0.1";
+    }
+
+    private String resolveRefreshToken(String cookieToken, String bodyToken) {
+        if (StringUtils.hasText(cookieToken)) {
+            return cookieToken.trim();
+        }
+        if (StringUtils.hasText(bodyToken)) {
+            return bodyToken.trim();
+        }
+        return null;
+    }
+
+    private ResponseCookie buildRefreshTokenCookie(String refreshToken, Duration maxAge) {
+        return ResponseCookie.from(REFRESH_TOKEN_COOKIE_NAME, refreshToken)
+                .httpOnly(true)
+                .secure(refreshCookieSecure)
+                .sameSite("Strict")
+                .path(REFRESH_TOKEN_COOKIE_PATH)
+                .maxAge(maxAge)
+                .build();
     }
 }

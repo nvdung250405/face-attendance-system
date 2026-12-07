@@ -3,6 +3,7 @@ package com.fas.data.repository;
 import com.fas.data.entity.ConsentWithdrawal;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.stereotype.Repository;
 
@@ -19,7 +20,18 @@ public interface ConsentWithdrawalRepository extends JpaRepository<ConsentWithdr
     Optional<ConsentWithdrawal> findFirstByUserIdOrderByWithdrawnAtDesc(Long userId);
 
     /** Các vết rút Consent đã tới hạn tiêu hủy dữ liệu sinh trắc nhưng chưa xử lý (FR-BE-022). */
+    @EntityGraph(attributePaths = "user")
     List<ConsentWithdrawal> findByProcessedAtIsNullAndBiometricDisposalDueAtLessThanEqual(Instant threshold);
 
+    @EntityGraph(attributePaths = "user")
+    Page<ConsentWithdrawal> findByProcessedAtIsNullAndBiometricDisposalDueAtLessThanEqual(
+            Instant threshold, Pageable pageable);
+
+    List<ConsentWithdrawal> findByUserIdAndProcessedAtIsNull(Long userId);
+
     Page<ConsentWithdrawal> findAllByOrderByWithdrawnAtDesc(Pageable pageable);
+
+    Page<ConsentWithdrawal> findByProcessedAtIsNullOrderByWithdrawnAtDesc(Pageable pageable);
+
+    Page<ConsentWithdrawal> findByProcessedAtIsNotNullOrderByWithdrawnAtDesc(Pageable pageable);
 }

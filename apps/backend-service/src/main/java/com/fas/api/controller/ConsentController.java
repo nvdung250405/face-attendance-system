@@ -1,10 +1,7 @@
 package com.fas.api.controller;
 
-import com.fas.api.dto.ApiResponse;
 import com.fas.api.dto.request.ConsentRequest;
 import com.fas.api.dto.response.ConsentResult;
-import com.fas.common.error.ApiErrorCode;
-import com.fas.common.error.ApiException;
 import com.fas.security.CurrentUserService;
 import com.fas.service.EnrollmentService;
 import jakarta.servlet.http.HttpServletRequest;
@@ -12,15 +9,17 @@ import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.util.StringUtils;
-import org.springframework.web.bind.annotation.*;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.ResponseStatus;
+import org.springframework.web.bind.annotation.RestController;
 
 import java.security.Principal;
 
 /**
  * REST Controller Quản lý Thỏa thuận Informed Consent của Nhân viên
- * (APD-BE-002, API-BE-010, FR-BE-005, BLD-BE-007, TASK-BE-020).
- *
- * <p>Yêu cầu xác thực: Người dùng đã đăng nhập hệ thống (mọi vai trò hợp lệ).</p>
+ * (APD-BE-002, API-BE-010, FR-BE-005, BLD-BE-007, TASK-BE-020, ADR-0001).
  */
 @RestController
 @RequestMapping("/api/v1/employee/consent")
@@ -38,17 +37,11 @@ public class ConsentController {
     }
 
     /**
-     * Ghi nhận chữ ký điện tử Informed Consent và tự động sinh mã OTP 48h (POST /api/v1/employee/consent - API-BE-010).
-     *
-     * @param request        dữ liệu thỏa thuận gồm cờ đồng thuận và phiên bản chính sách
-     * @param servletRequest đối tượng request để trích xuất IP client
-     * @param principal      thông tin người dùng hiện tại
-     * @param headerUserId   mã định danh nhân viên dự phòng từ header
-     * @return kết quả ký cam kết gồm mã OTP, ảnh QR và mốc hết hạn kèm HTTP 200 OK
+     * Ghi nhận chữ ký điện tử Informed Consent và tự động sinh mã OTP 48h (POST /api/v1/employee/consent).
      */
     @PostMapping
-    @ResponseStatus(HttpStatus.OK)
-    public ApiResponse<ConsentResult> signConsent(
+    @ResponseStatus(HttpStatus.CREATED)
+    public ConsentResult signConsent(
             @Valid @RequestBody ConsentRequest request,
             HttpServletRequest servletRequest,
             Principal principal) {
@@ -56,10 +49,8 @@ public class ConsentController {
         Long userId = currentUserService.getCurrentUserId(principal);
         String clientIp = resolveClientIp(servletRequest);
 
-        ConsentResult result = enrollmentService.createConsentSession(userId, request, clientIp);
-        return ApiResponse.ok("CONSENT_ACCEPTED", "Tiếp nhận cam kết thành công. Vui lòng đến trạm Kiosk để quét mặt.", result);
+        return enrollmentService.createConsentSession(userId, request, clientIp);
     }
-
 
     private String resolveClientIp(HttpServletRequest request) {
         if (request == null) {

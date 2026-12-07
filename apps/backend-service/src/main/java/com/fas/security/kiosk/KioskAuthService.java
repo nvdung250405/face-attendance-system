@@ -2,21 +2,30 @@ package com.fas.security.kiosk;
 
 import com.fas.common.error.ApiErrorCode;
 import com.fas.common.error.ApiException;
+import com.fas.config.CacheConfig;
 import com.fas.data.entity.Kiosk;
+import com.fas.data.entity.Site;
 import com.fas.data.repository.KioskRepository;
-import java.time.Clock;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.cache.Cache;
+import org.springframework.cache.CacheManager;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.time.Clock;
+import java.time.Instant;
+import java.util.HexFormat;
+
 /**
- * Dịch vụ Xác thực Trạm Kiosk cho giao diện REST.
+ * Authenticates Edge Kiosk devices via {@code X-Kiosk-Id} and {@code X-Kiosk-Secret}.
  *
- * <p>Xác thực dựa trên cặp {@code X-Kiosk-Id} + {@code X-Kiosk-Secret} (plaintext token riêng mỗi trạm
- * do {@code KioskAdminService} cấp, lưu dạng băm BCrypt ở cột {@code kiosks.secret_token_hash}).
- * Giữ nguyên mã lỗi {@code KIOSK_UNAUTHORIZED} cho mọi trường hợp thất bại.
+ * <p>Uses Caffeine cache {@value CacheConfig#KIOSK_AUTH_CACHE} keyed by
+ * {@code (kioskId + ":" + sha256(secret))} to avoid running BCrypt on every request and keeps
+ * {@link PasswordEncoder#matches(CharSequence, String)} outside any database transaction.
  */
 @Service
 public class KioskAuthService {
@@ -24,44 +33,137 @@ public class KioskAuthService {
     private final KioskRepository kioskRepository;
     private final PasswordEncoder passwordEncoder;
     private final Clock clock;
+    private final CacheManager cacheManager;
 
     @Autowired
+    public KioskAuthService(
+            KioskRepository kioskRepository,
+            PasswordEncoder passwordEncoder,
+            @Autowired(required = false) CacheManager cacheManager) {
+        this(kioskRepository, passwordEncoder, Clock.systemDefaultZone(), cacheManager);
+    }
+
     public KioskAuthService(KioskRepository kioskRepository, PasswordEncoder passwordEncoder) {
-        this(kioskRepository, passwordEncoder, Clock.systemDefaultZone());
+        this(kioskRepository, passwordEncoder, Clock.systemDefaultZone(), null);
     }
 
     public KioskAuthService(KioskRepository kioskRepository, PasswordEncoder passwordEncoder, Clock clock) {
+        this(kioskRepository, passwordEncoder, clock, null);
+    }
+
+    public KioskAuthService(
+            KioskRepository kioskRepository,
+            PasswordEncoder passwordEncoder,
+            Clock clock,
+            CacheManager cacheManager) {
         this.kioskRepository = kioskRepository;
         this.passwordEncoder = passwordEncoder;
         this.clock = clock;
+        this.cacheManager = cacheManager;
     }
 
     /**
-     * Xác thực trạm Kiosk và trả về thực thể trạm đang hoạt động.
-     * Cập nhật mốc thời gian last_ping_at để ghi nhận trạm Kiosk đang trực tuyến (ONLINE).
-     *
-     * @param kioskId mã định danh trạm gửi trong header {@code X-Kiosk-Id}
-     * @param secret  mã bí mật plaintext gửi trong header {@code X-Kiosk-Secret}
-     * @return trạm Kiosk hợp lệ và còn hoạt động
-     * @throws ApiException {@code KIOSK_UNAUTHORIZED} khi trạm không tồn tại/vô hiệu hóa, chưa cấp mã bí mật hoặc sai mã bí mật
+     * Authenticates an active kiosk without holding a database transaction during BCrypt matching
+     * and without writing to the database on every read request.
      */
-    @Transactional
     public Kiosk authenticate(String kioskId, String secret) {
-        Kiosk kiosk = kioskRepository.findByIdAndIsActiveTrue(kioskId)
+        if (!StringUtils.hasText(kioskId) || !StringUtils.hasText(secret)) {
+            throw new ApiException(ApiErrorCode.KIOSK_UNAUTHORIZED,
+                    "Thiếu thông tin xác thực trạm Kiosk (X-Kiosk-Id / X-Kiosk-Secret)");
+        }
+
+        String normalizedId = kioskId.trim();
+        String cacheKey = buildCacheKey(normalizedId, secret);
+        Cache cache = getKioskAuthCache();
+        if (cache != null) {
+            Kiosk cached = cache.get(cacheKey, Kiosk.class);
+            if (cached != null) {
+                return copyWithPingAt(cached, clock.instant());
+            }
+        }
+
+        Kiosk kiosk = kioskRepository.findByIdAndIsActiveTrue(normalizedId)
                 .orElseThrow(() -> new ApiException(ApiErrorCode.KIOSK_UNAUTHORIZED,
-                        "Trạm Kiosk không tồn tại hoặc đã bị vô hiệu hóa: " + kioskId));
+                        "Trạm Kiosk không tồn tại hoặc đã bị vô hiệu hóa: " + normalizedId));
 
         if (!StringUtils.hasText(kiosk.getSecretTokenHash())) {
             throw new ApiException(ApiErrorCode.KIOSK_UNAUTHORIZED,
-                    "Trạm Kiosk chưa được cấp mã bí mật: " + kioskId);
+                    "Trạm Kiosk chưa được cấp mã bí mật: " + normalizedId);
         }
 
-        if (!StringUtils.hasText(secret) || !passwordEncoder.matches(secret, kiosk.getSecretTokenHash())) {
+        if (!passwordEncoder.matches(secret, kiosk.getSecretTokenHash())) {
             throw new ApiException(ApiErrorCode.KIOSK_UNAUTHORIZED,
-                    "Mã bí mật của trạm Kiosk không chính xác: " + kioskId);
+                    "Mã bí mật của trạm Kiosk không chính xác: " + normalizedId);
         }
 
-        kiosk.setLastPingAt(clock.instant());
-        return kioskRepository.save(kiosk);
+        Kiosk snapshot = toDetachedSnapshot(kiosk, clock.instant());
+        if (cache != null) {
+            cache.put(cacheKey, snapshot);
+        }
+        return snapshot;
+    }
+
+    /**
+     * Evicts all cached authentication entries for the given {@code kioskId}
+     * (e.g. when rotating secret or deactivating the kiosk).
+     */
+    public void evictKiosk(String kioskId) {
+        Cache cache = getKioskAuthCache();
+        if (cache == null || !StringUtils.hasText(kioskId)) {
+            return;
+        }
+        String prefix = kioskId.trim() + ":";
+        Object nativeCache = cache.getNativeCache();
+        if (nativeCache instanceof com.github.benmanes.caffeine.cache.Cache<?, ?> caffeineCache) {
+            caffeineCache.asMap().keySet().removeIf(key -> key != null && key.toString().startsWith(prefix));
+        } else {
+            cache.clear();
+        }
+    }
+
+    static String buildCacheKey(String kioskId, String secret) {
+        return kioskId + ":" + sha256Hex(secret);
+    }
+
+    private Cache getKioskAuthCache() {
+        return cacheManager != null ? cacheManager.getCache(CacheConfig.KIOSK_AUTH_CACHE) : null;
+    }
+
+    private static Kiosk toDetachedSnapshot(Kiosk kiosk, Instant pingAt) {
+        Site detachedSite = null;
+        if (kiosk.getSite() != null) {
+            detachedSite = Site.builder()
+                    .id(kiosk.getSite().getId())
+                    .build();
+        }
+        return Kiosk.builder()
+                .id(kiosk.getId())
+                .site(detachedSite)
+                .locationName(kiosk.getLocationName())
+                .isActive(kiosk.getIsActive())
+                .offlineCacheTtlHours(kiosk.getOfflineCacheTtlHours())
+                .lastPingAt(pingAt)
+                .build();
+    }
+
+    private static Kiosk copyWithPingAt(Kiosk cached, Instant pingAt) {
+        return Kiosk.builder()
+                .id(cached.getId())
+                .site(cached.getSite())
+                .locationName(cached.getLocationName())
+                .isActive(cached.getIsActive())
+                .offlineCacheTtlHours(cached.getOfflineCacheTtlHours())
+                .lastPingAt(pingAt)
+                .build();
+    }
+
+    private static String sha256Hex(String input) {
+        try {
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            byte[] hash = digest.digest(input.getBytes(StandardCharsets.UTF_8));
+            return HexFormat.of().formatHex(hash);
+        } catch (NoSuchAlgorithmException ex) {
+            throw new IllegalStateException("SHA-256 algorithm not available", ex);
+        }
     }
 }

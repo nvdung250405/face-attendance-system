@@ -1,6 +1,5 @@
 package com.fas.api.controller;
 
-import com.fas.api.dto.ApiResponse;
 import com.fas.api.dto.PageResponse;
 import com.fas.api.dto.request.ApproveExcuseRequest;
 import com.fas.api.dto.request.DecideExcuseRequest;
@@ -19,13 +18,20 @@ import org.springframework.data.web.PageableDefault;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.util.StringUtils;
-import org.springframework.web.bind.annotation.*;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.ResponseStatus;
+import org.springframework.web.bind.annotation.RestController;
+
+import java.security.Principal;
 
 /**
- * REST Controller Quản trị & Phê duyệt Đơn Giải trình Công dành cho HR/Admin
- * (APD-BE-016, API-BE-028, API-BE-029, FR-BE-015, BLD-BE-028, TASK-BE-033).
- *
- * <p>Yêu cầu quyền: {@code HR_MANAGER} hoặc {@code ADMIN}.
+ * REST controller for HR/Admin review and decision of employee excuse requests.
  */
 @RestController
 @RequestMapping("/api/v1/admin/excuse-requests")
@@ -41,71 +47,53 @@ public class AdminExcuseController {
     }
 
     /**
-     * Tra cứu danh sách đơn giải trình công phục vụ xử lý (GET /api/v1/admin/excuse-requests - API-BE-028).
-     *
-     * @param status   trạng thái đơn cần lọc (tùy chọn: PENDING, APPROVED, REJECTED)
-     * @param pageable thông số phân trang và sắp xếp
-     * @return danh sách đơn giải trình kèm mã HTTP 200 OK
+     * Lists excuse requests optionally filtered by {@code status}, {@code siteId}, and {@code departmentId}.
      */
     @GetMapping
     @ResponseStatus(HttpStatus.OK)
-    public ApiResponse<PageResponse<ExcuseRequestResponse>> getExcuseRequests(
+    public PageResponse<ExcuseRequestResponse> getExcuseRequests(
             @RequestParam(name = "status", required = false) ExcuseRequestStatus status,
+            @RequestParam(name = "siteId", required = false) Long siteId,
+            @RequestParam(name = "departmentId", required = false) Long departmentId,
             @PageableDefault(size = 20, sort = "createdAt", direction = Sort.Direction.DESC) Pageable pageable) {
-
-        Page<ExcuseRequestResponse> page = excuseRequestService.getExcuseRequests(status, pageable);
-        return ApiResponse.ok("EXCUSE_REQUEST_LIST_FETCHED", "Lấy danh sách đơn giải trình thành công", PageResponse.from(page));
+        Page<ExcuseRequestResponse> page = (siteId != null || departmentId != null)
+                ? excuseRequestService.getExcuseRequests(status, siteId, departmentId, pageable)
+                : excuseRequestService.getExcuseRequests(status, pageable);
+        return PageResponse.from(page);
     }
 
     /**
-     * Lấy chi tiết đơn giải trình công theo ID (GET /api/v1/admin/excuse-requests/{id}).
-     *
-     * @param id mã định danh đơn giải trình
-     * @return chi tiết đơn giải trình kèm mã HTTP 200 OK
+     * Retrieves a single excuse request by ID.
      */
+    @Deprecated(forRemoval = true)
     @GetMapping("/{id}")
     @ResponseStatus(HttpStatus.OK)
-    public ApiResponse<ExcuseRequestResponse> getExcuseRequestById(@PathVariable("id") Long id) {
-        ExcuseRequestResponse response = excuseRequestService.getExcuseRequestById(id);
-        return ApiResponse.ok("EXCUSE_REQUEST_FETCHED", "Lấy chi tiết đơn giải trình thành công", response);
+    public ExcuseRequestResponse getExcuseRequestById(@PathVariable("id") Long id) {
+        return excuseRequestService.getExcuseRequestById(id);
     }
 
     /**
-     * Ra quyết định duyệt hoặc từ chối đơn giải trình công (PATCH /api/v1/admin/excuse-requests/{id} - API-BE-029).
-     *
-     * <p>Quy tắc:
-     * <ul>
-     *   <li>Duyệt đơn: cập nhật bản ghi điểm danh tương ứng trong cùng giao dịch, ghi vết audit_logs.</li>
-     *   <li>Từ chối đơn: bắt buộc phải có lý do từ chối (rejectionReason không rỗng).</li>
-     *   <li>Đơn đã duyệt/từ chối trước đó sẽ bị từ chối với HTTP 409 {@code EXCUSE_ALREADY_PROCESSED}.</li>
-     * </ul>
-     *
-     * @param id             mã định danh đơn giải trình
-     * @param request        thông tin quyết định (trạng thái, ghi chú, lý do)
-     * @param authentication thông tin tài khoản người thực hiện duyệt
-     * @param headerUserId   mã định danh người duyệt dự phòng từ header (phục vụ test)
-     * @return kết quả đơn giải trình sau khi xử lý kèm HTTP 200 OK
+     * Legacy PATCH decision endpoint delegating to approve or reject.
      */
+    @Deprecated(forRemoval = true)
     @PatchMapping("/{id}")
     @ResponseStatus(HttpStatus.OK)
-    public ApiResponse<ExcuseRequestResponse> decideExcuseRequest(
+    public ExcuseRequestResponse decideExcuseRequest(
             @PathVariable("id") Long id,
             @Valid @RequestBody DecideExcuseRequest request,
-            java.security.Principal principal) {
-
+            Principal principal) {
         Long decidedByUserId = currentUserService.getCurrentUserId(principal);
 
         if (request.status() == ExcuseRequestStatus.APPROVED) {
             ApproveExcuseRequest approveRequest = new ApproveExcuseRequest(request.reviewNote());
-            ExcuseRequestResponse response = excuseRequestService.approveExcuseRequest(id, decidedByUserId, approveRequest);
-            return ApiResponse.ok("EXCUSE_REQUEST_APPROVED", "Phê duyệt đơn giải trình công thành công", response);
+            return excuseRequestService.approveExcuseRequest(id, decidedByUserId, approveRequest);
         } else if (request.status() == ExcuseRequestStatus.REJECTED) {
             if (!StringUtils.hasText(request.rejectionReason())) {
-                throw new ApiException(ApiErrorCode.VALIDATION_FAILED, "Lý do từ chối không được để trống khi từ chối đơn");
+                throw new ApiException(ApiErrorCode.VALIDATION_FAILED,
+                        "Lý do từ chối không được để trống khi từ chối đơn");
             }
             RejectExcuseRequest rejectRequest = new RejectExcuseRequest(request.rejectionReason());
-            ExcuseRequestResponse response = excuseRequestService.rejectExcuseRequest(id, decidedByUserId, rejectRequest);
-            return ApiResponse.ok("EXCUSE_REQUEST_REJECTED", "Từ chối đơn giải trình công thành công", response);
+            return excuseRequestService.rejectExcuseRequest(id, decidedByUserId, rejectRequest);
         } else {
             throw new ApiException(ApiErrorCode.VALIDATION_FAILED,
                     "Trạng thái quyết định chỉ có thể là APPROVED hoặc REJECTED");
@@ -113,46 +101,29 @@ public class AdminExcuseController {
     }
 
     /**
-     * Phê duyệt đơn giải trình công (POST /api/v1/admin/excuse-requests/{id}/approve).
-     *
-     * @param id           mã định danh đơn giải trình
-     * @param request      ghi chú phê duyệt (tùy chọn)
-     * @param principal    thông tin tài khoản người thực hiện duyệt
-     * @param headerUserId mã định danh người duyệt dự phòng từ header
-     * @return thông tin đơn giải trình sau phê duyệt kèm HTTP 200 OK
+     * Approves an excuse request ({@code POST /api/v1/admin/excuse-requests/{id}/approve}).
      */
     @PostMapping("/{id}/approve")
     @ResponseStatus(HttpStatus.OK)
-    public ApiResponse<ExcuseRequestResponse> approveExcuseRequest(
+    public ExcuseRequestResponse approveExcuseRequest(
             @PathVariable("id") Long id,
             @Valid @RequestBody(required = false) ApproveExcuseRequest request,
-            java.security.Principal principal) {
-
+            Principal principal) {
         Long decidedByUserId = currentUserService.getCurrentUserId(principal);
         ApproveExcuseRequest approveReq = request != null ? request : new ApproveExcuseRequest(null);
-        ExcuseRequestResponse response = excuseRequestService.approveExcuseRequest(id, decidedByUserId, approveReq);
-        return ApiResponse.ok("EXCUSE_REQUEST_APPROVED", "Phê duyệt đơn giải trình công thành công", response);
+        return excuseRequestService.approveExcuseRequest(id, decidedByUserId, approveReq);
     }
 
     /**
-     * Từ chối đơn giải trình công (POST /api/v1/admin/excuse-requests/{id}/reject).
-     *
-     * @param id           mã định danh đơn giải trình
-     * @param request      lý do từ chối (bắt buộc)
-     * @param principal    thông tin tài khoản người thực hiện duyệt
-     * @param headerUserId mã định danh người duyệt dự phòng từ header
-     * @return thông tin đơn giải trình sau từ chối kèm HTTP 200 OK
+     * Rejects an excuse request with mandatory rejection reason ({@code POST /api/v1/admin/excuse-requests/{id}/reject}).
      */
     @PostMapping("/{id}/reject")
     @ResponseStatus(HttpStatus.OK)
-    public ApiResponse<ExcuseRequestResponse> rejectExcuseRequest(
+    public ExcuseRequestResponse rejectExcuseRequest(
             @PathVariable("id") Long id,
             @Valid @RequestBody RejectExcuseRequest request,
-            java.security.Principal principal) {
-
+            Principal principal) {
         Long decidedByUserId = currentUserService.getCurrentUserId(principal);
-        ExcuseRequestResponse response = excuseRequestService.rejectExcuseRequest(id, decidedByUserId, request);
-        return ApiResponse.ok("EXCUSE_REQUEST_REJECTED", "Từ chối đơn giải trình công thành công", response);
+        return excuseRequestService.rejectExcuseRequest(id, decidedByUserId, request);
     }
-
 }

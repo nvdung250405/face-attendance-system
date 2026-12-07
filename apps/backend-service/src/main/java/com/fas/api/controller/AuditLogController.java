@@ -1,6 +1,5 @@
 package com.fas.api.controller;
 
-import com.fas.api.dto.ApiResponse;
 import com.fas.api.dto.PageResponse;
 import com.fas.api.dto.request.AuditLogFilterCriteria;
 import com.fas.api.dto.response.AuditLogItemResponse;
@@ -33,17 +32,16 @@ public class AuditLogController {
     /**
      * Tra cứu nhật ký kiểm toán bất biến có lọc và phân trang (GET /api/v1/admin/audit-logs - API-BE-030).
      *
-     * @param criteria tiêu chí lọc (khoảng thời gian, actorId, action, entityType)
+     * @param criteria tiêu chí lọc (khoảng thời gian, actorId, action, entityType, entityId)
      * @param pageable thông số phân trang và sắp xếp
      * @return danh sách nhật ký kiểm toán phân trang kèm HTTP 200 OK
      */
     @GetMapping
     @ResponseStatus(HttpStatus.OK)
-    public ApiResponse<PageResponse<AuditLogItemResponse>> getAuditLogs(
+    public PageResponse<AuditLogItemResponse> getAuditLogs(
             @Valid @ModelAttribute AuditLogFilterCriteria criteria,
             @PageableDefault(size = 20, sort = "createdAt", direction = Sort.Direction.DESC) Pageable pageable
     ) {
-        PageResponse<AuditLogItemResponse> response = auditQueryService.queryAuditLogs(criteria, pageable);
-        return ApiResponse.ok("AUDIT_LOGS_FETCHED", "Tra cứu nhật ký kiểm toán thành công", response);
+        return auditQueryService.queryAuditLogs(criteria, pageable);
     }
 }

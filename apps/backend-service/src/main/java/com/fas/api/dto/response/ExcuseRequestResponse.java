@@ -2,34 +2,25 @@ package com.fas.api.dto.response;
 
 import com.fas.data.entity.ExcuseRequest;
 import com.fas.data.enums.ExcuseRequestStatus;
+import com.fas.data.enums.ExcuseType;
+import com.fas.data.enums.PunchType;
+import com.fasterxml.jackson.annotation.JsonGetter;
 
 import java.time.Instant;
+import java.time.LocalDate;
 
 /**
- * Phản hồi chi tiết đơn giải trình công (FR-BE-014, FR-BE-015, API-BE-027).
- *
- * @param id                        định danh đơn giải trình
- * @param userId                    định danh nhân viên
- * @param employeeCode              mã nhân viên
- * @param fullName                  họ tên nhân viên
- * @param attendanceLogId           định danh bản ghi điểm danh liên quan
- * @param originalPunchTimestamp    thời gian chấm công ban đầu của bản ghi
- * @param requestedPunchTimestamp   thời gian đề xuất điều chỉnh
- * @param reason                    lý do giải trình
- * @param status                    trạng thái đơn (PENDING / APPROVED / REJECTED)
- * @param decidedById               định danh người duyệt/từ chối
- * @param decidedByName             họ tên người duyệt/từ chối
- * @param decidedAt                 thời điểm ra quyết định
- * @param rejectionReason           lý do từ chối (nếu có)
- * @param createdAt                 thời điểm nộp đơn
- * @param updatedAt                 thời điểm cập nhật đơn
+ * Response DTO for an employee attendance excuse request.
  */
 public record ExcuseRequestResponse(
         Long id,
         Long userId,
         String employeeCode,
         String fullName,
+        ExcuseType excuseType,
         Long attendanceLogId,
+        LocalDate targetDate,
+        PunchType punchType,
         Instant originalPunchTimestamp,
         Instant requestedPunchTimestamp,
         String reason,
@@ -41,6 +32,52 @@ public record ExcuseRequestResponse(
         Instant createdAt,
         Instant updatedAt
 ) {
+
+    /**
+     * OpenAPI {@code ExcuseRequest.decidedBy} alias.
+     */
+    @JsonGetter("decidedBy")
+    public Long decidedBy() {
+        return decidedById;
+    }
+
+    public ExcuseRequestResponse(
+            Long id,
+            Long userId,
+            String employeeCode,
+            String fullName,
+            Long attendanceLogId,
+            Instant originalPunchTimestamp,
+            Instant requestedPunchTimestamp,
+            String reason,
+            ExcuseRequestStatus status,
+            Long decidedById,
+            String decidedByName,
+            Instant decidedAt,
+            String rejectionReason,
+            Instant createdAt,
+            Instant updatedAt) {
+        this(
+                id,
+                userId,
+                employeeCode,
+                fullName,
+                ExcuseType.ADJUST_PUNCH,
+                attendanceLogId,
+                null,
+                PunchType.CHECK_IN,
+                originalPunchTimestamp,
+                requestedPunchTimestamp,
+                reason,
+                status,
+                decidedById,
+                decidedByName,
+                decidedAt,
+                rejectionReason,
+                createdAt,
+                updatedAt
+        );
+    }
 
     public static ExcuseRequestResponse fromEntity(ExcuseRequest entity) {
         Long attendanceLogId = entity.getAttendanceLog() != null ? entity.getAttendanceLog().getId() : null;
@@ -54,7 +91,10 @@ public record ExcuseRequestResponse(
                 entity.getUser() != null ? entity.getUser().getId() : null,
                 entity.getUser() != null ? entity.getUser().getEmployeeCode() : null,
                 entity.getUser() != null ? entity.getUser().getFullName() : null,
+                entity.getExcuseType() != null ? entity.getExcuseType() : ExcuseType.ADJUST_PUNCH,
                 attendanceLogId,
+                entity.getTargetDate(),
+                entity.getPunchType() != null ? entity.getPunchType() : PunchType.CHECK_IN,
                 originalPunchTime,
                 entity.getRequestedPunchTimestamp(),
                 entity.getReason(),

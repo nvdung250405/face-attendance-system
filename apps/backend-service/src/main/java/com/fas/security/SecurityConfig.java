@@ -1,9 +1,12 @@
 package com.fas.security;
 
 import com.fas.security.jwt.JwtAuthenticationFilter;
+import jakarta.annotation.PostConstruct;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.env.Environment;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.config.annotation.authentication.configuration.AuthenticationConfiguration;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
@@ -15,6 +18,8 @@ import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
+import org.springframework.security.web.context.SecurityContextHolderFilter;
+import org.springframework.util.StringUtils;
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
@@ -30,21 +35,46 @@ import java.util.List;
 @EnableMethodSecurity
 public class SecurityConfig {
 
+    public static final String DEFAULT_DEV_PIN_PEPPER = "dev-pin-pepper-change-in-prod";
+
     private final JwtAuthenticationFilter jwtAuthenticationFilter;
     private final KioskTokenAuthenticationFilter kioskTokenAuthenticationFilter;
     private final CustomAuthenticationEntryPoint customAuthenticationEntryPoint;
+    private final CorrelationIdFilter correlationIdFilter;
     private final String corsAllowedOrigins;
+    private final String pinPepper;
+    private final Environment environment;
 
+    @Autowired
     public SecurityConfig(
             JwtAuthenticationFilter jwtAuthenticationFilter,
             KioskTokenAuthenticationFilter kioskTokenAuthenticationFilter,
             CustomAuthenticationEntryPoint customAuthenticationEntryPoint,
+            CorrelationIdFilter correlationIdFilter,
             @Value("${fas.security.cors.allowed-origins:http://localhost:*,http://127.0.0.1:*}")
-            String corsAllowedOrigins) {
+            String corsAllowedOrigins,
+            @Value("${fas.security.pin-pepper:}")
+            String pinPepper,
+            Environment environment) {
         this.jwtAuthenticationFilter = jwtAuthenticationFilter;
         this.kioskTokenAuthenticationFilter = kioskTokenAuthenticationFilter;
         this.customAuthenticationEntryPoint = customAuthenticationEntryPoint;
+        this.correlationIdFilter = correlationIdFilter;
         this.corsAllowedOrigins = corsAllowedOrigins;
+        this.pinPepper = pinPepper;
+        this.environment = environment;
+    }
+
+    @PostConstruct
+    void validateProductionSecrets() {
+        if (environment == null) {
+            return;
+        }
+        boolean isProd = Arrays.asList(environment.getActiveProfiles()).contains("prod");
+        if (isProd && (!StringUtils.hasText(pinPepper) || DEFAULT_DEV_PIN_PEPPER.equals(pinPepper.trim()))) {
+            throw new IllegalStateException(
+                    "SERVER_PIN_PEPPER must be configured with a non-default secret when 'prod' profile is active");
+        }
     }
 
     @Bean
@@ -57,10 +87,15 @@ public class SecurityConfig {
                         .authenticationEntryPoint(customAuthenticationEntryPoint)
                 )
                 .authorizeHttpRequests(auth -> auth
-                        // 1. Endpoint logout yêu cầu đã xác thực người dùng (SEC-005)
-                        .requestMatchers("/api/v1/auth/logout").authenticated()
-                        // 2. Endpoint xác thực công khai
-                        .requestMatchers("/api/v1/auth/**").permitAll()
+                        // 1. Endpoint logout, me, change-password yêu cầu đã xác thực người dùng (SEC-005)
+                        .requestMatchers("/api/v1/auth/logout", "/api/v1/auth/me", "/api/v1/auth/change-password")
+                        .authenticated()
+                        // 2. Endpoint xác thực công khai (login, refresh, forgot-password, reset-password)
+                        .requestMatchers(
+                                "/api/v1/auth/login",
+                                "/api/v1/auth/refresh",
+                                "/api/v1/auth/forgot-password",
+                                "/api/v1/auth/reset-password").permitAll()
                         // 3. Endpoint tự phục vụ của trạm Kiosk (xác thực OTP, đăng ký mẫu, đồng bộ điểm danh)
                         .requestMatchers("/api/v1/kiosk/**", "/api/v1/enrollment/**").permitAll()
                         // Endpoint trạm kiosk (bảo vệ bởi KioskTokenAuthenticationFilter - SEC-004)
@@ -76,6 +111,7 @@ public class SecurityConfig {
                         // Mọi yêu cầu nghiệp vụ còn lại đều yêu cầu JWT Token
                         .anyRequest().authenticated()
                 )
+                .addFilterBefore(correlationIdFilter, SecurityContextHolderFilter.class)
                 .addFilterBefore(kioskTokenAuthenticationFilter, UsernamePasswordAuthenticationFilter.class)
                 .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class);
 
@@ -94,7 +130,9 @@ public class SecurityConfig {
                 : origins);
         configuration.setAllowedMethods(Arrays.asList("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
         configuration.setAllowedHeaders(Arrays.asList(
-                "Authorization", "Content-Type", "X-Kiosk-Id", "X-Kiosk-Secret", "X-Kiosk-Token"));
+                "Authorization", "Content-Type", "X-Kiosk-Id", "X-Kiosk-Secret", "X-Kiosk-Token",
+                CorrelationIdFilter.HEADER_CORRELATION_ID, CorrelationIdFilter.HEADER_REQUEST_ID));
+        configuration.setExposedHeaders(List.of(CorrelationIdFilter.HEADER_CORRELATION_ID));
         configuration.setAllowCredentials(true);
         configuration.setMaxAge(3600L);
 

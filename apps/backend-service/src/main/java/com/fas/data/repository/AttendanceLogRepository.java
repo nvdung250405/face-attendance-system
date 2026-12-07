@@ -11,6 +11,7 @@ import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.stereotype.Repository;
 
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.Optional;
 
 /**
@@ -44,6 +45,9 @@ public interface AttendanceLogRepository extends JpaRepository<AttendanceLog, Lo
     boolean existsByUserIdAndPunchTimestamp(
             Long userId, Instant punchTimestamp);
 
+    boolean existsByUserIdAndPunchTimestampBetweenAndPunchType(
+            Long userId, Instant start, Instant end, PunchType punchType);
+
     @org.springframework.data.jpa.repository.Query("SELECT COUNT(DISTINCT a.user.id) FROM AttendanceLog a WHERE a.punchTimestamp >= :start AND a.punchTimestamp < :end")
     long countDistinctUserByPunchTimestampBetween(
             @org.springframework.data.repository.query.Param("start") Instant start,
@@ -54,4 +58,11 @@ public interface AttendanceLogRepository extends JpaRepository<AttendanceLog, Lo
             @org.springframework.data.repository.query.Param("start") Instant start,
             @org.springframework.data.repository.query.Param("end") Instant end,
             @org.springframework.data.repository.query.Param("status") com.fas.data.enums.AttendanceStatus status);
+
+    @org.springframework.data.jpa.repository.Query("SELECT COUNT(a) FROM AttendanceLog a "
+            + "WHERE a.status = :status AND a.workDate >= :startDate AND a.workDate <= :endDate")
+    long countByStatusAndWorkDateBetween(
+            @org.springframework.data.repository.query.Param("status") com.fas.data.enums.AttendanceStatus status,
+            @org.springframework.data.repository.query.Param("startDate") LocalDate startDate,
+            @org.springframework.data.repository.query.Param("endDate") LocalDate endDate);
 }
