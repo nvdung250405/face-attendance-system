@@ -2,7 +2,7 @@
 """
 FAS Staging API & Contract Conformance Verification Suite
 Target: STAGING (Direct: http://localhost:8080/api/v1, Nginx Proxy: http://localhost:3000/api/v1)
-Contracts: contracts/openapi.yaml, contracts/stomp-websocket.yaml
+Contracts: docs/design/contracts/openapi.yaml, docs/design/contracts/stomp-websocket.yaml
 Standardized Report: tests/reports/staging/qa-stage-api-contracts.yaml
 """
 
