@@ -1,6 +1,6 @@
 package com.fas.service;
 
-import com.fas.api.dto.ApiResponse;
+import com.fas.common.util.TimeConstants;
 import com.fas.api.dto.request.KioskVerifyPinRequest;
 import com.fas.api.dto.request.PinChangeRequest;
 import com.fas.api.dto.request.PinResetRequest;
@@ -331,10 +331,10 @@ public class PinService {
         Instant now = Instant.now();
         boolean locked = user.getPinLockedUntil() != null && user.getPinLockedUntil().isAfter(now);
         OffsetDateTime lockedUntil = locked
-                ? OffsetDateTime.ofInstant(user.getPinLockedUntil(), ApiResponse.VIETNAM_ZONE)
+                ? OffsetDateTime.ofInstant(user.getPinLockedUntil(), TimeConstants.VIETNAM_ZONE)
                 : null;
         OffsetDateTime updatedAt = user.getPinUpdatedAt() != null
-                ? OffsetDateTime.ofInstant(user.getPinUpdatedAt(), ApiResponse.VIETNAM_ZONE)
+                ? OffsetDateTime.ofInstant(user.getPinUpdatedAt(), TimeConstants.VIETNAM_ZONE)
                 : null;
         String message = configured
                 ? "Tài khoản đã thiết lập mã PIN dự phòng"
@@ -386,10 +386,10 @@ public class PinService {
                 String saltBase64 = Base64.getEncoder().encodeToString(user.getUserPinSalt());
                 Instant updatedInstant = user.getPinUpdatedAt() != null ? user.getPinUpdatedAt() : user.getUpdatedAt();
                 OffsetDateTime updatedAt = updatedInstant != null
-                        ? OffsetDateTime.ofInstant(updatedInstant, ApiResponse.VIETNAM_ZONE)
-                        : OffsetDateTime.now(ApiResponse.VIETNAM_ZONE);
+                        ? OffsetDateTime.ofInstant(updatedInstant, TimeConstants.VIETNAM_ZONE)
+                        : OffsetDateTime.now(TimeConstants.VIETNAM_ZONE);
                 OffsetDateTime lockedUntil = (user.getPinLockedUntil() != null && user.getPinLockedUntil().isAfter(now))
-                        ? OffsetDateTime.ofInstant(user.getPinLockedUntil(), ApiResponse.VIETNAM_ZONE)
+                        ? OffsetDateTime.ofInstant(user.getPinLockedUntil(), TimeConstants.VIETNAM_ZONE)
                         : null;
 
                 entries.add(new KioskPinVerifierEntry(
@@ -494,8 +494,8 @@ public class PinService {
 
     private PinOperationResult buildSuccessOperationResult(User user, String message) {
         OffsetDateTime updatedAt = user.getPinUpdatedAt() != null
-                ? OffsetDateTime.ofInstant(user.getPinUpdatedAt(), ApiResponse.VIETNAM_ZONE)
-                : OffsetDateTime.now(ApiResponse.VIETNAM_ZONE);
+                ? OffsetDateTime.ofInstant(user.getPinUpdatedAt(), TimeConstants.VIETNAM_ZONE)
+                : OffsetDateTime.now(TimeConstants.VIETNAM_ZONE);
         return new PinOperationResult(true, true, false, null, updatedAt, message);
     }
 

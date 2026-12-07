@@ -1,6 +1,6 @@
 package com.fas.service;
 
-import com.fas.api.dto.ApiResponse;
+import com.fas.common.util.TimeConstants;
 import com.fas.data.entity.AttendanceLog;
 import com.fas.data.entity.Shift;
 import com.fas.data.enums.AttendanceStatus;
@@ -70,7 +70,7 @@ public class TimelineEngine {
      */
     @Transactional(propagation = Propagation.REQUIRED)
     public List<AttendanceLog> reevaluate(Long userId, LocalDate targetWorkDate, ZoneId defaultZone) {
-        ZoneId zone = defaultZone != null ? defaultZone : ApiResponse.VIETNAM_ZONE;
+        ZoneId zone = defaultZone != null ? defaultZone : TimeConstants.VIETNAM_ZONE;
         LocalDate prevDate = targetWorkDate.minusDays(1);
         LocalDate nextDate = targetWorkDate.plusDays(1);
 

@@ -7,8 +7,10 @@ import com.fas.common.error.ApiErrorCode;
 import com.fas.common.error.ApiException;
 import com.fas.data.entity.Department;
 import com.fas.data.entity.Site;
+import com.fas.data.enums.EmploymentStatus;
 import com.fas.data.repository.DepartmentRepository;
 import com.fas.data.repository.SiteRepository;
+import com.fas.data.repository.UserRepository;
 import com.fas.service.audit.AuditService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Sort;
@@ -29,20 +31,30 @@ public class DepartmentService {
 
     private final DepartmentRepository departmentRepository;
     private final SiteRepository siteRepository;
+    private final UserRepository userRepository;
     private final AuditService auditService;
 
     @Autowired
     public DepartmentService(
             DepartmentRepository departmentRepository,
             SiteRepository siteRepository,
+            UserRepository userRepository,
             AuditService auditService) {
         this.departmentRepository = departmentRepository;
         this.siteRepository = siteRepository;
+        this.userRepository = userRepository;
         this.auditService = auditService;
     }
 
+    public DepartmentService(
+            DepartmentRepository departmentRepository,
+            SiteRepository siteRepository,
+            AuditService auditService) {
+        this(departmentRepository, siteRepository, null, auditService);
+    }
+
     public DepartmentService(DepartmentRepository departmentRepository, SiteRepository siteRepository) {
-        this(departmentRepository, siteRepository, null);
+        this(departmentRepository, siteRepository, null, null);
     }
 
     /**
@@ -100,6 +112,9 @@ public class DepartmentService {
         department.setDepartmentName(request.departmentName().trim());
         department.setSite(resolveSite(request.siteId()));
         if (request.isActive() != null) {
+            if (Boolean.FALSE.equals(request.isActive())) {
+                assertCanDeactivateDepartment(department.getId());
+            }
             department.setIsActive(request.isActive());
         }
 
@@ -124,6 +139,9 @@ public class DepartmentService {
                 department.setSite(resolveSite(request.siteId()));
             }
             if (request.isActive() != null) {
+                if (Boolean.FALSE.equals(request.isActive())) {
+                    assertCanDeactivateDepartment(department.getId());
+                }
                 department.setIsActive(request.isActive());
             }
         }
@@ -131,6 +149,14 @@ public class DepartmentService {
         Department saved = departmentRepository.save(department);
         recordAudit("UPDATE_DEPARTMENT", saved.getId(), beforeState, toAuditState(saved));
         return DepartmentResponse.fromEntity(saved);
+    }
+
+    private void assertCanDeactivateDepartment(Long departmentId) {
+        if (userRepository != null
+                && userRepository.existsByDepartmentRefIdAndEmploymentStatus(departmentId, EmploymentStatus.ACTIVE)) {
+            throw new ApiException(ApiErrorCode.CONFLICT,
+                    "Không thể vô hiệu hóa phòng ban khi vẫn còn nhân viên đang làm việc tham chiếu");
+        }
     }
 
     private Department findDepartmentById(Long id) {

@@ -15,6 +15,7 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -39,9 +40,11 @@ public class DpoComplianceController {
     @GetMapping("/consents")
     @ResponseStatus(HttpStatus.OK)
     public PageResponse<ConsentRecordItem> getConsents(
+            @RequestParam(required = false) Long userId,
+            @RequestParam(required = false) String consentVersion,
             @PageableDefault(size = 20) Pageable pageable
     ) {
-        return auditQueryService.queryConsents(pageable);
+        return auditQueryService.queryConsents(userId, consentVersion, pageable);
     }
 
     /**
@@ -56,11 +59,11 @@ public class DpoComplianceController {
     }
 
     /**
-     * Tra cứu lát cắt nhật ký kiểm toán tuân thủ chỉ đọc dành riêng cho DPO (GET /api/v1/dpo/audit-logs).
+     * Tra cứu lát cắt nhật ký kiểm toán tuân thủ chỉ đọc dành cho DPO và ADMIN (GET /api/v1/dpo/audit-logs).
      */
     @GetMapping("/audit-logs")
     @ResponseStatus(HttpStatus.OK)
-    @PreAuthorize("hasRole('DPO')")
+    @PreAuthorize("hasAnyRole('DPO', 'ADMIN')")
     public PageResponse<AuditLogItemResponse> getComplianceAuditLogs(
             @Valid @ModelAttribute AuditLogFilterCriteria criteria,
             @PageableDefault(size = 20, sort = "createdAt", direction = Sort.Direction.DESC) Pageable pageable

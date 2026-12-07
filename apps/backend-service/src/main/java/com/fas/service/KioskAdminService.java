@@ -1,6 +1,6 @@
 package com.fas.service;
 
-import com.fas.api.dto.ApiResponse;
+import com.fas.common.util.TimeConstants;
 import com.fas.api.dto.PageResponse;
 import com.fas.api.dto.kiosk.KioskGalleryTemplate;
 import com.fas.api.dto.kiosk.KioskProvisionResponse;
@@ -552,7 +552,7 @@ public class KioskAdminService {
         try {
             Long siteId = kiosk.getSite() != null ? kiosk.getSite().getId() : null;
             OffsetDateTime lastPingAt = kiosk.getLastPingAt() != null
-                    ? OffsetDateTime.ofInstant(kiosk.getLastPingAt(), ApiResponse.VIETNAM_ZONE)
+                    ? OffsetDateTime.ofInstant(kiosk.getLastPingAt(), TimeConstants.VIETNAM_ZONE)
                     : null;
             stompEventBroadcaster.broadcastKioskStatus(
                     kiosk.getId(), siteId, KioskStatus.INACTIVE, lastPingAt, null);

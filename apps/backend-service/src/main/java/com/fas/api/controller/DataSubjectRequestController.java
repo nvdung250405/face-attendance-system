@@ -65,6 +65,7 @@ public class DataSubjectRequestController {
         return PageResponse.from(requests);
     }
 
+    @Deprecated(forRemoval = true)
     @GetMapping("/employee/data-requests/{id}")
     @ResponseStatus(HttpStatus.OK)
     @PreAuthorize("isAuthenticated()")

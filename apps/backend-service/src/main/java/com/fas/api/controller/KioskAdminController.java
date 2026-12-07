@@ -60,6 +60,7 @@ public class KioskAdminController {
     /**
      * Retrieves details of a single kiosk by ID.
      */
+    @Deprecated(forRemoval = true)
     @GetMapping("/{id}")
     @ResponseStatus(HttpStatus.OK)
     public KioskItemResponse getKioskById(@PathVariable("id") String id) {
@@ -80,6 +81,7 @@ public class KioskAdminController {
     /**
      * Updates a kiosk configuration via {@code PATCH /api/v1/admin/kiosks/{id}}.
      */
+    @Deprecated(forRemoval = true)
     @PatchMapping("/{id}")
     @ResponseStatus(HttpStatus.OK)
     public KioskItemResponse updateKiosk(
@@ -100,6 +102,7 @@ public class KioskAdminController {
     /**
      * Retrieves kiosk connectivity health and staleness warnings.
      */
+    @Deprecated(forRemoval = true)
     @GetMapping("/{id}/health")
     @ResponseStatus(HttpStatus.OK)
     public KioskHealthResponse getKioskHealth(@PathVariable("id") String id) {

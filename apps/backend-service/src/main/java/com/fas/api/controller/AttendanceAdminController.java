@@ -107,6 +107,7 @@ public class AttendanceAdminController {
     /**
      * Legacy KPI stats endpoint ({@code GET /api/v1/admin/attendance/stats}).
      */
+    @Deprecated(forRemoval = true)
     @GetMapping("/attendance/stats")
     @ResponseStatus(HttpStatus.OK)
     public AttendanceStatsResponse getAttendanceStats(

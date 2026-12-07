@@ -1,5 +1,6 @@
 package com.fas.api.websocket;
 
+import com.fasterxml.jackson.annotation.JsonGetter;
 import com.fasterxml.jackson.annotation.JsonInclude;
 
 import java.time.OffsetDateTime;
@@ -25,4 +26,12 @@ public record EnrollmentCompletedEvent(
         OffsetDateTime activatedAt) {
 
     public static final String STATUS_ENROLLMENT_SUCCESS = "ENROLLMENT_SUCCESS";
+
+    /**
+     * STOMP v1.0 alias for {@code employeeId}.
+     */
+    @JsonGetter("userId")
+    public Long userId() {
+        return employeeId;
+    }
 }

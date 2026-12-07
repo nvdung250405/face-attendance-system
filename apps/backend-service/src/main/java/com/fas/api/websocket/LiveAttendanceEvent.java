@@ -41,6 +41,22 @@ public record LiveAttendanceEvent(
     private static final String DEFAULT_TIMEZONE = "Asia/Ho_Chi_Minh";
 
     /**
+     * OpenAPI / STOMP v1.0 alias for {@code recordId}.
+     */
+    @JsonGetter("id")
+    public Long id() {
+        return recordId;
+    }
+
+    /**
+     * OpenAPI / STOMP v1.0 alias for {@code employeeId}.
+     */
+    @JsonGetter("userId")
+    public Long userId() {
+        return employeeId;
+    }
+
+    /**
      * Backward-compatible JSON alias for legacy consumers checking {@code department}.
      */
     @JsonGetter("department")

@@ -5,8 +5,12 @@ import com.fas.data.enums.ExcuseRequestStatus;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
+import java.time.Instant;
+import java.time.LocalDate;
 import java.util.Optional;
 
 /**
@@ -29,4 +33,18 @@ public interface ExcuseRequestRepository extends JpaRepository<ExcuseRequest, Lo
 
     /** Kiểm tra tồn tại đơn theo lượt chấm và trạng thái. */
     boolean existsByAttendanceLogIdAndStatus(Long attendanceLogId, ExcuseRequestStatus status);
+
+    /** Đếm đơn giải trình theo trạng thái thuộc khoảng ngày của một kỳ công (FR-17). */
+    @Query("SELECT COUNT(e) FROM ExcuseRequest e LEFT JOIN e.attendanceLog a "
+            + "WHERE e.status = :status AND ("
+            + "(e.targetDate IS NOT NULL AND e.targetDate >= :startDate AND e.targetDate <= :endDate) "
+            + "OR (e.targetDate IS NULL AND a IS NOT NULL AND a.workDate >= :startDate AND a.workDate <= :endDate) "
+            + "OR (e.targetDate IS NULL AND a IS NOT NULL AND a.workDate IS NULL "
+            + "AND a.punchTimestamp >= :startInstant AND a.punchTimestamp < :endInstant))")
+    long countByStatusInPeriod(
+            @Param("status") ExcuseRequestStatus status,
+            @Param("startDate") LocalDate startDate,
+            @Param("endDate") LocalDate endDate,
+            @Param("startInstant") Instant startInstant,
+            @Param("endInstant") Instant endInstant);
 }

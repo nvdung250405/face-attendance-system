@@ -16,6 +16,7 @@ import org.springframework.util.StringUtils;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -86,8 +87,15 @@ public class ConsentWithdrawalController {
     @ResponseStatus(HttpStatus.OK)
     @PreAuthorize("hasAnyRole('DPO', 'ADMIN')")
     public PageResponse<ConsentWithdrawalResponse> getAllWithdrawals(
+            @RequestParam(required = false) String status,
+            @RequestParam(required = false) Boolean pendingOnly,
             @PageableDefault(size = 20) Pageable pageable) {
-        Page<ConsentWithdrawalResponse> withdrawals = consentWithdrawalService.getAllWithdrawals(pageable);
+        String effectiveStatus = StringUtils.hasText(status)
+                ? status
+                : (Boolean.TRUE.equals(pendingOnly) ? "PENDING" : null);
+        Page<ConsentWithdrawalResponse> withdrawals = StringUtils.hasText(effectiveStatus)
+                ? consentWithdrawalService.getAllWithdrawals(effectiveStatus, pageable)
+                : consentWithdrawalService.getAllWithdrawals(pageable);
         return PageResponse.from(withdrawals);
     }
 

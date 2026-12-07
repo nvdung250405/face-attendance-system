@@ -1,6 +1,6 @@
 package com.fas.service;
 
-import com.fas.api.dto.ApiResponse;
+import com.fas.common.util.TimeConstants;
 import com.fas.api.dto.attendance.AttendanceCalendarDayResponse;
 import com.fas.api.dto.attendance.AttendanceCalendarResponse;
 import com.fas.api.dto.response.AttendanceLogItem;
@@ -151,16 +151,16 @@ public class EmployeeAttendanceQueryService {
         if (year != null && month != null) {
             validateYearMonth(year, month);
             YearMonth ym = YearMonth.of(year, month);
-            Instant startInstant = ym.atDay(1).atStartOfDay(ApiResponse.VIETNAM_ZONE).toInstant();
+            Instant startInstant = ym.atDay(1).atStartOfDay(TimeConstants.VIETNAM_ZONE).toInstant();
             Instant endInstant = ym.atEndOfMonth().atTime(23, 59, 59, 999_999_999)
-                    .atZone(ApiResponse.VIETNAM_ZONE).toInstant();
+                    .atZone(TimeConstants.VIETNAM_ZONE).toInstant();
             page = attendanceLogRepository.findByUserIdAndPunchTimestampBetween(
                     userId, startInstant, endInstant, pageable);
         } else {
             page = attendanceLogRepository.findByUserId(userId, pageable);
         }
 
-        return page.map(logEntry -> mapToItem(logEntry, ApiResponse.VIETNAM_ZONE));
+        return page.map(logEntry -> mapToItem(logEntry, TimeConstants.VIETNAM_ZONE));
     }
 
     /**
@@ -282,16 +282,16 @@ public class EmployeeAttendanceQueryService {
         ensureUserExists(userId);
 
         YearMonth ym = YearMonth.of(year, month);
-        Instant startInstant = ym.atDay(1).atStartOfDay(ApiResponse.VIETNAM_ZONE).toInstant();
+        Instant startInstant = ym.atDay(1).atStartOfDay(TimeConstants.VIETNAM_ZONE).toInstant();
         Instant endInstant = ym.atEndOfMonth().atTime(23, 59, 59, 999_999_999)
-                .atZone(ApiResponse.VIETNAM_ZONE).toInstant();
+                .atZone(TimeConstants.VIETNAM_ZONE).toInstant();
 
         Page<AttendanceLog> logsPage = attendanceLogRepository.findByUserIdAndPunchTimestampBetween(
                 userId, startInstant, endInstant, Pageable.unpaged());
         List<AttendanceLog> logs = logsPage.getContent();
 
         Map<LocalDate, List<AttendanceLog>> logsByDate = logs.stream()
-                .collect(Collectors.groupingBy(l -> resolveWorkDate(l, ApiResponse.VIETNAM_ZONE)));
+                .collect(Collectors.groupingBy(l -> resolveWorkDate(l, TimeConstants.VIETNAM_ZONE)));
 
         List<DailyAttendanceItem> dailyItems = new ArrayList<>();
         int totalOnTimeDays = 0;
@@ -309,7 +309,7 @@ public class EmployeeAttendanceQueryService {
             int totalLateMinutes = 0;
 
             for (AttendanceLog l : dayLogs) {
-                ZoneId logZone = resolveLogZone(l, ApiResponse.VIETNAM_ZONE);
+                ZoneId logZone = resolveLogZone(l, TimeConstants.VIETNAM_ZONE);
                 if (l.getPunchType() == PunchType.CHECK_IN && checkInTime == null) {
                     checkInTime = l.getPunchTimestamp().atZone(logZone).toLocalTime();
                     checkInLogId = l.getId();
@@ -325,7 +325,7 @@ public class EmployeeAttendanceQueryService {
             if (checkInTime == null && !dayLogs.isEmpty()) {
                 AttendanceLog first = dayLogs.get(0);
                 checkInTime = first.getPunchTimestamp()
-                        .atZone(resolveLogZone(first, ApiResponse.VIETNAM_ZONE)).toLocalTime();
+                        .atZone(resolveLogZone(first, TimeConstants.VIETNAM_ZONE)).toLocalTime();
                 checkInLogId = first.getId();
             }
 
@@ -449,10 +449,10 @@ public class EmployeeAttendanceQueryService {
             try {
                 return ZoneId.of(user.getSite().getTimezone().trim());
             } catch (Exception ignored) {
-                return ApiResponse.VIETNAM_ZONE;
+                return TimeConstants.VIETNAM_ZONE;
             }
         }
-        return ApiResponse.VIETNAM_ZONE;
+        return TimeConstants.VIETNAM_ZONE;
     }
 
     private ZoneId resolveLogZone(AttendanceLog logEntry, ZoneId fallbackZone) {

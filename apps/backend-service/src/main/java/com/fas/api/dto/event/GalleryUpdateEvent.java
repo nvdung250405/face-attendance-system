@@ -1,5 +1,6 @@
 package com.fas.api.dto.event;
 
+import com.fasterxml.jackson.annotation.JsonGetter;
 import com.fasterxml.jackson.annotation.JsonInclude;
 
 import java.time.OffsetDateTime;
@@ -34,11 +35,27 @@ public record GalleryUpdateEvent(
     public static final String ADD_VECTOR = "ADD_VECTOR";
     public static final String DELETE_VECTOR = "DELETE_VECTOR";
 
+    /**
+     * STOMP v1.0 alias for {@code employeeId}.
+     */
+    @JsonGetter("userId")
+    public Long userId() {
+        return employeeId;
+    }
+
     /** Mục mẫu đa tư thế trong thông điệp nạp nóng. */
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record TemplateItem(
             String poseType,
             List<Float> vector512) {
+
+        /**
+         * STOMP v1.0 alias for {@code vector512}.
+         */
+        @JsonGetter("vector")
+        public List<Float> vector() {
+            return vector512;
+        }
     }
 
     /** Lệnh nạp nóng hỗ trợ đa mẫu kèm vector FRONTAL phục vụ Kiosk phiên bản cũ. */

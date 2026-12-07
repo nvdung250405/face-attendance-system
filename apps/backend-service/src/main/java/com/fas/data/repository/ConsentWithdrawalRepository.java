@@ -23,5 +23,15 @@ public interface ConsentWithdrawalRepository extends JpaRepository<ConsentWithdr
     @EntityGraph(attributePaths = "user")
     List<ConsentWithdrawal> findByProcessedAtIsNullAndBiometricDisposalDueAtLessThanEqual(Instant threshold);
 
+    @EntityGraph(attributePaths = "user")
+    Page<ConsentWithdrawal> findByProcessedAtIsNullAndBiometricDisposalDueAtLessThanEqual(
+            Instant threshold, Pageable pageable);
+
+    List<ConsentWithdrawal> findByUserIdAndProcessedAtIsNull(Long userId);
+
     Page<ConsentWithdrawal> findAllByOrderByWithdrawnAtDesc(Pageable pageable);
+
+    Page<ConsentWithdrawal> findByProcessedAtIsNullOrderByWithdrawnAtDesc(Pageable pageable);
+
+    Page<ConsentWithdrawal> findByProcessedAtIsNotNullOrderByWithdrawnAtDesc(Pageable pageable);
 }

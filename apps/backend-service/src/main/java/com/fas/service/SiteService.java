@@ -6,7 +6,10 @@ import com.fas.api.dto.site.SiteResponse;
 import com.fas.common.error.ApiErrorCode;
 import com.fas.common.error.ApiException;
 import com.fas.data.entity.Site;
+import com.fas.data.enums.EmploymentStatus;
+import com.fas.data.repository.KioskRepository;
 import com.fas.data.repository.SiteRepository;
+import com.fas.data.repository.UserRepository;
 import com.fas.service.audit.AuditService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Sort;
@@ -28,16 +31,28 @@ import java.util.Map;
 public class SiteService {
 
     private final SiteRepository siteRepository;
+    private final KioskRepository kioskRepository;
+    private final UserRepository userRepository;
     private final AuditService auditService;
 
     @Autowired
-    public SiteService(SiteRepository siteRepository, AuditService auditService) {
+    public SiteService(
+            SiteRepository siteRepository,
+            KioskRepository kioskRepository,
+            UserRepository userRepository,
+            AuditService auditService) {
         this.siteRepository = siteRepository;
+        this.kioskRepository = kioskRepository;
+        this.userRepository = userRepository;
         this.auditService = auditService;
     }
 
+    public SiteService(SiteRepository siteRepository, AuditService auditService) {
+        this(siteRepository, null, null, auditService);
+    }
+
     public SiteService(SiteRepository siteRepository) {
-        this(siteRepository, null);
+        this(siteRepository, null, null, null);
     }
 
     /**
@@ -92,6 +107,9 @@ public class SiteService {
         site.setSiteName(request.siteName().trim());
         site.setTimezone(validateTimezone(request.timezone()));
         if (request.isActive() != null) {
+            if (Boolean.FALSE.equals(request.isActive())) {
+                assertCanDeactivateSite(site.getId());
+            }
             site.setIsActive(request.isActive());
         }
 
@@ -116,6 +134,9 @@ public class SiteService {
                 site.setTimezone(validateTimezone(request.timezone()));
             }
             if (request.isActive() != null) {
+                if (Boolean.FALSE.equals(request.isActive())) {
+                    assertCanDeactivateSite(site.getId());
+                }
                 site.setIsActive(request.isActive());
             }
         }
@@ -123,6 +144,18 @@ public class SiteService {
         Site saved = siteRepository.save(site);
         recordAudit("UPDATE_SITE", saved.getId(), beforeState, toAuditState(saved));
         return SiteResponse.fromEntity(saved);
+    }
+
+    private void assertCanDeactivateSite(Long siteId) {
+        if (kioskRepository != null && kioskRepository.existsBySiteIdAndIsActiveTrue(siteId)) {
+            throw new ApiException(ApiErrorCode.CONFLICT,
+                    "Không thể vô hiệu hóa cơ sở khi vẫn còn trạm Kiosk đang hoạt động tham chiếu");
+        }
+        if (userRepository != null
+                && userRepository.existsBySiteIdAndEmploymentStatus(siteId, EmploymentStatus.ACTIVE)) {
+            throw new ApiException(ApiErrorCode.CONFLICT,
+                    "Không thể vô hiệu hóa cơ sở khi vẫn còn nhân viên đang làm việc tham chiếu");
+        }
     }
 
     private Site findSiteById(Long id) {

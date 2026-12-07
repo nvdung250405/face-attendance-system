@@ -96,15 +96,6 @@ public class BiometricCryptoService {
     }
 
     /**
-     * Legacy 1-arg encryption without AAD (kept for backwards compatibility until Wave 2).
-     */
-    public EncryptedVector encryptVector(float[] vector) {
-        requireValidVector(vector);
-        EncryptedPayload payload = encryptWithKey(biometricKey, toBytes(vector), null, CURRENT_KEY_VERSION);
-        return new EncryptedVector(payload.cipherText(), payload.nonce(), payload.keyVersion());
-    }
-
-    /**
      * Decrypts a 512D vector verifying AAD bound to {@code userId + ":" + poseType}.
      */
     public float[] decryptVector(byte[] cipherTextWithTag, byte[] iv, long userId, PoseType poseType) {
@@ -145,17 +136,7 @@ public class BiometricCryptoService {
     }
 
     /**
-     * Legacy 2-arg decryption without AAD (kept for backwards compatibility until Wave 2).
-     */
-    public float[] decryptVector(byte[] cipherTextWithTag, byte[] iv) {
-        requireValidCipherText(cipherTextWithTag);
-        requireValidIv(iv);
-        byte[] plainBytes = decryptWithKey(biometricKey, cipherTextWithTag, iv, null);
-        return toFloats(plainBytes);
-    }
-
-    /**
-     * Encrypts a 32-byte PIN base KDF with AAD bound to {@code userId}.
+     * Encrypts a 32-byte PIN base KDF with AAD bound to {@code userId + ":pin_kdf"} (ADR-0005).
      */
     public EncryptedPayload encryptPinKdf(byte[] baseKdf, long userId) {
         if (baseKdf == null || baseKdf.length == 0) {
@@ -165,7 +146,8 @@ public class BiometricCryptoService {
     }
 
     /**
-     * Decrypts a stored PIN KDF verifying AAD bound to {@code userId} and key version.
+     * Decrypts a stored PIN KDF verifying AAD bound to {@code userId + ":pin_kdf"} and key version,
+     * with fallback to legacy {@code String.valueOf(userId)} AAD for backwards compatibility.
      */
     public byte[] decryptPinKdf(byte[] cipherTextWithTag, byte[] nonce, long userId, short keyVersion) {
         requireSupportedKeyVersion(keyVersion);
@@ -173,7 +155,11 @@ public class BiometricCryptoService {
             throw new IllegalArgumentException("PIN KDF ciphertext is invalid");
         }
         requireValidIv(nonce);
-        return decryptWithKey(pinKdfKey, cipherTextWithTag, nonce, pinKdfAad(userId));
+        try {
+            return decryptWithKey(pinKdfKey, cipherTextWithTag, nonce, pinKdfAad(userId));
+        } catch (IllegalStateException ex) {
+            return decryptWithKey(pinKdfKey, cipherTextWithTag, nonce, legacyPinKdfAad(userId));
+        }
     }
 
     /**
@@ -317,6 +303,10 @@ public class BiometricCryptoService {
     }
 
     private static byte[] pinKdfAad(long userId) {
+        return (userId + ":pin_kdf").getBytes(StandardCharsets.UTF_8);
+    }
+
+    private static byte[] legacyPinKdfAad(long userId) {
         return Long.toString(userId).getBytes(StandardCharsets.UTF_8);
     }
 

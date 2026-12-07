@@ -1,6 +1,6 @@
 package com.fas.service;
 
-import com.fas.api.dto.ApiResponse;
+import com.fas.common.util.TimeConstants;
 import com.fas.api.dto.event.GalleryUpdateEvent;
 import com.fas.api.dto.request.ConsentRequest;
 import com.fas.api.dto.request.KioskEnrollFaceRequest;
@@ -144,6 +144,11 @@ public class EnrollmentService {
             throw new ApiException(ApiErrorCode.ACCESS_DENIED,
                     "Tài khoản nhân viên đã thôi việc, không thể đăng ký khuôn mặt");
         }
+        if (user.getStatus() == EmployeeStatus.SUSPENDED
+                || user.getEmploymentStatus() == EmploymentStatus.SUSPENDED) {
+            throw new ApiException(ApiErrorCode.ACCESS_DENIED,
+                    "Tài khoản nhân viên đang bị tạm khóa, không thể đăng ký khuôn mặt");
+        }
 
         EnrollmentPurpose requestedPurpose = request.sessionPurpose();
         if (requestedPurpose == EnrollmentPurpose.INITIAL_ENROLL
@@ -191,8 +196,8 @@ public class EnrollmentService {
         logger.info("Khởi tạo phiên đăng ký OTP thành công: sessionId={}, userId={}, purpose={}, expiresAt={}",
                 saved.getId(), userId, effectivePurpose, expiresAt);
 
-        OffsetDateTime expiresAtOffset = OffsetDateTime.ofInstant(expiresAt, ApiResponse.VIETNAM_ZONE);
-        OffsetDateTime consentSignedAtOffset = OffsetDateTime.ofInstant(now, ApiResponse.VIETNAM_ZONE);
+        OffsetDateTime expiresAtOffset = OffsetDateTime.ofInstant(expiresAt, TimeConstants.VIETNAM_ZONE);
+        OffsetDateTime consentSignedAtOffset = OffsetDateTime.ofInstant(now, TimeConstants.VIETNAM_ZONE);
         String qrCodeDataUrl = "otp:" + otp;
         String notice = "Mã OTP gồm 6 chữ số có hiệu lực trong 48 giờ. Vui lòng sử dụng mã này hoặc mã QR tại trạm Kiosk gần nhất để hoàn tất đăng ký nhận diện khuôn mặt.";
 
@@ -275,12 +280,21 @@ public class EnrollmentService {
         logger.info("Thẩm định OTP thành công tại Kiosk {}: userId={}, employeeCode={}",
                 kioskId, user.getId(), user.getEmployeeCode());
 
+        OffsetDateTime tokenExpiresAt = OffsetDateTime.ofInstant(
+                now.plus(SESSION_TOKEN_TTL_MINUTES, ChronoUnit.MINUTES), TimeConstants.VIETNAM_ZONE);
+        EnrollmentPurpose effectivePurpose = matchedSession.getSessionPurpose() != null
+                ? matchedSession.getSessionPurpose()
+                : EnrollmentPurpose.INITIAL_ENROLL;
+
         return new OtpVerificationResult(
                 sessionToken,
                 user.getId(),
                 user.getEmployeeCode(),
                 user.getFullName(),
-                user.getDepartment()
+                user.getDepartment(),
+                matchedSession.getId(),
+                effectivePurpose,
+                tokenExpiresAt
         );
     }
 
@@ -400,9 +414,6 @@ public class EnrollmentService {
 
             BiometricCryptoService.EncryptedVector encrypted =
                     biometricCryptoService.encryptVector(vectorArray, user.getId(), pose);
-            if (encrypted == null) {
-                encrypted = biometricCryptoService.encryptVector(vectorArray);
-            }
 
             BiometricTemplate newTemplate = BiometricTemplate.builder()
                     .user(user)
@@ -425,7 +436,7 @@ public class EnrollmentService {
         user.setStatus(EmployeeStatus.ACTIVE);
         userRepository.save(user);
 
-        OffsetDateTime nowVietnam = OffsetDateTime.now(ApiResponse.VIETNAM_ZONE);
+        OffsetDateTime nowVietnam = OffsetDateTime.now(TimeConstants.VIETNAM_ZONE);
         List<Float> frontalVector = vectorMap.get(PoseType.FRONTAL);
         List<GalleryUpdateEvent.TemplateItem> stompTemplates = vectorMap.entrySet().stream()
                 .map(e -> new GalleryUpdateEvent.TemplateItem(e.getKey().name(), e.getValue()))
@@ -507,22 +518,12 @@ public class EnrollmentService {
                         ? template.getKeyVersion()
                         : BiometricCryptoService.CURRENT_KEY_VERSION;
 
-                float[] decrypted;
-                try {
-                    decrypted = biometricCryptoService.decryptVector(
-                            template.getEncryptedVector(),
-                            nonceOrIv,
-                            user.getId(),
-                            poseType,
-                            keyVersion);
-                    if (decrypted == null) {
-                        decrypted = biometricCryptoService.decryptVector(
-                                template.getEncryptedVector(), nonceOrIv);
-                    }
-                } catch (IllegalStateException aadMismatch) {
-                    decrypted = biometricCryptoService.decryptVector(
-                            template.getEncryptedVector(), nonceOrIv);
-                }
+                float[] decrypted = biometricCryptoService.decryptVector(
+                        template.getEncryptedVector(),
+                        nonceOrIv,
+                        user.getId(),
+                        poseType,
+                        keyVersion);
 
                 List<Float> vectorList = new ArrayList<>(decrypted.length);
                 for (float v : decrypted) {
@@ -530,8 +531,8 @@ public class EnrollmentService {
                 }
 
                 OffsetDateTime updatedAt = template.getCreatedAt() != null
-                        ? OffsetDateTime.ofInstant(template.getCreatedAt(), ApiResponse.VIETNAM_ZONE)
-                        : OffsetDateTime.now(ApiResponse.VIETNAM_ZONE);
+                        ? OffsetDateTime.ofInstant(template.getCreatedAt(), TimeConstants.VIETNAM_ZONE)
+                        : OffsetDateTime.now(TimeConstants.VIETNAM_ZONE);
 
                 items.add(new GalleryItem(
                         user.getId(),

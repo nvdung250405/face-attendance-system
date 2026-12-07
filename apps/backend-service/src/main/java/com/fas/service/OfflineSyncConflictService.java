@@ -1,6 +1,6 @@
 package com.fas.service;
 
-import com.fas.api.dto.ApiResponse;
+import com.fas.common.util.TimeConstants;
 import com.fas.api.dto.PageResponse;
 import com.fas.api.dto.conflict.OfflineSyncConflictResponse;
 import com.fas.api.dto.conflict.ResolveConflictRequest;
@@ -373,14 +373,14 @@ public class OfflineSyncConflictService {
         if (user != null && user.getSite() != null && StringUtils.hasText(user.getSite().getTimezone())) {
             return safeZone(user.getSite().getTimezone());
         }
-        return ApiResponse.VIETNAM_ZONE;
+        return TimeConstants.VIETNAM_ZONE;
     }
 
     private ZoneId safeZone(String timezone) {
         try {
             return ZoneId.of(timezone.trim());
         } catch (DateTimeException ex) {
-            return ApiResponse.VIETNAM_ZONE;
+            return TimeConstants.VIETNAM_ZONE;
         }
     }
 

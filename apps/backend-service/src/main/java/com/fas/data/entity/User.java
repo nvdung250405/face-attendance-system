@@ -55,7 +55,7 @@ public class User {
     @Column(nullable = false, unique = true, length = 128)
     private String email;
 
-    @Column(name = "password_hash", nullable = false, length = 255)
+    @Column(name = "password_hash", nullable = true, length = 255)
     private String passwordHash;
 
     @ManyToOne(fetch = FetchType.LAZY)

@@ -79,6 +79,7 @@ public class AttendanceEmployeeController {
     /**
      * Legacy alias for paginated personal attendance logs ({@code GET /api/v1/employee/attendance/logs}).
      */
+    @Deprecated(forRemoval = true)
     @GetMapping("/logs")
     @ResponseStatus(HttpStatus.OK)
     public PageResponse<AttendanceLogItem> getPersonalAttendanceLogs(

@@ -1,6 +1,6 @@
 package com.fas.service;
 
-import com.fas.api.dto.ApiResponse;
+import com.fas.common.util.TimeConstants;
 import com.fas.config.CacheConfig;
 import com.fas.data.entity.AttendanceLog;
 import com.fas.data.entity.Shift;
@@ -181,7 +181,7 @@ public class IncompleteSweepScheduler {
                     : current.getPunchTimestamp().atZone(zone).toLocalDate();
 
             if (payrollPeriodService != null
-                    && payrollPeriodService.isPeriodLocked(workDate.getYear(), workDate.getMonthValue())) {
+                    && payrollPeriodService.isPeriodLockedForShare(workDate.getYear(), workDate.getMonthValue())) {
                 log.debug("Skipping INCOMPLETE sweep for logId={} in LOCKED period {}/{}",
                         current.getId(), workDate.getMonthValue(), workDate.getYear());
                 continue;
@@ -244,9 +244,9 @@ public class IncompleteSweepScheduler {
             try {
                 return ZoneId.of(siteTimezone.trim());
             } catch (Exception ignored) {
-                return ApiResponse.VIETNAM_ZONE;
+                return TimeConstants.VIETNAM_ZONE;
             }
         }
-        return ApiResponse.VIETNAM_ZONE;
+        return TimeConstants.VIETNAM_ZONE;
     }
 }

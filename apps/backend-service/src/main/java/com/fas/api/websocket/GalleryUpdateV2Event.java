@@ -1,6 +1,7 @@
 package com.fas.api.websocket;
 
 import com.fas.api.dto.event.GalleryUpdateEvent;
+import com.fasterxml.jackson.annotation.JsonGetter;
 import com.fasterxml.jackson.annotation.JsonInclude;
 
 import java.time.OffsetDateTime;
@@ -30,6 +31,14 @@ public record GalleryUpdateV2Event(
     public static final String ACTION_DELETE_VECTOR = "DELETE_VECTOR";
     public static final String ACTION_PIN_VERIFIER_INVALIDATED = "PIN_VERIFIER_INVALIDATED";
     public static final String ACTION_PIN_VERIFIER_SYNC_REQUIRED = "PIN_VERIFIER_SYNC_REQUIRED";
+
+    /**
+     * STOMP v1.0 alias for {@code employeeId}.
+     */
+    @JsonGetter("userId")
+    public Long userId() {
+        return employeeId;
+    }
 
     /**
      * Creates an {@code UPSERT_VECTOR} payload for a target site.

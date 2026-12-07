@@ -588,7 +588,7 @@ public class ShiftManagementService {
     }
 
     private void checkShiftNotInUse(Long shiftId) {
-        LocalDate today = LocalDate.now(com.fas.api.dto.ApiResponse.VIETNAM_ZONE);
+        LocalDate today = LocalDate.now(com.fas.common.util.TimeConstants.VIETNAM_ZONE);
         boolean inUse = employeeShiftRepository.findByShiftId(shiftId).stream()
                 .anyMatch(es -> es.getEffectiveTo() == null || !es.getEffectiveTo().isBefore(today));
 

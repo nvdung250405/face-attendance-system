@@ -7,6 +7,7 @@ import com.fas.data.enums.Role;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 
+import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.List;
 
@@ -24,6 +25,8 @@ import java.util.List;
  * @param status            trạng thái hồ sơ (ACTIVE)
  * @param employmentStatus  trạng thái công tác độc lập (ACTIVE)
  * @param biometricStatus   trạng thái sinh trắc độc lập (NOT_CONSENTED)
+ * @param terminatedDate    ngày thôi việc (nếu có)
+ * @param pinLockedUntil    mốc mở khóa mã PIN (nếu đang khóa)
  * @param department        tên phòng ban công tác
  * @param temporaryPassword mật khẩu tạm nếu được hệ thống tự sinh
  * @param createdAt         mốc thời gian tạo hồ sơ
@@ -41,10 +44,32 @@ public record CreateEmployeeResponse(
         EmployeeStatus status,
         EmploymentStatus employmentStatus,
         BiometricStatus biometricStatus,
+        LocalDate terminatedDate,
+        OffsetDateTime pinLockedUntil,
         String department,
         String temporaryPassword,
         OffsetDateTime createdAt
 ) {
+
+    public CreateEmployeeResponse(
+            Long employeeId,
+            String employeeCode,
+            String fullName,
+            String email,
+            Long siteId,
+            List<Long> allowedSiteIds,
+            Long departmentId,
+            Role role,
+            EmployeeStatus status,
+            EmploymentStatus employmentStatus,
+            BiometricStatus biometricStatus,
+            String department,
+            String temporaryPassword,
+            OffsetDateTime createdAt) {
+        this(employeeId, employeeCode, fullName, email, siteId, allowedSiteIds, departmentId,
+                role, status, employmentStatus, biometricStatus, null, null,
+                department, temporaryPassword, createdAt);
+    }
 
     public CreateEmployeeResponse(
             Long employeeId,
@@ -58,7 +83,7 @@ public record CreateEmployeeResponse(
             OffsetDateTime createdAt) {
         this(employeeId, employeeCode, fullName, email, null, List.of(), null,
                 role, status, EmploymentStatus.ACTIVE, BiometricStatus.NOT_CONSENTED,
-                department, temporaryPassword, createdAt);
+                null, null, department, temporaryPassword, createdAt);
     }
 
     @JsonProperty("id")

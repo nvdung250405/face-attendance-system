@@ -6,11 +6,12 @@ import com.fas.data.entity.AuditLog;
 import com.fas.data.entity.BiometricTemplate;
 import com.fas.data.entity.ConsentWithdrawal;
 import com.fas.data.entity.User;
-import com.fas.data.enums.EmployeeStatus;
+import com.fas.data.enums.EmploymentStatus;
 import com.fas.data.repository.AuditLogRepository;
 import com.fas.data.repository.BiometricTemplateRepository;
 import com.fas.data.repository.ConsentWithdrawalRepository;
 import com.fas.data.repository.UserRepository;
+import com.fas.service.metrics.FasMetrics;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -51,6 +52,9 @@ public class BiometricCleanupExecutor {
     @Autowired(required = false)
     private BiometricCleanupExecutor self;
 
+    @Autowired(required = false)
+    private FasMetrics fasMetrics;
+
     private BiometricCleanupExecutor getSelf() {
         return self != null ? self : this;
     }
@@ -75,8 +79,8 @@ public class BiometricCleanupExecutor {
 
         do {
             Pageable pageable = PageRequest.of(pageNumber, PAGE_SIZE, Sort.by(Sort.Direction.ASC, "id"));
-            userPage = userRepository.findByStatusAndTerminatedDateLessThanEqual(
-                    EmployeeStatus.TERMINATED, thresholdDate, pageable);
+            userPage = userRepository.findByEmploymentStatusAndTerminatedDateLessThanEqual(
+                    EmploymentStatus.TERMINATED, thresholdDate, pageable);
 
             if (userPage.isEmpty()) {
                 break;
@@ -91,11 +95,14 @@ public class BiometricCleanupExecutor {
                 List<Long> templateIds = templates.stream().map(BiometricTemplate::getId).toList();
                 biometricTemplateRepository.deleteByUserId(user.getId());
 
+                String statusName = user.getEmploymentStatus() != null
+                        ? user.getEmploymentStatus().name()
+                        : EmploymentStatus.TERMINATED.name();
                 Map<String, Object> beforeState = Map.of(
                         "userId", user.getId(),
                         "employeeCode", user.getEmployeeCode(),
                         "fullName", user.getFullName(),
-                        "status", user.getStatus().name(),
+                        "employmentStatus", statusName,
                         "terminatedDate", user.getTerminatedDate() != null
                                 ? user.getTerminatedDate().toString() : "UNKNOWN",
                         "retentionDays", retentionDays,
@@ -105,6 +112,9 @@ public class BiometricCleanupExecutor {
                 );
 
                 recordAuditLog(user.getId(), beforeState);
+                if (fasMetrics != null) {
+                    fasMetrics.recordBiometricCleanupDeleted("TERMINATED_OVER_20_DAYS", templates.size());
+                }
                 cleanedUserCount++;
                 log.info("Đã xóa vĩnh viễn {} mẫu sinh trắc của nhân viên ID={} ({}) thôi việc ngày {}.",
                         templates.size(), user.getId(), user.getEmployeeCode(), user.getTerminatedDate());
@@ -124,43 +134,54 @@ public class BiometricCleanupExecutor {
      */
     @Transactional(rollbackFor = Exception.class)
     public int cleanupWithdrawnConsents(Instant asOfInstant) {
-        List<ConsentWithdrawal> dueWithdrawals = consentWithdrawalRepository
-                .findByProcessedAtIsNullAndBiometricDisposalDueAtLessThanEqual(asOfInstant);
-
-        if (dueWithdrawals.isEmpty()) {
-            log.debug("Không có yêu cầu rút consent đến hạn tiêu hủy sinh trắc học.");
-            return 0;
-        }
-
         int processedCount = 0;
-        for (ConsentWithdrawal withdrawal : dueWithdrawals) {
-            User user = withdrawal.getUser();
-            if (user != null) {
-                Long userId = user.getId();
-                String employeeCode = user.getEmployeeCode();
-                int deletedCount = biometricTemplateRepository.deleteByUserIdAndIsActiveFalseAndCreatedAtLessThanEqual(
-                        userId, withdrawal.getWithdrawnAt());
-                if (deletedCount > 0) {
-                    Map<String, Object> beforeState = Map.of(
-                            "userId", userId,
-                            "employeeCode", employeeCode,
-                            "withdrawalId", withdrawal.getId(),
-                            "withdrawnAt", withdrawal.getWithdrawnAt().toString(),
-                            "biometricDisposalDueAt", withdrawal.getBiometricDisposalDueAt().toString(),
-                            "deletedTemplatesCount", deletedCount,
-                            "reason", "CONSENT_WITHDRAWAL_DUE"
-                    );
+        Page<ConsentWithdrawal> withdrawalPage;
 
-                    recordAuditLog(userId, beforeState);
-                    log.info("Đã xóa vĩnh viễn {} mẫu sinh trắc cũ cho yêu cầu rút consent ID={}, user ID={}.",
-                            deletedCount, withdrawal.getId(), userId);
+        do {
+            Pageable pageable = PageRequest.of(0, PAGE_SIZE, Sort.by(Sort.Direction.ASC, "id"));
+            withdrawalPage = consentWithdrawalRepository
+                    .findByProcessedAtIsNullAndBiometricDisposalDueAtLessThanEqual(asOfInstant, pageable);
+
+            if (withdrawalPage == null || withdrawalPage.isEmpty()) {
+                if (processedCount == 0) {
+                    log.debug("Không có yêu cầu rút consent đến hạn tiêu hủy sinh trắc học.");
                 }
+                break;
             }
 
-            withdrawal.setProcessedAt(asOfInstant);
-            consentWithdrawalRepository.save(withdrawal);
-            processedCount++;
-        }
+            for (ConsentWithdrawal withdrawal : withdrawalPage.getContent()) {
+                User user = withdrawal.getUser();
+                if (user != null) {
+                    Long userId = user.getId();
+                    String employeeCode = user.getEmployeeCode();
+                    int deletedCount = biometricTemplateRepository
+                            .deleteByUserIdAndIsActiveFalseAndCreatedAtLessThanEqual(
+                                    userId, withdrawal.getWithdrawnAt());
+                    if (deletedCount > 0) {
+                        Map<String, Object> beforeState = Map.of(
+                                "userId", userId,
+                                "employeeCode", employeeCode,
+                                "withdrawalId", withdrawal.getId(),
+                                "withdrawnAt", withdrawal.getWithdrawnAt().toString(),
+                                "biometricDisposalDueAt", withdrawal.getBiometricDisposalDueAt().toString(),
+                                "deletedTemplatesCount", deletedCount,
+                                "reason", "CONSENT_WITHDRAWAL_DUE"
+                        );
+
+                        recordAuditLog(userId, beforeState);
+                        if (fasMetrics != null) {
+                            fasMetrics.recordBiometricCleanupDeleted("CONSENT_WITHDRAWAL_DUE", deletedCount);
+                        }
+                        log.info("Đã xóa vĩnh viễn {} mẫu sinh trắc cũ cho yêu cầu rút consent ID={}, user ID={}.",
+                                deletedCount, withdrawal.getId(), userId);
+                    }
+                }
+
+                withdrawal.setProcessedAt(asOfInstant);
+                consentWithdrawalRepository.save(withdrawal);
+                processedCount++;
+            }
+        } while (withdrawalPage.hasNext());
 
         return processedCount;
     }

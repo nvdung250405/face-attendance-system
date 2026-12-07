@@ -1,6 +1,6 @@
 package com.fas.service;
 
-import com.fas.api.dto.ApiResponse;
+import com.fas.common.util.TimeConstants;
 import com.fas.api.dto.response.ConsentWithdrawalResponse;
 import com.fas.api.websocket.StompEventBroadcaster;
 import com.fas.common.error.ApiErrorCode;
@@ -10,6 +10,8 @@ import com.fas.data.entity.BiometricTemplate;
 import com.fas.data.entity.ConsentWithdrawal;
 import com.fas.data.entity.User;
 import com.fas.data.enums.BiometricStatus;
+import com.fas.data.enums.EmployeeStatus;
+import com.fas.data.enums.EmploymentStatus;
 import com.fas.data.enums.NotificationEventType;
 import com.fas.data.repository.AuditLogRepository;
 import com.fas.data.repository.BiometricTemplateRepository;
@@ -21,12 +23,14 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.util.StringUtils;
 
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 
 /**
@@ -95,6 +99,20 @@ public class ConsentWithdrawalService {
                 .orElseThrow(() -> new ApiException(ApiErrorCode.EMPLOYEE_NOT_FOUND,
                         "Không tìm thấy nhân viên ID=" + userId));
 
+        if (user.getEmploymentStatus() == EmploymentStatus.TERMINATED
+                || user.getStatus() == EmployeeStatus.TERMINATED) {
+            throw new ApiException(ApiErrorCode.ACCESS_DENIED,
+                    "Tài khoản nhân viên đã thôi việc, không thể rút chấp thuận sinh trắc học.");
+        }
+        if (user.getEmploymentStatus() == EmploymentStatus.SUSPENDED
+                || user.getStatus() == EmployeeStatus.SUSPENDED) {
+            throw new ApiException(ApiErrorCode.ACCESS_DENIED,
+                    "Tài khoản nhân viên đang bị tạm khóa, không thể rút chấp thuận sinh trắc học.");
+        }
+        if (user.getBiometricStatus() == BiometricStatus.NOT_CONSENTED) {
+            throw new ApiException(ApiErrorCode.CONFLICT,
+                    "Nhân viên chưa ký chấp thuận sinh trắc học để thực hiện rút chấp thuận.");
+        }
         if (user.getBiometricStatus() == BiometricStatus.WITHDRAWN) {
             throw new ApiException(ApiErrorCode.CONFLICT,
                     "Nhân viên đã rút chấp thuận sinh trắc học trước đó.");
@@ -117,7 +135,7 @@ public class ConsentWithdrawalService {
                 stompEventBroadcaster.broadcastGalleryVectorDeleted(
                         userId,
                         "CONSENT_WITHDRAWN",
-                        OffsetDateTime.ofInstant(now, ApiResponse.VIETNAM_ZONE));
+                        OffsetDateTime.ofInstant(now, TimeConstants.VIETNAM_ZONE));
             } catch (Exception e) {
                 log.error("Không thể phát sóng gỡ vector sinh trắc qua STOMP khi rút consent cho userId={}: {}",
                         userId, e.getMessage());
@@ -189,7 +207,27 @@ public class ConsentWithdrawalService {
 
     @Transactional(readOnly = true)
     public Page<ConsentWithdrawalResponse> getAllWithdrawals(Pageable pageable) {
-        return consentWithdrawalRepository.findAllByOrderByWithdrawnAtDesc(pageable)
-                .map(ConsentWithdrawalResponse::fromEntity);
+        return getAllWithdrawals(null, pageable);
+    }
+
+    @Transactional(readOnly = true)
+    public Page<ConsentWithdrawalResponse> getAllWithdrawals(String status, Pageable pageable) {
+        Page<ConsentWithdrawal> page;
+        if (!StringUtils.hasText(status)) {
+            page = consentWithdrawalRepository.findAllByOrderByWithdrawnAtDesc(pageable);
+        } else {
+            String normalized = status.trim().toUpperCase(Locale.ROOT);
+            if ("PENDING".equals(normalized)) {
+                page = consentWithdrawalRepository.findByProcessedAtIsNullOrderByWithdrawnAtDesc(pageable);
+            } else if ("PROCESSED".equals(normalized)
+                    || "DISPOSED".equals(normalized)
+                    || "COMPLETED".equals(normalized)) {
+                page = consentWithdrawalRepository.findByProcessedAtIsNotNullOrderByWithdrawnAtDesc(pageable);
+            } else {
+                throw new ApiException(ApiErrorCode.VALIDATION_FAILED,
+                        "Trạng thái lọc rút chấp thuận không hợp lệ: " + status);
+            }
+        }
+        return page.map(ConsentWithdrawalResponse::fromEntity);
     }
 }

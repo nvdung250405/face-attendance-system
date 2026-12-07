@@ -2,7 +2,7 @@ package com.fas.service;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fas.api.dto.ApiResponse;
+import com.fas.common.util.TimeConstants;
 import com.fas.api.dto.request.ApproveExcuseRequest;
 import com.fas.api.dto.request.RejectExcuseRequest;
 import com.fas.api.dto.request.SubmitExcuseRequest;
@@ -767,10 +767,10 @@ public class ExcuseRequestService {
             try {
                 return ZoneId.of(user.getSite().getTimezone().trim());
             } catch (DateTimeException ignored) {
-                return ApiResponse.VIETNAM_ZONE;
+                return TimeConstants.VIETNAM_ZONE;
             }
         }
-        return ApiResponse.VIETNAM_ZONE;
+        return TimeConstants.VIETNAM_ZONE;
     }
 
     private ZoneId resolveLogZone(AttendanceLog logEntry, ZoneId fallbackZone) {

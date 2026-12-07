@@ -32,7 +32,7 @@ public class AuditLogController {
     /**
      * Tra cứu nhật ký kiểm toán bất biến có lọc và phân trang (GET /api/v1/admin/audit-logs - API-BE-030).
      *
-     * @param criteria tiêu chí lọc (khoảng thời gian, actorId, action, entityType)
+     * @param criteria tiêu chí lọc (khoảng thời gian, actorId, action, entityType, entityId)
      * @param pageable thông số phân trang và sắp xếp
      * @return danh sách nhật ký kiểm toán phân trang kèm HTTP 200 OK
      */

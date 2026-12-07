@@ -1,6 +1,6 @@
 package com.fas.service;
 
-import com.fas.api.dto.ApiResponse;
+import com.fas.common.util.TimeConstants;
 import com.fas.api.dto.PageResponse;
 import com.fas.api.dto.attendance.AttendanceModificationHistoryResponse;
 import com.fas.api.dto.attendance.CreateManualAttendanceRequest;
@@ -44,6 +44,7 @@ import com.fas.service.audit.AuditContextHolder;
 import com.fas.service.audit.AuditService;
 import com.fas.service.audit.Auditable;
 import com.fas.service.cache.CooldownManager;
+import com.fas.service.metrics.FasMetrics;
 import jakarta.persistence.criteria.Predicate;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -100,6 +101,9 @@ public class AttendanceService {
     private final LeaveRecordRepository leaveRecordRepository;
     private final OfflineSyncConflictRepository offlineSyncConflictRepository;
     private final Clock clock;
+
+    @Autowired(required = false)
+    private FasMetrics fasMetrics;
 
     @Autowired
     public AttendanceService(
@@ -312,6 +316,9 @@ public class AttendanceService {
                 .build();
 
         AttendanceLog savedLog = attendanceLogRepository.save(attendanceLog);
+        if (fasMetrics != null) {
+            fasMetrics.recordAttendancePunch(parsedCapture.captureSource().name());
+        }
 
         if (timelineEngine != null) {
             List<AttendanceLog> reevaluated = timelineEngine.reevaluate(employee.getId(), workDate, zoneId);
@@ -356,7 +363,7 @@ public class AttendanceService {
             String idempotencyKey) {
         OffsetDateTime effectiveTimestamp = punchTimestamp != null
                 ? punchTimestamp
-                : OffsetDateTime.ofInstant(clock.instant(), ApiResponse.VIETNAM_ZONE);
+                : OffsetDateTime.ofInstant(clock.instant(), TimeConstants.VIETNAM_ZONE);
         KioskPunchRequest request = new KioskPunchRequest(
                 userId, effectiveTimestamp, CaptureSource.KIOSK_PIN.name(), null, null, null);
         return recordPunch(kioskId, request, idempotencyKey);
@@ -439,6 +446,9 @@ public class AttendanceService {
                 .build();
 
         AttendanceLog saved = attendanceLogRepository.save(logEntry);
+        if (fasMetrics != null) {
+            fasMetrics.recordAttendancePunch(CaptureSource.HR_MANUAL.name());
+        }
 
         if (timelineEngine != null) {
             List<AttendanceLog> reevaluated = timelineEngine.reevaluate(employee.getId(), workDate, zoneId);
@@ -695,7 +705,7 @@ public class AttendanceService {
 
             if (criteria != null) {
                 if (criteria.fromDate() != null) {
-                    Instant fromInstant = criteria.fromDate().atStartOfDay(ApiResponse.VIETNAM_ZONE).toInstant();
+                    Instant fromInstant = criteria.fromDate().atStartOfDay(TimeConstants.VIETNAM_ZONE).toInstant();
                     predicates.add(cb.or(
                             cb.greaterThanOrEqualTo(root.get("workDate"), criteria.fromDate()),
                             cb.and(cb.isNull(root.get("workDate")),
@@ -703,7 +713,7 @@ public class AttendanceService {
                 }
                 if (criteria.toDate() != null) {
                     Instant toInstant = criteria.toDate().atTime(23, 59, 59, 999_999_999)
-                            .atZone(ApiResponse.VIETNAM_ZONE).toInstant();
+                            .atZone(TimeConstants.VIETNAM_ZONE).toInstant();
                     predicates.add(cb.or(
                             cb.lessThanOrEqualTo(root.get("workDate"), criteria.toDate()),
                             cb.and(cb.isNull(root.get("workDate")),
@@ -749,9 +759,9 @@ public class AttendanceService {
             key = "#targetDate != null ? #targetDate.toString() : 'TODAY'")
     @Transactional(readOnly = true)
     public AttendanceStatsResponse getAttendanceStats(LocalDate targetDate) {
-        LocalDate date = targetDate != null ? targetDate : LocalDate.now(ApiResponse.VIETNAM_ZONE);
-        Instant start = date.atStartOfDay(ApiResponse.VIETNAM_ZONE).toInstant();
-        Instant end = date.plusDays(1).atStartOfDay(ApiResponse.VIETNAM_ZONE).toInstant();
+        LocalDate date = targetDate != null ? targetDate : LocalDate.now(TimeConstants.VIETNAM_ZONE);
+        Instant start = date.atStartOfDay(TimeConstants.VIETNAM_ZONE).toInstant();
+        Instant end = date.plusDays(1).atStartOfDay(TimeConstants.VIETNAM_ZONE).toInstant();
 
         long totalEmployees = userRepository.countByStatus(EmployeeStatus.ACTIVE);
         if (totalEmployees == 0) {
@@ -1033,7 +1043,7 @@ public class AttendanceService {
         if (employee != null && employee.getSite() != null && StringUtils.hasText(employee.getSite().getTimezone())) {
             return safeZoneId(employee.getSite().getTimezone());
         }
-        return ApiResponse.VIETNAM_ZONE;
+        return TimeConstants.VIETNAM_ZONE;
     }
 
     private ZoneId resolveLogZone(AttendanceLog logEntry) {
@@ -1049,9 +1059,9 @@ public class AttendanceService {
                     .map(Site::getTimezone)
                     .filter(StringUtils::hasText)
                     .map(this::safeZoneId)
-                    .orElse(ApiResponse.VIETNAM_ZONE);
+                    .orElse(TimeConstants.VIETNAM_ZONE);
         }
-        return ApiResponse.VIETNAM_ZONE;
+        return TimeConstants.VIETNAM_ZONE;
     }
 
     private ZoneId safeZoneId(String rawZone) {

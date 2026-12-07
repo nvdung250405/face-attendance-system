@@ -1,6 +1,6 @@
 package com.fas.service;
 
-import com.fas.api.dto.ApiResponse;
+import com.fas.common.util.TimeConstants;
 import com.fas.api.dto.request.KioskSyncBatchRequest;
 import com.fas.api.dto.request.OfflinePunchRecord;
 import com.fas.api.dto.response.BatchSyncResult;
@@ -26,6 +26,7 @@ import com.fas.data.repository.KioskRepository;
 import com.fas.data.repository.OfflineSyncConflictRepository;
 import com.fas.data.repository.UserRepository;
 import com.fas.service.cache.CooldownManager;
+import com.fas.service.metrics.FasMetrics;
 import jakarta.persistence.criteria.Predicate;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -84,6 +85,9 @@ public class OfflineBatchSyncService {
 
     @Value("${fas.pin.lockout-minutes:15}")
     private int pinLockoutMinutes = DEFAULT_PIN_LOCKOUT_MINUTES;
+
+    @Autowired(required = false)
+    private FasMetrics fasMetrics;
 
     @Autowired
     public OfflineBatchSyncService(
@@ -414,6 +418,10 @@ public class OfflineBatchSyncService {
                     .build();
 
             AttendanceLog saved = attendanceLogRepository.save(logEntry);
+            if (fasMetrics != null) {
+                fasMetrics.recordAttendancePunch(
+                        saved.getCaptureSource() != null ? saved.getCaptureSource().name() : null);
+            }
             acceptedInBatchInstants.add(punchInstant);
             affectedDates.add(workDate);
             lastAcceptedLog = saved;
@@ -541,6 +549,9 @@ public class OfflineBatchSyncService {
                 .createdAt(clock.instant())
                 .build();
         offlineSyncConflictRepository.save(conflict);
+        if (fasMetrics != null) {
+            fasMetrics.recordOfflineSyncConflict();
+        }
     }
 
     private PunchType determineInitialPunchType(
@@ -669,7 +680,7 @@ public class OfflineBatchSyncService {
         if (employee != null && employee.getSite() != null && StringUtils.hasText(employee.getSite().getTimezone())) {
             return safeZoneId(employee.getSite().getTimezone());
         }
-        return ApiResponse.VIETNAM_ZONE;
+        return TimeConstants.VIETNAM_ZONE;
     }
 
     private ZoneId safeZoneId(String rawZone) {

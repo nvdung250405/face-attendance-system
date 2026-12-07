@@ -78,6 +78,7 @@ public class ShiftController {
     /**
      * Retrieves a single shift definition ({@code GET /api/v1/admin/shifts/{id}}).
      */
+    @Deprecated(forRemoval = true)
     @GetMapping("/{id}")
     @ResponseStatus(HttpStatus.OK)
     public ShiftResponse getShiftById(@PathVariable("id") Long id) {
@@ -87,6 +88,7 @@ public class ShiftController {
     /**
      * Deactivates a shift if not currently assigned ({@code POST /api/v1/admin/shifts/{id}/deactivate}).
      */
+    @Deprecated(forRemoval = true)
     @PostMapping("/{id}/deactivate")
     @ResponseStatus(HttpStatus.OK)
     public ShiftResponse deactivateShift(@PathVariable("id") Long id) {
@@ -96,6 +98,7 @@ public class ShiftController {
     /**
      * Re-activates a shift ({@code POST /api/v1/admin/shifts/{id}/activate}).
      */
+    @Deprecated(forRemoval = true)
     @PostMapping("/{id}/activate")
     @ResponseStatus(HttpStatus.OK)
     public ShiftResponse activateShift(@PathVariable("id") Long id) {

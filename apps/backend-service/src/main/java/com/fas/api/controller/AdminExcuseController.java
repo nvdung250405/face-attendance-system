@@ -65,6 +65,7 @@ public class AdminExcuseController {
     /**
      * Retrieves a single excuse request by ID.
      */
+    @Deprecated(forRemoval = true)
     @GetMapping("/{id}")
     @ResponseStatus(HttpStatus.OK)
     public ExcuseRequestResponse getExcuseRequestById(@PathVariable("id") Long id) {
@@ -74,6 +75,7 @@ public class AdminExcuseController {
     /**
      * Legacy PATCH decision endpoint delegating to approve or reject.
      */
+    @Deprecated(forRemoval = true)
     @PatchMapping("/{id}")
     @ResponseStatus(HttpStatus.OK)
     public ExcuseRequestResponse decideExcuseRequest(

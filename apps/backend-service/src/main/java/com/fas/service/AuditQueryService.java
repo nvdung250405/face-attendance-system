@@ -12,7 +12,7 @@ import com.fas.data.entity.BiometricTemplate;
 import com.fas.data.entity.ConsentWithdrawal;
 import com.fas.data.entity.EnrollmentSession;
 import com.fas.data.entity.User;
-import com.fas.data.enums.EmployeeStatus;
+import com.fas.data.enums.EmploymentStatus;
 import com.fas.data.enums.EnrollmentPurpose;
 import com.fas.data.repository.AuditLogRepository;
 import com.fas.data.repository.BiometricTemplateRepository;
@@ -122,7 +122,7 @@ public class AuditQueryService {
 
     /**
      * Tra cứu lát cắt nhật ký kiểm toán tuân thủ chỉ đọc dành cho DPO
-     * ({@code CONSENT_*}, {@code DELETE_BIOMETRIC_DATA}, {@code DSR_*}, {@code BIOMETRIC_*}, {@code PIN_*}).
+     * ({@code CONSENT_*}, {@code DELETE_BIOMETRIC_DATA}, {@code DSR_*}, {@code BIOMETRIC_*}).
      */
     public PageResponse<AuditLogItemResponse> queryComplianceAuditLogs(
             AuditLogFilterCriteria criteria,
@@ -144,7 +144,32 @@ public class AuditQueryService {
      * Tra cứu lịch sử thỏa thuận Informed Consent phục vụ Cán bộ Bảo vệ Dữ liệu DPO.
      */
     public PageResponse<ConsentRecordItem> queryConsents(Pageable pageable) {
-        Page<EnrollmentSession> page = enrollmentSessionRepository.findAllByOrderByConsentSignedAtDesc(pageable);
+        return queryConsents(null, null, pageable);
+    }
+
+    /**
+     * Tra cứu lịch sử thỏa thuận Informed Consent có lọc theo userId và consentVersion.
+     */
+    public PageResponse<ConsentRecordItem> queryConsents(
+            Long userId,
+            String consentVersion,
+            Pageable pageable) {
+        Page<EnrollmentSession> page;
+        if (userId == null && !StringUtils.hasText(consentVersion)) {
+            page = enrollmentSessionRepository.findAllByOrderByConsentSignedAtDesc(pageable);
+        } else {
+            Specification<EnrollmentSession> spec = (root, query, cb) -> {
+                List<Predicate> predicates = new ArrayList<>();
+                if (userId != null) {
+                    predicates.add(cb.equal(root.get("user").get("id"), userId));
+                }
+                if (StringUtils.hasText(consentVersion)) {
+                    predicates.add(cb.equal(root.get("consentVersion"), consentVersion.trim()));
+                }
+                return cb.and(predicates.toArray(new Predicate[0]));
+            };
+            page = enrollmentSessionRepository.findAll(spec, pageable);
+        }
         return PageResponse.map(page, this::toConsentRecordItem);
     }
 
@@ -152,8 +177,8 @@ public class AuditQueryService {
      * Tra cứu lịch trình tiêu hủy dữ liệu sinh trắc học của nhân sự thôi việc (mốc 20 ngày).
      */
     public PageResponse<RetentionScheduleItem> queryRetentionSchedule(Pageable pageable) {
-        Page<User> terminatedUsers = userRepository.findByStatusOrderByTerminatedDateDesc(
-                EmployeeStatus.TERMINATED, pageable);
+        Page<User> terminatedUsers = userRepository.findByEmploymentStatusOrderByTerminatedDateDesc(
+                EmploymentStatus.TERMINATED, pageable);
 
         LocalDate today = LocalDate.now(clock);
 
@@ -195,7 +220,29 @@ public class AuditQueryService {
      * Tra cứu lịch trình tiêu hủy dữ liệu của các yêu cầu rút Informed Consent (mốc 7 ngày).
      */
     public PageResponse<RetentionScheduleItem> queryConsentWithdrawals(Pageable pageable) {
-        Page<ConsentWithdrawal> withdrawals = consentWithdrawalRepository.findAllByOrderByWithdrawnAtDesc(pageable);
+        return queryConsentWithdrawals(null, pageable);
+    }
+
+    /**
+     * Tra cứu lịch trình tiêu hủy dữ liệu của các yêu cầu rút Informed Consent có lọc trạng thái xử lý.
+     */
+    public PageResponse<RetentionScheduleItem> queryConsentWithdrawals(String status, Pageable pageable) {
+        Page<ConsentWithdrawal> withdrawals;
+        if (!StringUtils.hasText(status)) {
+            withdrawals = consentWithdrawalRepository.findAllByOrderByWithdrawnAtDesc(pageable);
+        } else {
+            String normalized = status.trim().toUpperCase(Locale.ROOT);
+            if ("PENDING".equals(normalized)) {
+                withdrawals = consentWithdrawalRepository.findByProcessedAtIsNullOrderByWithdrawnAtDesc(pageable);
+            } else if ("PROCESSED".equals(normalized)
+                    || "DISPOSED".equals(normalized)
+                    || "COMPLETED".equals(normalized)) {
+                withdrawals = consentWithdrawalRepository.findByProcessedAtIsNotNullOrderByWithdrawnAtDesc(pageable);
+            } else {
+                throw new ApiException(ApiErrorCode.VALIDATION_FAILED,
+                        "Trạng thái lọc rút chấp thuận không hợp lệ: " + status);
+            }
+        }
 
         return PageResponse.map(withdrawals, w -> {
             User user = w.getUser();
@@ -243,17 +290,17 @@ public class AuditQueryService {
                 if (StringUtils.hasText(criteria.entityType())) {
                     predicates.add(cb.equal(root.get("entityType"), criteria.entityType().trim()));
                 }
+                if (StringUtils.hasText(criteria.entityId())) {
+                    predicates.add(cb.equal(root.get("entityId"), criteria.entityId().trim()));
+                }
             }
 
             if (complianceScoped) {
                 predicates.add(cb.or(
                         cb.like(root.get("action"), "CONSENT_%"),
-                        cb.equal(root.get("action"), "WITHDRAW_CONSENT"),
                         cb.equal(root.get("action"), "DELETE_BIOMETRIC_DATA"),
                         cb.like(root.get("action"), "DSR_%"),
-                        cb.equal(root.get("action"), "UPDATE_DATA_SUBJECT_REQUEST"),
-                        cb.like(root.get("action"), "BIOMETRIC_%"),
-                        cb.like(root.get("action"), "PIN_%")
+                        cb.like(root.get("action"), "BIOMETRIC_%")
                 ));
             }
 
@@ -263,12 +310,9 @@ public class AuditQueryService {
 
     private boolean isComplianceScopedAction(String action) {
         return action.startsWith("CONSENT_")
-                || "WITHDRAW_CONSENT".equals(action)
                 || "DELETE_BIOMETRIC_DATA".equals(action)
                 || action.startsWith("DSR_")
-                || "UPDATE_DATA_SUBJECT_REQUEST".equals(action)
-                || action.startsWith("BIOMETRIC_")
-                || action.startsWith("PIN_");
+                || action.startsWith("BIOMETRIC_");
     }
 
     private AuditLogItemResponse toAuditLogItem(AuditLog auditLog) {

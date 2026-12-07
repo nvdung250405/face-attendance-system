@@ -4,6 +4,7 @@ import com.fas.api.dto.recovery.ResetCredentialsRequest;
 import com.fas.api.dto.request.PinResetRequest;
 import com.fas.api.dto.response.PinOperationResult;
 import com.fas.api.dto.response.ResetCredentialsResponse;
+import com.fas.api.websocket.StompErrorPayload;
 import com.fas.common.error.ApiErrorCode;
 import com.fas.common.error.ApiException;
 import com.fas.data.crypto.BiometricCryptoService;
@@ -13,13 +14,16 @@ import com.fas.data.enums.EmploymentStatus;
 import com.fas.data.enums.Role;
 import com.fas.data.repository.UserRepository;
 import com.fas.security.jwt.JwtAuthenticationFilter;
+import com.fas.security.websocket.StompSessionRegistry;
 import com.fas.service.audit.AuditService;
 import com.fas.service.audit.Auditable;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.util.StringUtils;
 
 import java.security.SecureRandom;
@@ -51,6 +55,8 @@ public class CredentialRecoveryService {
     private final JwtAuthenticationFilter jwtAuthenticationFilter;
     private final BiometricCryptoService biometricCryptoService;
     private final AuditService auditService;
+    private final StompSessionRegistry stompSessionRegistry;
+    private final TransactionTemplate transactionTemplate;
     private final SecureRandom secureRandom = new SecureRandom();
 
     @Autowired
@@ -61,7 +67,9 @@ public class CredentialRecoveryService {
             PasswordEncoder passwordEncoder,
             JwtAuthenticationFilter jwtAuthenticationFilter,
             BiometricCryptoService biometricCryptoService,
-            AuditService auditService) {
+            AuditService auditService,
+            @Autowired(required = false) StompSessionRegistry stompSessionRegistry,
+            @Autowired(required = false) PlatformTransactionManager transactionManager) {
         this.userRepository = userRepository;
         this.sessionService = sessionService;
         this.pinService = pinService;
@@ -69,6 +77,22 @@ public class CredentialRecoveryService {
         this.jwtAuthenticationFilter = jwtAuthenticationFilter;
         this.biometricCryptoService = biometricCryptoService;
         this.auditService = auditService;
+        this.stompSessionRegistry = stompSessionRegistry;
+        this.transactionTemplate = transactionManager != null
+                ? new TransactionTemplate(transactionManager)
+                : null;
+    }
+
+    public CredentialRecoveryService(
+            UserRepository userRepository,
+            SessionService sessionService,
+            PinService pinService,
+            PasswordEncoder passwordEncoder,
+            JwtAuthenticationFilter jwtAuthenticationFilter,
+            BiometricCryptoService biometricCryptoService,
+            AuditService auditService) {
+        this(userRepository, sessionService, pinService, passwordEncoder,
+                jwtAuthenticationFilter, biometricCryptoService, auditService, null, null);
     }
 
     public CredentialRecoveryService(
@@ -76,15 +100,17 @@ public class CredentialRecoveryService {
             SessionService sessionService,
             PinService pinService,
             PasswordEncoder passwordEncoder) {
-        this(userRepository, sessionService, pinService, passwordEncoder, null, null, null);
+        this(userRepository, sessionService, pinService, passwordEncoder, null, null, null, null, null);
     }
 
     /**
      * Đặt lại thông tin xác thực (mật khẩu, PIN, hoặc cả hai) theo vai trò quản trị
-     * kèm kiểm tra No Self-Approval, SoD cho HR_MANAGER, tăng {@code token_version}
-     * và thu hồi toàn bộ phiên cũ.
+     * kèm kiểm tra No Self-Approval, SoD cho HR_MANAGER, tăng {@code token_version},
+     * thu hồi toàn bộ phiên cũ và ngắt kết nối STOMP.
+     *
+     * <p>BCrypt và Argon2id ({@code derivePinBaseKdf}) luôn chạy ngoài giao dịch DB (ADR-0005);
+     * chỉ mở giao dịch ngắn qua {@link TransactionTemplate} cho pha ghi dữ liệu.</p>
      */
-    @Transactional(noRollbackFor = ApiException.class)
     public ResetCredentialsResponse resetCredentials(
             Long employeeId,
             ResetCredentialsRequest request,
@@ -140,8 +166,12 @@ public class CredentialRecoveryService {
                     "Không thể đặt lại thông tin xác thực cho nhân sự đã thôi việc");
         }
 
+        // 3. Pha tính toán mật mã (BCrypt & Argon2id) NGOÀI giao dịch cơ sở dữ liệu (ADR-0005)
         ResetCredentialsRequest.ResetType resetType = effectiveRequest.resetType();
         String temporaryPassword = null;
+        String encodedNewPassword = null;
+        DerivedPinMaterial derivedPinMaterial = null;
+        boolean shouldClearPin = false;
 
         if (resetType == ResetCredentialsRequest.ResetType.PASSWORD
                 || resetType == ResetCredentialsRequest.ResetType.BOTH) {
@@ -150,10 +180,10 @@ public class CredentialRecoveryService {
                     throw new ApiException(
                             ApiErrorCode.VALIDATION_FAILED, "Mật khẩu mới phải có tối thiểu 8 ký tự");
                 }
-                targetUser.setPasswordHash(passwordEncoder.encode(effectiveRequest.newPassword()));
+                encodedNewPassword = passwordEncoder.encode(effectiveRequest.newPassword());
             } else {
                 temporaryPassword = generateTemporaryPassword();
-                targetUser.setPasswordHash(passwordEncoder.encode(temporaryPassword));
+                encodedNewPassword = passwordEncoder.encode(temporaryPassword);
             }
         }
 
@@ -164,26 +194,47 @@ public class CredentialRecoveryService {
                     throw new ApiException(
                             ApiErrorCode.VALIDATION_FAILED, "Mã PIN mới phải gồm đúng 6 chữ số");
                 }
-                applyNewPin(targetUser, effectiveRequest.newPin());
+                derivedPinMaterial = derivePinMaterialOutsideTx(targetUser.getId(), effectiveRequest.newPin());
             } else {
-                clearPin(targetUser);
+                shouldClearPin = true;
             }
         }
 
-        // Tăng token_version, thu hồi toàn bộ phiên và xóa cache JWT
-        int currentVersion = targetUser.getTokenVersion() != null ? targetUser.getTokenVersion() : 1;
-        targetUser.setTokenVersion(currentVersion + 1);
-        User saved = userRepository.save(targetUser);
+        // 4. Pha ghi DB ngắn gọn qua TransactionTemplate
+        final String finalEncodedPassword = encodedNewPassword;
+        final DerivedPinMaterial finalPinMaterial = derivedPinMaterial;
+        final boolean finalClearPin = shouldClearPin;
 
-        sessionService.revokeAllSessionsForUser(employeeId);
+        User saved = executeInTransaction(() -> {
+            if (finalEncodedPassword != null) {
+                targetUser.setPasswordHash(finalEncodedPassword);
+            }
+            if (finalPinMaterial != null) {
+                applyDerivedPinMaterial(targetUser, finalPinMaterial);
+            } else if (finalClearPin) {
+                clearPin(targetUser);
+            }
+
+            int currentVersion = targetUser.getTokenVersion() != null ? targetUser.getTokenVersion() : 1;
+            targetUser.setTokenVersion(currentVersion + 1);
+            User persisted = userRepository.save(targetUser);
+
+            sessionService.revokeAllSessionsForUser(employeeId);
+
+            Map<String, Object> auditState = new LinkedHashMap<>();
+            auditState.put("userId", persisted.getId());
+            auditState.put("resetType", resetType.name());
+            auditState.put("sessionsRevoked", true);
+            auditState.put("tokenVersion", persisted.getTokenVersion());
+            recordAudit("RESET_CREDENTIALS", employeeId, auditState, isFallbackOverride);
+            return persisted;
+        });
+
         evictTokenVersionCache(saved);
-
-        Map<String, Object> auditState = new LinkedHashMap<>();
-        auditState.put("userId", saved.getId());
-        auditState.put("resetType", resetType.name());
-        auditState.put("sessionsRevoked", true);
-        auditState.put("tokenVersion", saved.getTokenVersion());
-        recordAudit("RESET_CREDENTIALS", employeeId, auditState, isFallbackOverride);
+        disconnectStompSessions(
+                saved.getId(),
+                StompErrorPayload.CODE_SESSION_REVOKED,
+                "Thông tin xác thực tài khoản đã được đặt lại bởi quản trị viên");
 
         log.info("Đặt lại thông tin xác thực ({}) thành công cho nhân viên ID={}, thu hồi toàn bộ phiên cũ",
                 resetType, employeeId);
@@ -202,7 +253,6 @@ public class CredentialRecoveryService {
      * @param employeeId định danh nhân viên
      * @return kết quả cấp lại mật khẩu
      */
-    @Transactional(noRollbackFor = ApiException.class)
     public ResetCredentialsResponse resetPassword(Long employeeId) {
         return resetCredentials(
                 employeeId,
@@ -227,23 +277,57 @@ public class CredentialRecoveryService {
         return pinService.resetPinWithPassword(userId, request);
     }
 
-    private void applyNewPin(User user, String newPin) {
-        user.setPinHash(passwordEncoder.encode(newPin));
+    private DerivedPinMaterial derivePinMaterialOutsideTx(Long userId, String newPin) {
+        String encodedPinHash = passwordEncoder.encode(newPin);
+        if (biometricCryptoService == null) {
+            return new DerivedPinMaterial(encodedPinHash, null, null, null, (short) 1);
+        }
+        byte[] salt = biometricCryptoService.generateRandomBytes(16);
+        byte[] baseKdf = biometricCryptoService.derivePinBaseKdf(newPin.toCharArray(), salt);
+        BiometricCryptoService.EncryptedPayload encrypted = biometricCryptoService.encryptPinKdf(
+                baseKdf, userId);
+        return new DerivedPinMaterial(
+                encodedPinHash,
+                salt,
+                encrypted.cipherText(),
+                encrypted.nonce(),
+                encrypted.keyVersion());
+    }
+
+    private void applyDerivedPinMaterial(User user, DerivedPinMaterial material) {
+        user.setPinHash(material.pinHash());
         user.setPinLockedUntil(null);
         user.setPinLockedAt(null);
         user.setPinFailedAttempts(0);
         user.setPinUpdatedAt(Instant.now());
 
-        if (biometricCryptoService != null) {
-            byte[] salt = biometricCryptoService.generateRandomBytes(16);
-            byte[] baseKdf = biometricCryptoService.derivePinBaseKdf(newPin.toCharArray(), salt);
-            BiometricCryptoService.EncryptedPayload encrypted = biometricCryptoService.encryptPinKdf(
-                    baseKdf, user.getId());
-            user.setUserPinSalt(salt);
-            user.setEncryptedPinKdf(encrypted.cipherText());
-            user.setPinKdfNonce(encrypted.nonce());
-            user.setPinKeyVersion(encrypted.keyVersion());
+        if (material.userPinSalt() != null) {
+            user.setUserPinSalt(material.userPinSalt());
+            user.setEncryptedPinKdf(material.encryptedPinKdf());
+            user.setPinKdfNonce(material.pinKdfNonce());
+            user.setPinKeyVersion(material.pinKeyVersion());
         }
+    }
+
+    private void disconnectStompSessions(Long userId, String reasonCode, String description) {
+        if (stompSessionRegistry != null && userId != null) {
+            stompSessionRegistry.disconnectUserSessions(userId, reasonCode, description);
+        }
+    }
+
+    private <T> T executeInTransaction(java.util.function.Supplier<T> action) {
+        if (transactionTemplate != null) {
+            return transactionTemplate.execute(status -> action.get());
+        }
+        return action.get();
+    }
+
+    private record DerivedPinMaterial(
+            String pinHash,
+            byte[] userPinSalt,
+            byte[] encryptedPinKdf,
+            byte[] pinKdfNonce,
+            short pinKeyVersion) {
     }
 
     private void clearPin(User user) {

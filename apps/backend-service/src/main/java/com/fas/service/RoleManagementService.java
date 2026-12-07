@@ -6,7 +6,6 @@ import com.fas.common.error.ApiErrorCode;
 import com.fas.common.error.ApiException;
 import com.fas.data.entity.AuditLog;
 import com.fas.data.entity.User;
-import com.fas.data.enums.EmployeeStatus;
 import com.fas.data.enums.EmploymentStatus;
 import com.fas.data.enums.Role;
 import com.fas.data.repository.AuditLogRepository;
@@ -168,13 +167,12 @@ public class RoleManagementService {
     }
 
     private static boolean isTargetActive(User user) {
-        return user.getEmploymentStatus() != EmploymentStatus.TERMINATED
-                && user.getEmploymentStatus() != EmploymentStatus.SUSPENDED
-                && user.getStatus() == EmployeeStatus.ACTIVE;
+        return user.getEmploymentStatus() == EmploymentStatus.ACTIVE;
     }
 
     private void ensureNotLastActiveAdmin(Long targetUserId) {
-        List<User> activeAdmins = userRepository.findByRoleAndStatusForUpdate(Role.ADMIN, EmployeeStatus.ACTIVE);
+        List<User> activeAdmins = userRepository.findByRoleAndEmploymentStatusForUpdate(
+                Role.ADMIN, EmploymentStatus.ACTIVE);
         long activeAdminCount = activeAdmins.size();
 
         if (activeAdminCount <= 1) {

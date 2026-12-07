@@ -1,6 +1,6 @@
 package com.fas.service;
 
-import com.fas.api.dto.ApiResponse;
+import com.fas.common.util.TimeConstants;
 import com.fas.api.dto.request.CreateDataSubjectRequest;
 import com.fas.api.dto.request.UpdateDataSubjectRequest;
 import com.fas.api.dto.response.DataSubjectRequestResponse;
@@ -8,7 +8,9 @@ import com.fas.api.websocket.StompEventBroadcaster;
 import com.fas.common.error.ApiErrorCode;
 import com.fas.common.error.ApiException;
 import com.fas.data.entity.AuditLog;
+import com.fas.data.entity.ConsentWithdrawal;
 import com.fas.data.entity.DataSubjectRequest;
+import com.fas.data.entity.Holiday;
 import com.fas.data.entity.User;
 import com.fas.data.enums.BiometricStatus;
 import com.fas.data.enums.DataSubjectRequestStatus;
@@ -17,7 +19,9 @@ import com.fas.data.enums.NotificationEventType;
 import com.fas.data.enums.Role;
 import com.fas.data.repository.AuditLogRepository;
 import com.fas.data.repository.BiometricTemplateRepository;
+import com.fas.data.repository.ConsentWithdrawalRepository;
 import com.fas.data.repository.DataSubjectRequestRepository;
+import com.fas.data.repository.HolidayRepository;
 import com.fas.data.repository.UserRepository;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -28,14 +32,20 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
+import java.time.DayOfWeek;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.OffsetDateTime;
+import java.time.ZoneId;
+import java.time.ZonedDateTime;
 import java.util.EnumMap;
 import java.util.EnumSet;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 /**
  * Dịch vụ Yêu cầu của Chủ thể Dữ liệu Cá nhân
@@ -71,6 +81,8 @@ public class DataSubjectRequestService {
     private final AuditLogRepository auditLogRepository;
     private final BiometricTemplateRepository biometricTemplateRepository;
     private final StompEventBroadcaster stompEventBroadcaster;
+    private final ConsentWithdrawalRepository consentWithdrawalRepository;
+    private final HolidayRepository holidayRepository;
     private final Clock clock;
 
     @Autowired
@@ -80,9 +92,23 @@ public class DataSubjectRequestService {
             NotificationService notificationService,
             AuditLogRepository auditLogRepository,
             BiometricTemplateRepository biometricTemplateRepository,
+            StompEventBroadcaster stompEventBroadcaster,
+            ConsentWithdrawalRepository consentWithdrawalRepository,
+            HolidayRepository holidayRepository) {
+        this(dataSubjectRequestRepository, userRepository, notificationService, auditLogRepository,
+                biometricTemplateRepository, stompEventBroadcaster, consentWithdrawalRepository,
+                holidayRepository, Clock.systemDefaultZone());
+    }
+
+    public DataSubjectRequestService(
+            DataSubjectRequestRepository dataSubjectRequestRepository,
+            UserRepository userRepository,
+            NotificationService notificationService,
+            AuditLogRepository auditLogRepository,
+            BiometricTemplateRepository biometricTemplateRepository,
             StompEventBroadcaster stompEventBroadcaster) {
         this(dataSubjectRequestRepository, userRepository, notificationService, auditLogRepository,
-                biometricTemplateRepository, stompEventBroadcaster, Clock.systemDefaultZone());
+                biometricTemplateRepository, stompEventBroadcaster, null, null, Clock.systemDefaultZone());
     }
 
     public DataSubjectRequestService(
@@ -91,7 +117,7 @@ public class DataSubjectRequestService {
             NotificationService notificationService,
             AuditLogRepository auditLogRepository) {
         this(dataSubjectRequestRepository, userRepository, notificationService, auditLogRepository,
-                null, null, Clock.systemDefaultZone());
+                null, null, null, null, Clock.systemDefaultZone());
     }
 
     public DataSubjectRequestService(
@@ -101,7 +127,7 @@ public class DataSubjectRequestService {
             AuditLogRepository auditLogRepository,
             Clock clock) {
         this(dataSubjectRequestRepository, userRepository, notificationService, auditLogRepository,
-                null, null, clock);
+                null, null, null, null, clock);
     }
 
     public DataSubjectRequestService(
@@ -112,12 +138,28 @@ public class DataSubjectRequestService {
             BiometricTemplateRepository biometricTemplateRepository,
             StompEventBroadcaster stompEventBroadcaster,
             Clock clock) {
+        this(dataSubjectRequestRepository, userRepository, notificationService, auditLogRepository,
+                biometricTemplateRepository, stompEventBroadcaster, null, null, clock);
+    }
+
+    public DataSubjectRequestService(
+            DataSubjectRequestRepository dataSubjectRequestRepository,
+            UserRepository userRepository,
+            NotificationService notificationService,
+            AuditLogRepository auditLogRepository,
+            BiometricTemplateRepository biometricTemplateRepository,
+            StompEventBroadcaster stompEventBroadcaster,
+            ConsentWithdrawalRepository consentWithdrawalRepository,
+            HolidayRepository holidayRepository,
+            Clock clock) {
         this.dataSubjectRequestRepository = dataSubjectRequestRepository;
         this.userRepository = userRepository;
         this.notificationService = notificationService;
         this.auditLogRepository = auditLogRepository;
         this.biometricTemplateRepository = biometricTemplateRepository;
         this.stompEventBroadcaster = stompEventBroadcaster;
+        this.consentWithdrawalRepository = consentWithdrawalRepository;
+        this.holidayRepository = holidayRepository;
         this.clock = clock;
     }
 
@@ -135,7 +177,7 @@ public class DataSubjectRequestService {
                         "Không tìm thấy nhân viên ID=" + userId));
 
         Instant now = clock.instant();
-        Instant dueAt = now.plus(DSR_SLA_DURATION);
+        Instant dueAt = computeWorkingHoursDueAt(now, user, DSR_SLA_DURATION);
         String trimmedDesc = request.detail() != null ? request.detail().trim() : null;
         String truncatedDetail = trimmedDesc != null && trimmedDesc.length() > 1000
                 ? trimmedDesc.substring(0, 1000) : trimmedDesc;
@@ -281,6 +323,11 @@ public class DataSubjectRequestService {
             throw new ApiException(ApiErrorCode.VALIDATION_FAILED,
                     "Không thể chuyển trạng thái yêu cầu từ " + currentStatus + " sang " + targetStatus);
         }
+        if (targetStatus == DataSubjectRequestStatus.REJECTED
+                && (request.response() == null || request.response().isBlank())) {
+            throw new ApiException(ApiErrorCode.VALIDATION_FAILED,
+                    "Ghi chú từ chối (reviewNote) không được để trống khi từ chối yêu cầu");
+        }
 
         Instant now = clock.instant();
         String beforeStatus = currentStatus.name();
@@ -337,12 +384,23 @@ public class DataSubjectRequestService {
         subjectUser.setBiometricStatus(BiometricStatus.WITHDRAWN);
         userRepository.save(subjectUser);
 
+        if (consentWithdrawalRepository != null) {
+            List<ConsentWithdrawal> openWithdrawals =
+                    consentWithdrawalRepository.findByUserIdAndProcessedAtIsNull(subjectUser.getId());
+            if (!openWithdrawals.isEmpty()) {
+                openWithdrawals.forEach(w -> w.setProcessedAt(now));
+                consentWithdrawalRepository.saveAll(openWithdrawals);
+                log.info("Đã đóng {} yêu cầu rút consent mở cho userId={} sau khi hoàn tất DSR ERASURE ID={}",
+                        openWithdrawals.size(), subjectUser.getId(), dsrId);
+            }
+        }
+
         if (stompEventBroadcaster != null) {
             try {
                 stompEventBroadcaster.broadcastGalleryVectorDeleted(
                         subjectUser.getId(),
                         "DSR_ERASURE",
-                        OffsetDateTime.ofInstant(now, ApiResponse.VIETNAM_ZONE));
+                        OffsetDateTime.ofInstant(now, TimeConstants.VIETNAM_ZONE));
             } catch (Exception ex) {
                 log.warn("Không thể phát sóng DELETE_VECTOR khi thực thi DSR ERASURE userId={}: {}",
                         subjectUser.getId(), ex.getMessage());
@@ -376,6 +434,55 @@ public class DataSubjectRequestService {
                 .createdAt(clock.instant())
                 .build();
         auditLogRepository.save(auditLog);
+    }
+
+    private Instant computeWorkingHoursDueAt(Instant startInstant, User user, Duration workingDuration) {
+        ZoneId zone = TimeConstants.VIETNAM_ZONE;
+        ZonedDateTime current = startInstant.atZone(zone);
+        Set<LocalDate> holidayDates = loadHolidayDates(current.toLocalDate(), user);
+
+        Duration remaining = workingDuration;
+        int safetyDays = 0;
+        while (remaining.isPositive() && safetyDays < 90) {
+            LocalDate currentDate = current.toLocalDate();
+            ZonedDateTime nextDayStart = currentDate.plusDays(1).atStartOfDay(zone);
+            if (isNonWorkingDay(currentDate, holidayDates)) {
+                current = nextDayStart;
+                safetyDays++;
+                continue;
+            }
+            Duration availableToday = Duration.between(current, nextDayStart);
+            if (remaining.compareTo(availableToday) <= 0) {
+                current = current.plus(remaining);
+                remaining = Duration.ZERO;
+            } else {
+                remaining = remaining.minus(availableToday);
+                current = nextDayStart;
+                safetyDays++;
+            }
+        }
+        return current.toInstant();
+    }
+
+    private Set<LocalDate> loadHolidayDates(LocalDate startDate, User user) {
+        if (holidayRepository == null) {
+            return Set.of();
+        }
+        LocalDate endDate = startDate.plusDays(30);
+        List<Holiday> holidays = (user != null && user.getSite() != null && user.getSite().getId() != null)
+                ? holidayRepository.findActiveForSiteInRange(user.getSite().getId(), startDate, endDate)
+                : holidayRepository.findByHolidayDateBetweenAndIsActiveTrue(startDate, endDate);
+        if (holidays == null || holidays.isEmpty()) {
+            return Set.of();
+        }
+        return holidays.stream()
+                .map(Holiday::getHolidayDate)
+                .collect(Collectors.toCollection(HashSet::new));
+    }
+
+    private static boolean isNonWorkingDay(LocalDate date, Set<LocalDate> holidayDates) {
+        DayOfWeek dow = date.getDayOfWeek();
+        return dow == DayOfWeek.SATURDAY || dow == DayOfWeek.SUNDAY || holidayDates.contains(date);
     }
 
     private boolean isOverdue(DataSubjectRequest dsr, Instant now) {

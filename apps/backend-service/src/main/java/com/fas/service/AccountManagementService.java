@@ -1,6 +1,6 @@
 package com.fas.service;
 
-import com.fas.api.dto.ApiResponse;
+import com.fas.common.util.TimeConstants;
 import com.fas.api.dto.PageResponse;
 import com.fas.api.dto.event.GalleryUpdateEvent;
 import com.fas.api.dto.request.ChangePasswordRequest;
@@ -293,6 +293,9 @@ public class AccountManagementService {
         List<Long> allowedSiteIds = saved.getAllowedSites() != null
                 ? saved.getAllowedSites().stream().map(Site::getId).sorted().toList()
                 : List.of();
+        OffsetDateTime pinLockedUntil = saved.getPinLockedUntil() != null
+                ? OffsetDateTime.ofInstant(saved.getPinLockedUntil(), TimeConstants.VIETNAM_ZONE)
+                : null;
         OffsetDateTime createdAt = saved.getCreatedAt() != null
                 ? saved.getCreatedAt().atZone(clock.getZone()).toOffsetDateTime()
                 : OffsetDateTime.now(clock);
@@ -309,6 +312,8 @@ public class AccountManagementService {
                 saved.getStatus(),
                 saved.getEmploymentStatus(),
                 saved.getBiometricStatus(),
+                saved.getTerminatedDate(),
+                pinLockedUntil,
                 saved.getDepartment(),
                 temporaryPassword,
                 createdAt);
@@ -600,7 +605,7 @@ public class AccountManagementService {
                         user.getFullName(),
                         frontalVector,
                         stompTemplates,
-                        OffsetDateTime.ofInstant(clock.instant(), ApiResponse.VIETNAM_ZONE));
+                        OffsetDateTime.ofInstant(clock.instant(), TimeConstants.VIETNAM_ZONE));
             }
         } catch (Exception e) {
             log.error("Không thể phát sóng nạp lại vector sinh trắc qua STOMP cho employeeId={}: {}",
@@ -618,11 +623,7 @@ public class AccountManagementService {
         }
         PoseType pose = template.getPoseType() != null ? template.getPoseType() : PoseType.FRONTAL;
         short keyVersion = template.getKeyVersion() != null ? template.getKeyVersion() : 1;
-        try {
-            return biometricCryptoService.decryptVector(cipher, iv, userId, pose, keyVersion);
-        } catch (IllegalStateException ex) {
-            return biometricCryptoService.decryptVector(cipher, iv);
-        }
+        return biometricCryptoService.decryptVector(cipher, iv, userId, pose, keyVersion);
     }
 
     private static List<Float> toFloatList(float[] vector) {
@@ -641,7 +642,7 @@ public class AccountManagementService {
             stompEventBroadcaster.broadcastGalleryVectorDeleted(
                     employeeId,
                     reason,
-                    OffsetDateTime.ofInstant(clock.instant(), ApiResponse.VIETNAM_ZONE));
+                    OffsetDateTime.ofInstant(clock.instant(), TimeConstants.VIETNAM_ZONE));
         } catch (Exception e) {
             log.error("Không thể phát sóng gỡ vector sinh trắc qua STOMP cho employeeId={}: {}",
                     employeeId, e.getMessage());
@@ -653,7 +654,7 @@ public class AccountManagementService {
             return;
         }
         Set<Long> currentSiteIds = collectUserSiteIds(user);
-        OffsetDateTime now = OffsetDateTime.ofInstant(clock.instant(), ApiResponse.VIETNAM_ZONE);
+        OffsetDateTime now = OffsetDateTime.ofInstant(clock.instant(), TimeConstants.VIETNAM_ZONE);
         for (Long oldSiteId : previousSiteIds) {
             if (!currentSiteIds.contains(oldSiteId)) {
                 try {
@@ -758,14 +759,30 @@ public class AccountManagementService {
             List<Predicate> predicates = new ArrayList<>();
 
             if (criteria != null) {
-                if (criteria.status() != null) {
-                    predicates.add(cb.equal(root.get("status"), criteria.status()));
+                if (criteria.siteId() != null) {
+                    predicates.add(cb.equal(root.get("site").get("id"), criteria.siteId()));
                 }
-                if (StringUtils.hasText(criteria.department())) {
+                if (criteria.departmentId() != null) {
+                    predicates.add(cb.equal(root.get("departmentRef").get("id"), criteria.departmentId()));
+                } else if (StringUtils.hasText(criteria.department())) {
                     predicates.add(cb.equal(root.get("department"), criteria.department().trim()));
                 }
-                if (StringUtils.hasText(criteria.keyword())) {
-                    String kw = "%" + criteria.keyword().trim().toLowerCase() + "%";
+                if (criteria.employmentStatus() != null) {
+                    predicates.add(cb.equal(root.get("employmentStatus"), criteria.employmentStatus()));
+                } else if (criteria.status() != null) {
+                    predicates.add(cb.equal(root.get("status"), criteria.status()));
+                }
+                if (criteria.biometricStatus() != null) {
+                    predicates.add(cb.equal(root.get("biometricStatus"), criteria.biometricStatus()));
+                }
+                if (criteria.role() != null) {
+                    predicates.add(cb.equal(root.get("role"), criteria.role()));
+                }
+                String searchTerm = StringUtils.hasText(criteria.search())
+                        ? criteria.search()
+                        : criteria.keyword();
+                if (StringUtils.hasText(searchTerm)) {
+                    String kw = "%" + searchTerm.trim().toLowerCase() + "%";
                     Predicate nameMatch = cb.like(cb.lower(root.get("fullName")), kw);
                     Predicate codeMatch = cb.like(cb.upper(root.get("employeeCode")), kw.toUpperCase());
                     Predicate emailMatch = cb.like(cb.lower(root.get("email")), kw);
@@ -906,7 +923,7 @@ public class AccountManagementService {
                 ? user.getBiometricStatus()
                 : BiometricStatus.NOT_CONSENTED;
         OffsetDateTime pinLockedUntil = user.getPinLockedUntil() != null
-                ? OffsetDateTime.ofInstant(user.getPinLockedUntil(), ApiResponse.VIETNAM_ZONE)
+                ? OffsetDateTime.ofInstant(user.getPinLockedUntil(), TimeConstants.VIETNAM_ZONE)
                 : null;
         OffsetDateTime createdAt = user.getCreatedAt() != null
                 ? user.getCreatedAt().atZone(clock.getZone()).toOffsetDateTime()
