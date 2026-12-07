@@ -15,13 +15,35 @@ Item {
 
     property bool isOpen: false
 
+    Timer {
+        id: inactivityTimer
+        objectName: "inactivityTimer"
+        interval: 30000
+        repeat: false
+        running: root.isOpen
+        onTriggered: {
+            root.close()
+            if (typeof kioskViewModel !== "undefined" && kioskViewModel && typeof kioskViewModel.setStandby === "function") {
+                kioskViewModel.setStandby(true)
+            }
+        }
+    }
+
+    function resetInactivityTimer() {
+        if (root.isOpen) {
+            inactivityTimer.restart()
+        }
+    }
+
     function open() {
         isOpen = true
         opacity = 1.0
+        inactivityTimer.restart()
         cardItem.forceActiveFocus()
     }
 
     function close() {
+        inactivityTimer.stop()
         isOpen = false
         opacity = 0.0
     }
@@ -63,10 +85,15 @@ Item {
 
         MouseArea {
             anchors.fill: parent
+            onClicked: {
+                cardItem.forceActiveFocus()
+                root.resetInactivityTimer()
+            }
         }
 
         focus: true
         Keys.onPressed: function(event) {
+            root.resetInactivityTimer()
             if (event.key === Qt.Key_Escape || event.key === Qt.Key_F1) {
                 root.close()
                 event.accepted = true
@@ -480,10 +507,13 @@ Item {
 
             // ================= 5. NÚT ĐÃ HIỂU & ĐÓNG =================
             Rectangle {
+                objectName: "helpCloseButton"
                 Layout.fillWidth: true
                 Layout.preferredHeight: 64
                 radius: 14
                 color: mouseGotIt.pressed ? Qt.darker(Theme.brandPurple, 1.15) : Theme.brandPurple
+                Accessible.role: Accessible.Button
+                Accessible.name: "Đã hiểu & Quay lại"
 
                 Text {
                     anchors.centerIn: parent

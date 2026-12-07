@@ -13,6 +13,7 @@ Rectangle {
     property string stationLabel: (typeof kioskViewModel !== "undefined" && kioskViewModel && kioskViewModel.stationLabel) ? kioskViewModel.stationLabel : "KIOSK"
     property string organizationGreeting: "Chào mừng bạn đến với\n" + root.organizationName
     property string currentShift: (typeof kioskViewModel !== "undefined" && kioskViewModel && kioskViewModel.shiftLabel) ? kioskViewModel.shiftLabel : "Sẵn sàng chấm công"
+    property bool syncingGallery: (typeof kioskViewModel !== "undefined" && kioskViewModel && typeof kioskViewModel.syncingGallery !== "undefined") ? kioskViewModel.syncingGallery : false
     property string currentTimeText: "00:00:00"
     property string currentDateText: ""
 
@@ -181,6 +182,40 @@ Rectangle {
                     font.pixelSize: 19
                     font.bold: true
                     color: Theme.textPrimary
+                }
+            }
+        }
+
+        // Chỉ báo đang đồng bộ tập mẫu khuôn mặt (syncing_gallery)
+        Rectangle {
+            objectName: "welcomeSyncingGalleryIndicator"
+            visible: root.syncingGallery
+            Layout.alignment: Qt.AlignHCenter
+            Layout.preferredWidth: Math.max(320, syncWelcomeRow.implicitWidth + 36)
+            Layout.preferredHeight: 44
+            radius: 22
+            color: "#EEF2FF"
+            border.color: Theme.brandPurple
+            border.width: 1
+
+            RowLayout {
+                id: syncWelcomeRow
+                anchors.centerIn: parent
+                spacing: 10
+
+                Text {
+                    text: "↻"
+                    font.pixelSize: 18
+                    font.bold: true
+                    color: Theme.brandPurple
+                }
+
+                Text {
+                    text: "Đang đồng bộ tập mẫu khuôn mặt..."
+                    font.family: Theme.fontFamily
+                    font.pixelSize: 15
+                    font.bold: true
+                    color: Theme.brandPurple
                 }
             }
         }

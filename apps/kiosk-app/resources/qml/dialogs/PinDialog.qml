@@ -40,7 +40,12 @@ Item {
         interval: 30000
         repeat: false
         running: root.isOpen
-        onTriggered: root.close()
+        onTriggered: {
+            root.close()
+            if (typeof kioskViewModel !== "undefined" && kioskViewModel && typeof kioskViewModel.setStandby === "function") {
+                kioskViewModel.setStandby(true)
+            }
+        }
     }
 
     function resetInactivityTimer() {
@@ -439,13 +444,19 @@ Item {
             Item { Layout.fillHeight: true }
 
             // ================= 6. FOOTER: HỦY =================
-            Text {
+            Item {
                 Layout.alignment: Qt.AlignHCenter
-                text: "Hủy • Esc"
-                font.family: Theme.fontFamily
-                font.pixelSize: 16
-                font.weight: Font.DemiBold
-                color: "#6B7280"
+                Layout.preferredWidth: 200
+                Layout.preferredHeight: 48
+
+                Text {
+                    anchors.centerIn: parent
+                    text: "Hủy • Esc"
+                    font.family: Theme.fontFamily
+                    font.pixelSize: 16
+                    font.weight: Font.DemiBold
+                    color: "#6B7280"
+                }
 
                 MouseArea {
                     anchors.fill: parent

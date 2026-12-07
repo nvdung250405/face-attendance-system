@@ -102,6 +102,9 @@ def _load_gallery_from_backend(
 
     Trả về số lượng nhân viên đã nạp (0 khi offline hoặc thất bại — không crash khởi động).
     """
+    if kiosk_view_model is not None and hasattr(kiosk_view_model, "set_syncing_gallery"):
+        _dispatch_ui(lambda: kiosk_view_model.set_syncing_gallery(True), run_sync=run_sync)
+
     try:
         rev_seq = (
             gallery_matcher.begin_reconcile()
@@ -197,6 +200,9 @@ def _load_gallery_from_backend(
     except Exception as exc:
         logger.warning("Không thể tải gallery từ Backend lúc khởi động (offline?): %s", exc)
         return 0
+    finally:
+        if kiosk_view_model is not None and hasattr(kiosk_view_model, "set_syncing_gallery"):
+            _dispatch_ui(lambda: kiosk_view_model.set_syncing_gallery(False), run_sync=run_sync)
 
 
 def _handle_pin_submission(
@@ -894,8 +900,13 @@ def main() -> int:
 
     # 6d. Đối soát lại Gallery + PIN verifiers + DLQ khi mạng/STOMP khôi phục hoặc hụt watermark
     def _reconcile_all() -> None:
+        kiosk_view_model.set_syncing_gallery(True)
+
         def _bg() -> None:
-            sync_worker.reconcile()
+            try:
+                sync_worker.reconcile()
+            finally:
+                _dispatch_ui(lambda: kiosk_view_model.set_syncing_gallery(False))
 
         threading.Thread(target=_bg, daemon=True, name="kiosk-reconcile-worker").start()
 
@@ -907,7 +918,9 @@ def main() -> int:
 
     # 7a. Khởi tạo luồng camera
     camera_worker = None
-    if not runtime.no_camera:
+    if runtime.no_camera:
+        kiosk_view_model.set_camera_status("camera_unavailable")
+    else:
         try:
             camera_worker = CameraWorker(
                 device_index=settings.camera_device_index,
@@ -926,11 +939,19 @@ def main() -> int:
                 )
                 camera_worker.frame_ready.connect(demo_enroll_handler.handle_frame)
 
+            def _on_camera_status(ok: bool, _msg: str) -> None:
+                if not ok:
+                    kiosk_view_model.set_camera_status("camera_unavailable")
+                elif kiosk_view_model.cameraStatus == "camera_unavailable":
+                    kiosk_view_model.set_camera_status("camera_initializing")
+
+            camera_worker.camera_status.connect(_on_camera_status)
             camera_worker.frame_ready.connect(kiosk_view_model.process_camera_frame)
             camera_worker.frame_ready.connect(enrollment_controller.process_capture_frame)
             camera_worker.start()
             logger.info("Luồng camera DirectShow đã khởi động thành công.")
         except Exception as exc:
+            kiosk_view_model.set_camera_status("camera_unavailable")
             logger.warning("Không thể mở webcam vật lý: %s. Chuyển sang chế độ không camera.", exc)
 
     def _on_enrollment_completed(payload: dict) -> None:

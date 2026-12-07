@@ -66,7 +66,10 @@ class KioskViewModel(QObject):
     siteMetadataChanged = Signal()
     offlineCacheExpiredChanged = Signal(bool, str)
     kioskUnauthorizedChanged = Signal(bool, str)
+    kioskRevocationCodeChanged = Signal(str)
     hasOfflinePinVaultChanged = Signal(bool)
+    syncingGalleryChanged = Signal(bool)
+    cameraStatusChanged = Signal(str)
 
     _pendingSyncCountFetched = Signal(int)
     _dlqCountFetched = Signal(int)
@@ -165,7 +168,10 @@ class KioskViewModel(QObject):
         self._offline_cache_expired_reason: str = ""
         self._kiosk_unauthorized: bool = False
         self._kiosk_unauthorized_message: str = ""
+        self._kiosk_revocation_code: str = ""
         self._has_offline_pin_vault: bool = False
+        self._syncing_gallery: bool = False
+        self._camera_status: str = "camera_initializing"
 
         # Khoảng thời gian dừng giữ kết quả thành công/thất bại (Hold duration)
         self._holding_result: bool = False
@@ -656,7 +662,13 @@ class KioskViewModel(QObject):
             "SESSION_REVOKED",
             "KIOSK_UNAUTHORIZED",
         ):
-            self.set_kiosk_unauthorized(True, f"{norm_code}: {description}")
+            rev_code = (
+                norm_code
+                if norm_code in ("KIOSK_DEACTIVATED", "KIOSK_SECRET_ROTATED")
+                else "KIOSK_UNAUTHORIZED"
+            )
+            msg = f"{norm_code}: {description}" if description else norm_code
+            self.set_kiosk_unauthorized(True, msg, revocation_code=rev_code)
 
     @Slot(str, int, int, int)
     def _on_stomp_gallery_event(
@@ -748,10 +760,16 @@ class KioskViewModel(QObject):
     @Slot(str, str)
     def _on_unauthorized_detected(self, code: str, detail: str) -> None:
         """Kích hoạt banner KIOSK_UNAUTHORIZED khi nhận 401/403 hoặc STOMP revocation."""
+        norm_code = (code or "").strip().upper()
+        rev_code = (
+            norm_code
+            if norm_code in ("KIOSK_DEACTIVATED", "KIOSK_SECRET_ROTATED")
+            else "KIOSK_UNAUTHORIZED"
+        )
         msg = (
             f"{code}: {detail}" if code and code not in detail else (detail or "KIOSK_UNAUTHORIZED")
         )
-        self.set_kiosk_unauthorized(True, msg)
+        self.set_kiosk_unauthorized(True, msg, revocation_code=rev_code)
 
     @Slot(str)
     def _on_cache_expired(self, reason: str) -> None:
@@ -780,6 +798,7 @@ class KioskViewModel(QObject):
                 except Exception as exc:
                     logger.debug("Không thể cập nhật site_id cho StompWorker: %s", exc)
         self._gallery_loaded = True
+        self.set_syncing_gallery(False)
         self.set_offline_cache_expired(False, "")
         self.set_kiosk_unauthorized(False, "")
         if "verifierCount" in summary:
@@ -897,7 +916,9 @@ class KioskViewModel(QObject):
     def offlineCacheExpiredReason(self) -> str:
         return self._offline_cache_expired_reason
 
-    def set_kiosk_unauthorized(self, unauthorized: bool, message: str = "") -> None:
+    def set_kiosk_unauthorized(
+        self, unauthorized: bool, message: str = "", *, revocation_code: str = ""
+    ) -> None:
         """Cập nhật trạng thái KIOSK_UNAUTHORIZED cho QML và tạm dừng nhận diện."""
         unauth_bool = bool(unauthorized)
         resolved_msg = (
@@ -909,6 +930,23 @@ class KioskViewModel(QObject):
                 else ""
             )
         )
+        if unauth_bool:
+            norm_rev = (revocation_code or "").strip().upper()
+            if norm_rev in ("KIOSK_DEACTIVATED", "KIOSK_SECRET_ROTATED", "KIOSK_UNAUTHORIZED"):
+                resolved_code = norm_rev
+            elif "KIOSK_DEACTIVATED" in resolved_msg:
+                resolved_code = "KIOSK_DEACTIVATED"
+            elif "KIOSK_SECRET_ROTATED" in resolved_msg:
+                resolved_code = "KIOSK_SECRET_ROTATED"
+            else:
+                resolved_code = "KIOSK_UNAUTHORIZED"
+        else:
+            resolved_code = ""
+
+        if self._kiosk_revocation_code != resolved_code:
+            self._kiosk_revocation_code = resolved_code
+            self.kioskRevocationCodeChanged.emit(resolved_code)
+
         if (
             self._kiosk_unauthorized != unauth_bool
             or self._kiosk_unauthorized_message != resolved_msg
@@ -928,6 +966,36 @@ class KioskViewModel(QObject):
     @Property(str, notify=kioskUnauthorizedChanged)
     def kioskUnauthorizedMessage(self) -> str:
         return self._kiosk_unauthorized_message
+
+    @Property(str, notify=kioskRevocationCodeChanged)
+    def kioskRevocationCode(self) -> str:
+        return self._kiosk_revocation_code
+
+    @Property(bool, notify=syncingGalleryChanged)
+    def syncingGallery(self) -> bool:
+        return self._syncing_gallery
+
+    @Slot(bool)
+    def set_syncing_gallery(self, syncing: bool) -> None:
+        """Cập nhật trạng thái đang đồng bộ Gallery từ Backend."""
+        syncing_bool = bool(syncing)
+        if self._syncing_gallery != syncing_bool:
+            self._syncing_gallery = syncing_bool
+            self.syncingGalleryChanged.emit(syncing_bool)
+
+    @Property(str, notify=cameraStatusChanged)
+    def cameraStatus(self) -> str:
+        return self._camera_status
+
+    @Slot(str)
+    def set_camera_status(self, status: str) -> None:
+        """Cập nhật trạng thái phần cứng camera (`camera_initializing` | `ready` | `camera_unavailable`)."""
+        normalized = (status or "").strip()
+        if normalized not in ("camera_initializing", "ready", "camera_unavailable"):
+            return
+        if self._camera_status != normalized:
+            self._camera_status = normalized
+            self.cameraStatusChanged.emit(normalized)
 
     @Property(bool, notify=hasOfflinePinVaultChanged)
     def hasOfflinePinVault(self) -> bool:
@@ -1281,6 +1349,9 @@ class KioskViewModel(QObject):
         """
         if frame is None or frame.size == 0:
             return
+
+        if self._camera_status != "ready":
+            self.set_camera_status("ready")
 
         if self.image_provider is not None:
             self.image_provider.update_frame(frame)
