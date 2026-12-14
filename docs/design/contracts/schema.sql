@@ -46,8 +46,8 @@ CREATE TABLE IF NOT EXISTS users (
     id BIGSERIAL PRIMARY KEY,
     employee_code VARCHAR(32) NOT NULL UNIQUE,
     full_name VARCHAR(128) NOT NULL,
-    email VARCHAR(128) NOT NULL UNIQUE,
-    password_hash VARCHAR(255), -- NULL khi tạo mới qua nhập hàng loạt [FR-22]; kích hoạt qua luồng tự đặt mật khẩu [FR-23]
+    email VARCHAR(128) NOT NULL, -- Duy nhất không phân biệt hoa/thường qua uq_users_email_lower (LOWER(email))
+    password_hash VARCHAR(255), -- NULL khi tạo mới [FR-19] hoặc nhập hàng loạt [FR-22]; kích hoạt qua luồng tự đặt mật khẩu [FR-23]
     site_id BIGINT NOT NULL REFERENCES sites(id) ON DELETE RESTRICT,
     department_id BIGINT REFERENCES departments(id) ON DELETE SET NULL,
     role VARCHAR(32) NOT NULL DEFAULT 'EMPLOYEE',
@@ -80,6 +80,7 @@ CREATE TABLE IF NOT EXISTS users (
     CONSTRAINT chk_users_terminated_date CHECK (employment_status <> 'TERMINATED' OR terminated_date IS NOT NULL)
 );
 
+CREATE UNIQUE INDEX IF NOT EXISTS uq_users_email_lower ON users (LOWER(email));
 CREATE INDEX IF NOT EXISTS idx_users_site ON users(site_id);
 CREATE INDEX IF NOT EXISTS idx_users_department ON users(department_id);
 CREATE INDEX IF NOT EXISTS idx_users_employment_status ON users(employment_status);
@@ -104,7 +105,7 @@ CREATE TABLE IF NOT EXISTS shifts (
     shift_name VARCHAR(64) NOT NULL,
     start_time TIME WITHOUT TIME ZONE NOT NULL,
     end_time TIME WITHOUT TIME ZONE NOT NULL,
-    working_days VARCHAR(64) NOT NULL, -- Danh sách thứ phân tách dấu phẩy theo chuẩn MON,TUE,WED,THU,FRI,SAT,SUN (ánh xạ từ Shift.workingDays trong OpenAPI)
+    working_days VARCHAR(64) NOT NULL, -- Danh sách thứ phân tách dấu phẩy theo chuẩn MON,TUE,WED,THU,FRI,SAT,SUN (ánh xạ danh sách ngày làm việc trong SRS)
     grace_period_minutes INT NOT NULL DEFAULT 15,
     max_pairing_window_hours INT NOT NULL DEFAULT 16,
     is_overnight BOOLEAN NOT NULL DEFAULT FALSE,
@@ -148,8 +149,8 @@ CREATE TABLE IF NOT EXISTS holidays (
     updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
-CREATE UNIQUE INDEX IF NOT EXISTS uq_holidays_global_date ON holidays(holiday_date) WHERE site_id IS NULL;
-CREATE UNIQUE INDEX IF NOT EXISTS uq_holidays_site_date ON holidays(site_id, holiday_date) WHERE site_id IS NOT NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS uq_holidays_global_date ON holidays(holiday_date) WHERE site_id IS NULL AND is_active = TRUE;
+CREATE UNIQUE INDEX IF NOT EXISTS uq_holidays_site_date ON holidays(site_id, holiday_date) WHERE site_id IS NOT NULL AND is_active = TRUE;
 CREATE INDEX IF NOT EXISTS idx_holidays_date_active ON holidays(holiday_date, is_active);
 
 -- 8. Approved Employee Leave Records (No Self-Approval Enforced) [FR-12][FR-13][FR-17]
@@ -164,6 +165,7 @@ CREATE TABLE IF NOT EXISTS leave_records (
     recorded_by BIGINT NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
     created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT chk_leave_records_type CHECK (leave_type IN ('ANNUAL_LEAVE', 'SICK_LEAVE', 'UNPAID_LEAVE', 'MATERNITY_LEAVE', 'SPECIAL_LEAVE', 'OTHER')),
     CONSTRAINT chk_leave_records_status CHECK (status IN ('ACTIVE', 'CANCELLED')),
     CONSTRAINT chk_leave_records_date_range CHECK (start_date <= end_date),
     CONSTRAINT chk_leave_records_no_self_approval CHECK (recorded_by <> user_id),
@@ -266,6 +268,7 @@ CREATE INDEX IF NOT EXISTS idx_attendance_kiosk_time ON attendance_logs(kiosk_id
 CREATE INDEX IF NOT EXISTS idx_attendance_work_date_status ON attendance_logs(work_date, status);
 CREATE INDEX IF NOT EXISTS idx_attendance_status_time ON attendance_logs(status, punch_timestamp DESC);
 CREATE INDEX IF NOT EXISTS idx_attendance_idempotency_key ON attendance_logs(idempotency_key) WHERE idempotency_key IS NOT NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS uq_attendance_kiosk_idempotency ON attendance_logs(kiosk_id, idempotency_key) WHERE idempotency_key IS NOT NULL;
 
 -- 13. Append-Only Attendance Modification History [FR-04][FR-15][FR-16]
 CREATE TABLE IF NOT EXISTS attendance_modification_history (
@@ -277,7 +280,7 @@ CREATE TABLE IF NOT EXISTS attendance_modification_history (
     updated_status VARCHAR(32) NOT NULL,
     modified_by BIGINT NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
     reason TEXT NOT NULL,
-    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP, -- Ánh xạ sang trường modifiedAt trên OpenAPI
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP, -- Thời điểm ghi nhận chỉnh sửa công
     CONSTRAINT chk_att_mod_original_status CHECK (original_status IS NULL OR original_status IN ('ON_TIME', 'LATE', 'EARLY_LEAVE', 'OVERTIME', 'ANOMALOUS', 'INCOMPLETE')),
     CONSTRAINT chk_att_mod_updated_status CHECK (updated_status IN ('ON_TIME', 'LATE', 'EARLY_LEAVE', 'OVERTIME', 'ANOMALOUS', 'INCOMPLETE')),
     CONSTRAINT chk_att_mod_reason_nonempty CHECK (LENGTH(TRIM(reason)) > 0)
