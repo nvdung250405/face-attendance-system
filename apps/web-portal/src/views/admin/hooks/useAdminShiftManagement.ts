@@ -42,6 +42,7 @@ export const useAdminShiftManagement = () => {
 
   // Danh mục ca
   const [shifts, setShifts] = useState<ShiftItem[]>([])
+  const [activeOnlyFilter, setActiveOnlyFilter] = useState<boolean>(false)
   const [isLoadingShifts, setIsLoadingShifts] = useState<boolean>(true)
   const [togglingShiftId, setTogglingShiftId] = useState<number | null>(null)
 
@@ -68,6 +69,7 @@ export const useAdminShiftManagement = () => {
   // Bộ lọc lịch phân ca
   const [searchEmployeeKeyword, setSearchEmployeeKeyword] = useState<string>('')
   const debouncedEmployeeKeyword = useDebounce(searchEmployeeKeyword, 350)
+  const [filterUserId, setFilterUserId] = useState<string>('')
   const [filterShiftId, setFilterShiftId] = useState<string>('')
   const [filterSiteId, setFilterSiteId] = useState<string>('')
 
@@ -118,23 +120,25 @@ export const useAdminShiftManagement = () => {
     try {
       setIsLoadingShifts(true)
       setShiftsError(null)
-      const data = await shiftAdminService.getShifts()
+      const data = await shiftAdminService.getShifts(
+        activeOnlyFilter ? { activeOnly: true } : undefined
+      )
       setShifts(data || [])
     } catch (err) {
       const error = normalizeApiError(err)
       const msg = error.message || 'Không thể tải danh sách ca làm việc.'
       setShiftsError(msg)
-      toast.error(msg)
     } finally {
       setIsLoadingShifts(false)
     }
-  }, [])
+  }, [activeOnlyFilter])
 
   const loadAssignments = useCallback(async () => {
     try {
       setIsLoadingAssignments(true)
       setAssignmentsError(null)
       const pageRes = await shiftAdminService.getEmployeeShifts({
+        userId: filterUserId ? Number(filterUserId) : undefined,
         shiftId: filterShiftId ? Number(filterShiftId) : undefined,
         siteId: filterSiteId ? Number(filterSiteId) : undefined,
         page: assignmentViewMode === 'weekly' ? 0 : assignmentPage,
@@ -147,11 +151,10 @@ export const useAdminShiftManagement = () => {
       const error = normalizeApiError(err)
       const msg = error.message || 'Không thể tải lịch phân ca nhân sự.'
       setAssignmentsError(msg)
-      toast.error(msg)
     } finally {
       setIsLoadingAssignments(false)
     }
-  }, [filterShiftId, filterSiteId, assignmentPage, assignmentPageSize, assignmentViewMode])
+  }, [filterUserId, filterShiftId, filterSiteId, assignmentPage, assignmentPageSize, assignmentViewMode])
 
   const loadEmployees = useCallback(async (): Promise<EmployeeItem[]> => {
     try {
@@ -171,15 +174,26 @@ export const useAdminShiftManagement = () => {
     let active = true
     void Promise.resolve().then(() => {
       if (active) {
-        void Promise.allSettled([loadSites(), loadShifts(), loadEmployees()])
+        void Promise.allSettled([loadSites(), loadEmployees()])
       }
     })
     return () => {
       active = false
     }
-  }, [loadSites, loadShifts, loadEmployees])
+  }, [loadSites, loadEmployees])
 
   useEffect(() => {
+    let active = true
+    void Promise.resolve().then(() => {
+      if (active) void loadShifts()
+    })
+    return () => {
+      active = false
+    }
+  }, [loadShifts])
+
+  useEffect(() => {
+    if (activeTab !== 'assignments') return
     let active = true
     void Promise.resolve().then(() => {
       if (active) void loadAssignments()
@@ -187,7 +201,7 @@ export const useAdminShiftManagement = () => {
     return () => {
       active = false
     }
-  }, [loadAssignments])
+  }, [activeTab, loadAssignments])
 
   // ── Thao tác Danh mục Ca ───────────────────────────────────────────────────
 
@@ -659,6 +673,8 @@ export const useAdminShiftManagement = () => {
     selectedPeriod,
     sites,
     shifts,
+    activeOnlyFilter,
+    setActiveOnlyFilter,
     isLoadingShifts,
     shiftsError,
     togglingShiftId,
@@ -680,6 +696,8 @@ export const useAdminShiftManagement = () => {
     isLoadingEmployees,
     searchEmployeeKeyword,
     setSearchEmployeeKeyword,
+    filterUserId,
+    setFilterUserId,
     filterShiftId,
     setFilterShiftId,
     filterSiteId,

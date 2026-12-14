@@ -204,7 +204,7 @@ export const ConsentWithdrawalTimeline: React.FC<ConsentWithdrawalTimelineProps>
           <div className="space-y-1">
             <div className="flex items-center justify-between flex-wrap gap-2">
               <h3 className="text-sm font-bold text-text-primary">
-                1. Tiếp nhận &amp; Ghi nhận rút Informed Consent
+                1. Tiếp nhận &amp; Ghi nhận rút đồng thuận
               </h3>
               <time
                 dateTime={withdrawal.withdrawnAt}
@@ -215,7 +215,7 @@ export const ConsentWithdrawalTimeline: React.FC<ConsentWithdrawalTimelineProps>
               </time>
             </div>
             <p className="text-xs text-text-secondary leading-relaxed">
-              Yêu cầu rút lại chấp thuận đã được ghi nhận vào nhật ký kiểm toán bất biến (Audit Log).
+              Yêu cầu rút lại chấp thuận đã được ghi nhận vào nhật ký kiểm toán bất biến.
             </p>
             {withdrawal.reason && (
               <div className="mt-1.5 p-2.5 rounded-lg bg-slate-50 border border-slate-200 text-xs text-slate-700">
@@ -237,14 +237,14 @@ export const ConsentWithdrawalTimeline: React.FC<ConsentWithdrawalTimelineProps>
           <div className="space-y-1">
             <div className="flex items-center justify-between flex-wrap gap-2">
               <h3 className="text-sm font-bold text-text-primary">
-                2. Vô hiệu hóa nhận diện Kiosk &amp; Chuyển sang Mã PIN dự phòng
+                2. Vô hiệu hóa nhận diện tại trạm chấm công &amp; Chuyển sang Mã PIN dự phòng
               </h3>
               <span className="badge-info text-2xs font-semibold shrink-0">
                 Hiệu lực ngay lập tức
               </span>
             </div>
             <p className="text-xs text-text-secondary leading-relaxed">
-              Vector đặc trưng khuôn mặt đã bị loại khỏi thư viện nhận diện tại Kiosk. Bạn sử dụng
+              Dữ liệu đặc trưng khuôn mặt đã bị loại khỏi thư viện nhận diện tại trạm chấm công. Bạn sử dụng
               Mã PIN 6 chữ số để điểm danh bình thường.
             </p>
           </div>
@@ -271,7 +271,7 @@ export const ConsentWithdrawalTimeline: React.FC<ConsentWithdrawalTimelineProps>
           <div className="space-y-1">
             <div className="flex items-center justify-between flex-wrap gap-2">
               <h3 className="text-sm font-bold text-text-primary flex items-center gap-2 flex-wrap">
-                <span>3. Tiêu hủy vĩnh viễn vector 512D (Thời hạn 7 ngày)</span>
+                <span>3. Tiêu hủy vĩnh viễn dữ liệu sinh trắc học (Thời hạn 7 ngày)</span>
                 <span className="badge-neutral text-2xs font-normal shrink-0">
                   Nghị định 356/2025/NĐ-CP
                 </span>
@@ -286,8 +286,8 @@ export const ConsentWithdrawalTimeline: React.FC<ConsentWithdrawalTimelineProps>
             </div>
             <p className="text-xs text-text-secondary leading-relaxed">
               {isDisposed
-                ? 'Dữ liệu vector ArcFace 512D mã hóa AES-256-GCM đã được tiêu hủy vĩnh viễn khỏi CSDL trung tâm.'
-                : 'Tác vụ lập lịch sẽ xóa cứng toàn bộ vector khuôn mặt 512D trước hạn 7 ngày (và hệ thống cũng đảm bảo xóa tự động sau 20 ngày khi chấm dứt hợp đồng lao động).'}
+                ? 'Dữ liệu đặc trưng khuôn mặt đã được tiêu hủy vĩnh viễn khỏi hệ thống.'
+                : 'Tác vụ lập lịch sẽ xóa vĩnh viễn toàn bộ dữ liệu khuôn mặt trước hạn 7 ngày (và hệ thống cũng đảm bảo xóa tự động sau 20 ngày khi chấm dứt hợp đồng lao động).'}
             </p>
           </div>
         </li>
@@ -300,8 +300,8 @@ export const ConsentWithdrawalTimeline: React.FC<ConsentWithdrawalTimelineProps>
             Muốn đăng ký lại nhận diện khuôn mặt?
           </p>
           <p>
-            Bạn hoàn toàn có quyền chọn tiếp tục dùng Mã PIN lâu dài hoặc ký lại Informed Consent
-            (INITIAL_ENROLL) bất cứ lúc nào.
+            Bạn hoàn toàn có quyền chọn tiếp tục dùng Mã PIN lâu dài hoặc ký lại đồng thuận sinh trắc
+            học bất cứ lúc nào.
           </p>
         </div>
       </div>

@@ -1,17 +1,20 @@
-import React from 'react'
+import React, { useMemo } from 'react'
 import { List, CalendarDays, Search, X, RotateCcw } from 'lucide-react'
-import { Button, Input, NativeSelect } from '@/components/ui'
-import type { ShiftItem, SiteItem } from '@/types'
+import { Button, Input, NativeSelect, SearchableCombobox } from '@/components/ui'
+import type { EmployeeItem, ShiftItem, SiteItem } from '@/types'
 
 export interface ShiftAssignmentToolbarProps {
   assignmentViewMode: 'table' | 'weekly'
   onChangeViewMode: (mode: 'table' | 'weekly') => void
   searchEmployeeKeyword: string
   onChangeSearchKeyword: (val: string) => void
+  filterUserId: string
+  onChangeFilterUserId: (val: string) => void
   filterShiftId: string
   onChangeFilterShiftId: (val: string) => void
   filterSiteId: string
   onChangeFilterSiteId: (val: string) => void
+  employees: EmployeeItem[]
   sites: SiteItem[]
   shifts: ShiftItem[]
   filteredCount: number
@@ -24,23 +27,48 @@ export const ShiftAssignmentToolbar: React.FC<ShiftAssignmentToolbarProps> = ({
   onChangeViewMode,
   searchEmployeeKeyword,
   onChangeSearchKeyword,
+  filterUserId,
+  onChangeFilterUserId,
   filterShiftId,
   onChangeFilterShiftId,
   filterSiteId,
   onChangeFilterSiteId,
+  employees,
   sites,
   shifts,
   filteredCount,
   totalCount,
   onResetFilters,
 }) => {
-  const hasActiveFilters = Boolean(searchEmployeeKeyword || filterShiftId || filterSiteId)
+  const hasActiveFilters = Boolean(
+    searchEmployeeKeyword || filterUserId || filterShiftId || filterSiteId
+  )
+
+  const siteOptions = useMemo(
+    () =>
+      sites.map((site) => ({
+        value: String(site.id),
+        label: site.siteCode ? `${site.siteName} (${site.siteCode})` : site.siteName,
+      })),
+    [sites]
+  )
+
+  const employeeOptions = useMemo(
+    () =>
+      employees.map((emp) => ({
+        value: String(emp.id),
+        label: `${emp.fullName} (${emp.employeeCode})`,
+        description: emp.departmentName ?? undefined,
+      })),
+    [employees]
+  )
 
   const handleReset = () => {
     if (onResetFilters) {
       onResetFilters()
     } else {
       onChangeSearchKeyword('')
+      onChangeFilterUserId('')
       onChangeFilterShiftId('')
       onChangeFilterSiteId('')
     }
@@ -117,22 +145,34 @@ export const ShiftAssignmentToolbar: React.FC<ShiftAssignmentToolbarProps> = ({
           </div>
         )}
 
+        {/* Lọc theo Nhân sự (userId - server-side) */}
+        {assignmentViewMode === 'table' && (
+          <div className="w-full sm:w-56">
+            <SearchableCombobox
+              id="filter-assigned-user-select"
+              data-testid="filter-assigned-user-select"
+              value={filterUserId}
+              onChange={onChangeFilterUserId}
+              options={employeeOptions}
+              placeholder="Tất cả nhân sự"
+              aria-label="Lọc theo nhân sự"
+            />
+          </div>
+        )}
+
         {/* Lọc theo Cơ sở (siteId) */}
         {assignmentViewMode === 'table' && (
-          <NativeSelect
-            value={filterSiteId}
-            onChange={(e) => onChangeFilterSiteId(e.target.value)}
-            data-testid="filter-assigned-site-select"
-            aria-label="Lọc theo cơ sở"
-            className="h-8 sm:h-8 min-h-0 px-3 py-1.5 text-xs font-medium text-slate-700 rounded-lg shadow-2xs w-auto"
-          >
-            <option value="">Tất cả cơ sở</option>
-            {sites.map((site) => (
-              <option key={site.id} value={site.id}>
-                {site.siteName}
-              </option>
-            ))}
-          </NativeSelect>
+          <div className="w-full sm:w-52">
+            <SearchableCombobox
+              id="filter-assigned-site-select"
+              data-testid="filter-assigned-site-select"
+              value={filterSiteId}
+              onChange={onChangeFilterSiteId}
+              options={siteOptions}
+              placeholder="Tất cả cơ sở"
+              aria-label="Lọc theo cơ sở"
+            />
+          </div>
         )}
 
         {/* Lọc theo ca làm việc */}

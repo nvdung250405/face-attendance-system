@@ -4,7 +4,7 @@
 
 import React, { useState, useMemo } from 'react'
 import { Lock } from 'lucide-react'
-import { Button, toast } from '@/components/ui'
+import { InlineErrorBanner, toast } from '@/components/ui'
 import { PaginationBar } from '@/components/ui/pagination-bar'
 import { reportExportService } from '@/services/reportExportService'
 import { attendanceService } from '@/services/attendanceService'
@@ -57,7 +57,6 @@ export const AdminAttendanceView: React.FC = () => {
     totalPages,
     isLoading,
     errorMessage,
-    dismissError,
     isLiveEnabled,
     pendingLiveCount,
     flushPendingRecords,
@@ -248,33 +247,10 @@ export const AdminAttendanceView: React.FC = () => {
       />
 
       {errorMessage && (
-        <div
-          role="alert"
-          aria-live="assertive"
-          className="p-4 rounded-xl bg-rose-50 border border-rose-200 text-status-danger text-sm font-medium flex items-center justify-between gap-2"
-        >
-          <span>{errorMessage}</span>
-          <div className="flex items-center gap-2 shrink-0">
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              onClick={() => void fetchAttendanceData()}
-              className="text-xs underline font-semibold text-rose-700 hover:text-rose-900"
-            >
-              Thử lại
-            </Button>
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              onClick={dismissError}
-              className="text-xs underline font-semibold text-rose-700 hover:text-rose-900"
-            >
-              Đóng
-            </Button>
-          </div>
-        </div>
+        <InlineErrorBanner
+          message={errorMessage}
+          onRetry={() => void fetchAttendanceData()}
+        />
       )}
 
       <div className="space-y-4">

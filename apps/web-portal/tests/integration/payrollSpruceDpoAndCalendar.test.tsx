@@ -395,7 +395,8 @@ describe('UI-11 Payroll SPRUCE + UI-13 DPO Exclusive DSR + UI-14 10 Calendar Sta
       })
 
       expect(screen.queryByTestId('review-request-btn-501')).toBeNull()
-      expect(screen.getByText(/Chế độ chỉ đọc \(ADMIN\)/i)).toBeTruthy()
+      expect(screen.getByTestId('dsr-readonly-banner')).toBeTruthy()
+      expect(screen.getByText(/Chế độ chỉ đọc/i)).toBeTruthy()
     })
   })
 

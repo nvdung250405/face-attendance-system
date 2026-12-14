@@ -5,8 +5,15 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import * as Tabs from '@radix-ui/react-tabs'
-import { Calendar, CalendarOff, Plus, RotateCw, AlertTriangle } from 'lucide-react'
-import { Button, DestructiveConfirmDialog, FilterToolbar, toast } from '@/components/ui'
+import { Calendar, CalendarOff, Plus, RotateCw } from 'lucide-react'
+import {
+  Button,
+  DestructiveConfirmDialog,
+  FilterToolbar,
+  InlineErrorBanner,
+  SearchableCombobox,
+  toast,
+} from '@/components/ui'
 import { useUrlFilterState } from '@/hooks'
 import {
   CancelLeaveModal,
@@ -70,6 +77,23 @@ export const AdminHolidaysLeaveView: React.FC = () => {
 
   const sitesMap = useMemo(() => new Map(sites.map((s) => [s.id, s])), [sites])
   const employeesMap = useMemo(() => new Map(employees.map((e) => [e.id, e])), [employees])
+  const siteOptions = useMemo(
+    () =>
+      sites.map((s) => ({
+        value: String(s.id),
+        label: `${s.siteName} (${s.siteCode})`,
+      })),
+    [sites]
+  )
+  const employeeOptions = useMemo(
+    () =>
+      employees.map((e) => ({
+        value: String(e.id),
+        label: `${e.employeeCode} — ${e.fullName}`,
+        description: e.departmentName ?? undefined,
+      })),
+    [employees]
+  )
 
   useEffect(() => {
     void ensurePeriodsLoaded(holidayYear)
@@ -149,7 +173,7 @@ export const AdminHolidaysLeaveView: React.FC = () => {
   const confirmDeleteHoliday = async () => {
     if (!holidayToDelete) return
     if (isDateInLockedPeriod(holidayToDelete.holidayDate, periods)) {
-      setDeleteHolidayError('Ngày lễ thuộc kỳ công đã CHỐT (LOCKED), không thể xóa.')
+      setDeleteHolidayError('Ngày lễ thuộc kỳ công đã chốt, không thể xóa.')
       return
     }
     try {
@@ -171,9 +195,9 @@ export const AdminHolidaysLeaveView: React.FC = () => {
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="page-title">Ngày Lễ &amp; Nghỉ Phép</h1>
+          <h1 className="page-title">Ngày lễ &amp; Nghỉ phép</h1>
           <p className="page-subtitle">
-            Quản lý lịch nghỉ lễ theo cơ sở và ghi nhận/hủy nghỉ phép tuân thủ No Self-Approval
+            Quản lý lịch nghỉ lễ theo cơ sở và ghi nhận, hủy nghỉ phép nhân sự
           </p>
         </div>
 
@@ -277,17 +301,17 @@ export const AdminHolidaysLeaveView: React.FC = () => {
                 label: `Năm ${y}`,
               }))}
             />
-            <FilterToolbar.Select
-              value={holidaySiteId}
-              onChange={setHolidaySiteId}
-              placeholder="Tất cả cơ sở"
-              data-testid="holiday-site-filter"
-              aria-label="Lọc theo cơ sở"
-              options={sites.map((s) => ({
-                value: String(s.id),
-                label: `${s.siteName} (${s.siteCode})`,
-              }))}
-            />
+            <div className="w-full sm:w-56">
+              <SearchableCombobox
+                id="holiday-site-filter"
+                data-testid="holiday-site-filter"
+                value={holidaySiteId}
+                onChange={setHolidaySiteId}
+                options={siteOptions}
+                placeholder="Tất cả cơ sở"
+                aria-label="Lọc theo cơ sở"
+              />
+            </div>
             <FilterToolbar.Reset
               visible={Boolean(holidaySiteId) || holidayYear !== currentYear}
               onClick={() => {
@@ -299,24 +323,11 @@ export const AdminHolidaysLeaveView: React.FC = () => {
           </FilterToolbar>
 
           {holidaysError && (
-            <div
-              role="alert"
-              data-testid="holidays-error-alert"
-              className="p-4 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs flex items-center justify-between"
-            >
-              <span className="flex items-center gap-2">
-                <AlertTriangle className="w-4 h-4 shrink-0" />
-                <span>{holidaysError}</span>
-              </span>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => void loadHolidays()}
-              >
-                Thử lại
-              </Button>
-            </div>
+            <InlineErrorBanner
+              message={holidaysError}
+              onRetry={() => void loadHolidays()}
+              testId="holidays-error-alert"
+            />
           )}
 
           <HolidayTable
@@ -342,35 +353,35 @@ export const AdminHolidaysLeaveView: React.FC = () => {
         {/* Tab 2: Nghỉ phép */}
         <Tabs.Content value="leave" className="space-y-4 focus-visible:outline-hidden">
           <FilterToolbar className="flex-wrap gap-3">
-            <FilterToolbar.Select
-              value={leaveSiteId}
-              onChange={(val) => {
-                setLeaveSiteId(val)
-                setFilterValues({ page: '0' })
-              }}
-              placeholder="Tất cả cơ sở"
-              data-testid="leave-site-filter"
-              aria-label="Lọc nghỉ phép theo cơ sở"
-              options={sites.map((s) => ({
-                value: String(s.id),
-                label: `${s.siteName} (${s.siteCode})`,
-              }))}
-            />
+            <div className="w-full sm:w-56">
+              <SearchableCombobox
+                id="leave-site-filter"
+                data-testid="leave-site-filter"
+                value={leaveSiteId}
+                onChange={(val) => {
+                  setLeaveSiteId(val)
+                  setFilterValues({ page: '0' })
+                }}
+                options={siteOptions}
+                placeholder="Tất cả cơ sở"
+                aria-label="Lọc nghỉ phép theo cơ sở"
+              />
+            </div>
 
-            <FilterToolbar.Select
-              value={leaveUserId}
-              onChange={(val) => {
-                setLeaveUserId(val)
-                setFilterValues({ page: '0' })
-              }}
-              placeholder="Tất cả nhân sự"
-              data-testid="leave-employee-filter"
-              aria-label="Lọc theo nhân sự"
-              options={employees.map((e) => ({
-                value: String(e.id),
-                label: `${e.employeeCode} — ${e.fullName}`,
-              }))}
-            />
+            <div className="w-full sm:w-64">
+              <SearchableCombobox
+                id="leave-employee-filter"
+                data-testid="leave-employee-filter"
+                value={leaveUserId}
+                onChange={(val) => {
+                  setLeaveUserId(val)
+                  setFilterValues({ page: '0' })
+                }}
+                options={employeeOptions}
+                placeholder="Tất cả nhân sự"
+                aria-label="Lọc theo nhân sự"
+              />
+            </div>
 
             <FilterToolbar.DateRange
               from={leaveFromDate}
@@ -402,24 +413,11 @@ export const AdminHolidaysLeaveView: React.FC = () => {
           </FilterToolbar>
 
           {leaveError && (
-            <div
-              role="alert"
-              data-testid="leave-error-alert"
-              className="p-4 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs flex items-center justify-between"
-            >
-              <span className="flex items-center gap-2">
-                <AlertTriangle className="w-4 h-4 shrink-0" />
-                <span>{leaveError}</span>
-              </span>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => void loadLeaveRecords()}
-              >
-                Thử lại
-              </Button>
-            </div>
+            <InlineErrorBanner
+              message={leaveError}
+              onRetry={() => void loadLeaveRecords()}
+              testId="leave-error-alert"
+            />
           )}
 
           <LeaveRecordTable
@@ -478,8 +476,8 @@ export const AdminHolidaysLeaveView: React.FC = () => {
         }
         severity="danger"
         impactItems={[
-          'Ngày này sẽ không còn được tính là ngày nghỉ lễ (HOLIDAY) cho các lượt chấm công liên quan.',
-          'Thao tác bị chặn nếu ngày lễ thuộc kỳ công đã CHỐT (LOCKED).',
+          'Ngày này sẽ không còn được tính là ngày nghỉ lễ cho các lượt chấm công liên quan.',
+          'Thao tác bị chặn nếu ngày lễ thuộc kỳ công đã chốt.',
         ]}
         confirmLabel="Xóa ngày lễ"
         isLoading={Boolean(deletingHolidayId)}

@@ -5,12 +5,13 @@
  */
 
 import React, { useEffect, useRef } from 'react'
-import { Lock, Unlock, Calendar, RotateCw, Download, AlertCircle } from 'lucide-react'
+import { Lock, Unlock, Calendar, RotateCw, Download } from 'lucide-react'
 import { useUrlFilterState } from '@/hooks'
 import {
   Badge,
   Button,
   EmptyState,
+  InlineErrorBanner,
   PaginationBar,
   Select,
   SelectContent,
@@ -88,7 +89,7 @@ export const AdminPayrollPeriodView: React.FC = () => {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h1 className="page-title">
-            Quản Lý &amp; Chốt Kỳ Công
+            Chốt kỳ công
             {isAdjustmentLocked ? (
               <span data-testid="payroll-status-badge-locked" className="sr-only">
                 Kỳ đang chọn: ĐÃ KHÓA
@@ -172,25 +173,11 @@ export const AdminPayrollPeriodView: React.FC = () => {
 
       {/* Cảnh báo Lỗi tải dữ liệu */}
       {errorMessage && (
-        <div
-          role="alert"
-          data-testid="payroll-error-alert"
-          className="p-4 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 flex flex-wrap items-center justify-between gap-3 text-sm"
-        >
-          <div className="flex items-center gap-2.5">
-            <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
-            <span>{errorMessage}</span>
-          </div>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() => void loadPayrollPeriods()}
-            data-testid="payroll-retry-btn"
-          >
-            Thử lại
-          </Button>
-        </div>
+        <InlineErrorBanner
+          message={errorMessage}
+          onRetry={() => void loadPayrollPeriods()}
+          testId="payroll-error-alert"
+        />
       )}
 
       {/* Bảng Danh Sách Kỳ Công */}

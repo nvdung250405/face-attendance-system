@@ -17,11 +17,11 @@ import {
   Calendar,
   CalendarOff,
 } from 'lucide-react'
+import { getAttendanceStatusLabel } from '@/constants/domainLabels'
 import { cn } from '@/utils/cn'
 import type { CalendarDayStatus, DynamicAttendanceStatus } from '@/types'
 
 export interface CalendarStatusMeta {
-  readonly label: string
   readonly shortLabel: string
   readonly icon: React.ComponentType<{ className?: string }>
   readonly badgeClass: string
@@ -29,61 +29,51 @@ export interface CalendarStatusMeta {
 
 const CALENDAR_STATUS_META: Record<CalendarDayStatus, CalendarStatusMeta> = {
   ON_TIME: {
-    label: 'Đúng giờ',
     shortLabel: 'Đúng giờ',
     icon: CheckCircle2,
     badgeClass: 'border-solid border-emerald-300 bg-emerald-50 text-emerald-800',
   },
   LATE: {
-    label: 'Đi muộn',
     shortLabel: 'Muộn',
     icon: Clock,
     badgeClass: 'border-solid border-amber-400 bg-amber-50 text-amber-900',
   },
   EARLY_LEAVE: {
-    label: 'Về sớm',
     shortLabel: 'Về sớm',
     icon: LogOut,
     badgeClass: 'border-dashed border-orange-400 bg-orange-50 text-orange-900',
   },
   OVERTIME: {
-    label: 'Tăng ca',
     shortLabel: 'Tăng ca',
     icon: Timer,
     badgeClass: 'border-solid border-indigo-300 bg-indigo-50 text-indigo-800',
   },
   INCOMPLETE: {
-    label: 'Thiếu lượt',
     shortLabel: 'Thiếu lượt',
     icon: AlertCircle,
     badgeClass: 'border-dashed border-amber-500 bg-amber-50/80 text-amber-950',
   },
   ANOMALOUS: {
-    label: 'Bất thường',
     shortLabel: 'Bất thường',
     icon: AlertTriangle,
     badgeClass: 'border-double border-2 border-rose-400 bg-rose-50 text-rose-900',
   },
   ABSENT: {
-    label: 'Vắng mặt',
     shortLabel: 'Vắng mặt',
     icon: XCircle,
     badgeClass: 'border-solid border-rose-400 bg-rose-50 text-rose-900',
   },
   REST_DAY: {
-    label: 'Nghỉ tuần',
     shortLabel: 'Nghỉ tuần',
     icon: MinusCircle,
     badgeClass: 'border-dotted border-slate-400 bg-slate-100 text-slate-700',
   },
   HOLIDAY: {
-    label: 'Nghỉ lễ',
     shortLabel: 'Nghỉ lễ',
     icon: Calendar,
     badgeClass: 'border-solid border-sky-300 bg-sky-50 text-sky-900',
   },
   ON_LEAVE: {
-    label: 'Nghỉ phép',
     shortLabel: 'Nghỉ phép',
     icon: CalendarOff,
     badgeClass: 'border-dashed border-teal-400 bg-teal-50 text-teal-900',
@@ -113,13 +103,12 @@ export const CalendarDayStatusBadge: React.FC<CalendarDayStatusBadgeProps> = Rea
     'data-testid': dataTestId,
   }) => {
     const meta = CALENDAR_STATUS_META[status as CalendarDayStatus] ?? {
-      label: status,
-      shortLabel: status,
+      shortLabel: getAttendanceStatusLabel(status),
       icon: MinusCircle,
       badgeClass: 'border-solid border-slate-300 bg-slate-100 text-slate-700',
     }
 
-    let text = size === 'sm' ? meta.shortLabel : meta.label
+    let text = size === 'sm' ? meta.shortLabel : getAttendanceStatusLabel(status)
     if (status === 'LATE' && lateMinutes && lateMinutes > 0) {
       if (shortLate || lateFormat === 'short') {
         text = `Muộn ${lateMinutes}p`

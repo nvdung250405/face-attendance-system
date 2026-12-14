@@ -213,7 +213,7 @@ export const EmployeeTable: React.FC<EmployeeTableProps> = ({
                     <td className="py-3 px-4 text-text-secondary">
                       <div className="space-y-0.5 max-w-[200px]">
                         <div className="text-xs font-medium text-slate-800 truncate">
-                          {primarySite ? `${primarySite.siteName} (${primarySite.siteCode})` : `Site #${emp.siteId}`}
+                          {primarySite ? `${primarySite.siteName} (${primarySite.siteCode})` : `Cơ sở #${emp.siteId}`}
                         </div>
                         <div className="text-[11px] text-slate-500 truncate">
                           {deptName || 'Chưa phân phòng'}
@@ -256,7 +256,7 @@ export const EmployeeTable: React.FC<EmployeeTableProps> = ({
                             title={
                               isSelf
                                 ? 'Không thể tự đổi vai trò của chính mình'
-                                : 'Thay đổi vai trò RBAC'
+                                : 'Thay đổi vai trò'
                             }
                             aria-label={`Đổi vai trò ${emp.fullName}`}
                             onClick={(e) => {

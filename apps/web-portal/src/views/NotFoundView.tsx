@@ -10,11 +10,9 @@ export const NotFoundView: React.FC = () => {
           <FileQuestion size={32} strokeWidth={2} />
         </div>
         <div>
-          <div className="text-4xl font-black text-brand-primary tracking-tight">404</div>
-          <h1 className="text-xl font-bold text-text-primary mt-1">Không tìm thấy trang</h1>
+          <h1 className="text-xl font-bold text-text-primary">Không tìm thấy trang</h1>
           <p className="text-sm text-text-secondary leading-relaxed mt-2">
-            Đường dẫn bạn truy cập không tồn tại hoặc đã được thay đổi. Vui lòng kiểm tra lại địa
-            chỉ hoặc quay về trang chủ.
+            Đường dẫn bạn truy cập không tồn tại hoặc đã được thay đổi; vui lòng kiểm tra lại hoặc về trang chính.
           </p>
         </div>
         <div className="pt-2">
@@ -23,7 +21,7 @@ export const NotFoundView: React.FC = () => {
             className="inline-flex items-center justify-center gap-2 w-full sm:w-auto px-6 py-3 min-h-[44px] bg-brand-primary hover:bg-brand-hover text-white text-sm font-semibold rounded-xl shadow-xs transition-colors cursor-pointer"
           >
             <Home size={18} />
-            <span>Quay về trang chủ</span>
+            <span>Về trang chính</span>
           </Link>
         </div>
       </div>

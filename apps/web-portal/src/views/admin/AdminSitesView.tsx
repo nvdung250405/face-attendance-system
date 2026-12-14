@@ -11,6 +11,7 @@ import {
   Button,
   EmptyState,
   FilterToolbar,
+  InlineErrorBanner,
   PaginationBar,
   Switch,
   TableSkeleton,
@@ -19,9 +20,18 @@ import {
 import { SiteFormDrawer } from '@/components/organization'
 import { siteDepartmentService } from '@/services/siteDepartmentService'
 import { normalizeApiError } from '@/services/errorNormalizer'
+import { useUrlFilterState } from '@/hooks'
 import type { SiteItem } from '@/types'
 
 type ActiveStatusFilter = 'ALL' | 'ACTIVE' | 'INACTIVE'
+
+const SITES_URL_DEFAULTS = { keyword: '', activeOnly: 'ALL' }
+
+function normalizeActiveStatus(raw: string): ActiveStatusFilter {
+  if (raw === 'ACTIVE' || raw === 'true') return 'ACTIVE'
+  if (raw === 'INACTIVE' || raw === 'false') return 'INACTIVE'
+  return 'ALL'
+}
 
 export const AdminSitesView: React.FC = () => {
   const [sites, setSites] = useState<SiteItem[]>([])
@@ -29,8 +39,12 @@ export const AdminSitesView: React.FC = () => {
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
   const [togglingId, setTogglingId] = useState<number | null>(null)
 
-  const [keyword, setKeyword] = useState('')
-  const [statusFilter, setStatusFilter] = useState<ActiveStatusFilter>('ALL')
+  const { state: urlState, setFilterValues, resetFilters } = useUrlFilterState({
+    defaults: SITES_URL_DEFAULTS,
+    replaceKeys: ['keyword'],
+  })
+  const keyword = urlState.keyword
+  const statusFilter = normalizeActiveStatus(urlState.activeOnly)
   const [page, setPage] = useState(0)
   const [pageSize, setPageSize] = useState(10)
 
@@ -103,8 +117,7 @@ export const AdminSitesView: React.FC = () => {
   const hasActiveFilters = Boolean(keyword.trim() || statusFilter !== 'ALL')
 
   const handleResetFilters = () => {
-    setKeyword('')
-    setStatusFilter('ALL')
+    resetFilters()
     setPage(0)
   }
 
@@ -154,7 +167,7 @@ export const AdminSitesView: React.FC = () => {
     <div className="space-y-6" data-testid="admin-sites-view">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="page-title">Quản lý cơ sở (Sites)</h1>
+          <h1 className="page-title">Quản lý cơ sở</h1>
           <p className="page-subtitle text-slate-600">
             Cấu hình danh sách chi nhánh, múi giờ chuẩn và trạng thái hoạt động toàn hệ thống
           </p>
@@ -173,16 +186,11 @@ export const AdminSitesView: React.FC = () => {
       </div>
 
       {errorMessage && (
-        <div
-          data-testid="sites-error-alert"
-          role="alert"
-          className="p-4 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-sm font-medium flex items-center justify-between gap-3"
-        >
-          <span>{errorMessage}</span>
-          <Button type="button" variant="secondary" size="sm" onClick={() => void fetchSites()}>
-            Thử lại
-          </Button>
-        </div>
+        <InlineErrorBanner
+          testId="sites-error-alert"
+          message={errorMessage}
+          onRetry={() => void fetchSites()}
+        />
       )}
 
       <FilterToolbar className="flex flex-col md:flex-row gap-3 items-stretch md:items-center">
@@ -191,7 +199,7 @@ export const AdminSitesView: React.FC = () => {
           data-testid="sites-search-input"
           value={keyword}
           onChange={(val) => {
-            setKeyword(val)
+            setFilterValues({ keyword: val })
             setPage(0)
           }}
           placeholder="Tìm theo mã cơ sở, tên cơ sở hoặc múi giờ..."
@@ -203,7 +211,7 @@ export const AdminSitesView: React.FC = () => {
           aria-label="Lọc theo trạng thái hoạt động"
           value={statusFilter}
           onChange={(val) => {
-            setStatusFilter(val as ActiveStatusFilter)
+            setFilterValues({ activeOnly: val })
             setPage(0)
           }}
           options={[
@@ -254,7 +262,7 @@ export const AdminSitesView: React.FC = () => {
                       description={
                         hasActiveFilters
                           ? 'Không tìm thấy cơ sở nào khớp với từ khóa hoặc bộ lọc hiện tại.'
-                          : 'Hãy thêm cơ sở đầu tiên để bắt đầu gán phòng ban, nhân sự và trạm Kiosk.'
+                          : 'Hãy thêm cơ sở đầu tiên để bắt đầu gán phòng ban, nhân sự và trạm chấm công.'
                       }
                       action={
                         hasActiveFilters ? (

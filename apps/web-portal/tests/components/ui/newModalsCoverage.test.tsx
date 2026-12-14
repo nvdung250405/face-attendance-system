@@ -404,7 +404,7 @@ describe('New Modals Coverage (CreateManualAttendance, BulkImportEmployees, Chan
 
       const errAlert = await screen.findByTestId('change-role-error')
       expect(errAlert.textContent).toContain(
-        'Không thể hạ quyền hoặc vô hiệu hóa quản trị viên cuối cùng còn hoạt động.'
+        'Không thể hạ quyền hoặc khóa quản trị viên hoạt động cuối cùng của hệ thống.'
       )
       expect(onClose).not.toHaveBeenCalled()
       expect(onSuccess).not.toHaveBeenCalled()

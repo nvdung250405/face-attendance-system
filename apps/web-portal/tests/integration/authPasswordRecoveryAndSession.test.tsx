@@ -164,9 +164,30 @@ describe('UI-01 Quên/Đặt Lại Mật Khẩu & UI-24 STOMP Forced Logout Inte
 
       await waitFor(() => {
         const errBox = screen.getByTestId('forgot-password-error')
-        expect(errBox.textContent).toContain('Bạn đã gửi quá nhiều yêu cầu')
+        expect(errBox.textContent).toContain('Bạn gửi yêu cầu quá nhiều lần trong thời gian ngắn')
         expect(errBox.textContent).toContain('45 giây')
       })
+    })
+
+    it('chỉ render đúng 1 thẻ <h1> chuẩn trên /login, /forgot-password và /reset-password', async () => {
+      const { unmount: unmountLogin } = renderWithRouter(['/login'])
+      const loginH1 = await screen.findAllByRole('heading', { level: 1 })
+      expect(loginH1).toHaveLength(1)
+      expect(loginH1[0].textContent).toBe('Đăng nhập')
+      expect(screen.queryByText(/trạm Kiosk AI Edge/i)).toBeNull()
+      expect(screen.getByText(/trạm chấm công thông minh/i)).toBeTruthy()
+      unmountLogin()
+
+      const { unmount: unmountForgot } = renderWithRouter(['/forgot-password'])
+      const forgotH1 = await screen.findAllByRole('heading', { level: 1 })
+      expect(forgotH1).toHaveLength(1)
+      expect(forgotH1[0].textContent).toBe('Quên mật khẩu')
+      unmountForgot()
+
+      renderWithRouter(['/reset-password?token=valid-token'])
+      const resetH1 = await screen.findAllByRole('heading', { level: 1 })
+      expect(resetH1).toHaveLength(1)
+      expect(resetH1[0].textContent).toBe('Đặt lại mật khẩu')
     })
   })
 

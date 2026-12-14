@@ -246,9 +246,9 @@ export const LoginView: React.FC = () => {
   return (
     <AuthShellLayout>
       <div className="space-y-1">
-        <h2 className="text-xl sm:text-2xl font-bold text-text-primary tracking-tight">
-          Đăng nhập Cổng Web
-        </h2>
+        <h1 className="text-xl sm:text-2xl font-bold text-text-primary tracking-tight">
+          Đăng nhập
+        </h1>
         <p className="text-xs sm:text-sm text-text-secondary">
           Nhập email doanh nghiệp hoặc mã nhân viên và mật khẩu để tiếp tục
         </p>

@@ -1,12 +1,28 @@
 import React from 'react'
-import { RefreshCw, UserCheck } from 'lucide-react'
-import { Badge, Button, EmptyState, TableSkeleton, PaginationBar } from '@/components/ui'
+import { RefreshCw, RotateCcw, Search, UserCheck } from 'lucide-react'
+import {
+  Badge,
+  Button,
+  EmptyState,
+  Input,
+  PaginationBar,
+  SearchableCombobox,
+  TableSkeleton,
+  type SearchableComboboxOption,
+} from '@/components/ui'
 import { formatDateTime } from '@/utils/date'
 import type { DpoConsentAuditItem } from '@/types'
 
 interface DpoConsentsTableProps {
   dpoConsents: DpoConsentAuditItem[]
   isConsentsLoading: boolean
+  filterUserId?: string
+  onChangeFilterUserId?: (val: string) => void
+  userOptions?: SearchableComboboxOption[]
+  filterConsentVersion?: string
+  onChangeFilterConsentVersion?: (val: string) => void
+  onFilterSubmit?: (e: React.FormEvent) => void
+  onResetFilter?: () => void
   page?: number
   pageSize?: number
   totalElements?: number
@@ -19,6 +35,13 @@ interface DpoConsentsTableProps {
 export const DpoConsentsTable: React.FC<DpoConsentsTableProps> = ({
   dpoConsents,
   isConsentsLoading,
+  filterUserId = '',
+  onChangeFilterUserId,
+  userOptions = [],
+  filterConsentVersion = '',
+  onChangeFilterConsentVersion,
+  onFilterSubmit,
+  onResetFilter,
   page = 0,
   pageSize = 20,
   totalElements,
@@ -31,10 +54,81 @@ export const DpoConsentsTable: React.FC<DpoConsentsTableProps> = ({
   const effectiveTotalPages = totalPages ?? Math.max(1, Math.ceil(effectiveTotal / pageSize))
 
   return (
-    <div className="card-surface overflow-hidden">
+    <div className="space-y-4">
+      {onFilterSubmit && (
+        <form
+          onSubmit={onFilterSubmit}
+          data-testid="dpo-consents-filter-form"
+          className="card-surface p-4 grid grid-cols-1 sm:grid-cols-3 gap-3 items-end"
+        >
+          <div>
+            <label
+              htmlFor="consents-filter-user-id"
+              className="block text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1"
+            >
+              Nhân viên
+            </label>
+            <SearchableCombobox
+              id="consents-filter-user-id"
+              data-testid="consents-filter-user-id-combobox"
+              value={filterUserId}
+              onChange={(val) => onChangeFilterUserId?.(val)}
+              options={userOptions}
+              placeholder="Chọn nhân viên..."
+              emptyText="Không tìm thấy nhân viên phù hợp"
+              aria-label="Nhân viên"
+            />
+          </div>
+
+          <div>
+            <label
+              htmlFor="consents-filter-version"
+              className="block text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1"
+            >
+              Phiên bản điều khoản
+            </label>
+            <Input
+              type="text"
+              inputSize="sm"
+              id="consents-filter-version"
+              data-testid="consents-filter-version-input"
+              placeholder="VD: v1.0-2026"
+              value={filterConsentVersion}
+              maxLength={50}
+              onChange={(e) => onChangeFilterConsentVersion?.(e.target.value)}
+              className="px-3 py-1.5 text-xs border-slate-200 text-slate-800 shadow-2xs"
+            />
+          </div>
+
+          <div className="flex gap-2">
+            <Button
+              type="submit"
+              variant="primary"
+              size="sm"
+              data-testid="consents-search-btn"
+              leftIcon={<Search className="w-3.5 h-3.5 shrink-0" />}
+              className="flex-1"
+            >
+              Tìm kiếm
+            </Button>
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              data-testid="consents-reset-btn"
+              onClick={onResetFilter}
+              leftIcon={<RotateCcw className="w-3.5 h-3.5 shrink-0" />}
+            >
+              Đặt lại
+            </Button>
+          </div>
+        </form>
+      )}
+
+      <div className="card-surface overflow-hidden">
       <div className="px-6 py-4 border-b border-border-subtle bg-slate-50/70">
         <h2 className="text-sm font-bold text-slate-900">
-          Danh Sách Ký Cam Kết Informed Consent
+          Danh sách ký cam kết đồng thuận
         </h2>
         <p className="text-xs text-slate-500">
           Lưu trữ bằng chứng đồng thuận theo quy định tại Luật Bảo vệ Dữ liệu Cá nhân số 91/2025/QH15 &amp; Nghị định 356/2025/NĐ-CP
@@ -57,7 +151,7 @@ export const DpoConsentsTable: React.FC<DpoConsentsTableProps> = ({
                 Mục Đích Phiên
               </th>
               <th scope="col" className="py-3 px-4">
-                Phiên Bản Consent
+                Phiên bản điều khoản
               </th>
               <th scope="col" className="py-3 px-4">
                 Thời Điểm Ký Điện Tử
@@ -76,7 +170,7 @@ export const DpoConsentsTable: React.FC<DpoConsentsTableProps> = ({
                   <EmptyState
                     dataTestId="dpo-consents-empty-state"
                     title="Chưa có dữ liệu cam kết điện tử nào"
-                    description="Hồ sơ chấp thuận Informed Consent của nhân viên sẽ hiển thị tại đây."
+                    description="Hồ sơ đồng thuận của nhân viên sẽ hiển thị tại đây."
                     action={
                       <Button type="button" variant="outline" size="sm" onClick={onRefresh}>
                         Tải lại dữ liệu
@@ -140,6 +234,7 @@ export const DpoConsentsTable: React.FC<DpoConsentsTableProps> = ({
         pageSizeOptions={[10, 20, 50, 100]}
         itemLabel="hồ sơ"
       />
+      </div>
     </div>
   )
 }

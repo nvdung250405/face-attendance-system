@@ -345,7 +345,7 @@ describe('TASK-WEB-021: Tích Hợp Toàn Trình Giao Diện Cổng Web (BLD-WEB
       renderAppAt('/admin/dashboard')
 
       await waitFor(() => {
-        expect(screen.getByText('Đăng nhập Cổng Web')).toBeTruthy()
+        expect(screen.getByRole('heading', { level: 1, name: 'Đăng nhập' })).toBeTruthy()
         expect(screen.getByRole('button', { name: 'Đăng nhập' })).toBeTruthy()
       })
     })
@@ -390,7 +390,7 @@ describe('TASK-WEB-021: Tích Hợp Toàn Trình Giao Diện Cổng Web (BLD-WEB
 
       await waitFor(() => {
         // Tự động chuyển hướng về trang từ chối quyền truy cập (UI-18)
-        expect(screen.getByText('Truy cập bị từ chối')).toBeTruthy()
+        expect(screen.getByRole('heading', { level: 1, name: 'Không có quyền truy cập' })).toBeTruthy()
       })
     })
 
@@ -401,7 +401,7 @@ describe('TASK-WEB-021: Tích Hợp Toàn Trình Giao Diện Cổng Web (BLD-WEB
 
       await waitFor(() => {
         expect(screen.getByTestId('admin-attendance-view')).toBeTruthy()
-        expect(screen.getByText('Bảng Chấm Công HR Trực Tiếp')).toBeTruthy()
+        expect(screen.getByRole('heading', { level: 1, name: /Chấm công & Báo cáo/i })).toBeTruthy()
         expect(screen.getByTestId('open-export-modal-btn')).toBeTruthy()
       })
     })

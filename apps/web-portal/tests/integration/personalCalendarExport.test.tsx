@@ -15,6 +15,7 @@ import { render, screen, fireEvent, waitFor, within } from '@testing-library/rea
 import type MockAdapter from 'axios-mock-adapter'
 import { PersonalAttendanceCalendar } from '@/components/calendar/PersonalAttendanceCalendar'
 import { AttendanceDayDetailDrawer } from '@/components/calendar/AttendanceDayDetailDrawer'
+import { EmployeeDashboardView } from '@/views/employee/EmployeeDashboardView'
 import { apiClient } from '@/services/apiClient'
 import {
   attendanceService,
@@ -463,23 +464,39 @@ describe('Lịch Chấm công Cá nhân & Xuất Báo Cáo (TASK-WEB-012)', () =
       render(<PersonalAttendanceCalendar initialMonth={10} initialYear={2026} />)
 
       await waitFor(() => {
-        expect(screen.getByTestId('my-attendance-logs-table')).toBeTruthy()
-        expect(screen.queryByLabelText('Đang tải lượt chấm công...')).toBeNull()
+        const logsTable = screen.getByTestId('my-attendance-logs-table')
+        const firstTh = logsTable.querySelector('thead th')
+        const firstTd = logsTable.querySelector('tbody td')
+        expect(firstTh?.className).toContain('sticky')
+        expect(firstTh?.className).toContain('left-0')
+        expect(firstTd?.className).toContain('sticky')
+        expect(firstTd?.className).toContain('left-0')
       })
-
-      const logsTable = screen.getByTestId('my-attendance-logs-table')
-      const firstTh = logsTable.querySelector('thead th')
-      const firstTd = logsTable.querySelector('tbody td')
-      expect(firstTh?.className).toContain('sticky')
-      expect(firstTh?.className).toContain('left-0')
-      expect(firstTd?.className).toContain('sticky')
-      expect(firstTd?.className).toContain('left-0')
 
       fireEvent.click(screen.getByTestId('calendar-day-cell-2026-10-14'))
       const dialog = await screen.findByRole('dialog')
       const labelledBy = dialog.getAttribute('aria-labelledby')
       expect(labelledBy).toBeTruthy()
       expect(document.getElementById(labelledBy!)).toBeTruthy()
+    })
+  })
+
+  describe('4. EmployeeDashboardView (UI-14 Single Entry Point & Primary CTA)', () => {
+    it('không render open-notifications-btn hay nút Đăng xuất thừa và có nút Gửi đơn giải trình mở SubmitExcuseModal', async () => {
+      render(<EmployeeDashboardView />)
+
+      expect(screen.getByRole('heading', { level: 1, name: 'Bảng công của tôi' })).toBeTruthy()
+      expect(screen.queryByTestId('open-notifications-btn')).toBeNull()
+      expect(screen.queryByRole('button', { name: /Đăng xuất/i })).toBeNull()
+
+      const submitExcuseBtn = screen.getByTestId('primary-submit-excuse-btn')
+      expect(submitExcuseBtn.textContent).toContain('Gửi đơn giải trình')
+
+      fireEvent.click(submitExcuseBtn)
+      await waitFor(() => {
+        expect(screen.getByRole('dialog')).toBeTruthy()
+        expect(screen.getByTestId('submit-excuse-btn')).toBeTruthy()
+      })
     })
   })
 })

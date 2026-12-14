@@ -213,7 +213,7 @@ describe('UI-08 Ngày Lễ & Nghỉ Phép + UI-10 Xung Đột DLQ Integration', 
       await waitFor(() => {
         expect(screen.getByTestId('delete-holiday-dialog')).toBeTruthy()
       })
-      expect(screen.getByTestId('delete-holiday-dialog').textContent).toContain('HOLIDAY')
+      expect(screen.getByTestId('delete-holiday-dialog').textContent).toContain('ngày nghỉ lễ')
       fireEvent.click(screen.getByTestId('delete-holiday-dialog-confirm'))
 
       await waitFor(() => {
@@ -343,10 +343,12 @@ describe('UI-08 Ngày Lễ & Nghỉ Phép + UI-10 Xung Đột DLQ Integration', 
       await waitFor(() => {
         expect(screen.getByTestId('leave-row-701')).toBeTruthy()
         expect(screen.getByTestId('leave-row-702')).toBeTruthy()
+        expect(screen.getByTestId('leave-employee-filter')).toBeTruthy()
+      })
+      fireEvent.focus(screen.getByTestId('leave-employee-filter'))
+      await waitFor(() => {
         expect(
-          screen
-            .getByTestId('leave-employee-filter')
-            .querySelector(`option[value="${mockHrUser.id}"]`)
+          screen.getByRole('option', { name: new RegExp(mockHrUser.employeeCode) })
         ).toBeTruthy()
       })
 
@@ -528,9 +530,9 @@ describe('UI-08 Ngày Lễ & Nghỉ Phép + UI-10 Xung Đột DLQ Integration', 
 
       renderWithProviders(<AdminDlqConflictsView />)
 
-      // Loading + ADMIN fallback notice
+      // Loading + không hiển thị ADMIN fallback notice trên danh sách (chỉ hiển thị trong modal xử lý)
       expect(screen.getByTestId('admin-dlq-conflicts-view')).toBeTruthy()
-      expect(screen.getByTestId('dlq-admin-fallback-notice')).toBeTruthy()
+      expect(screen.queryByTestId('dlq-admin-fallback-notice')).toBeNull()
       expect(screen.queryByTestId('dlq-row-801')).toBeNull()
 
       await waitFor(() => {
@@ -572,6 +574,13 @@ describe('UI-08 Ngày Lễ & Nghỉ Phép + UI-10 Xung Đột DLQ Integration', 
       await waitFor(() => {
         expect(screen.getByTestId('dlq-detail-drawer')).toBeTruthy()
         expect(screen.getByTestId('drawer-resolve-dlq-btn').hasAttribute('disabled')).toBe(true)
+      })
+
+      // ADMIN mở modal giải tỏa xung đột #802 -> hiển thị lưu ý chế độ dự phòng bên trong modal
+      fireEvent.click(screen.getByTestId('resolve-dlq-btn-802'))
+      await waitFor(() => {
+        expect(screen.getByTestId('resolve-dlq-modal')).toBeTruthy()
+        expect(screen.getByTestId('dlq-admin-fallback-notice')).toBeTruthy()
       })
     })
 
@@ -795,11 +804,53 @@ describe('UI-08 Ngày Lễ & Nghỉ Phép + UI-10 Xung Đột DLQ Integration', 
 
       // UXE-14: failureCode phải được dịch qua DLQ_FAILURE_CODE_LABELS
       expect(screen.queryByText('PERIOD_LOCKED')).toBeNull()
-      expect(screen.getAllByText('Kỳ công đã khóa').length).toBeGreaterThan(0)
+      expect(screen.getAllByText('Kỳ công đã chốt').length).toBeGreaterThan(0)
     })
 
-    it('UXE-24 & UXE-10: debounce lọc mã Kiosk và đồng bộ status/page lên URL query string', async () => {
+    it('UXE-24 & UXE-10: chọn Kiosk qua SearchableCombobox và đồng bộ status/kioskId lên URL query string', async () => {
       setAuthUser(mockAdminUser)
+      resetMockServer(mock)
+      setupDefaultMockHandlers(mock)
+
+      renderWithProviders(<AdminDlqConflictsView />)
+
+      await waitFor(() => {
+        expect(mock.history.get.some((r) => r.url?.includes('/admin/offline-sync-conflicts'))).toBe(
+          true
+        )
+        expect(mock.history.get.some((r) => r.url?.includes('/admin/kiosks'))).toBe(true)
+      })
+
+      const initialDlqCalls = mock.history.get.filter((r) =>
+        r.url?.includes('/admin/offline-sync-conflicts')
+      ).length
+
+      fireEvent.focus(screen.getByTestId('dlq-kiosk-filter'))
+      const kioskOptions = await screen.findAllByRole('option', { name: /KIOSK-/i })
+      fireEvent.mouseDown(kioskOptions[0])
+
+      await waitFor(() => {
+        const dlqRequests = mock.history.get.filter((r) =>
+          r.url?.includes('/admin/offline-sync-conflicts')
+        )
+        expect(dlqRequests.length).toBeGreaterThan(initialDlqCalls)
+        const lastReq = dlqRequests[dlqRequests.length - 1]
+        expect(lastReq.params?.kioskId).toBeTruthy()
+        expect(screen.getByTestId('location-search-probe').textContent).toContain('kioskId=')
+      })
+
+      // Đổi status sang DISMISSED -> đồng bộ lên URL
+      fireEvent.change(screen.getByTestId('dlq-status-filter'), {
+        target: { value: 'DISMISSED' },
+      })
+
+      await waitFor(() => {
+        expect(screen.getByTestId('location-search-probe').textContent).toContain('status=DISMISSED')
+      })
+    })
+
+    it('UI-10 RBAC guard: HR_MANAGER không gọi GET /api/v1/admin/kiosks và suy diễn tùy chọn kioskId từ conflicts', async () => {
+      setAuthUser(mockHrUser)
       resetMockServer(mock)
       setupDefaultMockHandlers(mock)
 
@@ -811,41 +862,11 @@ describe('UI-08 Ngày Lễ & Nghỉ Phép + UI-10 Xung Đột DLQ Integration', 
         )
       })
 
-      const initialDlqCalls = mock.history.get.filter((r) =>
-        r.url?.includes('/admin/offline-sync-conflicts')
-      ).length
+      expect(mock.history.get.some((r) => r.url?.includes('/admin/kiosks'))).toBe(false)
 
-      vi.useFakeTimers()
-      fireEvent.change(screen.getByTestId('dlq-kiosk-filter'), {
-        target: { value: 'KSK-99' },
-      })
-
-      // Chưa gọi API ngay trước khi hết debounce 350ms
-      expect(
-        mock.history.get.filter((r) => r.url?.includes('/admin/offline-sync-conflicts')).length
-      ).toBe(initialDlqCalls)
-
-      await act(async () => {
-        vi.advanceTimersByTime(400)
-      })
-      vi.useRealTimers()
-
+      fireEvent.focus(screen.getByTestId('dlq-kiosk-filter'))
       await waitFor(() => {
-        const dlqRequests = mock.history.get.filter((r) =>
-          r.url?.includes('/admin/offline-sync-conflicts')
-        )
-        expect(dlqRequests.length).toBeGreaterThan(initialDlqCalls)
-        const lastReq = dlqRequests[dlqRequests.length - 1]
-        expect(lastReq.params?.kioskId).toBe('KSK-99')
-      })
-
-      // Đổi status sang DISMISSED -> đồng bộ lên URL
-      fireEvent.change(screen.getByTestId('dlq-status-filter'), {
-        target: { value: 'DISMISSED' },
-      })
-
-      await waitFor(() => {
-        expect(screen.getByTestId('location-search-probe').textContent).toContain('status=DISMISSED')
+        expect(screen.getAllByRole('option', { name: /KIOSK-/i }).length).toBeGreaterThan(0)
       })
     })
   })

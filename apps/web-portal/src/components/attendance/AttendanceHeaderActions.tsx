@@ -50,14 +50,14 @@ export const AttendanceHeaderActions: React.FC<AttendanceHeaderActionsProps> = (
       <div>
         <div className="flex items-center gap-3">
           <h1 className="page-title flex items-center gap-3">
-            <span>Bảng Chấm Công HR Trực Tiếp</span>
+            <span>Chấm công &amp; Báo cáo</span>
             <span data-testid="hr-stomp-status-badge" className="sr-only">
-              {isConnected ? 'Kiosk Live' : 'Mất kết nối'}
+              {isConnected ? 'Trực tuyến' : 'Mất kết nối'}
             </span>
           </h1>
         </div>
         <p className="page-subtitle">
-          Theo dõi sự kiện quét thẻ thời gian thực từ các trạm Kiosk, điều chỉnh công và kết xuất báo cáo
+          Theo dõi chấm công thời gian thực, điều chỉnh công và xuất báo cáo.
         </p>
       </div>
 

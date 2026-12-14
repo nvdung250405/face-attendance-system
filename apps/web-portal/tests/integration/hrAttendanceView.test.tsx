@@ -178,7 +178,7 @@ describe('Bảng Chấm Công HR Trực Tiếp (TASK-WEB-019)', () => {
     renderAdminAttendance()
 
     // Tiêu đề trang
-    expect(screen.getByText('Bảng Chấm Công HR Trực Tiếp')).toBeTruthy()
+    expect(screen.getByText('Chấm công & Báo cáo')).toBeTruthy()
 
     // 4 KPI Cards
     await waitFor(() => {
@@ -624,6 +624,31 @@ describe('Bảng Chấm Công HR Trực Tiếp (TASK-WEB-019)', () => {
       expect(getAdminSpy).toHaveBeenCalledWith(
         expect.objectContaining({
           userId: expect.any(Number),
+        })
+      )
+    })
+  })
+
+  it('14. UI-03: SearchableCombobox lọc theo cơ sở (focus + mouseDown trên role="option") gửi siteId', async () => {
+    const getAdminSpy = vi.spyOn(attendanceService, 'getAdminAttendance')
+    renderAdminAttendance()
+
+    await waitFor(() => {
+      expect(screen.getByText('Hoàng Kim Chi')).toBeTruthy()
+    })
+
+    const siteCombobox = screen.getByTestId('filter-site-select')
+    fireEvent.focus(siteCombobox)
+
+    const listbox = await screen.findByTestId('filter-site-select-listbox')
+    const options = listbox.querySelectorAll('[role="option"]')
+    expect(options.length).toBeGreaterThan(0)
+    fireEvent.mouseDown(options[0])
+
+    await waitFor(() => {
+      expect(getAdminSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          siteId: expect.any(Number),
         })
       )
     })

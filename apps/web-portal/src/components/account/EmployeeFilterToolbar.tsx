@@ -1,5 +1,5 @@
-import React from 'react'
-import { FilterToolbar } from '@/components/ui'
+import React, { useMemo } from 'react'
+import { FilterToolbar, SearchableCombobox } from '@/components/ui'
 import type {
   BiometricStatus,
   DepartmentItem,
@@ -47,6 +47,17 @@ export const EmployeeFilterToolbar: React.FC<EmployeeFilterToolbarProps> = ({
   hasActiveFilters,
   onResetFilters,
 }) => {
+  const siteOptions = useMemo(
+    () => [
+      { value: 'ALL', label: 'Mọi cơ sở' },
+      ...sites.map((site) => ({
+        value: String(site.id),
+        label: `${site.siteName} (${site.siteCode})`,
+      })),
+    ],
+    [sites]
+  )
+
   return (
     <FilterToolbar className="flex flex-wrap gap-3 items-stretch md:items-center">
       <FilterToolbar.Search
@@ -60,20 +71,15 @@ export const EmployeeFilterToolbar: React.FC<EmployeeFilterToolbarProps> = ({
         className="flex-1 min-w-[220px]"
       />
 
-      <FilterToolbar.Select
+      <SearchableCombobox
         id="filter-site"
         data-testid="filter-site"
         aria-label="Lọc theo cơ sở"
-        value={siteFilter}
-        onChange={onChangeSiteFilter}
-        className="w-full sm:w-44"
-        options={[
-          { value: 'ALL', label: 'Mọi cơ sở' },
-          ...sites.map((site) => ({
-            value: String(site.id),
-            label: `${site.siteName} (${site.siteCode})`,
-          })),
-        ]}
+        value={siteFilter === 'ALL' ? '' : siteFilter}
+        onChange={(val) => onChangeSiteFilter(val || 'ALL')}
+        placeholder="Mọi cơ sở"
+        className="w-full sm:w-48"
+        options={siteOptions}
       />
 
       <FilterToolbar.Select

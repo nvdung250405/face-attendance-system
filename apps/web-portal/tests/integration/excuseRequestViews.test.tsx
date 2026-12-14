@@ -70,7 +70,7 @@ describe('Phân Hệ Giải Trình Công (UI & Consumer Integration)', () => {
       )
 
       await waitFor(() => {
-        expect(screen.getByText('Đơn Giải Trình Công Của Tôi')).toBeTruthy()
+        expect(screen.getByRole('heading', { level: 1, name: 'Đơn giải trình của tôi' })).toBeTruthy()
         expect(screen.getByText('#101')).toBeTruthy()
         expect(screen.getByText('Chờ duyệt')).toBeTruthy()
         expect(screen.getByText(/Sự cố tắc đường/)).toBeTruthy()
@@ -173,7 +173,7 @@ describe('Phân Hệ Giải Trình Công (UI & Consumer Integration)', () => {
 
       await waitFor(() => {
         expect(screen.getByTestId('excuse-detail-drawer')).toBeTruthy()
-        expect(screen.getByText('Bổ sung lượt chấm công thiếu')).toBeTruthy()
+        expect(screen.getAllByText('Bổ sung lượt chấm công thiếu').length).toBeGreaterThanOrEqual(1)
         expect(screen.getByTestId('excuse-reason-text').textContent).toContain(
           'Sự cố tắc đường nghiêm trọng tại nút giao thông'
         )
@@ -325,7 +325,7 @@ describe('Phân Hệ Giải Trình Công (UI & Consumer Integration)', () => {
       )
 
       await waitFor(() => {
-        expect(screen.getByText('Quản Lý & Duyệt Đơn Giải Trình Công')).toBeTruthy()
+        expect(screen.getByText('Duyệt giải trình')).toBeTruthy()
         expect(screen.getByTestId('tab-pending')).toBeTruthy()
         expect(screen.getByTestId('tab-approved')).toBeTruthy()
         expect(screen.getByTestId('tab-rejected')).toBeTruthy()

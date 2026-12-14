@@ -15,7 +15,7 @@ import { TopHeader } from './TopHeader'
 import { GlobalFooter } from './GlobalFooter'
 import { useStompClient, useAuthSessionSync } from '@/hooks'
 import { useAuthStore } from '@/store/authStore'
-import { Button } from '@/components/ui'
+import { Button, SkipLink } from '@/components/ui'
 import type { UserRole } from '@/types'
 
 const SIDEBAR_WIDTH = 260
@@ -78,12 +78,7 @@ export const AdminShellLayout: React.FC = () => {
 
   return (
     <div className="min-h-screen bg-bg-app" data-testid="admin-shell-layout">
-      <a
-        href="#main-content"
-        className="sr-only focus:not-sr-only focus:fixed focus:top-4 focus:left-4 focus:z-50 focus:px-4 focus:py-2 focus:rounded-lg focus:bg-brand-primary focus:text-white focus:font-semibold focus:shadow-lg focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-brand-primary"
-      >
-        Bỏ qua đến nội dung chính
-      </a>
+      <SkipLink href="#main-content" label="Bỏ qua đến nội dung chính" />
       <Sidebar collapsed={collapsed} onToggleCollapse={() => setCollapsed((v) => !v)} />
 
       <div

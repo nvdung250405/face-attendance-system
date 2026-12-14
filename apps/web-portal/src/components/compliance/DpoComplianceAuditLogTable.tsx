@@ -4,7 +4,7 @@
  */
 
 import React from 'react'
-import { Search, RotateCcw, Eye, ShieldCheck } from 'lucide-react'
+import { Search, RotateCcw, Eye } from 'lucide-react'
 import { Button, EmptyState, Input, TableSkeleton, PaginationBar } from '@/components/ui'
 import { formatDateTime } from '@/utils/date'
 import type { AuditLogItem } from '@/types'
@@ -50,14 +50,6 @@ export const DpoComplianceAuditLogTable: React.FC<DpoComplianceAuditLogTableProp
 }) => {
   return (
     <div className="space-y-4">
-      <div className="p-3.5 rounded-xl bg-indigo-50/80 border border-indigo-200 text-indigo-900 text-xs flex items-center gap-2">
-        <ShieldCheck className="w-4 h-4 text-indigo-600 shrink-0" />
-        <span>
-          Nhật ký kiểm toán tuân thủ dành cho Cán bộ bảo vệ dữ liệu:
-          chỉ hiển thị các sự kiện liên quan đến bảo vệ dữ liệu cá nhân, chấp thuận, yêu cầu dữ liệu và tiêu hủy sinh trắc.
-        </span>
-      </div>
-
       {/* Bộ lọc */}
       <form
         onSubmit={onFilterSubmit}

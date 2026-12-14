@@ -14,14 +14,14 @@ import {
   Shield,
   ScanFace,
   AlertTriangle,
-  AlertCircle,
   CheckCircle2,
   Clock,
   ShieldOff,
   Plus,
   RotateCcw,
 } from 'lucide-react'
-import { Button } from '@/components/ui'
+import { Button, InlineErrorBanner } from '@/components/ui'
+import { getBiometricStatusLabel } from '@/constants/domainLabels'
 import { normalizeApiError } from '@/services/errorNormalizer'
 import { useAuthStore } from '@/store/authStore'
 import { useAccountSecurityActions } from '@/hooks/useAccountSecurityActions'
@@ -128,10 +128,9 @@ export const EmployeeConsentView: React.FC = () => {
       {/* ── Tiêu đề trang ── */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="page-title">Sinh trắc học, OTP &amp; Mã PIN Cá nhân</h1>
+          <h1 className="page-title">Sinh trắc học &amp; Mã PIN</h1>
           <p className="page-subtitle">
-            Quản lý chấp thuận có thông tin &amp; lựa chọn phương thức chấm công
-            tự nguyện theo Luật Bảo vệ Dữ liệu Cá nhân số 91/2025/QH15 &amp; Nghị định 356/2025/NĐ-CP
+            Quản lý đồng thuận sinh trắc học và mã PIN theo Luật 91/2025/QH15 &amp; Nghị định 356/2025/NĐ-CP.
           </p>
         </div>
         <Button
@@ -149,26 +148,11 @@ export const EmployeeConsentView: React.FC = () => {
       </div>
 
       {syncError && (
-        <div
-          role="alert"
-          data-testid="employee-consent-sync-error"
-          className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs sm:text-sm flex items-center justify-between gap-3"
-        >
-          <div className="flex items-center gap-2">
-            <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
-            <span>{syncError}</span>
-          </div>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() => void refreshProfile()}
-            className="shrink-0 gap-1.5 border-rose-300 text-rose-700 hover:bg-rose-100"
-          >
-            <RefreshCw className="w-3.5 h-3.5" />
-            <span>Thử lại</span>
-          </Button>
-        </div>
+        <InlineErrorBanner
+          testId="employee-consent-sync-error"
+          message={syncError}
+          onRetry={() => void refreshProfile()}
+        />
       )}
 
       {/* ── Khung Thông tin Pháp lý (Anti-Dark-Pattern) ── */}
@@ -182,7 +166,7 @@ export const EmployeeConsentView: React.FC = () => {
             <span className="badge-info text-2xs shrink-0">Luật 91/2025/QH15 &amp; NĐ 356/2025/NĐ-CP</span>
           </h2>
           <p className="text-xs text-blue-800 leading-relaxed">
-            Hệ thống không lưu ảnh khuôn mặt thô mà chỉ lưu vector 512D mã hóa AES-256-GCM. Bạn có
+            Hệ thống không lưu ảnh khuôn mặt thô mà chỉ lưu dữ liệu đặc trưng được mã hóa an toàn. Bạn có
             quyền chọn chấm công bằng Mã PIN 6 chữ số bình đẳng với nhận diện khuôn mặt, hoặc rút
             lại chấp thuận bất kỳ lúc nào với thời hạn tiêu hủy dữ liệu 7 ngày (và tối đa 20 ngày
             sau nghỉ việc).
@@ -225,7 +209,7 @@ export const EmployeeConsentView: React.FC = () => {
                   <ScanFace size={20} strokeWidth={1.75} className="shrink-0" />
                 </div>
                 <div>
-                  <h3 className="text-sm font-bold text-text-primary">Dữ liệu khuôn mặt Kiosk</h3>
+                  <h3 className="text-sm font-bold text-text-primary">Dữ liệu khuôn mặt tại trạm</h3>
                   <p className="text-xs text-text-muted">Nhận diện điểm danh tự động</p>
                 </div>
               </div>
@@ -233,32 +217,32 @@ export const EmployeeConsentView: React.FC = () => {
               {isEnrolled ? (
                 <span className="badge-success inline-flex items-center gap-1 shrink-0" data-testid="biometric-status-active">
                   <CheckCircle2 size={13} className="shrink-0" />
-                  <span>Đã kích hoạt</span>
+                  <span>{getBiometricStatusLabel('ENROLLED')}</span>
                 </span>
               ) : biometricStatus === 'CONSENTED_PENDING_ENROLL' ? (
                 <span className="badge-info inline-flex items-center gap-1 shrink-0" data-testid="biometric-status-pending">
                   <Clock size={13} className="shrink-0" />
-                  <span>Chờ quét Kiosk</span>
+                  <span>{getBiometricStatusLabel('CONSENTED_PENDING_ENROLL')}</span>
                 </span>
               ) : biometricStatus === 'WITHDRAWN' ? (
                 <span className="badge-danger inline-flex items-center gap-1 shrink-0" data-testid="biometric-status-withdrawn">
                   <ShieldOff size={13} className="shrink-0" />
-                  <span>Đã rút chấp thuận</span>
+                  <span>{getBiometricStatusLabel('WITHDRAWN')}</span>
                 </span>
               ) : (
                 <span className="badge-warning inline-flex items-center gap-1 shrink-0" data-testid="biometric-status-inactive">
                   <AlertTriangle size={13} className="shrink-0" />
-                  <span>Chưa đăng ký</span>
+                  <span>{getBiometricStatusLabel('NOT_CONSENTED')}</span>
                 </span>
               )}
             </div>
 
             <p className="text-xs sm:text-sm text-text-secondary leading-relaxed">
               {isEnrolled
-                ? 'Mẫu khuôn mặt của bạn đã được kích hoạt tại các trạm Kiosk. Bạn có thể cập nhật mẫu mới hoặc rút chấp thuận bất kỳ lúc nào.'
+                ? 'Mẫu khuôn mặt của bạn đã được kích hoạt tại các trạm chấm công. Bạn có thể cập nhật mẫu mới hoặc rút chấp thuận bất kỳ lúc nào.'
                 : biometricStatus === 'CONSENTED_PENDING_ENROLL'
-                  ? 'Bạn đã ký chấp thuận. Vui lòng nhập mã OTP 6 chữ số tại Kiosk để hoàn tất đăng ký, hoặc rút lại chấp thuận nếu muốn chuyển sang dùng Mã PIN.'
-                  : 'Bạn chưa kích hoạt nhận diện khuôn mặt. Nếu tự nguyện đồng ý, hãy ký chấp thuận để nhận mã OTP 48 giờ.'}
+                  ? 'Bạn đã ký chấp thuận. Vui lòng nhập mã xác nhận 6 chữ số tại trạm chấm công để hoàn tất đăng ký, hoặc rút lại chấp thuận nếu muốn chuyển sang dùng Mã PIN.'
+                  : 'Bạn chưa kích hoạt nhận diện khuôn mặt. Nếu tự nguyện đồng ý, hãy ký chấp thuận để nhận mã xác nhận 48 giờ.'}
             </p>
           </div>
 
@@ -302,7 +286,7 @@ export const EmployeeConsentView: React.FC = () => {
                 <Plus size={16} strokeWidth={2} className="shrink-0" />
                 <span>
                   {biometricStatus === 'CONSENTED_PENDING_ENROLL'
-                    ? 'Xem mã OTP / Ký lại'
+                    ? 'Xem mã xác nhận / Ký lại'
                     : 'Ký chấp thuận ngay'}
                 </span>
               </Button>

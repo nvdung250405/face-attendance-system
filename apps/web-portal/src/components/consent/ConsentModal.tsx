@@ -27,6 +27,7 @@ import {
   type EnrollmentSuccessEvent,
 } from '@/hooks/useConsentAndDsrActions'
 import { useAuthStore } from '@/store/authStore'
+import { getConsentPurposeLabel, getPoseTypeLabel } from '@/constants/domainLabels'
 import { OtpDisplayCard } from './OtpDisplayCard'
 import type {
   ConsentResult,
@@ -37,12 +38,6 @@ import type {
 export type ConsentModalStep = 'TERMS' | 'OTP_DISPLAY' | 'SUCCESS'
 
 export const CURRENT_CONSENT_VERSION = 'v1.0-2026'
-
-const POSE_LABELS: Record<string, string> = {
-  FRONTAL: 'Chính diện',
-  LEFT_TILT: 'Nghiêng trái',
-  RIGHT_TILT: 'Nghiêng phải',
-}
 
 export interface ConsentModalProps {
   isOpen: boolean
@@ -291,14 +286,14 @@ const ConsentModalInner: React.FC<ConsentModalProps> = ({
                 <DialogTitle id="consent-modal-title" className="text-base font-bold text-text-primary">
                   {currentStep === 'TERMS' &&
                     'Chấp thuận Thu thập & Xử lý Dữ liệu Sinh trắc học (Luật 91/2025/QH15 & NĐ 356/2025/NĐ-CP)'}
-                  {currentStep === 'OTP_DISPLAY' && 'Mã OTP Kích hoạt tại Trạm Kiosk'}
+                  {currentStep === 'OTP_DISPLAY' && 'Mã xác nhận kích hoạt tại trạm chấm công'}
                   {currentStep === 'SUCCESS' && 'Kích hoạt Thành công'}
                 </DialogTitle>
                 <DialogDescription id="consent-modal-description" className="text-xs text-text-secondary">
                   {currentStep === 'TERMS' &&
                     `Phiên bản ${CURRENT_CONSENT_VERSION} — Vui lòng chọn mục đích và đọc hết điều khoản trước khi ký`}
                   {currentStep === 'OTP_DISPLAY' &&
-                    'Sử dụng mã OTP 6 chữ số tại trạm Kiosk để nạp khuôn mặt'}
+                    'Sử dụng mã xác nhận 6 chữ số tại trạm chấm công để đăng ký khuôn mặt'}
                   {currentStep === 'SUCCESS' &&
                     'Hồ sơ sinh trắc học của bạn đã sẵn sàng hoạt động'}
                 </DialogDescription>
@@ -361,7 +356,7 @@ const ConsentModalInner: React.FC<ConsentModalProps> = ({
                       </div>
                       <div>
                         <span className="font-bold block text-text-primary">
-                          Đăng ký lần đầu (INITIAL_ENROLL)
+                          {getConsentPurposeLabel('INITIAL_ENROLL')}
                         </span>
                         <span className="text-2xs text-text-secondary">
                           Chưa có mẫu khuôn mặt trên hệ thống hoặc đăng ký lại sau khi rút cam kết.
@@ -389,10 +384,10 @@ const ConsentModalInner: React.FC<ConsentModalProps> = ({
                       </div>
                       <div>
                         <span className="font-bold block text-text-primary">
-                          Cập nhật mẫu (RE_ENROLL)
+                          {getConsentPurposeLabel('RE_ENROLL')}
                         </span>
                         <span className="text-2xs text-text-secondary">
-                          Thay thế vector khuôn mặt hiện tại bằng mẫu mới tại Kiosk.
+                          Thay thế dữ liệu khuôn mặt hiện tại bằng mẫu mới tại trạm chấm công.
                         </span>
                       </div>
                     </label>
@@ -421,26 +416,26 @@ const ConsentModalInner: React.FC<ConsentModalProps> = ({
 
                   <div className="space-y-2 pl-2">
                     <p>
-                      <strong>1. Mục đích thu thập:</strong> Vector đặc trưng khuôn mặt 512D chỉ được
-                      sử dụng duy nhất cho mục đích nhận diện điểm danh vào/ra tại trạm Kiosk của
+                      <strong>1. Mục đích thu thập:</strong> Dữ liệu đặc trưng khuôn mặt chỉ được
+                      sử dụng duy nhất cho mục đích nhận diện điểm danh vào/ra tại trạm chấm công của
                       doanh nghiệp.
                     </p>
                     <p>
-                      <strong>2. Nguyên tắc bảo mật &amp; Zero-Photo-Upload:</strong> Hệ thống
-                      TUYỆT ĐỐI KHÔNG gửi hoặc lưu trữ ảnh chụp khuôn mặt thô. Chỉ vector 512D ẩn
-                      danh được mã hóa AES-256-GCM trước khi lưu trữ trong CSDL.
+                      <strong>2. Nguyên tắc bảo mật:</strong> Hệ thống
+                      TUYỆT ĐỐI KHÔNG gửi hoặc lưu trữ ảnh chụp khuôn mặt thô. Chỉ dữ liệu đặc trưng
+                      đã mã hóa an toàn được lưu trữ trong hệ thống.
                     </p>
                     <p>
                       <strong>3. Quyền rút chấp thuận &amp; Tiêu hủy dữ liệu:</strong> Quý nhân
                       viên có quyền rút lại chấp thuận bất kỳ lúc nào tại Cổng Nhân viên; mẫu nhận
-                      diện Kiosk bị vô hiệu hóa ngay lập tức và vector sinh trắc học bị xóa vĩnh viễn
+                      diện tại trạm chấm công bị vô hiệu hóa ngay lập tức và dữ liệu sinh trắc học bị xóa vĩnh viễn
                       trong vòng <strong>7 ngày</strong> (hoặc tối đa <strong>20 ngày</strong> sau
                       khi nghỉ việc theo Nghị định 356/2025/NĐ-CP).
                     </p>
                     <p>
                       <strong>4. Quyền lựa chọn phương thức thay thế bình đẳng:</strong> Nếu không đồng
                       ý cung cấp sinh trắc học khuôn mặt, Quý nhân viên hoàn toàn có quyền sử dụng{' '}
-                      <strong>Mã PIN 6 chữ số</strong> để chấm công tại Kiosk mà không chịu bất kỳ
+                      <strong>Mã PIN 6 chữ số</strong> để chấm công tại trạm chấm công mà không chịu bất kỳ
                       bất lợi nào.
                     </p>
                     <p className="text-xs text-slate-500 italic pt-2 border-t border-slate-200">
@@ -533,7 +528,7 @@ const ConsentModalInner: React.FC<ConsentModalProps> = ({
                     onClick={onClose}
                     className="px-4 py-2 text-sm font-medium text-text-secondary hover:text-text-primary rounded-xl hover:bg-slate-100 transition-colors"
                   >
-                    Đóng (tiếp tục chờ tại Kiosk)
+                    Đóng (tiếp tục chờ tại trạm chấm công)
                   </Button>
                 </div>
               </div>
@@ -552,13 +547,13 @@ const ConsentModalInner: React.FC<ConsentModalProps> = ({
                   </h3>
                   <p className="text-sm text-text-secondary max-w-sm">
                     {enrolledInfo?.message ||
-                      'Dữ liệu khuôn mặt của bạn đã được quét 3 góc và nạp thành công tại trạm Kiosk.'}
+                      'Dữ liệu khuôn mặt của bạn đã được quét 3 góc và nạp thành công tại trạm chấm công.'}
                   </p>
                   {enrolledInfo?.poses && enrolledInfo.poses.length > 0 && (
                     <div className="flex flex-wrap items-center justify-center gap-1.5 pt-1">
                       {enrolledInfo.poses.map((pose) => (
                         <span key={pose} className="badge-success text-2xs">
-                          {POSE_LABELS[pose] || pose}
+                          {getPoseTypeLabel(pose)}
                         </span>
                       ))}
                     </div>

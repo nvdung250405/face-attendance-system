@@ -4,38 +4,32 @@
  */
 
 import React, { useState, useEffect, useCallback } from 'react'
-import { ShieldCheck, KeyRound, Bell, AlertCircle, RefreshCw } from 'lucide-react'
-import { Badge, Button } from '@/components/ui'
+import { ShieldCheck, KeyRound, Plus } from 'lucide-react'
+import { Button, InlineErrorBanner } from '@/components/ui'
 import { normalizeApiError } from '@/services/errorNormalizer'
 import { useAuthStore } from '@/store/authStore'
 import { useAccountSecurityActions } from '@/hooks/useAccountSecurityActions'
 import { useNotificationStore } from '@/store/notificationStore'
 import { ConsentModal } from '@/components/consent'
-import { PinManagementModal, LogoutConfirmModal } from '@/components/account'
+import { PinManagementModal } from '@/components/account'
 import { PersonalAttendanceCalendar } from '@/components/calendar'
+import { SubmitExcuseModal, type ExcusePunchOption } from '@/components/excuse'
 import { consentService } from '@/services/consentService'
 import { notificationService } from '@/services/notificationService'
+import { attendanceService } from '@/services/attendanceService'
+import { excuseService } from '@/services/excuseService'
+import {
+  getBiometricStatusLabel,
+  getEmploymentStatusLabel,
+  getPunchTypeLabel,
+} from '@/constants/domainLabels'
+import { formatTime, toHanoiDateISO } from '@/utils/date'
 import { useEmployeeProfilePinSync } from '@/hooks'
-
-const EMPLOYMENT_STATUS_LABELS: Record<string, string> = {
-  ACTIVE: 'Đang làm việc',
-  SUSPENDED: 'Tạm đình chỉ',
-  TERMINATED: 'Đã nghỉ việc',
-}
-
-const BIOMETRIC_STATUS_LABELS: Record<string, string> = {
-  NOT_CONSENTED: 'Chưa ký chấp thuận sinh trắc học',
-  CONSENTED_PENDING_ENROLL: 'Đã ký cam kết — Đang chờ quét mặt tại Kiosk',
-  ENROLLED: 'Đã kích hoạt nhận diện khuôn mặt trên Kiosk',
-  WITHDRAWN: 'Đã rút chấp thuận sinh trắc học (dùng Mã PIN)',
-}
 
 export const EmployeeDashboardView: React.FC = () => {
   const { user } = useAuthStore()
-  const { loadPinStatus, submitPin, resetPin, confirmLogout } = useAccountSecurityActions()
-  const unreadCount = useNotificationStore((s) => s.unreadCount)
+  const { loadPinStatus, submitPin, resetPin } = useAccountSecurityActions()
   const setUnreadCount = useNotificationStore((s) => s.setUnreadCount)
-  const setNotificationDrawerOpen = useNotificationStore((s) => s.setIsOpen)
 
   const { pinStatus, syncError: profileSyncError, syncProfileAndPin } = useEmployeeProfilePinSync()
   const [isConsentModalOpen, setIsConsentModalOpen] = useState(() => {
@@ -43,8 +37,35 @@ export const EmployeeDashboardView: React.FC = () => {
     return Boolean(session?.otp)
   })
   const [isPinModalOpen, setIsPinModalOpen] = useState(false)
-  const [isLogoutModalOpen, setIsLogoutModalOpen] = useState(false)
+  const [isExcuseModalOpen, setIsExcuseModalOpen] = useState(false)
+  const [punchOptions, setPunchOptions] = useState<ExcusePunchOption[]>([])
   const [unreadError, setUnreadError] = useState<string | null>(null)
+
+  const handleOpenSubmitExcuseModal = useCallback(async () => {
+    setIsExcuseModalOpen(true)
+    try {
+      const res = await attendanceService.getMyAttendance({
+        page: 0,
+        size: 30,
+        sort: 'punchTimestamp,desc',
+      })
+      const opts: ExcusePunchOption[] = (res?.content || []).map((log) => {
+        const dateIso = log.workDate || toHanoiDateISO(log.punchTimestamp)
+        const timeStr = formatTime(log.punchTimestamp)
+        const typeLabel = getPunchTypeLabel(log.punchType)
+        return {
+          logId: log.id,
+          label: `${dateIso} — ${typeLabel} (${timeStr})`,
+          punchTime: timeStr,
+          date: dateIso,
+          punchType: log.punchType,
+        }
+      })
+      setPunchOptions(opts)
+    } catch {
+      setPunchOptions([])
+    }
+  }, [])
 
   const syncDashboardContext = useCallback(async () => {
     const [, unreadRes] = await Promise.allSettled([
@@ -85,13 +106,11 @@ export const EmployeeDashboardView: React.FC = () => {
       {/* ── Tiêu đề & Tác vụ hàng đầu ── */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <span className="sr-only">Cổng Thông Tin Nhân Viên</span>
-          <h1 className="page-title">
-            Xin chào, {user?.fullName || 'Nhân Viên'}{' '}
-            {user?.employeeCode ? `(${user.employeeCode})` : ''}
-          </h1>
+          <h1 className="page-title">Bảng công của tôi</h1>
           <p className="page-subtitle">
-            Phòng ban: {user?.departmentName || user?.department || 'Chung'} • Trạng thái nhân sự:{' '}
+            {user?.fullName || 'Nhân viên'}
+            {user?.employeeCode ? ` (${user.employeeCode})` : ''} •{' '}
+            {user?.departmentName || user?.department || 'Chung'} •{' '}
             <span
               className={`font-semibold ${
                 employmentStatus === 'ACTIVE'
@@ -101,7 +120,7 @@ export const EmployeeDashboardView: React.FC = () => {
                     : 'text-status-danger'
               }`}
             >
-              {EMPLOYMENT_STATUS_LABELS[employmentStatus] ?? 'Đang làm việc'}
+              {getEmploymentStatusLabel(employmentStatus)}
             </span>
           </p>
         </div>
@@ -109,98 +128,23 @@ export const EmployeeDashboardView: React.FC = () => {
         <div className="flex items-center gap-2">
           <Button
             type="button"
-            variant="secondary"
+            variant="primary"
             size="md"
-            onClick={() => setNotificationDrawerOpen(true)}
-            data-testid="open-notifications-btn"
-            className="gap-2"
+            onClick={() => void handleOpenSubmitExcuseModal()}
+            data-testid="primary-submit-excuse-btn"
+            leftIcon={<Plus className="w-4 h-4 shrink-0" />}
           >
-            <Bell className="w-4 h-4 shrink-0" />
-            <span>Thông báo</span>
-            {unreadCount > 0 && (
-              <span className="px-1.5 py-0.5 rounded-full bg-brand-primary text-white text-2xs font-bold">
-                {unreadCount}
-              </span>
-            )}
-          </Button>
-
-          <Button
-            type="button"
-            variant="secondary"
-            size="md"
-            onClick={() => setIsLogoutModalOpen(true)}
-            className="hover:bg-rose-50 hover:text-status-danger"
-          >
-            Đăng xuất
+            Gửi đơn giải trình
           </Button>
         </div>
       </div>
 
       {syncError && (
-        <div
-          role="alert"
-          data-testid="employee-dashboard-sync-error"
-          className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs sm:text-sm flex items-center justify-between gap-3"
-        >
-          <div className="flex items-center gap-2">
-            <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
-            <span>{syncError}</span>
-          </div>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() => void syncDashboardContext()}
-            className="shrink-0 gap-1.5 border-rose-300 text-rose-700 hover:bg-rose-100"
-          >
-            <RefreshCw className="w-3.5 h-3.5" />
-            <span>Thử lại</span>
-          </Button>
-        </div>
-      )}
-
-      {/* Banner nhắc đăng ký sinh trắc học (tùy chọn, không ép buộc) */}
-      {!isBiometricEnrolled && (
-        <div className="p-4 rounded-xl bg-blue-50 border border-blue-200 text-blue-900 flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
-          <div className="flex items-start gap-3">
-            <div className="p-1 rounded-lg bg-blue-100 text-blue-700 mt-0.5 shrink-0">
-              <ShieldCheck className="w-5 h-5" />
-            </div>
-            <div>
-              <h2 className="text-sm font-bold text-blue-950 flex items-center gap-2 flex-wrap">
-                <span>Chấp thuận &amp; Kích hoạt Điểm danh Khuôn mặt</span>
-                <Badge
-                  variant="info"
-                  icon={<ShieldCheck className="w-3 h-3 shrink-0" />}
-                  className="text-2xs"
-                >
-                  Luật 91/2025/QH15 &amp; NĐ 356/2025/NĐ-CP
-                </Badge>
-              </h2>
-              <p className="text-xs text-blue-800 mt-1 max-w-xl leading-relaxed">
-                {biometricStatus === 'CONSENTED_PENDING_ENROLL'
-                  ? 'Bạn đã ký chấp thuận. Vui lòng dùng mã OTP 6 chữ số để hoàn tất quét khuôn mặt tại trạm Kiosk.'
-                  : 'Bạn có thể tự nguyện ký chấp thuận để nhận mã OTP kích hoạt khuôn mặt, hoặc sử dụng Mã PIN 6 chữ số dự phòng tại Kiosk.'}
-              </p>
-            </div>
-          </div>
-
-          <Button
-            type="button"
-            variant="primary"
-            size="md"
-            onClick={() => setIsConsentModalOpen(true)}
-            data-testid="open-consent-modal-btn"
-            className="gap-2 shrink-0 self-start md:self-auto"
-          >
-            <ShieldCheck className="w-4 h-4" />
-            <span>
-              {biometricStatus === 'CONSENTED_PENDING_ENROLL'
-                ? 'Xem mã OTP Kiosk'
-                : 'Ký chấp thuận ngay'}
-            </span>
-          </Button>
-        </div>
+        <InlineErrorBanner
+          testId="employee-dashboard-sync-error"
+          message={syncError}
+          onRetry={() => void syncDashboardContext()}
+        />
       )}
 
       {/* Summary card */}
@@ -224,7 +168,7 @@ export const EmployeeDashboardView: React.FC = () => {
                       : 'text-amber-700'
                 }
               >
-                {BIOMETRIC_STATUS_LABELS[biometricStatus] || biometricStatus}
+                {getBiometricStatusLabel(biometricStatus)}
               </span>
             </div>
             <Button
@@ -233,7 +177,9 @@ export const EmployeeDashboardView: React.FC = () => {
               onClick={() => setIsConsentModalOpen(true)}
               className="h-auto min-h-0 p-0 text-xs text-brand-primary hover:underline font-medium inline-block pt-1"
             >
-              {isBiometricEnrolled ? 'Cập nhật / Đăng ký lại khuôn mặt' : 'Mở quy trình chấp thuận & OTP'}
+              {isBiometricEnrolled
+                ? 'Cập nhật / Đăng ký lại khuôn mặt'
+                : 'Mở quy trình chấp thuận & mã xác nhận'}
             </Button>
           </div>
 
@@ -254,7 +200,7 @@ export const EmployeeDashboardView: React.FC = () => {
               )}
             </div>
             <p className="text-xs text-text-tertiary">
-              Dùng để chấm công thay thế hoặc dự phòng tại bàn phím Kiosk
+              Dùng để chấm công thay thế hoặc dự phòng tại trạm chấm công
             </p>
             <Button
               type="button"
@@ -298,11 +244,15 @@ export const EmployeeDashboardView: React.FC = () => {
         }}
       />
 
-      {/* Modal Xác nhận Đăng xuất */}
-      <LogoutConfirmModal
-        isOpen={isLogoutModalOpen}
-        onClose={() => setIsLogoutModalOpen(false)}
-        onConfirmLogout={confirmLogout}
+      {/* Modal Nộp đơn giải trình */}
+      <SubmitExcuseModal
+        isOpen={isExcuseModalOpen}
+        onClose={() => setIsExcuseModalOpen(false)}
+        punchOptions={punchOptions}
+        onSubmitExcuse={(payload) => excuseService.submitExcuseRequest(payload)}
+        onSuccess={() => {
+          void syncDashboardContext()
+        }}
       />
     </div>
   )

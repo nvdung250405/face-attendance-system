@@ -1,12 +1,15 @@
 import React from 'react'
 import { CheckCircle2, Clock, XCircle } from 'lucide-react'
-import { Badge, Button, EmptyState, TableSkeleton, PaginationBar } from '@/components/ui'
+import { Badge, Button, Checkbox, EmptyState, TableSkeleton, PaginationBar } from '@/components/ui'
+import { getWithdrawalStatusLabel } from '@/constants/domainLabels'
 import { formatDateTime } from '@/utils/date'
 import type { DpoConsentWithdrawalItem } from '@/types'
 
 interface DpoConsentWithdrawalsTableProps {
   dpoWithdrawals: DpoConsentWithdrawalItem[]
   isWithdrawalsLoading: boolean
+  pendingOnly?: boolean
+  onChangePendingOnly?: (pendingOnly: boolean) => void
   page?: number
   pageSize?: number
   totalElements?: number
@@ -19,6 +22,8 @@ interface DpoConsentWithdrawalsTableProps {
 export const DpoConsentWithdrawalsTable: React.FC<DpoConsentWithdrawalsTableProps> = ({
   dpoWithdrawals,
   isWithdrawalsLoading,
+  pendingOnly = false,
+  onChangePendingOnly,
   page = 0,
   pageSize = 20,
   totalElements,
@@ -31,16 +36,24 @@ export const DpoConsentWithdrawalsTable: React.FC<DpoConsentWithdrawalsTableProp
   const effectiveTotalPages = totalPages ?? Math.max(1, Math.ceil(effectiveTotal / pageSize))
   return (
     <div className="space-y-4">
-      {/* ── Banner Quy định 7 Ngày Tiêu Hủy Khi Rút Consent ── */}
-      <div className="p-4 rounded-xl bg-amber-50/90 border border-amber-200 text-amber-950 text-xs sm:text-sm leading-relaxed shadow-xs">
-        <strong className="font-bold">Quy định Tiêu hủy khi Rút Đồng thuận (Luật Bảo vệ Dữ liệu Cá nhân số 91/2025/QH15 &amp; Nghị định 356/2025/NĐ-CP):</strong>{' '}
-        Khi nhân sự thực hiện quyền rút lại cam kết Informed Consent, toàn bộ bản mã vector đặc trưng khuôn mặt (ArcFace 512D) phải được cách ly và tiêu hủy vĩnh viễn khỏi hệ thống trong thời hạn tối đa 7 ngày theo quy định.
-      </div>
-
+      {onChangePendingOnly && (
+        <div
+          data-testid="dpo-withdrawals-filter-form"
+          className="card-surface px-4 py-3 flex items-center justify-between gap-4"
+        >
+          <Checkbox
+            id="withdrawals-pending-only"
+            data-testid="withdrawals-pending-only-checkbox"
+            checked={pendingOnly}
+            onChange={(e) => onChangePendingOnly(e.target.checked)}
+            label="Chỉ hiển thị đang chờ tiêu hủy"
+          />
+        </div>
+      )}
       <div className="card-surface overflow-hidden">
         <div className="px-6 py-4 border-b border-border-subtle bg-slate-50/70">
           <h2 className="text-sm font-bold text-slate-900">
-            Danh Sách Rút Cam Kết Informed Consent
+            Danh sách rút cam kết đồng thuận
           </h2>
           <p className="text-xs text-slate-500">
             Theo dõi yêu cầu rút đồng thuận sinh trắc và hạn chót tiêu hủy 7 ngày theo Nghị định 356/2025/NĐ-CP
@@ -68,7 +81,7 @@ export const DpoConsentWithdrawalsTable: React.FC<DpoConsentWithdrawalsTableProp
                   <td colSpan={6} className="py-6">
                     <EmptyState
                       dataTestId="withdrawals-empty-state"
-                      title="Chưa có yêu cầu rút cam kết Informed Consent nào"
+                      title="Chưa có yêu cầu rút đồng thuận nào"
                       description="Các yêu cầu rút đồng thuận và hạn tiêu hủy 7 ngày sẽ hiển thị tại đây."
                       action={
                         <Button type="button" variant="outline" size="sm" onClick={onRefresh}>
@@ -120,10 +133,10 @@ export const DpoConsentWithdrawalsTable: React.FC<DpoConsentWithdrawalsTableProp
                           }
                         >
                           {isCompleted
-                            ? 'ĐÃ TIÊU HỦY'
+                            ? getWithdrawalStatusLabel('DISPOSED')
                             : isCancelled
-                              ? 'ĐÃ HỦY'
-                              : 'CHỜ TIÊU HỦY'}
+                              ? 'Đã hủy'
+                              : getWithdrawalStatusLabel('PENDING_DISPOSAL')}
                         </Badge>
                       </td>
                     </tr>

@@ -20,7 +20,7 @@ import { DetailDrawer } from '@/components/ui/DetailDrawer'
 import { Badge, Button } from '@/components/ui'
 import { isPingStale } from '@/store/kioskRegistryStore'
 import { formatDateTime, formatRelativeTime } from '@/utils/date'
-import { getKioskStatusLabel } from '@/constants/domainLabels'
+import { getKioskStatusLabel, getKioskStatusMeta, type GlossaryTone } from '@/constants/domainLabels'
 import type { KioskItemResponse, KioskStatus } from '@/types'
 
 export interface KioskDetailDrawerProps {
@@ -31,25 +31,18 @@ export interface KioskDetailDrawerProps {
   onConfigure?: (kiosk: KioskItemResponse) => void
 }
 
-const STATUS_BADGE_CONFIG: Record<
-  KioskStatus,
-  { label: string; variant: 'success' | 'warning' | 'danger'; icon: React.ReactNode }
-> = {
-  ACTIVE_ONLINE: {
-    label: getKioskStatusLabel('ACTIVE_ONLINE'),
-    variant: 'success',
-    icon: <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />,
-  },
-  ACTIVE_OFFLINE: {
-    label: getKioskStatusLabel('ACTIVE_OFFLINE'),
-    variant: 'warning',
-    icon: <AlertTriangle className="w-3.5 h-3.5 text-amber-600 shrink-0" />,
-  },
-  INACTIVE: {
-    label: getKioskStatusLabel('INACTIVE'),
-    variant: 'danger',
-    icon: <XCircle className="w-3.5 h-3.5 text-rose-600 shrink-0" />,
-  },
+const TONE_TO_BADGE_VARIANT: Record<GlossaryTone, 'success' | 'warning' | 'danger' | 'info' | 'neutral'> = {
+  success: 'success',
+  warning: 'warning',
+  danger: 'danger',
+  info: 'info',
+  neutral: 'neutral',
+}
+
+const STATUS_ICON_CONFIG: Record<KioskStatus, React.ReactNode> = {
+  ACTIVE_ONLINE: <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />,
+  ACTIVE_OFFLINE: <AlertTriangle className="w-3.5 h-3.5 text-amber-600 shrink-0" />,
+  INACTIVE: <XCircle className="w-3.5 h-3.5 text-rose-600 shrink-0" />,
 }
 
 export const KioskDetailDrawer: React.FC<KioskDetailDrawerProps> = ({
@@ -64,12 +57,12 @@ export const KioskDetailDrawer: React.FC<KioskDetailDrawerProps> = ({
       <DetailDrawer
         isOpen={isOpen}
         onClose={onClose}
-        title="Chi tiết Trạm Kiosk"
+        title="Chi tiết trạm chấm công"
         size="lg"
         data-testid="kiosk-detail-drawer"
       >
         <div className="py-12 text-center text-slate-600">
-          Chưa chọn trạm Kiosk nào để kiểm tra.
+          Chưa chọn trạm chấm công nào để kiểm tra.
         </div>
       </DetailDrawer>
     )
@@ -77,11 +70,11 @@ export const KioskDetailDrawer: React.FC<KioskDetailDrawerProps> = ({
 
   const kioskCode = kiosk.id || kiosk.kioskId || '—'
   const stale = kiosk.status !== 'INACTIVE' && isPingStale(kiosk.lastPingAt)
-  const statusConfig = STATUS_BADGE_CONFIG[kiosk.status] || {
-    label: getKioskStatusLabel(kiosk.status),
-    variant: 'info' as const,
-    icon: <Activity className="w-3.5 h-3.5 text-slate-600 shrink-0" />,
-  }
+  const statusMeta = getKioskStatusMeta(kiosk.status)
+  const statusVariant = TONE_TO_BADGE_VARIANT[statusMeta.tone]
+  const statusIcon = STATUS_ICON_CONFIG[kiosk.status] || (
+    <Activity className="w-3.5 h-3.5 text-slate-600 shrink-0" />
+  )
 
   const renderBadge = () => {
     if (stale) {
@@ -98,11 +91,11 @@ export const KioskDetailDrawer: React.FC<KioskDetailDrawerProps> = ({
     }
     return (
       <Badge
-        variant={statusConfig.variant}
-        icon={statusConfig.icon}
+        variant={statusVariant}
+        icon={statusIcon}
         data-testid="kiosk-status-badge"
       >
-        {statusConfig.label}
+        {statusMeta.label || getKioskStatusLabel(kiosk.status)}
       </Badge>
     )
   }
@@ -169,14 +162,14 @@ export const KioskDetailDrawer: React.FC<KioskDetailDrawerProps> = ({
 
           <div className="grid grid-cols-2 gap-3 bg-slate-50 p-3.5 rounded-xl border border-slate-200/80">
             <div>
-              <span className="text-[11px] font-medium text-slate-500 block">Mã trạm (Kiosk ID)</span>
+              <span className="text-[11px] font-medium text-slate-500 block">Mã trạm</span>
               <span className="font-mono font-bold text-xs text-slate-900">{kioskCode}</span>
             </div>
             <div>
-              <span className="text-[11px] font-medium text-slate-500 block">Cơ sở (Site)</span>
+              <span className="text-[11px] font-medium text-slate-500 block">Cơ sở</span>
               <span className="font-semibold text-xs text-slate-900 flex items-center gap-1">
                 <Building2 className="w-3.5 h-3.5 text-slate-600 shrink-0" />
-                {kiosk.siteName || `Site #${kiosk.siteId}`}
+                {kiosk.siteName || `Cơ sở #${kiosk.siteId}`}
               </span>
             </div>
             <div>
@@ -213,10 +206,10 @@ export const KioskDetailDrawer: React.FC<KioskDetailDrawerProps> = ({
           <div className="p-4 rounded-xl bg-indigo-50/70 border border-indigo-200/80 flex items-center justify-between gap-4">
             <div>
               <div className="text-xs font-semibold text-indigo-900">
-                Offline Cache TTL (Giới hạn chạy ngoại tuyến)
+                Giới hạn chạy ngoại tuyến
               </div>
               <p className="text-[11px] text-indigo-700 mt-0.5 leading-relaxed">
-                Kiosk sẽ tự khóa cục bộ khi bộ nhớ đệm ngoại tuyến hết hạn
+                Trạm chấm công sẽ tự khóa cục bộ khi bộ nhớ đệm ngoại tuyến hết hạn
                 nếu mất kết nối máy chủ vượt quá ngưỡng này.
               </p>
             </div>
@@ -231,10 +224,10 @@ export const KioskDetailDrawer: React.FC<KioskDetailDrawerProps> = ({
           <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80 flex items-center justify-between gap-3">
             <div>
               <span className="text-[11px] font-medium text-slate-500 block">
-                Xung đột hàng đợi ngoại tuyến (DLQ)
+                Xung đột hàng đợi ngoại tuyến
               </span>
               <span className="text-xs text-slate-700">
-                Số bản ghi chấm công ngoại tuyến đang chờ HR xử lý xung đột
+                Số bản ghi chấm công ngoại tuyến đang chờ nhân sự xử lý xung đột
               </span>
             </div>
             {(kiosk.dlqCount ?? 0) > 0 ? (
@@ -266,7 +259,7 @@ export const KioskDetailDrawer: React.FC<KioskDetailDrawerProps> = ({
             <div>
               <span className="text-[11px] font-medium text-slate-500 block">Phiên bản ứng dụng</span>
               <span className="font-mono font-semibold text-slate-900">
-                {kiosk.appVersion || 'PySide6 Edge Kiosk'}
+                {kiosk.appVersion || 'Phần mềm trạm chấm công'}
               </span>
             </div>
           </div>

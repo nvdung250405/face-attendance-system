@@ -230,7 +230,7 @@ describe('Web Portal Accessibility & Design System Suite', () => {
         const errorAlert = screen.getByRole('alert')
         expect(errorAlert).toBeTruthy()
         expect(errorAlert.getAttribute('aria-live')).toBe('assertive')
-        expect(errorAlert.textContent).toContain('Phiên làm việc đã hết hạn hoặc thông tin xác thực không hợp lệ.')
+        expect(errorAlert.textContent).toContain('Phiên đăng nhập đã hết hạn hoặc không hợp lệ. Vui lòng đăng nhập lại.')
       })
     })
   })
@@ -368,7 +368,7 @@ describe('Web Portal Accessibility & Design System Suite', () => {
         </MemoryRouter>
       )
 
-      const tablist = screen.getByRole('tablist', { name: /Các danh mục kiểm toán và tuân thủ DPO/i })
+      const tablist = screen.getByRole('tablist', { name: /Các danh mục kiểm toán và tuân thủ/i })
       expect(tablist).toBeTruthy()
 
       const tabs = screen.getAllByRole('tab')

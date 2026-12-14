@@ -1,9 +1,10 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/react'
+import { render, screen, fireEvent, waitFor, cleanup, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import type MockAdapter from 'axios-mock-adapter'
 import { AdminAuditLogView } from '@/views/admin/AdminAuditLogView'
 import { apiClient } from '@/services/apiClient'
+import { adminEmployeeService } from '@/services/adminEmployeeService'
 import { complianceAdminService } from '@/services/complianceAdminService'
 import { dataSubjectService } from '@/services/dataSubjectService'
 import { useAuthStore } from '@/store/authStore'
@@ -92,9 +93,10 @@ describe('AdminAuditLogView Integration (UI-13, WEB-EVAL-08, WEB-EVAL-19)', () =
 
     const errorBanner = await screen.findByTestId('audit-error-banner')
     expect(errorBanner).toBeTruthy()
-    expect(screen.getByTestId('audit-retry-btn')).toBeTruthy()
+    const retryBtn = within(errorBanner).getByRole('button', { name: 'Thử lại' })
+    expect(retryBtn).toBeTruthy()
 
-    fireEvent.click(screen.getByTestId('audit-retry-btn'))
+    fireEvent.click(retryBtn)
 
     await waitFor(() => {
       expect(getAuditSpy).toHaveBeenCalledTimes(2)
@@ -151,9 +153,10 @@ describe('AdminAuditLogView Integration (UI-13, WEB-EVAL-08, WEB-EVAL-19)', () =
     )
 
     expect(screen.queryByTestId('tab-audit-logs')).toBeNull()
-    expect(await screen.findByTestId('audit-error-banner')).toBeTruthy()
+    const errorBanner = await screen.findByTestId('audit-error-banner')
+    expect(errorBanner).toBeTruthy()
 
-    fireEvent.click(screen.getByTestId('audit-retry-btn'))
+    fireEvent.click(within(errorBanner).getByRole('button', { name: 'Thử lại' }))
 
     await waitFor(() => {
       expect(getDpoAuditSpy).toHaveBeenCalledTimes(2)
@@ -207,20 +210,51 @@ describe('AdminAuditLogView Integration (UI-13, WEB-EVAL-08, WEB-EVAL-19)', () =
     await screen.findByTestId('tab-dpo-consents')
 
     fireEvent.click(screen.getByTestId('tab-dpo-consents'))
-    fireEvent.click(await screen.findByTestId('audit-retry-btn'))
+    fireEvent.click(
+      within(await screen.findByTestId('audit-error-banner')).getByRole('button', {
+        name: 'Thử lại',
+      })
+    )
     await waitFor(() => expect(complianceAdminService.getDpoConsents).toHaveBeenCalledTimes(2))
 
     fireEvent.click(screen.getByTestId('tab-retention-schedule'))
-    fireEvent.click(await screen.findByTestId('audit-retry-btn'))
+    fireEvent.click(
+      within(await screen.findByTestId('audit-error-banner')).getByRole('button', {
+        name: 'Thử lại',
+      })
+    )
     await waitFor(() => expect(complianceAdminService.getDpoRetentionSchedule).toHaveBeenCalledTimes(2))
 
     fireEvent.click(screen.getByTestId('tab-dpo-withdrawals'))
-    fireEvent.click(await screen.findByTestId('audit-retry-btn'))
+    fireEvent.click(
+      within(await screen.findByTestId('audit-error-banner')).getByRole('button', {
+        name: 'Thử lại',
+      })
+    )
     await waitFor(() => expect(complianceAdminService.getDpoConsentWithdrawals).toHaveBeenCalledTimes(2))
 
     fireEvent.click(screen.getByTestId('tab-dpo-data-requests'))
-    fireEvent.click(await screen.findByTestId('audit-retry-btn'))
+    fireEvent.click(
+      within(await screen.findByTestId('audit-error-banner')).getByRole('button', {
+        name: 'Thử lại',
+      })
+    )
     await waitFor(() => expect(dataSubjectService.getDpoDataRequests).toHaveBeenCalledTimes(2))
+  })
+
+  it('DPO ẩn banner chế độ chỉ đọc và hiển thị đúng nhãn tab Kiểm toán tuân thủ', async () => {
+    useAuthStore.setState({ user: mockDpoUser })
+
+    render(
+      <MemoryRouter>
+        <AdminAuditLogView />
+      </MemoryRouter>
+    )
+
+    const dpoTab = await screen.findByTestId('tab-dpo-audit-logs')
+    expect(dpoTab.textContent).toContain('Kiểm toán tuân thủ')
+    expect(dpoTab.textContent).not.toContain('Kiểm toán Tuân thủ DPO')
+    expect(screen.queryByTestId('read-only-compliance-banner')).toBeNull()
   })
 
   it('UXE-06, UXE-08, UXE-13: EmptyState có CTA, nút Xem diff có touch target 44px trên mobile và heading hierarchy h1 -> h2', async () => {
@@ -274,5 +308,161 @@ describe('AdminAuditLogView Integration (UI-13, WEB-EVAL-08, WEB-EVAL-19)', () =
       expect(complianceAdminService.getDpoConsents).toHaveBeenCalled()
     })
     expect(screen.getByTestId('tab-dpo-consents').getAttribute('aria-selected')).toBe('true')
+  })
+
+  it('DPO mặc định tab DPO_AUDIT_LOGS và tuyệt đối không gọi GET /api/v1/admin/employees', async () => {
+    useAuthStore.setState({ user: mockDpoUser })
+    const getAllEmployeesSpy = vi.spyOn(adminEmployeeService, 'getAllEmployees')
+    const getEmployeesSpy = vi.spyOn(adminEmployeeService, 'getEmployees')
+
+    render(
+      <MemoryRouter initialEntries={['/admin/compliance']}>
+        <AdminAuditLogView />
+      </MemoryRouter>
+    )
+
+    const dpoTab = await screen.findByTestId('tab-dpo-audit-logs')
+    await waitFor(() => {
+      expect(dpoTab.getAttribute('aria-selected')).toBe('true')
+      expect(complianceAdminService.getDpoAuditLogs).toHaveBeenCalled()
+    })
+    expect(complianceAdminService.getAuditLogs).not.toHaveBeenCalled()
+    expect(getAllEmployeesSpy).not.toHaveBeenCalled()
+    expect(getEmployeesSpy).not.toHaveBeenCalled()
+
+    // Chuyển sang tab Consents vẫn không gọi /admin/employees (suy diễn options từ dpoConsents)
+    fireEvent.click(screen.getByTestId('tab-dpo-consents'))
+    await waitFor(() => {
+      expect(complianceAdminService.getDpoConsents).toHaveBeenCalled()
+    })
+    expect(getAllEmployeesSpy).not.toHaveBeenCalled()
+    expect(getEmployeesSpy).not.toHaveBeenCalled()
+  })
+
+  it('ADMIN lọc AuditLogTable với actorId (SearchableCombobox), entityType và entityId', async () => {
+    render(
+      <MemoryRouter>
+        <AdminAuditLogView />
+      </MemoryRouter>
+    )
+
+    const actorCombobox = await screen.findByTestId('filter-actor-id-combobox')
+    await waitFor(() => {
+      fireEvent.focus(actorCombobox)
+      expect(screen.getByTestId('filter-actor-id-combobox-listbox')).toBeTruthy()
+    })
+
+    const actorListbox = screen.getByTestId('filter-actor-id-combobox-listbox')
+    const firstActorOption = within(actorListbox).getAllByRole('option')[0]
+    fireEvent.mouseDown(firstActorOption)
+
+    fireEvent.change(screen.getByTestId('filter-entity-type-input'), {
+      target: { value: 'USER' },
+    })
+    fireEvent.change(screen.getByTestId('filter-entity-id-input'), {
+      target: { value: '42' },
+    })
+    fireEvent.click(screen.getByTestId('audit-search-btn'))
+
+    await waitFor(() => {
+      expect(complianceAdminService.getAuditLogs).toHaveBeenCalledWith(
+        expect.objectContaining({
+          actorId: expect.any(Number),
+          entityType: 'USER',
+          entityId: '42',
+        })
+      )
+    })
+  })
+
+  it('Tab DPO Consents lọc với userId (SearchableCombobox) và consentVersion', async () => {
+    useAuthStore.setState({ user: mockDpoUser })
+
+    render(
+      <MemoryRouter>
+        <AdminAuditLogView />
+      </MemoryRouter>
+    )
+
+    fireEvent.click(await screen.findByTestId('tab-dpo-consents'))
+    await waitFor(() => {
+      expect(complianceAdminService.getDpoConsents).toHaveBeenCalled()
+    })
+
+    const userCombobox = await screen.findByTestId('consents-filter-user-id-combobox')
+    fireEvent.focus(userCombobox)
+    const userListbox = await screen.findByTestId('consents-filter-user-id-combobox-listbox')
+    const firstUserOption = within(userListbox).getAllByRole('option')[0]
+    fireEvent.mouseDown(firstUserOption)
+
+    fireEvent.change(screen.getByTestId('consents-filter-version-input'), {
+      target: { value: 'v2.0-2026' },
+    })
+    fireEvent.click(screen.getByTestId('consents-search-btn'))
+
+    await waitFor(() => {
+      expect(complianceAdminService.getDpoConsents).toHaveBeenCalledWith(
+        expect.objectContaining({
+          userId: expect.any(Number),
+          consentVersion: 'v2.0-2026',
+        })
+      )
+    })
+  })
+
+  it('Tab DPO Withdrawals lọc với pendingOnly truyền xuống complianceAdminService.getDpoConsentWithdrawals', async () => {
+    render(
+      <MemoryRouter>
+        <AdminAuditLogView />
+      </MemoryRouter>
+    )
+
+    fireEvent.click(await screen.findByTestId('tab-dpo-withdrawals'))
+    await waitFor(() => {
+      expect(complianceAdminService.getDpoConsentWithdrawals).toHaveBeenCalled()
+    })
+
+    const pendingCheckbox = screen.getByTestId('withdrawals-pending-only-checkbox')
+    fireEvent.click(pendingCheckbox)
+
+    await waitFor(() => {
+      expect(complianceAdminService.getDpoConsentWithdrawals).toHaveBeenCalledWith(
+        expect.objectContaining({
+          pendingOnly: true,
+        })
+      )
+    })
+  })
+
+  it('Tab DPO Data Requests lọc với status, requestType, overdueOnly truyền xuống dataSubjectService.getDpoDataRequests', async () => {
+    render(
+      <MemoryRouter>
+        <AdminAuditLogView />
+      </MemoryRouter>
+    )
+
+    fireEvent.click(await screen.findByTestId('tab-dpo-data-requests'))
+    await waitFor(() => {
+      expect(dataSubjectService.getDpoDataRequests).toHaveBeenCalled()
+    })
+
+    fireEvent.change(screen.getByTestId('dsr-filter-status-select'), {
+      target: { value: 'IN_PROGRESS' },
+    })
+    fireEvent.change(screen.getByTestId('dsr-filter-type-select'), {
+      target: { value: 'ERASURE' },
+    })
+    fireEvent.click(screen.getByTestId('dsr-filter-overdue-checkbox'))
+    fireEvent.click(screen.getByTestId('dsr-search-btn'))
+
+    await waitFor(() => {
+      expect(dataSubjectService.getDpoDataRequests).toHaveBeenCalledWith(
+        expect.objectContaining({
+          status: 'IN_PROGRESS',
+          requestType: 'ERASURE',
+          overdueOnly: true,
+        })
+      )
+    })
   })
 })

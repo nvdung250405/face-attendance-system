@@ -70,7 +70,6 @@ export function useAdminPayrollPeriod() {
       const error = normalizeApiError(err)
       const msg = error.message || 'Không thể tải danh sách kỳ công.'
       setErrorMessage(msg)
-      toast.error(msg)
     } finally {
       setIsLoading(false)
     }

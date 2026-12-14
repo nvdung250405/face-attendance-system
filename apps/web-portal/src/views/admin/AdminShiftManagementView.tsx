@@ -5,15 +5,17 @@
 import React, { useEffect, useRef } from 'react'
 import * as Tabs from '@radix-ui/react-tabs'
 import { useUrlFilterState } from '@/hooks'
-import { Calendar, Clock, AlertTriangle, AlertCircle } from 'lucide-react'
+import { Calendar, Clock, AlertTriangle } from 'lucide-react'
 import {
   Button,
+  Checkbox,
   Dialog,
   DialogContent,
   DialogHeader,
   DialogTitle,
   DialogDescription,
   DialogFooter,
+  InlineErrorBanner,
 } from '@/components/ui'
 import {
   WeeklyShiftScheduleView,
@@ -43,6 +45,8 @@ export const AdminShiftManagementView: React.FC = () => {
     selectedPeriod,
     sites,
     shifts,
+    activeOnlyFilter,
+    setActiveOnlyFilter,
     isLoadingShifts,
     shiftsError,
     togglingShiftId,
@@ -64,6 +68,8 @@ export const AdminShiftManagementView: React.FC = () => {
     isLoadingEmployees,
     searchEmployeeKeyword,
     setSearchEmployeeKeyword,
+    filterUserId,
+    setFilterUserId,
     filterShiftId,
     setFilterShiftId,
     filterSiteId,
@@ -137,7 +143,9 @@ export const AdminShiftManagementView: React.FC = () => {
         activeTab={activeTab}
         onRefresh={() => {
           void loadShifts()
-          void loadAssignments()
+          if (activeTab === 'assignments') {
+            void loadAssignments()
+          }
         }}
         onOpenCreateShift={handleOpenCreateShiftDrawer}
         onOpenAssignShift={handleOpenAssignDrawer}
@@ -203,26 +211,22 @@ export const AdminShiftManagementView: React.FC = () => {
 
         {/* Tab 1: Danh mục Ca làm việc */}
         <Tabs.Content value="shifts" className="focus-visible:outline-hidden space-y-4">
+          <div className="card-surface px-4 py-2.5 flex items-center justify-between gap-3">
+            <Checkbox
+              id="filter-shifts-active-only"
+              data-testid="filter-shifts-active-only"
+              checked={activeOnlyFilter}
+              onChange={(e) => setActiveOnlyFilter(e.target.checked)}
+              label="Chỉ ca đang áp dụng"
+            />
+          </div>
+
           {shiftsError && (
-            <div
-              role="alert"
-              data-testid="shifts-error-alert"
-              className="p-4 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-sm flex flex-wrap items-center justify-between gap-3"
-            >
-              <span className="flex items-center gap-2">
-                <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
-                <span>{shiftsError}</span>
-              </span>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => void loadShifts()}
-                data-testid="shifts-retry-btn"
-              >
-                Thử lại
-              </Button>
-            </div>
+            <InlineErrorBanner
+              message={shiftsError}
+              onRetry={() => void loadShifts()}
+              testId="shifts-error-alert"
+            />
           )}
           <ShiftCatalogTable
             shifts={shifts}
@@ -242,6 +246,11 @@ export const AdminShiftManagementView: React.FC = () => {
               onChangeViewMode={setAssignmentViewMode}
               searchEmployeeKeyword={searchEmployeeKeyword}
               onChangeSearchKeyword={setSearchEmployeeKeyword}
+              filterUserId={filterUserId}
+              onChangeFilterUserId={(val) => {
+                setFilterUserId(val)
+                setAssignmentPage(0)
+              }}
               filterShiftId={filterShiftId}
               onChangeFilterShiftId={(val) => {
                 setFilterShiftId(val)
@@ -252,12 +261,14 @@ export const AdminShiftManagementView: React.FC = () => {
                 setFilterSiteId(val)
                 setAssignmentPage(0)
               }}
+              employees={employees}
               sites={sites}
               shifts={shifts}
               filteredCount={filteredAssignments.length}
               totalCount={assignmentTotalElements}
               onResetFilters={() => {
                 setSearchEmployeeKeyword('')
+                setFilterUserId('')
                 setFilterShiftId('')
                 setFilterSiteId('')
                 setAssignmentPage(0)
@@ -265,25 +276,11 @@ export const AdminShiftManagementView: React.FC = () => {
             />
 
             {assignmentsError && (
-              <div
-                role="alert"
-                data-testid="assignments-error-alert"
-                className="p-4 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-sm flex flex-wrap items-center justify-between gap-3"
-              >
-                <span className="flex items-center gap-2">
-                  <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
-                  <span>{assignmentsError}</span>
-                </span>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={() => void loadAssignments()}
-                  data-testid="assignments-retry-btn"
-                >
-                  Thử lại
-                </Button>
-              </div>
+              <InlineErrorBanner
+                message={assignmentsError}
+                onRetry={() => void loadAssignments()}
+                testId="assignments-error-alert"
+              />
             )}
 
             {assignmentViewMode === 'weekly' ? (

@@ -8,6 +8,7 @@
  */
 
 import axios, { type AxiosError } from 'axios'
+import { ERROR_CODE_MESSAGES } from '@/constants/domainLabels'
 import type {
   BulkImportRowError,
   OverlapConflictInfo,
@@ -62,40 +63,8 @@ interface BackendErrorPayload {
 }
 
 const OPENAPI_ERROR_CODE_MESSAGES: Record<string, string> = {
-  COOLDOWN_ACTIVE:
-    'Bạn vừa thực hiện chấm công gần đây. Vui lòng đợi hết thời gian chờ 120 giây trước khi thử lại.',
-  PERIOD_LOCKED: 'Kỳ công đã bị khóa, không thể thực hiện thao tác điều chỉnh.',
-  SELF_APPROVAL_FORBIDDEN:
-    'Không thể tự phê duyệt hoặc tự điều chỉnh yêu cầu của chính mình theo quy tắc phân tách nhiệm vụ.',
-  SOD_VIOLATION:
-    'Thao tác vi phạm nguyên tắc phân tách nhiệm vụ — vai trò hiện tại không có quyền thực hiện.',
-  PIN_LOCKED:
-    'Mã PIN đã bị tạm khóa do nhập sai nhiều lần. Vui lòng đợi hết thời gian khóa hoặc dùng mật khẩu tài khoản để đặt lại PIN.',
-  PIN_INVALID: 'Mã PIN hiện tại không chính xác.',
-  OTP_LOCKED: 'Mã OTP đã bị khóa tạm thời do nhập sai quá số lần quy định.',
-  OTP_ALREADY_USED: 'Mã OTP này đã được sử dụng trước đó.',
-  OTP_EXPIRED: 'Mã OTP đã hết hạn. Vui lòng tạo phiên đăng ký mới.',
-  OTP_INVALID: 'Mã OTP không hợp lệ.',
-  KIOSK_UNAUTHORIZED: 'Trạm Kiosk chưa được cấp quyền hoặc đã bị vô hiệu hóa.',
-  SHIFT_IN_USE: 'Không thể xóa hoặc vô hiệu hóa ca làm việc đang có nhân sự được phân công.',
-  SHIFT_OVERLAPPING: 'Lịch phân ca bị chồng lấn với khoảng ngày đã đăng ký trước đó.',
-  SHIFT_OVERLAP: 'Lịch phân ca bị chồng lấn với khoảng ngày đã đăng ký trước đó.',
-  EXCUSE_WINDOW_EXPIRED: 'Đã quá thời hạn cho phép nộp đơn giải trình cho ngày công này.',
-  EXCUSE_ALREADY_PENDING: 'Đã tồn tại đơn giải trình đang chờ duyệt cho ngày/lượt chấm công này.',
-  LAST_ADMIN_CANNOT_BE_DEMOTED:
-    'Không thể hạ quyền hoặc vô hiệu hóa quản trị viên cuối cùng còn hoạt động.',
-  PAYROLL_PERIOD_UNRESOLVED_ITEMS:
-    'Không thể khóa kỳ công khi vẫn còn đơn giải trình chờ duyệt, bản ghi công chưa hoàn tất hoặc xung đột ngoại tuyến đang mở.',
-  RATE_LIMITED:
-    'Bạn đã gửi quá nhiều yêu cầu trong thời gian ngắn. Vui lòng đợi một lát rồi thử lại.',
-  RESET_TOKEN_INVALID_OR_EXPIRED:
-    'Liên kết đặt lại mật khẩu không hợp lệ, đã được sử dụng hoặc đã hết hạn.',
-  VALIDATION_FAILED: 'Dữ liệu đầu vào không thỏa mãn ràng buộc.',
-  UNAUTHORIZED: 'Phiên làm việc đã hết hạn hoặc thông tin xác thực không hợp lệ.',
-  ACCESS_DENIED: 'Bạn không có quyền thực hiện thao tác này trên hệ thống.',
-  RESOURCE_NOT_FOUND: 'Không tìm thấy dữ liệu hoặc tài nguyên yêu cầu.',
-  CONFLICT: 'Xung đột dữ liệu: Thao tác không thể hoàn tất do trạng thái hiện tại không hợp lệ.',
-  INTERNAL_SERVER_ERROR: 'Máy chủ gặp sự cố trong quá trình xử lý. Vui lòng thử lại sau.',
+  ...ERROR_CODE_MESSAGES,
+  SHIFT_OVERLAP: ERROR_CODE_MESSAGES.SHIFT_OVERLAPPING,
 }
 
 function extractFieldErrors(data: BackendErrorPayload): Record<string, string> {

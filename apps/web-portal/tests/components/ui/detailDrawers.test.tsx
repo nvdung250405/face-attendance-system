@@ -379,7 +379,7 @@ describe('Master-Detail Slide-over Detail Drawers', () => {
           kiosk={null}
         />
       )
-      expect(screen.getByText('Chưa chọn trạm Kiosk nào để kiểm tra.')).toBeDefined()
+      expect(screen.getByText('Chưa chọn trạm chấm công nào để kiểm tra.')).toBeDefined()
     })
 
     it('hiển thị đầy đủ thông tin cơ sở, chính sách offline cache TTL và nút thao tác', () => {

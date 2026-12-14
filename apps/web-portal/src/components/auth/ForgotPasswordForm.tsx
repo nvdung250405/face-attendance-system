@@ -54,9 +54,9 @@ export const ForgotPasswordForm: React.FC<ForgotPasswordFormProps> = ({ onSubmit
   return (
     <div className="space-y-5" data-testid="forgot-password-form-container">
       <div className="space-y-1">
-        <h2 className="text-xl sm:text-2xl font-bold text-text-primary tracking-tight">
+        <h1 className="text-xl sm:text-2xl font-bold text-text-primary tracking-tight">
           Quên mật khẩu
-        </h2>
+        </h1>
         <p className="text-xs sm:text-sm text-text-secondary">
           Nhập email doanh nghiệp để nhận liên kết đặt lại mật khẩu hoặc kích hoạt tài khoản lần đầu (hiệu lực 15 phút).
         </p>

@@ -883,6 +883,41 @@ describe('TASK-WEB-028: Màn Hình Quản Trị Danh Mục & Kỳ Công (UXD-WEB
       expect(toastErrorSpy).not.toHaveBeenCalled()
     })
 
+    it('không bắn trùng toast.error khi InlineErrorBanner hiển thị lỗi tải danh sách kỳ công và hỗ trợ Thử lại', async () => {
+      const toastErrorSpy = vi.spyOn(toast, 'error')
+      const getPeriodsSpy = vi
+        .spyOn(payrollPeriodService, 'getPayrollPeriods')
+        .mockRejectedValueOnce(new Error('Lỗi tải kỳ công từ server'))
+        .mockResolvedValueOnce([
+          {
+            id: 1,
+            periodYear: 2026,
+            periodMonth: 12,
+            status: 'OPEN',
+            pendingExcuses: 0,
+            incompleteLogs: 0,
+            openConflicts: 0,
+          },
+        ])
+
+      renderPayrollPeriodView()
+
+      await waitFor(() => {
+        expect(screen.getByTestId('payroll-error-alert')).toBeTruthy()
+      })
+      expect(screen.getByTestId('payroll-error-alert').textContent).toContain('Lỗi tải kỳ công từ server')
+      expect(toastErrorSpy).not.toHaveBeenCalled()
+
+      fireEvent.click(
+        within(screen.getByTestId('payroll-error-alert')).getByRole('button', { name: /Thử lại/i })
+      )
+
+      await waitFor(() => {
+        expect(getPeriodsSpy).toHaveBeenCalledTimes(2)
+        expect(screen.getByTestId('payroll-period-row-1')).toBeTruthy()
+      })
+    })
+
     it('UXE-05: LeaveRecordFormModal gắn aria-invalid + aria-describedby và xóa lỗi ngày cũ khi đổi input ngày', async () => {
       render(
         <LeaveRecordFormModal

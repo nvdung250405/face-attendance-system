@@ -3,8 +3,9 @@
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { render, screen, fireEvent, waitFor } from '@testing-library/react'
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
+import { toast } from '@/components/ui'
 import { AdminShiftManagementView } from '@/views/admin/AdminShiftManagementView'
 import { shiftAdminService } from '@/services/shiftAdminService'
 import { adminEmployeeService } from '@/services/adminEmployeeService'
@@ -118,6 +119,7 @@ describe('AdminShiftManagementView Integration', () => {
   })
 
   it('hiển thị lỗi và nút Thử lại khi tải danh mục ca thất bại (WEB-EVAL-08)', async () => {
+    const toastErrorSpy = vi.spyOn(toast, 'error')
     const getShiftsSpy = vi
       .spyOn(shiftAdminService, 'getShifts')
       .mockRejectedValueOnce(new Error('Network down'))
@@ -132,8 +134,9 @@ describe('AdminShiftManagementView Integration', () => {
     await waitFor(() => {
       expect(screen.getByTestId('shifts-error-alert')).toBeDefined()
     })
+    expect(toastErrorSpy).not.toHaveBeenCalled()
 
-    fireEvent.click(screen.getByTestId('shifts-retry-btn'))
+    fireEvent.click(within(screen.getByTestId('shifts-error-alert')).getByRole('button', { name: /Thử lại/i }))
 
     await waitFor(() => {
       expect(getShiftsSpy).toHaveBeenCalledTimes(2)
@@ -142,6 +145,7 @@ describe('AdminShiftManagementView Integration', () => {
   })
 
   it('hiển thị lỗi và nút Thử lại khi tải lịch phân ca thất bại (WEB-EVAL-08)', async () => {
+    const toastErrorSpy = vi.spyOn(toast, 'error')
     const getAssignSpy = vi
       .spyOn(shiftAdminService, 'getEmployeeShifts')
       .mockRejectedValueOnce(new Error('Network down'))
@@ -170,8 +174,9 @@ describe('AdminShiftManagementView Integration', () => {
     await waitFor(() => {
       expect(screen.getByTestId('assignments-error-alert')).toBeDefined()
     })
+    expect(toastErrorSpy).not.toHaveBeenCalled()
 
-    fireEvent.click(screen.getByTestId('assignments-retry-btn'))
+    fireEvent.click(within(screen.getByTestId('assignments-error-alert')).getByRole('button', { name: /Thử lại/i }))
 
     await waitFor(() => {
       expect(getAssignSpy).toHaveBeenCalledTimes(2)
@@ -472,6 +477,58 @@ describe('AdminShiftManagementView Integration', () => {
     resolveDelete?.()
     await waitFor(() => {
       expect(screen.queryByTestId('delete-assignment-confirm-dialog')).toBeNull()
+    })
+  })
+
+  it('UI-07: lazy-load tab assignments, lọc server activeOnly và lọc userId server-side qua SearchableCombobox', async () => {
+    const getShiftsSpy = vi.spyOn(shiftAdminService, 'getShifts').mockResolvedValue(mockShifts)
+    const getAssignSpy = vi.spyOn(shiftAdminService, 'getEmployeeShifts').mockResolvedValue({
+      content: mockAssignments,
+      totalElements: 1,
+      totalPages: 1,
+      page: 0,
+      size: 20,
+      first: true,
+      last: true,
+    })
+
+    render(
+      <MemoryRouter>
+        <AdminShiftManagementView />
+      </MemoryRouter>
+    )
+
+    await waitFor(() => {
+      expect(getShiftsSpy).toHaveBeenCalledTimes(1)
+    })
+
+    // Chưa mở tab assignments -> tuyệt đối không gọi getEmployeeShifts lúc mount
+    expect(getAssignSpy).not.toHaveBeenCalled()
+
+    // Bật bộ lọc server activeOnly
+    fireEvent.click(screen.getByTestId('filter-shifts-active-only'))
+    await waitFor(() => {
+      expect(getShiftsSpy).toHaveBeenCalledWith({ activeOnly: true })
+    })
+
+    // Chuyển sang tab assignments -> mới tải lười getEmployeeShifts
+    fireEvent.click(screen.getByTestId('tab-assignments-btn'))
+    await waitFor(() => {
+      expect(getAssignSpy).toHaveBeenCalledTimes(1)
+    })
+
+    // Chọn nhân sự qua SearchableCombobox -> truyền userId server-side
+    const userCombobox = screen.getByTestId('filter-assigned-user-select')
+    fireEvent.focus(userCombobox)
+    const empOption = await screen.findByRole('option', { name: /NV-001/i })
+    fireEvent.mouseDown(empOption)
+
+    await waitFor(() => {
+      expect(getAssignSpy).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          userId: 101,
+        })
+      )
     })
   })
 })

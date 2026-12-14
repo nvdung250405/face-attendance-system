@@ -14,6 +14,9 @@ import {
   PaginationBar,
   ConfettiEffect,
   EmptyState,
+  SkipLink,
+  InlineErrorBanner,
+  InAppConfirmDialog,
 } from '@/components/ui'
 import { AttendanceStatusBadge } from '@/components/attendance'
 import { cn } from '@/utils/cn'
@@ -419,6 +422,50 @@ describe('UI Primitives (Generic Subdomain UI Library)', () => {
       expect(screen.getByText('Vui lòng thử lại sau')).toBeDefined()
       expect(screen.getByTestId('empty-icon')).toBeDefined()
       expect(screen.getByTestId('empty-cta')).toBeDefined()
+    })
+  })
+
+  describe('SkipLink, InlineErrorBanner & InAppConfirmDialog', () => {
+    it('SkipLink render liên kết tới #main-content', () => {
+      render(<SkipLink />)
+      const link = screen.getByTestId('skip-to-main-link')
+      expect(link.getAttribute('href')).toBe('#main-content')
+      expect(link.textContent).toBe('Bỏ qua đến nội dung chính')
+    })
+
+    it('InlineErrorBanner render role="alert" với nút Thử lại và role="status" cho warning', () => {
+      const onRetry = vi.fn()
+      const { rerender } = render(<InlineErrorBanner message="Lỗi tải" onRetry={onRetry} />)
+      const banner = screen.getByTestId('inline-error-banner')
+      expect(banner.getAttribute('role')).toBe('alert')
+      fireEvent.click(screen.getByRole('button', { name: 'Thử lại' }))
+      expect(onRetry).toHaveBeenCalledTimes(1)
+
+      rerender(<InlineErrorBanner message="Mất kết nối" tone="warning" />)
+      expect(screen.getByTestId('inline-error-banner').getAttribute('role')).toBe('status')
+    })
+
+    it('InAppConfirmDialog đặt nút Hủy bên trái và Hành động chính bên phải', () => {
+      const onClose = vi.fn()
+      const onConfirm = vi.fn()
+      render(
+        <InAppConfirmDialog
+          isOpen
+          onClose={onClose}
+          onConfirm={onConfirm}
+          title="Xác nhận"
+          message="Bạn có chắc?"
+          cancelLabel="Hủy"
+          confirmLabel="Đồng ý"
+        />
+      )
+      const cancelBtn = screen.getByTestId('in-app-confirm-cancel-btn')
+      const confirmBtn = screen.getByTestId('in-app-confirm-primary-btn')
+      expect(cancelBtn.textContent).toBe('Hủy')
+      expect(confirmBtn.textContent).toBe('Đồng ý')
+      expect(cancelBtn.compareDocumentPosition(confirmBtn) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+      fireEvent.click(confirmBtn)
+      expect(onConfirm).toHaveBeenCalledTimes(1)
     })
   })
 })

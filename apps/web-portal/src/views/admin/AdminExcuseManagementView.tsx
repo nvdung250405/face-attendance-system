@@ -5,7 +5,7 @@
  * - Gửi { note } khi phê duyệt và { rejectionReason } khi từ chối.
  */
 
-import React, { useEffect, useRef } from 'react'
+import React, { useEffect, useMemo, useRef } from 'react'
 import { useUrlFilterState } from '@/hooks'
 import {
   FileQuestion,
@@ -15,7 +15,6 @@ import {
   Clock,
   Check,
   X,
-  AlertCircle,
   Calendar,
   User,
   MessageSquare,
@@ -30,6 +29,8 @@ import {
   PaginationBar,
   Badge,
   FilterToolbar,
+  InlineErrorBanner,
+  SearchableCombobox,
 } from '@/components/ui'
 import {
   ApproveExcuseModal,
@@ -100,6 +101,14 @@ export const AdminExcuseManagementView: React.FC = () => {
   const { state: urlState, setFilterValues } = useUrlFilterState({
     defaults: URL_FILTER_DEFAULTS,
   })
+  const siteOptions = useMemo(
+    () =>
+      sites.map((s) => ({
+        value: String(s.id),
+        label: `${s.siteName} (${s.siteCode})`,
+      })),
+    [sites]
+  )
   const didMountRef = useRef(false)
 
   useEffect(() => {
@@ -129,9 +138,9 @@ export const AdminExcuseManagementView: React.FC = () => {
       {/* ── Tiêu đề trang & Tác vụ ── */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="page-title">Quản Lý &amp; Duyệt Đơn Giải Trình Công</h1>
+          <h1 className="page-title">Duyệt giải trình</h1>
           <p className="page-subtitle">
-            Tiếp nhận, kiểm tra và ra quyết định phê duyệt hoặc từ chối giải trình chấm công của nhân sự
+            Tiếp nhận, phê duyệt hoặc từ chối giải trình chấm công
             (Tổng cộng: <span className="font-semibold text-text-primary">{totalElements}</span> đơn)
           </p>
         </div>
@@ -152,25 +161,11 @@ export const AdminExcuseManagementView: React.FC = () => {
       </div>
 
       {errorMessage && (
-        <div
-          role="alert"
-          aria-live="assertive"
-          className="p-4 rounded-xl bg-rose-50 border border-rose-200 text-status-danger text-xs flex items-center justify-between gap-2"
-        >
-          <span className="flex items-center gap-2">
-            <AlertCircle className="w-4 h-4 shrink-0" />
-            <span>{errorMessage}</span>
-          </span>
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            onClick={() => void fetchExcuseRequests(page, selectedStatus)}
-            className="text-xs underline font-semibold text-rose-700 hover:text-rose-900 shrink-0"
-          >
-            Thử lại
-          </Button>
-        </div>
+        <InlineErrorBanner
+          message={errorMessage}
+          onRetry={() => void fetchExcuseRequests(page, selectedStatus)}
+          testId="excuse-error-alert"
+        />
       )}
 
       {hasLockedPeriodNotice && (
@@ -302,21 +297,21 @@ export const AdminExcuseManagementView: React.FC = () => {
 
       {/* Bộ lọc Cơ sở & Phòng ban */}
       <FilterToolbar className="flex-wrap gap-3">
-        <FilterToolbar.Select
-          value={siteId}
-          onChange={(val) => {
-            setSiteId(val)
-            setDepartmentId('')
-            setPage(0)
-          }}
-          placeholder="Tất cả cơ sở"
-          data-testid="excuse-site-filter"
-          aria-label="Lọc theo cơ sở"
-          options={sites.map((s) => ({
-            value: String(s.id),
-            label: `${s.siteName} (${s.siteCode})`,
-          }))}
-        />
+        <div className="w-full sm:w-56">
+          <SearchableCombobox
+            id="excuse-site-filter"
+            data-testid="excuse-site-filter"
+            value={siteId}
+            onChange={(val) => {
+              setSiteId(val)
+              setDepartmentId('')
+              setPage(0)
+            }}
+            placeholder="Tất cả cơ sở"
+            aria-label="Lọc theo cơ sở"
+            options={siteOptions}
+          />
+        </div>
         <FilterToolbar.Select
           value={departmentId}
           onChange={(val) => {

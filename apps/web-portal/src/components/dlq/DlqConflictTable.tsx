@@ -6,22 +6,26 @@
 import React from 'react'
 import { AlertTriangle, CheckCircle2, Clock, Eye, ScanFace, Lock, ShieldAlert, XCircle } from 'lucide-react'
 import { Badge, Button, EmptyState, PaginationBar, TableSkeleton } from '@/components/ui'
-import { getDlqFailureCodeLabel } from '@/constants/domainLabels'
+import {
+  getCaptureSourceLabel,
+  getConflictStatusLabel,
+  getConflictStatusMeta,
+  getDlqFailureCodeLabel,
+} from '@/constants/domainLabels'
 import { useAuthStore } from '@/store/authStore'
 import { formatDateTime } from '@/utils/date'
 import type { ConflictStatus, OfflineSyncConflict } from '@/types'
 
-const STATUS_BADGE: Record<
+const STATUS_BADGE_STYLE: Record<
   ConflictStatus,
   {
-    label: string
     variant: 'warning' | 'success' | 'neutral'
     icon: React.ComponentType<{ className?: string }>
   }
 > = {
-  OPEN: { label: 'Đang mở', variant: 'warning', icon: Clock },
-  RESOLVED_MANUAL: { label: 'Đã công nhận', variant: 'success', icon: CheckCircle2 },
-  DISMISSED: { label: 'Đã hủy bỏ', variant: 'neutral', icon: XCircle },
+  OPEN: { variant: 'warning', icon: Clock },
+  RESOLVED_MANUAL: { variant: 'success', icon: CheckCircle2 },
+  DISMISSED: { variant: 'neutral', icon: XCircle },
 }
 
 export interface DlqConflictTableProps {
@@ -57,7 +61,7 @@ export const DlqConflictTable: React.FC<DlqConflictTableProps> = ({
         <table className="w-full text-left border-collapse text-sm" data-testid="dlq-conflict-table">
           <thead>
             <tr className="bg-slate-50/95 sticky top-0 z-10 border-b border-slate-200 text-2xs font-bold text-slate-500 uppercase tracking-wider">
-              <th scope="col" className="py-3 px-4">Mã Lỗi / Kiosk</th>
+              <th scope="col" className="py-3 px-4">Mã Lỗi / Trạm Chấm Công</th>
               <th scope="col" className="py-3 px-4">Nhân Sự</th>
               <th scope="col" className="py-3 px-4">Thời Gian Quẹt</th>
               <th scope="col" className="py-3 px-4">Nguồn</th>
@@ -77,18 +81,20 @@ export const DlqConflictTable: React.FC<DlqConflictTableProps> = ({
                   <EmptyState
                     icon={<CheckCircle2 className="w-6 h-6" />}
                     title="Không có xung đột đồng bộ ngoại tuyến nào"
-                    description="Mọi bản ghi ngoại tuyến từ Kiosk đã được đồng bộ sạch sẽ hoặc đã được xử lý."
+                    description="Mọi bản ghi ngoại tuyến từ trạm chấm công đã được đồng bộ hoặc xử lý."
                   />
                 </td>
               </tr>
             ) : (
               conflicts.map((conflict) => {
-                const statusCfg = STATUS_BADGE[conflict.status] || {
-                  label: 'Không xác định',
+                const statusStyle = STATUS_BADGE_STYLE[conflict.status] || {
                   variant: 'neutral' as const,
                   icon: Clock,
                 }
-                const StatusIcon = statusCfg.icon
+                const statusLabel =
+                  getConflictStatusMeta(conflict.status)?.label ||
+                  getConflictStatusLabel(conflict.status)
+                const StatusIcon = statusStyle.icon
                 const isSelf =
                   currentUser?.id !== undefined && conflict.userId === currentUser.id
                 const isOpen = conflict.status === 'OPEN'
@@ -132,16 +138,11 @@ export const DlqConflictTable: React.FC<DlqConflictTableProps> = ({
                     <td className="py-3.5 px-4 text-xs whitespace-nowrap">
                       <span className="inline-flex items-center gap-1.5 text-slate-700 font-medium">
                         {conflict.captureSource === 'KIOSK_FACE' ? (
-                          <>
-                            <ScanFace className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
-                            <span>Khuôn mặt</span>
-                          </>
+                          <ScanFace className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
                         ) : (
-                          <>
-                            <Lock className="w-3.5 h-3.5 text-amber-600 shrink-0" />
-                            <span>Mã PIN</span>
-                          </>
+                          <Lock className="w-3.5 h-3.5 text-amber-600 shrink-0" />
                         )}
+                        <span>{getCaptureSourceLabel(conflict.captureSource)}</span>
                       </span>
                     </td>
                     <td className="py-3.5 px-4 text-xs">
@@ -151,8 +152,8 @@ export const DlqConflictTable: React.FC<DlqConflictTableProps> = ({
                       </span>
                     </td>
                     <td className="py-3.5 px-4">
-                      <Badge variant={statusCfg.variant} icon={<StatusIcon className="w-3 h-3 shrink-0" />}>
-                        {statusCfg.label}
+                      <Badge variant={statusStyle.variant} icon={<StatusIcon className="w-3 h-3 shrink-0" />}>
+                        {statusLabel}
                       </Badge>
                     </td>
                     <td

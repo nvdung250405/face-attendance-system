@@ -3,10 +3,11 @@
  * Export cả named + default export để tương thích lazy import trong AppRoutes.tsx.
  */
 
-import React, { useCallback, useEffect, useState } from 'react'
-import { AlertTriangle, RotateCw, ShieldCheck } from 'lucide-react'
-import { Button, FilterToolbar } from '@/components/ui'
-import { useDebounce, useUrlFilterState } from '@/hooks'
+import React, { useCallback, useEffect, useMemo, useState } from 'react'
+import { RotateCw } from 'lucide-react'
+import { Button, FilterToolbar, InlineErrorBanner, SearchableCombobox } from '@/components/ui'
+import { getConflictStatusLabel } from '@/constants/domainLabels'
+import { useUrlFilterState } from '@/hooks'
 import {
   DlqConflictDetailDrawer,
   DlqConflictTable,
@@ -14,9 +15,10 @@ import {
 } from '@/components/dlq'
 import { dlqService } from '@/services/dlqService'
 import { siteDepartmentService } from '@/services/siteDepartmentService'
-import { normalizeApiError } from '@/services/errorNormalizer'
+import { complianceAdminService } from '@/services/complianceAdminService'
 import { useAuthStore } from '@/store/authStore'
-import type { ConflictStatus, OfflineSyncConflict, SiteItem } from '@/types'
+import { normalizeApiError } from '@/services/errorNormalizer'
+import type { ConflictStatus, KioskItem, OfflineSyncConflict, SiteItem } from '@/types'
 
 const DLQ_FILTER_DEFAULTS = {
   status: 'OPEN',
@@ -25,23 +27,19 @@ const DLQ_FILTER_DEFAULTS = {
   page: '0',
 }
 
-const DLQ_REPLACE_KEYS: Array<keyof typeof DLQ_FILTER_DEFAULTS> = ['kioskId']
-
 export const AdminDlqConflictsView: React.FC = () => {
-  const currentUser = useAuthStore((s) => s.user)
-
   const { state: urlState, setFilterValues, resetFilters } = useUrlFilterState({
     defaults: DLQ_FILTER_DEFAULTS,
-    replaceKeys: DLQ_REPLACE_KEYS,
   })
 
+  const role = useAuthStore((s) => s.user?.role)
   const statusFilter = (urlState.status as ConflictStatus | 'ALL') || 'OPEN'
   const siteIdFilter = urlState.siteId
+  const kioskIdFilter = urlState.kioskId
   const page = Math.max(0, Number(urlState.page) || 0)
 
   const [sites, setSites] = useState<SiteItem[]>([])
-  const [kioskIdInput, setKioskIdInput] = useState<string>(urlState.kioskId)
-  const debouncedKioskId = useDebounce(kioskIdInput, 350)
+  const [kiosks, setKiosks] = useState<KioskItem[]>([])
 
   const [conflicts, setConflicts] = useState<OfflineSyncConflict[]>([])
   const [pageSize, setPageSize] = useState(20)
@@ -58,10 +56,39 @@ export const AdminDlqConflictsView: React.FC = () => {
   }, [])
 
   useEffect(() => {
-    if (debouncedKioskId !== urlState.kioskId) {
-      setFilterValues({ kioskId: debouncedKioskId, page: '0' })
+    if (role !== 'ADMIN') return
+    void complianceAdminService.getKiosks().then(setKiosks).catch(() => {})
+  }, [role])
+
+  const siteOptions = useMemo(
+    () =>
+      sites.map((s) => ({
+        value: String(s.id),
+        label: `${s.siteName} (${s.siteCode})`,
+      })),
+    [sites]
+  )
+
+  const kioskOptions = useMemo(() => {
+    const map = new Map<string, { value: string; label: string; description?: string }>()
+    if (role === 'ADMIN') {
+      for (const k of kiosks) {
+        const code = k.id || k.kioskId || ''
+        if (!code) continue
+        map.set(code, {
+          value: code,
+          label: k.locationName ? `${code} — ${k.locationName}` : code,
+          description: k.siteName,
+        })
+      }
     }
-  }, [debouncedKioskId, urlState.kioskId, setFilterValues])
+    for (const c of conflicts) {
+      if (c.kioskId && !map.has(c.kioskId)) {
+        map.set(c.kioskId, { value: c.kioskId, label: c.kioskId })
+      }
+    }
+    return Array.from(map.values())
+  }, [role, kiosks, conflicts])
 
   const loadConflicts = useCallback(async () => {
     try {
@@ -70,7 +97,7 @@ export const AdminDlqConflictsView: React.FC = () => {
       const res = await dlqService.getConflicts({
         status: statusFilter === 'ALL' ? undefined : statusFilter,
         siteId: siteIdFilter ? Number(siteIdFilter) : undefined,
-        kioskId: debouncedKioskId.trim() || undefined,
+        kioskId: kioskIdFilter.trim() || undefined,
         page,
         size: pageSize,
       })
@@ -82,7 +109,7 @@ export const AdminDlqConflictsView: React.FC = () => {
     } finally {
       setIsLoading(false)
     }
-  }, [statusFilter, siteIdFilter, debouncedKioskId, page, pageSize])
+  }, [statusFilter, siteIdFilter, kioskIdFilter, page, pageSize])
 
   useEffect(() => {
     let active = true
@@ -99,9 +126,9 @@ export const AdminDlqConflictsView: React.FC = () => {
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="page-title">Lỗi Đồng Bộ Ngoại Tuyến</h1>
+          <h1 className="page-title">Lỗi đồng bộ ngoại tuyến</h1>
           <p className="page-subtitle">
-            Đối soát và giải tỏa các lượt chấm công ngoại tuyến xung đột từ Kiosk biên
+            Đối soát và xử lý các lượt chấm công ngoại tuyến chưa đồng bộ từ trạm chấm công.
           </p>
         </div>
 
@@ -118,19 +145,6 @@ export const AdminDlqConflictsView: React.FC = () => {
         </Button>
       </div>
 
-      {currentUser?.role === 'ADMIN' && (
-        <div
-          role="status"
-          data-testid="dlq-admin-fallback-notice"
-          className="p-3.5 rounded-xl bg-indigo-50/80 border border-indigo-200 text-indigo-900 text-xs flex items-center gap-2"
-        >
-          <ShieldCheck className="w-4 h-4 text-indigo-600 shrink-0" />
-          <span>
-            Bạn đang thao tác dưới vai trò quản trị kỹ thuật. Mọi quyết định giải tỏa xung đột ngoại tuyến sẽ được ghi nhận vào nhật ký kiểm toán với cờ ghi đè thủ công.
-          </span>
-        </div>
-      )}
-
       {/* Bộ lọc */}
       <FilterToolbar className="flex-wrap gap-3">
         <FilterToolbar.Select
@@ -141,42 +155,44 @@ export const AdminDlqConflictsView: React.FC = () => {
           data-testid="dlq-status-filter"
           aria-label="Lọc theo trạng thái xung đột"
           options={[
-            { value: 'OPEN', label: 'Đang mở' },
-            { value: 'RESOLVED_MANUAL', label: 'Đã công nhận' },
-            { value: 'DISMISSED', label: 'Đã hủy bỏ' },
+            { value: 'OPEN', label: getConflictStatusLabel('OPEN') },
+            { value: 'RESOLVED_MANUAL', label: getConflictStatusLabel('RESOLVED_MANUAL') },
+            { value: 'DISMISSED', label: getConflictStatusLabel('DISMISSED') },
             { value: 'ALL', label: 'Tất cả trạng thái' },
           ]}
         />
 
-        <FilterToolbar.Select
-          value={siteIdFilter}
-          onChange={(val) => {
-            setFilterValues({ siteId: val, page: '0' })
-          }}
-          placeholder="Tất cả cơ sở"
-          data-testid="dlq-site-filter"
-          aria-label="Lọc theo cơ sở"
-          options={sites.map((s) => ({
-            value: String(s.id),
-            label: `${s.siteName} (${s.siteCode})`,
-          }))}
-        />
+        <div className="w-full sm:w-56">
+          <SearchableCombobox
+            id="dlq-site-filter"
+            data-testid="dlq-site-filter"
+            value={siteIdFilter}
+            onChange={(val) => {
+              setFilterValues({ siteId: val, page: '0' })
+            }}
+            placeholder="Tất cả cơ sở"
+            aria-label="Lọc theo cơ sở"
+            options={siteOptions}
+          />
+        </div>
 
-        <FilterToolbar.Search
-          value={kioskIdInput}
-          onChange={(val) => {
-            setKioskIdInput(val)
-          }}
-          data-testid="dlq-kiosk-filter"
-          aria-label="Lọc theo mã Kiosk"
-          placeholder="Lọc theo mã Kiosk..."
-          className="w-48"
-        />
+        <div className="w-full sm:w-56">
+          <SearchableCombobox
+            id="dlq-kiosk-filter"
+            data-testid="dlq-kiosk-filter"
+            value={kioskIdFilter}
+            onChange={(val) => {
+              setFilterValues({ kioskId: val, page: '0' })
+            }}
+            placeholder="Tất cả trạm chấm công"
+            aria-label="Lọc theo mã trạm chấm công"
+            options={kioskOptions}
+          />
+        </div>
 
         <FilterToolbar.Reset
-          visible={statusFilter !== 'OPEN' || Boolean(siteIdFilter || kioskIdInput)}
+          visible={statusFilter !== 'OPEN' || Boolean(siteIdFilter || kioskIdFilter)}
           onClick={() => {
-            setKioskIdInput('')
             resetFilters()
           }}
           label="Đặt lại"
@@ -185,25 +201,11 @@ export const AdminDlqConflictsView: React.FC = () => {
 
       {/* Error */}
       {errorMessage && (
-        <div
-          role="alert"
-          data-testid="dlq-error-alert"
-          className="p-4 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs flex items-center justify-between"
-        >
-          <span className="flex items-center gap-2">
-            <AlertTriangle className="w-4 h-4 shrink-0" />
-            <span>{errorMessage}</span>
-          </span>
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            onClick={() => void loadConflicts()}
-            className="underline font-semibold text-rose-700 hover:text-rose-900"
-          >
-            Thử lại
-          </Button>
-        </div>
+        <InlineErrorBanner
+          testId="dlq-error-alert"
+          message={errorMessage}
+          onRetry={() => void loadConflicts()}
+        />
       )}
 
       {/* Bảng dữ liệu */}

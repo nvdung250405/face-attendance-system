@@ -86,11 +86,11 @@ export const ResetPasswordForm: React.FC<ResetPasswordFormProps> = ({ onSubmit }
   return (
     <div className="space-y-5" data-testid="reset-password-form-container">
       <div className="space-y-1">
-        <h2 className="text-xl sm:text-2xl font-bold text-text-primary tracking-tight">
-          Đặt lại mật khẩu mới
-        </h2>
+        <h1 className="text-xl sm:text-2xl font-bold text-text-primary tracking-tight">
+          Đặt lại mật khẩu
+        </h1>
         <p className="text-xs sm:text-sm text-text-secondary">
-          Thiết lập mật khẩu mới (tối thiểu 8 ký tự, gồm chữ hoa, chữ thường, chữ số và ký tự đặc biệt). Toàn bộ phiên đăng nhập cũ sẽ tự động bị thu hồi.
+          Thiết lập mật khẩu mới (tối thiểu 8 ký tự, đủ chữ hoa, thường, số và ký tự đặc biệt).
         </p>
       </div>
 

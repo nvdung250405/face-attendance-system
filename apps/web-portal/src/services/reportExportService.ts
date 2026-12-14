@@ -8,6 +8,11 @@ import { normalizeApiError } from './errorNormalizer'
 import { sanitizeFormula } from '@/utils/security'
 import { formatDateTime } from '@/utils/date'
 import { reportExportColors } from '@/theme/tokens'
+import {
+  getAttendanceStatusLabel,
+  getCaptureSourceLabel,
+  getPunchTypeLabel,
+} from '@/constants/domainLabels'
 import type {
   ExportReportParams,
   ExportReportResult,
@@ -172,45 +177,17 @@ export class ReportExportService {
       'Phương thức xác thực',
     ]
 
-    const statusLabels: Record<string, string> = {
-      ON_TIME: 'Đúng giờ',
-      LATE: 'Đi muộn',
-      EARLY_LEAVE: 'Về sớm',
-      OVERTIME: 'Tăng ca',
-      INCOMPLETE: 'Thiếu lượt ra',
-      ANOMALOUS: 'Bất thường',
-      ABSENT: 'Vắng mặt',
-      REST_DAY: 'Nghỉ tuần',
-      HOLIDAY: 'Nghỉ lễ',
-      ON_LEAVE: 'Nghỉ phép',
-    }
-
-    const methodLabels: Record<string, string> = {
-      KIOSK_FACE: 'Khuôn mặt',
-      KIOSK_PIN: 'Mã PIN',
-      EXCUSE_APPROVED: 'Giải trình duyệt',
-      HR_MANUAL: 'HR thủ công',
-      VERIFICATION_FACE: 'Khuôn mặt',
-      VERIFICATION_PIN: 'Mã PIN',
-      MANUAL: 'Điều chỉnh thủ công',
-    }
-
-    const typeLabels: Record<string, string> = {
-      CHECK_IN: 'Vào ca',
-      CHECK_OUT: 'Tan ca',
-    }
-
     const rows = options.records.map((r, idx) => [
       String(idx + 1),
       sanitizeFormula(r.employeeCode),
       sanitizeFormula(r.fullName),
       sanitizeFormula(r.department || 'Chung'),
       sanitizeFormula(r.punchTimestamp),
-      sanitizeFormula(typeLabels[r.punchType || ''] || r.punchType || 'CHECK_IN'),
-      sanitizeFormula(statusLabels[r.status] || r.status),
+      sanitizeFormula(getPunchTypeLabel(r.punchType || 'CHECK_IN')),
+      sanitizeFormula(getAttendanceStatusLabel(r.status)),
       sanitizeFormula(r.lateMinutes ? `${r.lateMinutes}` : '0'),
       sanitizeFormula(r.kioskId || 'N/A'),
-      sanitizeFormula(methodLabels[r.verificationMethod || ''] || r.verificationMethod || 'Khuôn mặt'),
+      sanitizeFormula(getCaptureSourceLabel(r.verificationMethod)),
     ])
 
     const csvContent =
@@ -309,17 +286,17 @@ export class ReportExportService {
     const period = escapeHtml(options.period || 'Hiện tại')
     const departmentName = escapeHtml(options.departmentName || 'Toàn bộ phòng ban')
 
-    const statusLabels: Record<string, { label: string; color: string }> = {
-      ON_TIME: { label: 'Đúng giờ', color: reportExportColors.statusOnTime },
-      LATE: { label: 'Đi muộn', color: reportExportColors.statusLate },
-      EARLY_LEAVE: { label: 'Về sớm', color: reportExportColors.statusEarlyLeave },
-      OVERTIME: { label: 'Tăng ca', color: reportExportColors.statusOvertime },
-      INCOMPLETE: { label: 'Thiếu lượt ra', color: reportExportColors.statusIncomplete },
-      ANOMALOUS: { label: 'Bất thường', color: reportExportColors.statusAnomalous },
-      ABSENT: { label: 'Vắng mặt', color: reportExportColors.statusAbsent },
-      REST_DAY: { label: 'Nghỉ tuần', color: reportExportColors.statusRestDay },
-      HOLIDAY: { label: 'Nghỉ lễ', color: reportExportColors.statusHoliday },
-      ON_LEAVE: { label: 'Nghỉ phép', color: reportExportColors.statusOnLeave },
+    const statusColors: Record<string, string> = {
+      ON_TIME: reportExportColors.statusOnTime,
+      LATE: reportExportColors.statusLate,
+      EARLY_LEAVE: reportExportColors.statusEarlyLeave,
+      OVERTIME: reportExportColors.statusOvertime,
+      INCOMPLETE: reportExportColors.statusIncomplete,
+      ANOMALOUS: reportExportColors.statusAnomalous,
+      ABSENT: reportExportColors.statusAbsent,
+      REST_DAY: reportExportColors.statusRestDay,
+      HOLIDAY: reportExportColors.statusHoliday,
+      ON_LEAVE: reportExportColors.statusOnLeave,
     }
 
     return `<!DOCTYPE html>
@@ -397,9 +374,9 @@ export class ReportExportService {
           const fullName = escapeHtml(r.fullName)
           const department = escapeHtml(r.department || 'Chung')
           const punchTime = escapeHtml(r.punchTimestamp.slice(0, 19).replace('T', ' '))
-          const statusLabel = escapeHtml(statusLabels[r.status]?.label || r.status)
-          const statusColor = statusLabels[r.status]?.color || reportExportColors.textMuted
-          const kioskId = escapeHtml(r.kioskId || 'Kiosk')
+          const statusLabel = escapeHtml(getAttendanceStatusLabel(r.status))
+          const statusColor = statusColors[r.status] || reportExportColors.textMuted
+          const kioskId = escapeHtml(r.kioskId || 'Trạm chấm công')
           const isPin =
             r.verificationMethod === 'KIOSK_PIN' || r.verificationMethod === 'VERIFICATION_PIN'
           return `<tr>
@@ -408,7 +385,7 @@ export class ReportExportService {
         <td>${fullName}</td>
         <td>${department}</td>
         <td style="font-family: monospace;">${punchTime}</td>
-        <td>${r.punchType === 'CHECK_OUT' ? 'Tan ca' : 'Vào ca'}</td>
+        <td>${escapeHtml(getPunchTypeLabel(r.punchType || 'CHECK_IN'))}</td>
         <td><span class="badge" style="background: ${statusColor};">${statusLabel}</span></td>
         <td>${kioskId}</td>
         <td>${isPin ? 'Mã PIN' : 'Khuôn mặt'}</td>

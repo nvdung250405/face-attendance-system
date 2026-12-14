@@ -8,9 +8,10 @@
  */
 
 import React, { useState, useEffect, useCallback, useMemo } from 'react'
-import { RefreshCw, Plus, AlertCircle, Clock, FileCheck2, CheckCircle2, XCircle, Loader2 } from 'lucide-react'
+import { RefreshCw, Plus, Clock, FileCheck2, CheckCircle2, XCircle, Loader2 } from 'lucide-react'
 import {
   Button,
+  InlineErrorBanner,
   TableSkeleton,
   FilterToolbar,
   PaginationBar,
@@ -18,7 +19,7 @@ import {
 } from '@/components/ui'
 import { DsrSlaWarningBadge } from '@/components/compliance'
 import { CreateDsrModal } from '@/components/consent'
-import { getDsrTypeLabel } from '@/constants/domainLabels'
+import { getDsrStatusLabel, getDsrTypeLabel } from '@/constants/domainLabels'
 import { useUrlFilterState } from '@/hooks'
 import { dataSubjectService } from '@/services/dataSubjectService'
 import { normalizeApiError } from '@/services/errorNormalizer'
@@ -29,24 +30,20 @@ import type {
   DataSubjectRequestItem,
 } from '@/types'
 
-const STATUS_CONFIG: Record<DataSubjectRequestStatus, { label: string; className: string; icon: React.ReactNode }> = {
+const STATUS_STYLE_MAP: Record<DataSubjectRequestStatus, { className: string; icon: React.ReactNode }> = {
   RECEIVED: {
-    label: 'Chờ tiếp nhận',
     className: 'badge-warning',
     icon: <Clock className="w-3 h-3 shrink-0" />,
   },
   IN_PROGRESS: {
-    label: 'Đang xử lý',
     className: 'badge-info',
     icon: <Loader2 className="w-3 h-3 shrink-0" />,
   },
   FULFILLED: {
-    label: 'Đã hoàn tất',
     className: 'badge-success',
     icon: <CheckCircle2 className="w-3 h-3 shrink-0" />,
   },
   REJECTED: {
-    label: 'Từ chối',
     className: 'badge-danger',
     icon: <XCircle className="w-3 h-3 shrink-0" />,
   },
@@ -132,10 +129,9 @@ export const EmployeeDataRequestsView: React.FC = () => {
       {/* ── Tiêu đề trang & Tác vụ hàng đầu ── */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="page-title">Yêu cầu Dữ liệu Cá nhân (DSR)</h1>
+          <h1 className="page-title">Yêu cầu dữ liệu cá nhân</h1>
           <p className="page-subtitle">
-            Thực thi quyền truy cập, đính chính và xóa dữ liệu cá nhân theo Luật Bảo vệ Dữ liệu Cá
-            nhân số 91/2025/QH15 &amp; Nghị định 356/2025/NĐ-CP (hạn xử lý SLA 72 giờ)
+            Thực thi quyền truy cập, chỉnh sửa và xóa dữ liệu cá nhân (thời hạn xử lý 72 giờ).
           </p>
         </div>
 
@@ -160,7 +156,7 @@ export const EmployeeDataRequestsView: React.FC = () => {
             className="flex items-center gap-1.5 shrink-0"
           >
             <Plus size={16} className="shrink-0" />
-            <span>Tạo yêu cầu DSR</span>
+            <span>Tạo yêu cầu dữ liệu</span>
           </Button>
         </div>
       </div>
@@ -170,8 +166,8 @@ export const EmployeeDataRequestsView: React.FC = () => {
         <FilterToolbar.Search
           value={keyword}
           onChange={(val) => setFilterValues({ keyword: val }, { replace: true })}
-          placeholder="Lọc trên trang hiện tại (nội dung, loại yêu cầu, ghi chú DPO)..."
-          aria-label="Lọc trên trang hiện tại theo nội dung, loại yêu cầu, ghi chú DPO"
+          placeholder="Lọc trên trang hiện tại (nội dung, loại yêu cầu, phản hồi)..."
+          aria-label="Lọc trên trang hiện tại theo nội dung, loại yêu cầu, phản hồi"
           maxLength={100}
         />
         <FilterToolbar.Select
@@ -179,10 +175,10 @@ export const EmployeeDataRequestsView: React.FC = () => {
           onChange={(val) => setFilterValues({ status: val, page: '0' })}
           options={[
             { value: 'ALL', label: 'Tất cả trạng thái' },
-            { value: 'RECEIVED', label: 'Chờ tiếp nhận' },
-            { value: 'IN_PROGRESS', label: 'Đang xử lý' },
-            { value: 'FULFILLED', label: 'Đã hoàn tất' },
-            { value: 'REJECTED', label: 'Bị từ chối' },
+            { value: 'RECEIVED', label: getDsrStatusLabel('RECEIVED') },
+            { value: 'IN_PROGRESS', label: getDsrStatusLabel('IN_PROGRESS') },
+            { value: 'FULFILLED', label: getDsrStatusLabel('FULFILLED') },
+            { value: 'REJECTED', label: getDsrStatusLabel('REJECTED') },
           ]}
         />
         <FilterToolbar.ActiveCount
@@ -197,20 +193,12 @@ export const EmployeeDataRequestsView: React.FC = () => {
       {/* ── Bảng Lịch Sử Yêu Cầu (4 trạng thái: Loading / Error / Empty / Success) ── */}
       <div className="card-surface overflow-hidden">
         {errorMessage && (
-          <div
-            role="alert"
-            aria-live="assertive"
-            data-testid="dsr-error-banner"
-            className="p-4 bg-rose-50 text-rose-700 text-xs border-b border-rose-200 flex items-center justify-between gap-2"
-          >
-            <div className="flex items-center gap-2">
-              <AlertCircle className="w-4 h-4 shrink-0" />
-              <span>{errorMessage}</span>
-            </div>
-            <Button type="button" size="sm" variant="outline" onClick={() => void loadRequests(page)}>
-              Thử lại
-            </Button>
-          </div>
+          <InlineErrorBanner
+            testId="dsr-error-banner"
+            message={errorMessage}
+            onRetry={() => void loadRequests(page)}
+            className="rounded-none border-x-0 border-t-0"
+          />
         )}
 
         <div className="overflow-x-auto">
@@ -226,9 +214,9 @@ export const EmployeeDataRequestsView: React.FC = () => {
                 <th scope="col" className="py-3 px-4 font-semibold">Loại Yêu Cầu</th>
                 <th scope="col" className="py-3 px-4 font-semibold">Nội Dung Chi Tiết</th>
                 <th scope="col" className="py-3 px-4 font-semibold">Thời Điểm Gửi</th>
-                <th scope="col" className="py-3 px-4 font-semibold">Hạn SLA 72h</th>
+                <th scope="col" className="py-3 px-4 font-semibold">Hạn xử lý 72h</th>
                 <th scope="col" className="py-3 px-4 font-semibold">Trạng Thái</th>
-                <th scope="col" className="py-3 px-4 font-semibold">Phản Hồi DPO</th>
+                <th scope="col" className="py-3 px-4 font-semibold">Phản hồi xử lý</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-border-subtle">
@@ -241,7 +229,7 @@ export const EmployeeDataRequestsView: React.FC = () => {
                       dataTestId="dsr-empty-state"
                       icon={<FileCheck2 className="w-6 h-6" />}
                       title="Bạn chưa gửi yêu cầu dữ liệu cá nhân nào"
-                      description="Bạn có thể gửi yêu cầu tiếp cận (ACCESS), đính chính (CORRECTION) hoặc xóa dữ liệu (ERASURE) để DPO xử lý trong vòng 72 giờ."
+                      description="Bạn có thể gửi yêu cầu truy cập, chỉnh sửa hoặc xóa dữ liệu để Cán bộ bảo vệ dữ liệu xử lý trong vòng 72 giờ."
                       action={
                         <Button
                           type="button"
@@ -251,7 +239,7 @@ export const EmployeeDataRequestsView: React.FC = () => {
                           className="gap-1.5"
                         >
                           <Plus className="w-4 h-4" />
-                          <span>Tạo yêu cầu DSR đầu tiên</span>
+                          <span>Tạo yêu cầu đầu tiên</span>
                         </Button>
                       }
                     />
@@ -268,11 +256,11 @@ export const EmployeeDataRequestsView: React.FC = () => {
                 </tr>
               ) : (
                 filteredRequests.map((item) => {
-                  const statusInfo = STATUS_CONFIG[item.status] || {
-                    label: item.status,
+                  const statusStyle = STATUS_STYLE_MAP[item.status] || {
                     className: 'badge-info',
                     icon: <Clock className="w-3 h-3 shrink-0" />,
                   }
+                  const statusLabel = getDsrStatusLabel(item.status)
                   const descriptionText = sanitizePlainText(
                     item.description || item.details || item.reason || ''
                   )
@@ -313,9 +301,9 @@ export const EmployeeDataRequestsView: React.FC = () => {
                         />
                       </td>
                       <td className="py-3 px-4 whitespace-nowrap">
-                        <span className={`${statusInfo.className} inline-flex items-center gap-1 shrink-0`}>
-                          {statusInfo.icon}
-                          <span>{statusInfo.label}</span>
+                        <span className={`${statusStyle.className} inline-flex items-center gap-1 shrink-0`}>
+                          {statusStyle.icon}
+                          <span>{statusLabel}</span>
                         </span>
                       </td>
                       <td className="py-3 px-4 text-xs max-w-sm">

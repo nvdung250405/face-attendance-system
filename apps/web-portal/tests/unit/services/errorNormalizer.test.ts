@@ -1,6 +1,32 @@
 import { describe, it, expect } from 'vitest'
 import { AxiosError, AxiosHeaders } from 'axios'
 import { isNormalizedApiError, normalizeApiError } from '@/services/errorNormalizer'
+import {
+  ATTENDANCE_STATUS_META,
+  BIOMETRIC_STATUS_META,
+  CAPTURE_SOURCE_META,
+  CONFLICT_RESOLUTION_META,
+  CONFLICT_STATUS_META,
+  CONSENT_PURPOSE_META,
+  CREDENTIAL_RESET_TYPE_META,
+  DLQ_FAILURE_CODE_META,
+  DSR_STATUS_META,
+  DSR_TYPE_META,
+  EMPLOYMENT_STATUS_META,
+  ERROR_CODE_MESSAGES,
+  EXCUSE_STATUS_META,
+  EXCUSE_TYPE_META,
+  KIOSK_STATUS_META,
+  LEAVE_STATUS_META,
+  LEAVE_TYPE_META,
+  NOTIFICATION_EVENT_TYPE_META,
+  PAYROLL_PERIOD_STATUS_META,
+  POSE_TYPE_META,
+  PUNCH_TYPE_META,
+  USER_ROLE_META,
+  WEEKDAY_META,
+  WITHDRAWAL_STATUS_META,
+} from '@/constants/domainLabels'
 
 describe('errorNormalizer - Chuẩn hóa lỗi API (TASK-WEB-023)', () => {
   it('1. Chuẩn hóa lỗi mạng (Network Error / No response)', () => {
@@ -130,7 +156,7 @@ describe('errorNormalizer - Chuẩn hóa lỗi API (TASK-WEB-023)', () => {
 
     const normalized = normalizeApiError(error)
     expect(normalized.statusCode).toBe(401)
-    expect(normalized.message).toBe('Phiên làm việc đã hết hạn hoặc thông tin xác thực không hợp lệ.')
+    expect(normalized.message).toBe(ERROR_CODE_MESSAGES.UNAUTHORIZED)
   })
 
   it('5. Chuẩn hóa lỗi HTTP 403 Forbidden', () => {
@@ -145,7 +171,7 @@ describe('errorNormalizer - Chuẩn hóa lỗi API (TASK-WEB-023)', () => {
 
     const normalized = normalizeApiError(error)
     expect(normalized.statusCode).toBe(403)
-    expect(normalized.message).toBe('Bạn không có quyền thực hiện thao tác này trên hệ thống.')
+    expect(normalized.message).toBe(ERROR_CODE_MESSAGES.ACCESS_DENIED)
   })
 
   it('6. Chuẩn hóa lỗi HTTP 409 Trùng mã nhân sự / Email', () => {
@@ -200,7 +226,7 @@ describe('errorNormalizer - Chuẩn hóa lỗi API (TASK-WEB-023)', () => {
 
     const normalized = normalizeApiError(error)
     expect(normalized.statusCode).toBe(500)
-    expect(normalized.message).toContain('Máy chủ gặp sự cố')
+    expect(normalized.message).toBe(ERROR_CODE_MESSAGES.INTERNAL_SERVER_ERROR)
   })
 
   it('9. Chuẩn hóa lỗi Javascript Error thông thường', () => {
@@ -235,7 +261,7 @@ describe('errorNormalizer - Chuẩn hóa lỗi API (TASK-WEB-023)', () => {
 
       const normalized = normalizeApiError(error)
       expect(normalized.statusCode).toBe(500)
-      expect(normalized.message).toBe('Máy chủ gặp sự cố trong quá trình xử lý. Vui lòng thử lại sau.')
+      expect(normalized.message).toBe(ERROR_CODE_MESSAGES.INTERNAL_SERVER_ERROR)
       expect(normalized.detail).toBe('org.postgresql.util.PSQLException: Connection reset by peer')
     } finally {
       import.meta.env.DEV = originalDev
@@ -291,7 +317,7 @@ describe('errorNormalizer - Chuẩn hóa lỗi API (TASK-WEB-023)', () => {
       incompleteLogs: 2,
       openConflicts: 1,
     })
-    expect(normalized.message).toContain('Không thể khóa kỳ công')
+    expect(normalized.message).toBe(ERROR_CODE_MESSAGES.PAYROLL_PERIOD_UNRESOLVED_ITEMS)
   })
 
   it('13. Chuẩn hóa RATE_LIMITED (429) kèm header Retry-After -> retryAfterSeconds', () => {
@@ -310,7 +336,7 @@ describe('errorNormalizer - Chuẩn hóa lỗi API (TASK-WEB-023)', () => {
     expect(normalized.statusCode).toBe(429)
     expect(normalized.code).toBe('RATE_LIMITED')
     expect(normalized.retryAfterSeconds).toBe(45)
-    expect(normalized.message).toContain('quá nhiều yêu cầu')
+    expect(normalized.message).toBe(ERROR_CODE_MESSAGES.RATE_LIMITED)
   })
 
   it('14. Chuẩn hóa các mã lỗi SoD & Governance (SELF_APPROVAL_FORBIDDEN, SOD_VIOLATION, LAST_ADMIN_CANNOT_BE_DEMOTED)', () => {
@@ -330,7 +356,7 @@ describe('errorNormalizer - Chuẩn hóa lỗi API (TASK-WEB-023)', () => {
 
     const sodViolation = normalizeApiError(makeCodeError(403, 'SOD_VIOLATION'))
     expect(sodViolation.code).toBe('SOD_VIOLATION')
-    expect(sodViolation.message).toContain('phân tách nhiệm vụ')
+    expect(sodViolation.message).toContain('tách biệt nhiệm vụ')
     expect(sodViolation.message).not.toContain('(SoD)')
 
     const lastAdmin = normalizeApiError(makeCodeError(409, 'LAST_ADMIN_CANNOT_BE_DEMOTED'))
@@ -353,7 +379,7 @@ describe('errorNormalizer - Chuẩn hóa lỗi API (TASK-WEB-023)', () => {
     })
 
     const normalized = normalizeApiError(error)
-    expect(normalized.message).toBe('Kỳ công đã bị khóa, không thể thực hiện thao tác điều chỉnh.')
+    expect(normalized.message).toBe(ERROR_CODE_MESSAGES.PERIOD_LOCKED)
     expect(normalized.message).not.toContain('Raw Java exception')
   })
 
@@ -442,5 +468,39 @@ describe('errorNormalizer - Chuẩn hóa lỗi API (TASK-WEB-023)', () => {
       },
     })
     expect(normalizeApiError(errWithHeaderOnly).requestId).toBe('hdr-req-999')
+  })
+
+  it('20. Display Glossary có đủ 23 nhóm danh mục (kể cả pose_types) và 33 mã lỗi chuẩn ui-ux.yaml', () => {
+    const groups = [
+      USER_ROLE_META,
+      EMPLOYMENT_STATUS_META,
+      BIOMETRIC_STATUS_META,
+      ATTENDANCE_STATUS_META,
+      PUNCH_TYPE_META,
+      CAPTURE_SOURCE_META,
+      POSE_TYPE_META,
+      EXCUSE_TYPE_META,
+      EXCUSE_STATUS_META,
+      LEAVE_TYPE_META,
+      LEAVE_STATUS_META,
+      WEEKDAY_META,
+      CONFLICT_STATUS_META,
+      CONFLICT_RESOLUTION_META,
+      DLQ_FAILURE_CODE_META,
+      PAYROLL_PERIOD_STATUS_META,
+      KIOSK_STATUS_META,
+      DSR_TYPE_META,
+      DSR_STATUS_META,
+      CONSENT_PURPOSE_META,
+      WITHDRAWAL_STATUS_META,
+      CREDENTIAL_RESET_TYPE_META,
+      NOTIFICATION_EVENT_TYPE_META,
+    ]
+    expect(groups).toHaveLength(23)
+    expect(Object.keys(POSE_TYPE_META)).toEqual(['FRONTAL', 'LEFT_TILT', 'RIGHT_TILT'])
+    expect(Object.keys(ERROR_CODE_MESSAGES)).toHaveLength(33)
+    expect(USER_ROLE_META.DPO.label).not.toContain('(DPO)')
+    expect(ERROR_CODE_MESSAGES.COOLDOWN_ACTIVE).not.toContain('120 giây')
+    expect(ERROR_CODE_MESSAGES.OTP_INVALID).not.toContain('Mã OTP')
   })
 })

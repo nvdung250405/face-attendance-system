@@ -179,7 +179,7 @@ describe('Module Rút Consent & Trung tâm Thông báo (TASK-WEB-026)', () => {
       )
 
       await waitFor(() => {
-        expect(screen.getByTestId('biometric-status-active').textContent).toContain('Đã kích hoạt')
+        expect(screen.getByTestId('biometric-status-active').textContent).toContain('Đã đăng ký khuôn mặt')
         expect(screen.getByTestId('open-withdraw-modal-btn')).toBeTruthy()
       })
     })
@@ -206,7 +206,7 @@ describe('Module Rút Consent & Trung tâm Thông báo (TASK-WEB-026)', () => {
       )
 
       await waitFor(() => {
-        expect(screen.getByTestId('biometric-status-inactive').textContent).toContain('Chưa đăng ký')
+        expect(screen.getByTestId('biometric-status-inactive').textContent).toContain('Chưa đồng thuận')
         expect(screen.getByTestId('open-consent-modal-btn')).toBeTruthy()
       })
     })
@@ -488,7 +488,7 @@ describe('Module Rút Consent & Trung tâm Thông báo (TASK-WEB-026)', () => {
       })
 
       expect(screen.getAllByText('Đã hoàn tất').length).toBeGreaterThanOrEqual(1)
-      expect(screen.getAllByText('Chờ tiếp nhận').length).toBeGreaterThanOrEqual(1)
+      expect(screen.getAllByText('Đã tiếp nhận').length).toBeGreaterThanOrEqual(1)
       expect(screen.getByText('Đã gửi file trích xuất')).toBeTruthy()
     })
 
@@ -774,7 +774,7 @@ describe('Module Rút Consent & Trung tâm Thông báo (TASK-WEB-026)', () => {
 
       expect(screen.getByTestId('withdrawal-status-badge').textContent).toContain('ĐÃ TIÊU HỦY DỮ LIỆU')
       expect(screen.getByTestId('disposal-countdown-badge').textContent).toContain('Đã hoàn tất tiêu hủy')
-      expect(screen.getByText(/Dữ liệu vector ArcFace 512D mã hóa AES-256-GCM đã được tiêu hủy vĩnh viễn/i)).toBeTruthy()
+      expect(screen.getByText(/Dữ liệu đặc trưng khuôn mặt đã được tiêu hủy vĩnh viễn/i)).toBeTruthy()
     })
 
     it('hiển thị cảnh báo quá hạn tiêu hủy khi ngày hạn đã qua', () => {

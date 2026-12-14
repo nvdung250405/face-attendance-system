@@ -18,11 +18,11 @@ export const AuthShellLayout: React.FC<AuthShellLayoutProps> = ({ children }) =>
           <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-brand-navy-card border border-slate-700 text-brand-light-blue text-xs font-semibold tracking-wide">
             FAS ENTERPRISE SYSTEM
           </div>
-          <h1 className="text-3xl md:text-4xl font-bold tracking-tight text-white leading-tight">
+          <p className="text-3xl md:text-4xl font-bold tracking-tight text-white leading-tight">
             Cổng Quản Trị &amp; Điểm Danh Nhận Diện Khuôn Mặt
-          </h1>
+          </p>
           <p className="text-slate-300 text-sm md:text-base leading-relaxed">
-            Hệ thống chấm công tích hợp trạm Kiosk AI Edge, bảo vệ dữ liệu sinh trắc học và quản lý nhân sự tập trung.
+            Hệ thống chấm công tích hợp trạm chấm công thông minh, bảo vệ dữ liệu sinh trắc học và quản lý nhân sự tập trung.
           </p>
         </div>
 

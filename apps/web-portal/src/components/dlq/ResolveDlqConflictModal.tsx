@@ -4,9 +4,9 @@
  */
 
 import React, { useEffect, useMemo, useState } from 'react'
-import { Lock, ShieldAlert } from 'lucide-react'
+import { Lock, ShieldAlert, ShieldCheck } from 'lucide-react'
 import { DestructiveConfirmDialog, Input, Label, Textarea, toast } from '@/components/ui'
-import { getDlqFailureCodeLabel } from '@/constants/domainLabels'
+import { getConflictResolutionLabel, getDlqFailureCodeLabel } from '@/constants/domainLabels'
 import { normalizeApiError } from '@/services/errorNormalizer'
 import { useAuthStore } from '@/store/authStore'
 import { useDirtyFormGuard } from '@/hooks'
@@ -62,17 +62,17 @@ const ResolveDlqConflictInner: React.FC<
   const impactItems =
     resolution === 'RESOLVED_MANUAL'
       ? [
-          `Tạo/khôi phục bản ghi chấm công cho ${conflict.fullName || `Nhân sự #${conflict.userId}`} từ lượt quẹt Kiosk ${conflict.kioskId}.`,
-          'Trạng thái xung đột chuyển thành Đã công nhận và đồng bộ cập nhật về Kiosk.',
+          `Tạo/khôi phục bản ghi chấm công cho ${conflict.fullName || `Nhân sự #${conflict.userId}`} từ lượt chấm tại trạm ${conflict.kioskId}.`,
+          'Trạng thái xung đột chuyển thành Đã ghi nhận thủ công và đồng bộ cập nhật về trạm chấm công.',
           isAdminFallback
-            ? 'Vai trò quản trị kỹ thuật thực hiện sẽ được gắn cờ kiểm toán ghi đè thủ công.'
+            ? 'Vai trò quản trị hệ thống thực hiện sẽ được gắn cờ kiểm toán ghi đè thủ công.'
             : 'Hành động được ghi nhận bất biến vào nhật ký kiểm toán.',
         ]
       : [
           `Loại bỏ vĩnh viễn bản ghi ngoại tuyến #${conflict.id} (không ghi nhận vào bảng công).`,
-          'Trạng thái xung đột chuyển thành Đã hủy bỏ và đồng bộ cập nhật về Kiosk.',
+          'Trạng thái xung đột chuyển thành Đã bỏ qua và đồng bộ cập nhật về trạm chấm công.',
           isAdminFallback
-            ? 'Vai trò quản trị kỹ thuật thực hiện sẽ được gắn cờ kiểm toán ghi đè thủ công.'
+            ? 'Vai trò quản trị hệ thống thực hiện sẽ được gắn cờ kiểm toán ghi đè thủ công.'
             : 'Hành động được ghi nhận bất biến vào nhật ký kiểm toán.',
         ]
 
@@ -84,7 +84,7 @@ const ResolveDlqConflictInner: React.FC<
       return
     }
     if (isPeriodLocked) {
-      setErrorMessage('Ngày chấm công thuộc kỳ công đã CHỐT (LOCKED), không thể xử lý xung đột.')
+      setErrorMessage('Ngày chấm công thuộc kỳ công đã chốt, không thể xử lý xung đột.')
       return
     }
     if (!isNoteValid) {
@@ -137,6 +137,19 @@ const ResolveDlqConflictInner: React.FC<
       error={errorMessage}
       dataTestId="resolve-dlq-modal"
     >
+      {isAdminFallback && (
+        <div
+          role="status"
+          data-testid="dlq-admin-fallback-notice"
+          className="p-3 rounded-xl bg-indigo-50/80 border border-indigo-200 text-indigo-900 text-xs flex items-start gap-2"
+        >
+          <ShieldCheck className="w-4 h-4 shrink-0 text-indigo-600 mt-0.5" />
+          <span>
+            Bạn đang thao tác ở chế độ dự phòng quản trị hệ thống. Mọi quyết định xử lý sẽ được ghi nhận vào nhật ký kiểm toán với cờ ghi đè thủ công.
+          </span>
+        </div>
+      )}
+
       {isSelfApproval && (
         <div
           role="alert"
@@ -186,7 +199,9 @@ const ResolveDlqConflictInner: React.FC<
                 />
               </div>
               <div>
-                <div className="font-bold text-slate-900">Công nhận thủ công</div>
+                <div className="font-bold text-slate-900">
+                  {getConflictResolutionLabel('RESOLVED_MANUAL')}
+                </div>
                 <div className="text-2xs text-slate-500">Ghi nhận lượt công hợp lệ</div>
               </div>
             </label>
@@ -212,7 +227,9 @@ const ResolveDlqConflictInner: React.FC<
                 />
               </div>
               <div>
-                <div className="font-bold text-slate-900">Hủy bỏ xung đột</div>
+                <div className="font-bold text-slate-900">
+                  {getConflictResolutionLabel('DISMISSED')}
+                </div>
                 <div className="text-2xs text-slate-500">Loại bỏ bản ghi xung đột</div>
               </div>
             </label>

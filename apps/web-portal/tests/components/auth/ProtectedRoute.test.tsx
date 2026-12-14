@@ -271,13 +271,18 @@ describe('ProtectedRoute & Role Guard (TASK-WEB-016)', () => {
     expect(screen.getByText('Không có quyền truy cập')).toBeDefined()
   })
 
-  it('UXE-23: UnauthorizedView (403) và NotFoundView (404) hiển thị hướng dẫn khôi phục rõ ràng', () => {
+  it('UXE-23: UnauthorizedView và NotFoundView hiển thị đúng 1 <h1> chuẩn, không mã HTTP và nút Về trang chính', () => {
     const { unmount } = render(
       <MemoryRouter>
         <UnauthorizedView />
       </MemoryRouter>
     )
+    const unauthH1 = screen.getAllByRole('heading', { level: 1 })
+    expect(unauthH1).toHaveLength(1)
+    expect(unauthH1[0].textContent).toBe('Không có quyền truy cập')
+    expect(screen.queryByText('403')).toBeNull()
     expect(screen.getByText(/không có quyền truy cập trang này/i)).toBeDefined()
+    expect(screen.getByRole('link', { name: /Về trang chính/i })).toBeDefined()
     unmount()
 
     render(
@@ -285,6 +290,11 @@ describe('ProtectedRoute & Role Guard (TASK-WEB-016)', () => {
         <NotFoundView />
       </MemoryRouter>
     )
+    const notFoundH1 = screen.getAllByRole('heading', { level: 1 })
+    expect(notFoundH1).toHaveLength(1)
+    expect(notFoundH1[0].textContent).toBe('Không tìm thấy trang')
+    expect(screen.queryByText('404')).toBeNull()
     expect(screen.getByText(/không tồn tại hoặc đã được thay đổi/i)).toBeDefined()
+    expect(screen.getByRole('link', { name: /Về trang chính/i })).toBeDefined()
   })
 })

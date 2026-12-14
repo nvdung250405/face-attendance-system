@@ -1,14 +1,27 @@
 import React from 'react'
 import { Search, RotateCcw, Eye } from 'lucide-react'
-import { Button, EmptyState, Input, TableSkeleton, PaginationBar } from '@/components/ui'
+import {
+  Button,
+  EmptyState,
+  Input,
+  TableSkeleton,
+  PaginationBar,
+  SearchableCombobox,
+  type SearchableComboboxOption,
+} from '@/components/ui'
 import { formatDateTime } from '@/utils/date'
 import type { AuditLogItem } from '@/types'
 
 interface AuditLogTableProps {
   filterAction: string
   onChangeFilterAction: (val: string) => void
-  filterEmail: string
-  onChangeFilterEmail: (val: string) => void
+  filterActorId: string
+  onChangeFilterActorId: (val: string) => void
+  actorOptions: SearchableComboboxOption[]
+  filterEntityType: string
+  onChangeFilterEntityType: (val: string) => void
+  filterEntityId: string
+  onChangeFilterEntityId: (val: string) => void
   filterStartDate: string
   onChangeFilterStartDate: (val: string) => void
   filterEndDate: string
@@ -29,8 +42,13 @@ interface AuditLogTableProps {
 export const AuditLogTable: React.FC<AuditLogTableProps> = ({
   filterAction,
   onChangeFilterAction,
-  filterEmail,
-  onChangeFilterEmail,
+  filterActorId,
+  onChangeFilterActorId,
+  actorOptions,
+  filterEntityType,
+  onChangeFilterEntityType,
+  filterEntityId,
+  onChangeFilterEntityId,
   filterStartDate,
   onChangeFilterStartDate,
   filterEndDate,
@@ -53,7 +71,7 @@ export const AuditLogTable: React.FC<AuditLogTableProps> = ({
       <form
         onSubmit={onFilterSubmit}
         data-testid="audit-filter-form"
-        className="card-surface p-4 grid grid-cols-1 sm:grid-cols-2 md:grid-cols-5 gap-3 items-end"
+        className="card-surface p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 items-end"
       >
         <div>
           <label htmlFor="filter-action" className="block text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1">
@@ -73,18 +91,51 @@ export const AuditLogTable: React.FC<AuditLogTableProps> = ({
         </div>
 
         <div>
-          <label htmlFor="filter-email" className="block text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1">
+          <label htmlFor="filter-actor-id" className="block text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1">
             Người thực hiện
+          </label>
+          <SearchableCombobox
+            id="filter-actor-id"
+            data-testid="filter-actor-id-combobox"
+            value={filterActorId}
+            onChange={onChangeFilterActorId}
+            options={actorOptions}
+            placeholder="Chọn người thực hiện..."
+            emptyText="Không tìm thấy nhân sự phù hợp"
+            aria-label="Người thực hiện"
+          />
+        </div>
+
+        <div>
+          <label htmlFor="filter-entity-type" className="block text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1">
+            Loại tài nguyên
           </label>
           <Input
             type="text"
             inputSize="sm"
-            id="filter-email"
-            data-testid="filter-email-input"
-            placeholder="VD: admin@company.com"
-            value={filterEmail}
+            id="filter-entity-type"
+            data-testid="filter-entity-type-input"
+            placeholder="VD: USER, KIOSK..."
+            value={filterEntityType}
             maxLength={100}
-            onChange={(e) => onChangeFilterEmail(e.target.value)}
+            onChange={(e) => onChangeFilterEntityType(e.target.value)}
+            className="px-3 py-1.5 text-xs border-slate-200 text-slate-800 shadow-2xs"
+          />
+        </div>
+
+        <div>
+          <label htmlFor="filter-entity-id" className="block text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1">
+            Mã tài nguyên
+          </label>
+          <Input
+            type="text"
+            inputSize="sm"
+            id="filter-entity-id"
+            data-testid="filter-entity-id-input"
+            placeholder="VD: 101, KSK-01..."
+            value={filterEntityId}
+            maxLength={100}
+            onChange={(e) => onChangeFilterEntityId(e.target.value)}
             className="px-3 py-1.5 text-xs border-slate-200 text-slate-800 shadow-2xs"
           />
         </div>

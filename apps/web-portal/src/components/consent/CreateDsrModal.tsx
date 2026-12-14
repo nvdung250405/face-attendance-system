@@ -85,7 +85,7 @@ const CreateDsrModalContent: React.FC<
         description: description.trim(),
       })
 
-      toast.success('Đã gửi yêu cầu dữ liệu cá nhân tới DPO (hạn SLA 72 giờ).')
+      toast.success('Đã gửi yêu cầu dữ liệu cá nhân tới Cán bộ bảo vệ dữ liệu (hạn xử lý 72 giờ).')
       onCreated?.(created)
       onClose()
     } catch (err: unknown) {
@@ -104,17 +104,17 @@ const CreateDsrModalContent: React.FC<
       <DialogHeader className="text-left">
         <DialogTitle className="flex items-center gap-2 text-base font-bold text-slate-900">
           <FileCheck2 className="w-5 h-5 text-brand-primary shrink-0" />
-          <span>Tạo Yêu Cầu Chủ Thể Dữ Liệu (DSR)</span>
+          <span>Tạo Yêu Cầu Dữ Liệu Cá Nhân</span>
         </DialogTitle>
         <DialogDescription className="text-xs text-slate-500">
-          Gửi yêu cầu truy cập, đính chính hoặc xóa dữ liệu tới Cán bộ Bảo vệ Dữ liệu (DPO).
+          Gửi yêu cầu truy cập, đính chính hoặc xóa dữ liệu tới Cán bộ bảo vệ dữ liệu.
         </DialogDescription>
       </DialogHeader>
 
       <div className="p-3 rounded-xl bg-sky-50 border border-sky-200 text-xs text-sky-900 flex items-start gap-2">
         <Clock className="w-4 h-4 text-sky-700 shrink-0 mt-0.5" />
         <span>
-          Cam kết SLA luật định: DPO tiếp nhận và xử lý yêu cầu trong vòng{' '}
+          Cam kết thời hạn luật định: Cán bộ bảo vệ dữ liệu tiếp nhận và xử lý yêu cầu trong vòng{' '}
           <strong>72 giờ</strong> theo Luật Bảo vệ Dữ liệu Cá nhân số 91/2025/QH15 &amp; Nghị định 356/2025/NĐ-CP.
         </span>
       </div>
@@ -199,7 +199,7 @@ const CreateDsrModalContent: React.FC<
           leftIcon={<Send className="w-4 h-4 shrink-0" />}
           data-testid="dsr-modal-submit-btn"
         >
-          Gửi yêu cầu đến DPO
+          Gửi yêu cầu đến Cán bộ bảo vệ dữ liệu
         </Button>
       </DialogFooter>
     </form>

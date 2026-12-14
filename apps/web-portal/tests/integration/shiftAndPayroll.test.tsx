@@ -312,7 +312,7 @@ describe('Module Ca kíp & Kỳ công (TASK-WEB-025)', () => {
     it('1. Hiển thị tiêu đề, tabs và danh mục ca ban đầu', async () => {
       renderShiftManagementView()
 
-      expect(screen.getByText('Quản Lý Ca Làm Việc & Phân Ca')).toBeTruthy()
+      expect(screen.getByText('Ca & Phân ca')).toBeTruthy()
 
       await waitFor(() => {
         expect(screen.getByText('Ca Hành Chính')).toBeTruthy()
@@ -571,7 +571,7 @@ describe('Module Ca kíp & Kỳ công (TASK-WEB-025)', () => {
       renderShiftManagementView()
 
       await waitFor(() => {
-        expect(screen.getByText('Quản Lý Ca Làm Việc & Phân Ca')).toBeTruthy()
+        expect(screen.getByText('Ca & Phân ca')).toBeTruthy()
       })
 
       // Banner cảnh báo UXD-WEB-006 xuất hiện
@@ -631,7 +631,7 @@ describe('Module Ca kíp & Kỳ công (TASK-WEB-025)', () => {
     it('9. Hiển thị danh sách kỳ công theo năm và trạng thái MỞ / KHÓA', async () => {
       renderPayrollPeriodView()
 
-      expect(screen.getByText('Quản Lý & Chốt Kỳ Công')).toBeTruthy()
+      expect(screen.getByText('Chốt kỳ công')).toBeTruthy()
 
       await waitFor(() => {
         expect(screen.getByText(/Tháng 10\/2026/i)).toBeTruthy()
@@ -724,7 +724,7 @@ describe('Module Ca kíp & Kỳ công (TASK-WEB-025)', () => {
       renderPayrollPeriodView()
 
       await waitFor(() => {
-        expect(screen.getByText('Quản Lý & Chốt Kỳ Công')).toBeTruthy()
+        expect(screen.getByText('Chốt kỳ công')).toBeTruthy()
       })
 
       // Xuất hiện banner cảnh báo kỳ đã chốt
@@ -803,7 +803,7 @@ describe('Module Ca kíp & Kỳ công (TASK-WEB-025)', () => {
       renderShiftManagementView()
 
       await waitFor(() => {
-        expect(screen.getByText('Quản Lý Ca Làm Việc & Phân Ca')).toBeTruthy()
+        expect(screen.getByText('Ca & Phân ca')).toBeTruthy()
       })
 
       // Chuyển sang tab Lịch Phân Ca
@@ -887,7 +887,7 @@ describe('Module Ca kíp & Kỳ công (TASK-WEB-025)', () => {
       renderShiftManagementView()
 
       await waitFor(() => {
-        expect(screen.getByText('Quản Lý Ca Làm Việc & Phân Ca')).toBeTruthy()
+        expect(screen.getByText('Ca & Phân ca')).toBeTruthy()
       })
 
       // Mở modal phân ca

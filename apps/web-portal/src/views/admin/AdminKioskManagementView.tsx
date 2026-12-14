@@ -5,7 +5,7 @@
  * - Gắn KioskConfigModal (PUT /admin/kiosks/{id}) và rotateKioskSecret (POST /admin/kiosks/{id}/rotate-secret).
  */
 
-import React, { useEffect, useRef } from 'react'
+import React, { useEffect, useMemo, useRef } from 'react'
 import { useUrlFilterState } from '@/hooks'
 import {
   RefreshCw,
@@ -23,6 +23,8 @@ import {
   Button,
   EmptyState,
   FilterToolbar,
+  InlineErrorBanner,
+  SearchableCombobox,
   TableSkeleton,
   Dialog,
   DialogContent,
@@ -38,7 +40,7 @@ import {
   KioskKpiCards,
   KioskDetailDrawer,
 } from '@/components/kiosk'
-import { getKioskStatusLabel } from '@/constants/domainLabels'
+import { getKioskStatusLabel, getKioskStatusMeta, type GlossaryTone } from '@/constants/domainLabels'
 import { formatRelativeTime } from '@/utils/date'
 import type { KioskStatus } from '@/types'
 import { useAdminKioskManagement } from './hooks/useAdminKioskManagement'
@@ -49,30 +51,24 @@ const URL_FILTER_DEFAULTS = {
 
 const VALID_KIOSK_STATUSES = ['ALL', 'ACTIVE_ONLINE', 'ACTIVE_OFFLINE', 'INACTIVE'] as const
 
-const STATUS_CONFIG: Record<
-  KioskStatus,
-  { label: string; variant: 'success' | 'warning' | 'danger'; icon: React.ReactNode }
-> = {
-  ACTIVE_ONLINE: {
-    label: getKioskStatusLabel('ACTIVE_ONLINE'),
-    variant: 'success',
-    icon: <Wifi className="w-3 h-3" aria-hidden="true" />,
-  },
-  ACTIVE_OFFLINE: {
-    label: getKioskStatusLabel('ACTIVE_OFFLINE'),
-    variant: 'warning',
-    icon: <WifiOff className="w-3 h-3" aria-hidden="true" />,
-  },
-  INACTIVE: {
-    label: getKioskStatusLabel('INACTIVE'),
-    variant: 'danger',
-    icon: <PowerOff className="w-3 h-3" aria-hidden="true" />,
-  },
+const TONE_TO_BADGE_VARIANT: Record<GlossaryTone, 'success' | 'warning' | 'danger' | 'info' | 'neutral'> = {
+  success: 'success',
+  warning: 'warning',
+  danger: 'danger',
+  info: 'info',
+  neutral: 'neutral',
+}
+
+const STATUS_ICON: Record<KioskStatus, React.ReactNode> = {
+  ACTIVE_ONLINE: <Wifi className="w-3 h-3" aria-hidden="true" />,
+  ACTIVE_OFFLINE: <WifiOff className="w-3 h-3" aria-hidden="true" />,
+  INACTIVE: <PowerOff className="w-3 h-3" aria-hidden="true" />,
 }
 
 export const AdminKioskManagementView: React.FC = () => {
   const {
     kiosks,
+    isConnected,
     isPingStale,
     setSelectedKioskId,
     clearSecretToken,
@@ -113,6 +109,14 @@ export const AdminKioskManagementView: React.FC = () => {
   const { state: urlState, setFilterValues } = useUrlFilterState({
     defaults: URL_FILTER_DEFAULTS,
   })
+  const siteOptions = useMemo(
+    () =>
+      sites.map((s) => ({
+        value: String(s.id),
+        label: `${s.siteName} (${s.siteCode})`,
+      })),
+    [sites]
+  )
   const didMountRef = useRef(false)
 
   useEffect(() => {
@@ -137,9 +141,9 @@ export const AdminKioskManagementView: React.FC = () => {
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
-          <h1 className="page-title">Quản lý Trạm Kiosk</h1>
+          <h1 className="page-title">Quản lý trạm chấm công</h1>
           <p className="page-subtitle">
-            Giám sát tình trạng kết nối theo cơ sở, nhịp tim ping và cấu hình bảo mật máy trạm biên
+            Đăng ký, cấu hình và theo dõi trạng thái kết nối của các trạm chấm công theo cơ sở.
           </p>
         </div>
 
@@ -163,12 +167,20 @@ export const AdminKioskManagementView: React.FC = () => {
             onClick={() => setIsRegisterModalOpen(true)}
             leftIcon={<Plus size={16} />}
           >
-            Đăng ký Kiosk Mới
+            Đăng ký trạm
           </Button>
         </div>
       </div>
 
-      {/* Cảnh báo Trạm Kiosk Mất Ping > 5 Phút */}
+      {!isConnected && (
+        <InlineErrorBanner
+          tone="warning"
+          testId="kiosk-stomp-warning-banner"
+          message="Mất kết nối kênh cập nhật thời gian thực. Trạng thái trạm chấm công có thể chưa được cập nhật tức thì."
+        />
+      )}
+
+      {/* Cảnh báo Trạm chấm công Mất Ping > 5 Phút */}
       {staleKiosks.length > 0 && (
         <div
           role="alert"
@@ -180,14 +192,14 @@ export const AdminKioskManagementView: React.FC = () => {
           </div>
           <div className="space-y-1">
             <h3 className="font-bold text-amber-900">
-              Cảnh báo: Có {staleKiosks.length} trạm Kiosk mất tín hiệu Ping quá 5 phút
+              Cảnh báo: Có {staleKiosks.length} trạm chấm công mất tín hiệu quá 5 phút
             </h3>
             <p className="text-xs text-amber-800 leading-relaxed">
-              Các trạm Kiosk sau không gửi nhịp tim ping định kỳ trong hơn 5 phút:{' '}
+              Các trạm chấm công sau không gửi tín hiệu kiểm tra kết nối trong hơn 5 phút:{' '}
               <strong className="font-mono text-amber-950">
                 {staleKiosks.map((k) => k.id || k.kioskId).join(', ')}
               </strong>
-              . Vui lòng kiểm tra kết nối mạng nội bộ hoặc dịch vụ nền tại điểm đặt máy.
+              . Vui lòng kiểm tra kết nối mạng nội bộ hoặc dịch vụ tại điểm đặt máy.
             </p>
           </div>
         </div>
@@ -202,20 +214,11 @@ export const AdminKioskManagementView: React.FC = () => {
       />
 
       {errorMessage && (
-        <div
-          role="alert"
-          className="p-4 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-sm font-medium flex items-center justify-between gap-3"
-        >
-          <span>{errorMessage}</span>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() => void loadKiosks(false)}
-          >
-            Thử lại
-          </Button>
-        </div>
+        <InlineErrorBanner
+          testId="kiosk-error-banner"
+          message={errorMessage}
+          onRetry={() => void loadKiosks(false)}
+        />
       )}
 
       {/* Filter Toolbar */}
@@ -231,18 +234,17 @@ export const AdminKioskManagementView: React.FC = () => {
             className="w-full sm:w-64"
           />
 
-          <FilterToolbar.Select
-            id="filter-kiosk-site-select"
-            data-testid="filter-kiosk-site-select"
-            value={siteIdFilter}
-            onChange={setSiteIdFilter}
-            placeholder="Tất cả cơ sở"
-            options={sites.map((s) => ({
-              value: String(s.id),
-              label: `${s.siteName} (${s.siteCode})`,
-            }))}
-            className="w-full sm:w-auto"
-          />
+          <div className="w-full sm:w-56">
+            <SearchableCombobox
+              id="filter-kiosk-site-select"
+              data-testid="filter-kiosk-site-select"
+              value={siteIdFilter}
+              onChange={setSiteIdFilter}
+              placeholder="Tất cả cơ sở"
+              aria-label="Lọc theo cơ sở"
+              options={siteOptions}
+            />
+          </div>
 
           <FilterToolbar.Select
             id="filter-kiosk-status-select"
@@ -272,7 +274,7 @@ export const AdminKioskManagementView: React.FC = () => {
 
         <span className="text-xs text-text-secondary self-end sm:self-auto font-medium">
           Hiển thị <span className="font-semibold text-text-primary">{filteredKiosks.length}</span> /{' '}
-          <span className="font-semibold text-text-primary">{kiosks.length}</span> trạm Kiosk
+          <span className="font-semibold text-text-primary">{kiosks.length}</span> trạm chấm công
         </span>
       </FilterToolbar>
 
@@ -289,19 +291,19 @@ export const AdminKioskManagementView: React.FC = () => {
                   Mã Trạm
                 </th>
                 <th scope="col" className="py-3 px-4">
-                  Cơ Sở (Site)
+                  Cơ Sở
                 </th>
                 <th scope="col" className="py-3 px-4">
                   Vị Trí Lắp Đặt
                 </th>
                 <th scope="col" className="py-3 px-4">
-                  Offline Cache TTL
+                  Thời Hạn Ngoại Tuyến
                 </th>
                 <th scope="col" className="py-3 px-4">
-                  Ping Gần Nhất
+                  Tín Hiệu Gần Nhất
                 </th>
                 <th scope="col" className="py-3 px-4">
-                  Xung Đột DLQ
+                  Xung Đột Ngoại Tuyến
                 </th>
                 <th scope="col" className="py-3 px-4">
                   Trạng Thái
@@ -320,7 +322,7 @@ export const AdminKioskManagementView: React.FC = () => {
                   columns={8}
                   rows={5}
                   hasActionColumn={true}
-                  ariaLabel="Đang nạp danh sách trạm Kiosk..."
+                  ariaLabel="Đang nạp danh sách trạm chấm công..."
                 />
               ) : filteredKiosks.length === 0 ? (
                 <tr>
@@ -329,12 +331,12 @@ export const AdminKioskManagementView: React.FC = () => {
                       icon={<Monitor size={24} />}
                       title={
                         kiosks.length === 0
-                          ? 'Chưa có trạm Kiosk nào được đăng ký'
-                          : 'Không tìm thấy trạm Kiosk nào phù hợp với bộ lọc'
+                          ? 'Chưa có trạm chấm công nào được đăng ký'
+                          : 'Không tìm thấy trạm chấm công nào phù hợp với bộ lọc'
                       }
                       description={
                         kiosks.length === 0
-                          ? 'Bấm "Đăng ký Kiosk Mới" để thiết lập trạm đầu tiên.'
+                          ? 'Bấm "Đăng ký trạm" để thiết lập trạm đầu tiên.'
                           : 'Thử thay đổi từ khóa hoặc điều kiện lọc.'
                       }
                     />
@@ -344,13 +346,13 @@ export const AdminKioskManagementView: React.FC = () => {
                 filteredKiosks.map((kiosk) => {
                   const kioskCode = kiosk.id || kiosk.kioskId || ''
                   const stale = kiosk.status !== 'INACTIVE' && isPingStale(kiosk.lastPingAt)
-                  const statusInfo = STATUS_CONFIG[kiosk.status] || {
-                    label: kiosk.status,
-                    variant: 'info' as const,
-                    icon: <Wifi className="w-3 h-3" aria-hidden="true" />,
-                  }
+                  const statusMeta = getKioskStatusMeta(kiosk.status)
+                  const statusVariant = TONE_TO_BADGE_VARIANT[statusMeta.tone]
+                  const statusIcon = STATUS_ICON[kiosk.status] || (
+                    <Wifi className="w-3 h-3" aria-hidden="true" />
+                  )
                   const siteLabel =
-                    kiosk.siteName || sitesMap.get(kiosk.siteId)?.siteName || `Site #${kiosk.siteId}`
+                    kiosk.siteName || sitesMap.get(kiosk.siteId)?.siteName || `Cơ sở #${kiosk.siteId}`
 
                   return (
                     <tr
@@ -370,7 +372,7 @@ export const AdminKioskManagementView: React.FC = () => {
                             setSelectedKioskId(kioskCode)
                           }}
                           className="h-auto min-h-0 p-0 text-left font-mono font-bold text-xs text-indigo-600 hover:text-indigo-800"
-                          title="Xem chi tiết trạm Kiosk"
+                          title="Xem chi tiết trạm chấm công"
                         >
                           {kioskCode}
                         </Button>
@@ -434,8 +436,8 @@ export const AdminKioskManagementView: React.FC = () => {
                             MẤT TÍN HIỆU &gt; 5P
                           </Badge>
                         ) : (
-                          <Badge variant={statusInfo.variant} icon={statusInfo.icon}>
-                            {statusInfo.label}
+                          <Badge variant={statusVariant} icon={statusIcon}>
+                            {statusMeta.label}
                           </Badge>
                         )}
                       </td>

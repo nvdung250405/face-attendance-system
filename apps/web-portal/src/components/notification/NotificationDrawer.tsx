@@ -23,7 +23,7 @@ import {
   RefreshCw,
 } from 'lucide-react'
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet'
-import { Button } from '@/components/ui'
+import { Button, InlineErrorBanner } from '@/components/ui'
 import { useNotificationStore } from '@/store/notificationStore'
 import { useNotificationDrawerActions } from '@/hooks/useNotifications'
 import { formatDateTime } from '@/utils/date'
@@ -188,15 +188,11 @@ export const NotificationDrawer: React.FC = () => {
           </div>
 
           {errorMessage && (
-            <div
-              role="alert"
-              className="p-3 bg-rose-50 border-b border-rose-200 text-rose-700 text-xs flex items-center justify-between gap-2"
-            >
-              <span>{errorMessage}</span>
-              <Button type="button" size="sm" variant="outline" onClick={() => void syncNotifications()}>
-                Thử lại
-              </Button>
-            </div>
+            <InlineErrorBanner
+              message={errorMessage}
+              onRetry={() => void syncNotifications()}
+              className="rounded-none border-x-0 border-t-0"
+            />
           )}
 
           {/* Drawer Body: Danh sách thông báo */}

@@ -101,7 +101,7 @@ const HolidayFormInner: React.FC<
       return
     }
     if (isDateLocked) {
-      setErrorMessage('Ngày lễ rơi vào kỳ công đã CHỐT (LOCKED), không thể tạo hoặc cập nhật.')
+      setErrorMessage('Ngày lễ rơi vào kỳ công đã chốt, không thể tạo hoặc cập nhật.')
       return
     }
 
@@ -145,7 +145,7 @@ const HolidayFormInner: React.FC<
           <span>{editingHoliday ? 'Chỉnh Sửa Ngày Nghỉ Lễ' : 'Thêm Ngày Nghỉ Lễ'}</span>
         </DialogTitle>
         <DialogDescription className="text-xs text-text-secondary">
-          Cấu hình ngày lễ toàn công ty hoặc áp dụng riêng cho một cơ sở (Site).
+          Cấu hình ngày lễ toàn công ty hoặc áp dụng riêng cho một cơ sở.
         </DialogDescription>
       </DialogHeader>
 
@@ -167,7 +167,7 @@ const HolidayFormInner: React.FC<
           className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs flex items-start gap-2"
         >
           <Lock className="w-4 h-4 shrink-0 text-amber-700 mt-0.5" />
-          <span>Ngày này thuộc kỳ công đã CHỐT (LOCKED) — không thể lưu thay đổi.</span>
+          <span>Ngày này thuộc kỳ công đã chốt — không thể lưu thay đổi.</span>
         </div>
       )}
 

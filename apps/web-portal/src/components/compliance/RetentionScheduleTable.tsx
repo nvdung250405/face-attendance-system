@@ -32,15 +32,6 @@ export const RetentionScheduleTable: React.FC<RetentionScheduleTableProps> = ({
 
   return (
     <div className="space-y-4">
-      <div className="p-4 rounded-xl bg-amber-50/90 border border-amber-200 text-amber-950 text-xs sm:text-sm leading-relaxed shadow-xs">
-        <strong className="font-bold">
-          Quy định Tiêu hủy Dữ liệu (Luật Bảo vệ Dữ liệu Cá nhân số 91/2025/QH15 &amp; Nghị định 356/2025/NĐ-CP):
-        </strong>{' '}
-        Toàn bộ bản mã vector đặc trưng khuôn mặt của nhân viên nghỉ việc phải được xóa sạch hoàn
-        toàn khỏi hệ thống trong thời hạn tối đa 20 ngày theo quy định tại Nghị định 356/2025/NĐ-CP
-        kể từ ngày chấm dứt hợp đồng.
-      </div>
-
       <div className="card-surface overflow-hidden">
         <div className="px-6 py-4 border-b border-border-subtle bg-slate-50/70">
           <h2 className="text-sm font-bold text-slate-900">

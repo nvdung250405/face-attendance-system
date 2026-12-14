@@ -93,6 +93,11 @@ describe('EmployeeManagementView Integration', () => {
       expect(screen.getByText('Lê Nhân Viên')).toBeDefined()
     })
 
+    const h1s = screen.getAllByRole('heading', { level: 1 })
+    expect(h1s).toHaveLength(1)
+    expect(h1s[0].textContent).toBe('Hồ sơ nhân sự')
+    expect(screen.queryByText(/\(Sites\)|RBAC/i)).toBeNull()
+
     // Mở drawer thêm nhân viên
     fireEvent.click(screen.getByTestId('btn-add-employee'))
     expect(screen.getByText('Tạo mới hồ sơ nhân sự')).toBeDefined()
@@ -451,6 +456,36 @@ describe('EmployeeManagementView Integration', () => {
       expect(getSpy).toHaveBeenCalledWith(
         expect.objectContaining({
           employmentStatus: 'TERMINATED',
+        })
+      )
+    })
+  })
+
+  it('UI-04: SearchableCombobox lọc theo cơ sở (focus + mouseDown trên role="option") gửi siteId', async () => {
+    const getSpy = vi.spyOn(adminEmployeeService, 'getEmployees')
+
+    render(
+      <MemoryRouter>
+        <EmployeeManagementView />
+      </MemoryRouter>
+    )
+
+    await waitFor(() => {
+      expect(screen.getByTestId('filter-site')).toBeTruthy()
+    })
+
+    const siteCombobox = screen.getByTestId('filter-site')
+    fireEvent.focus(siteCombobox)
+
+    const listbox = await screen.findByTestId('filter-site-listbox')
+    const options = listbox.querySelectorAll('[role="option"]')
+    expect(options.length).toBeGreaterThan(1)
+    fireEvent.mouseDown(options[1])
+
+    await waitFor(() => {
+      expect(getSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          siteId: expect.any(Number),
         })
       )
     })

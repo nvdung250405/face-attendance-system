@@ -4,7 +4,7 @@
  *   ADMIN xem toàn bộ /admin/audit-logs và các tab tuân thủ/DSR ở chế độ chỉ đọc.
  */
 
-import React, { useEffect, useRef } from 'react'
+import React, { useEffect, useMemo, useRef } from 'react'
 import * as Tabs from '@radix-ui/react-tabs'
 import {
   ShieldCheck,
@@ -14,10 +14,10 @@ import {
   UserX,
   ClipboardList,
   ShieldAlert,
-  RefreshCw,
 } from 'lucide-react'
-import { Button } from '@/components/ui'
+import { InlineErrorBanner } from '@/components/ui'
 import { useUrlFilterState } from '@/hooks'
+import { useAuthStore } from '@/store/authStore'
 import {
   AuditLogTable,
   DpoComplianceAuditLogTable,
@@ -40,17 +40,34 @@ const VALID_COMPLIANCE_TABS: ComplianceTab[] = [
   'DPO_DATA_REQUESTS',
 ]
 
-const URL_FILTER_DEFAULTS = {
-  tab: 'AUDIT_LOGS',
-  page: '0',
-}
-
 export const AdminAuditLogView: React.FC = () => {
+  const role = useAuthStore((s) => s.user?.role)
+  const canViewAuditLogsByRole = role === 'ADMIN'
+
+  const urlDefaults = useMemo(
+    () => ({
+      tab: canViewAuditLogsByRole ? 'AUDIT_LOGS' : 'DPO_AUDIT_LOGS',
+      page: '0',
+    }),
+    [canViewAuditLogsByRole]
+  )
+
+  const { state: urlState, setFilterValues } = useUrlFilterState({
+    defaults: urlDefaults,
+  })
+
+  const requestedUrlTab = urlState.tab as ComplianceTab
+  const initialTab = VALID_COMPLIANCE_TABS.includes(requestedUrlTab)
+    ? requestedUrlTab
+    : undefined
+
   const {
     canViewAuditLogs,
     canViewDpoAuditLogs,
     canEditDataRequests,
     activeTab,
+    actorOptions,
+    consentUserOptions,
     auditLogs,
     isAuditLoading,
     auditTotal,
@@ -59,8 +76,12 @@ export const AdminAuditLogView: React.FC = () => {
     totalPages,
     filterAction,
     setFilterAction,
-    filterEmail,
-    setFilterEmail,
+    filterActorId,
+    setFilterActorId,
+    filterEntityType,
+    setFilterEntityType,
+    filterEntityId,
+    setFilterEntityId,
     filterStartDate,
     setFilterStartDate,
     filterEndDate,
@@ -83,6 +104,10 @@ export const AdminAuditLogView: React.FC = () => {
     consentsPageSize,
     consentsTotal,
     consentsTotalPages,
+    consentsFilterUserId,
+    setConsentsFilterUserId,
+    consentsFilterVersion,
+    setConsentsFilterVersion,
     loadDpoConsents,
     retentionItems,
     isRetentionLoading,
@@ -97,6 +122,7 @@ export const AdminAuditLogView: React.FC = () => {
     withdrawalsPageSize,
     withdrawalsTotal,
     withdrawalsTotalPages,
+    withdrawalsPendingOnly,
     loadDpoConsentWithdrawals,
     dpoDataRequests,
     isDataRequestsLoading,
@@ -104,6 +130,12 @@ export const AdminAuditLogView: React.FC = () => {
     dataRequestsPageSize,
     dataRequestsTotal,
     dataRequestsTotalPages,
+    dsrFilterStatus,
+    setDsrFilterStatus,
+    dsrFilterRequestType,
+    setDsrFilterRequestType,
+    dsrFilterOverdueOnly,
+    setDsrFilterOverdueOnly,
     loadDpoDataRequests,
     errorMessage,
     selectedLogDetail,
@@ -116,18 +148,24 @@ export const AdminAuditLogView: React.FC = () => {
     handleResetFilter,
     handleDpoAuditFilterSubmit,
     handleDpoAuditResetFilter,
-  } = useAdminAuditLog()
+    handleConsentsFilterSubmit,
+    handleConsentsResetFilter,
+    handleToggleWithdrawalsPendingOnly,
+    handleDsrFilterSubmit,
+    handleDsrResetFilter,
+  } = useAdminAuditLog(initialTab)
 
-  const { state: urlState, setFilterValues } = useUrlFilterState({
-    defaults: URL_FILTER_DEFAULTS,
-  })
   const didMountRef = useRef(false)
 
   useEffect(() => {
     if (!didMountRef.current) {
       didMountRef.current = true
       const requestedTab = urlState.tab as ComplianceTab
-      if (VALID_COMPLIANCE_TABS.includes(requestedTab) && requestedTab !== activeTab) {
+      if (
+        VALID_COMPLIANCE_TABS.includes(requestedTab) &&
+        requestedTab !== activeTab &&
+        (requestedTab !== 'AUDIT_LOGS' || canViewAuditLogs)
+      ) {
         handleTabChange(requestedTab)
       }
       return
@@ -166,37 +204,35 @@ export const AdminAuditLogView: React.FC = () => {
     <div className="space-y-6" data-testid="admin-audit-log-view">
       {/* Tiêu đề trang */}
       <div>
-        <h1 className="page-title">Nhật ký Kiểm toán &amp; Tuân thủ DPO</h1>
+        <h1 className="page-title">Kiểm toán &amp; Tuân thủ</h1>
         <p className="page-subtitle">
-          Tra cứu toàn diện các sự kiện hệ thống, cam kết Informed Consent, yêu cầu DSR và lịch tiêu hủy dữ liệu sinh trắc học (Luật Bảo vệ Dữ liệu Cá nhân số 91/2025/QH15 &amp; Nghị định 356/2025/NĐ-CP)
+          Giám sát nhật ký kiểm toán, hồ sơ đồng thuận, lịch tiêu hủy và yêu cầu dữ liệu cá nhân.
         </p>
       </div>
 
-      {/* Banner SoD / Chế độ truy cập */}
-      <div
-        role="status"
-        data-testid="read-only-compliance-banner"
-        className="p-4 rounded-xl bg-slate-100 border border-border-subtle flex items-center justify-between gap-4 text-xs sm:text-sm text-text-secondary shadow-2xs"
-      >
-        <div className="flex items-center gap-2.5">
-          <ShieldCheck className="w-5 h-5 text-emerald-600 shrink-0" />
-          <div>
-            <span className="font-semibold text-text-primary">
-              {canEditDataRequests
-                ? 'Không gian Cán bộ Bảo vệ Dữ liệu'
-                : 'Chế độ Kiểm toán & Giám sát Chỉ Đọc'}
-            </span>
-            <span className="hidden md:inline text-text-secondary text-xs ml-2">
-              {canEditDataRequests
-                ? '— Nhật ký kiểm toán bất biến; bạn có quyền xử lý các Yêu cầu Dữ liệu Cá nhân.'
-                : '— Toàn bộ nhật ký kiểm toán mang tính bất biến; thao tác xử lý yêu cầu dữ liệu thuộc thẩm quyền độc quyền của Cán bộ Bảo vệ Dữ liệu.'}
-            </span>
+      {/* Chỉ hiển thị biểu ngữ chế độ chỉ đọc khi người dùng không có quyền xử lý yêu cầu dữ liệu */}
+      {!canEditDataRequests && (
+        <div
+          role="status"
+          data-testid="read-only-compliance-banner"
+          className="p-4 rounded-xl bg-slate-100 border border-border-subtle flex items-center justify-between gap-4 text-xs sm:text-sm text-text-secondary shadow-2xs"
+        >
+          <div className="flex items-center gap-2.5">
+            <ShieldCheck className="w-5 h-5 text-emerald-600 shrink-0" />
+            <div>
+              <span className="font-semibold text-text-primary">
+                Chế độ Kiểm toán &amp; Giám sát Chỉ Đọc
+              </span>
+              <span className="hidden md:inline text-text-secondary text-xs ml-2">
+                — Toàn bộ nhật ký kiểm toán mang tính bất biến; thao tác xử lý yêu cầu dữ liệu thuộc thẩm quyền độc quyền của Cán bộ Bảo vệ Dữ liệu.
+              </span>
+            </div>
           </div>
+          <span className="px-2.5 py-1 rounded-full text-xs font-bold bg-white text-slate-700 border border-border-subtle shrink-0 shadow-2xs">
+            CHỈ ĐỌC
+          </span>
         </div>
-        <span className="px-2.5 py-1 rounded-full text-xs font-bold bg-white text-slate-700 border border-border-subtle shrink-0 shadow-2xs">
-          {canEditDataRequests ? 'DPO' : 'CHỈ ĐỌC'}
-        </span>
-      </div>
+      )}
 
       {/* Tabs */}
       <Tabs.Root
@@ -205,7 +241,7 @@ export const AdminAuditLogView: React.FC = () => {
         className="space-y-6"
       >
         <Tabs.List
-          aria-label="Các danh mục kiểm toán và tuân thủ DPO"
+          aria-label="Các danh mục kiểm toán và tuân thủ"
           className="flex border-b border-border-subtle gap-6 overflow-x-auto"
         >
           {canViewAuditLogs && (
@@ -245,7 +281,7 @@ export const AdminAuditLogView: React.FC = () => {
               }`}
             >
               <ShieldAlert className="w-4 h-4 shrink-0" />
-              <span>Kiểm toán Tuân thủ DPO</span>
+              <span>Kiểm toán tuân thủ</span>
               <span
                 className={`px-2 py-0.5 rounded-full text-2xs font-bold ${
                   activeTab === 'DPO_AUDIT_LOGS'
@@ -269,7 +305,7 @@ export const AdminAuditLogView: React.FC = () => {
             }`}
           >
             <FileText className="w-4 h-4 shrink-0" />
-            <span>Hồ sơ Cam kết DPO</span>
+            <span>Hồ sơ đồng thuận</span>
             <span
               className={`px-2 py-0.5 rounded-full text-2xs font-bold ${
                 activeTab === 'DPO_CONSENTS'
@@ -338,7 +374,7 @@ export const AdminAuditLogView: React.FC = () => {
             }`}
           >
             <ClipboardList className="w-4 h-4 shrink-0" />
-            <span>Yêu Cầu Dữ Liệu (DSR)</span>
+            <span>Yêu cầu dữ liệu cá nhân</span>
             <span
               className={`px-2 py-0.5 rounded-full text-2xs font-bold ${
                 activeTab === 'DPO_DATA_REQUESTS'
@@ -352,25 +388,11 @@ export const AdminAuditLogView: React.FC = () => {
         </Tabs.List>
 
         {errorMessage && (
-          <div
-            role="alert"
-            aria-live="assertive"
-            data-testid="audit-error-banner"
-            className="p-4 bg-rose-50 text-rose-700 text-sm rounded-xl border border-rose-200 flex items-center justify-between gap-3"
-          >
-            <span>{errorMessage}</span>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              data-testid="audit-retry-btn"
-              onClick={handleRetry}
-              className="shrink-0 gap-1.5 border-rose-300 text-rose-700 hover:bg-rose-100"
-            >
-              <RefreshCw className="w-3.5 h-3.5" />
-              <span>Thử lại</span>
-            </Button>
-          </div>
+          <InlineErrorBanner
+            testId="audit-error-banner"
+            message={errorMessage}
+            onRetry={handleRetry}
+          />
         )}
 
         {/* TAB 1: NHẬT KÝ KIỂM TOÁN HỆ THỐNG (ADMIN ONLY) */}
@@ -379,8 +401,13 @@ export const AdminAuditLogView: React.FC = () => {
             <AuditLogTable
               filterAction={filterAction}
               onChangeFilterAction={setFilterAction}
-              filterEmail={filterEmail}
-              onChangeFilterEmail={setFilterEmail}
+              filterActorId={filterActorId}
+              onChangeFilterActorId={setFilterActorId}
+              actorOptions={actorOptions}
+              filterEntityType={filterEntityType}
+              onChangeFilterEntityType={setFilterEntityType}
+              filterEntityId={filterEntityId}
+              onChangeFilterEntityId={setFilterEntityId}
               filterStartDate={filterStartDate}
               onChangeFilterStartDate={setFilterStartDate}
               filterEndDate={filterEndDate}
@@ -430,6 +457,13 @@ export const AdminAuditLogView: React.FC = () => {
           <DpoConsentsTable
             dpoConsents={dpoConsents}
             isConsentsLoading={isConsentsLoading}
+            filterUserId={consentsFilterUserId}
+            onChangeFilterUserId={setConsentsFilterUserId}
+            userOptions={consentUserOptions}
+            filterConsentVersion={consentsFilterVersion}
+            onChangeFilterConsentVersion={setConsentsFilterVersion}
+            onFilterSubmit={handleConsentsFilterSubmit}
+            onResetFilter={handleConsentsResetFilter}
             page={consentsPage}
             pageSize={consentsPageSize}
             totalElements={consentsTotal}
@@ -460,6 +494,8 @@ export const AdminAuditLogView: React.FC = () => {
           <DpoConsentWithdrawalsTable
             dpoWithdrawals={dpoWithdrawals}
             isWithdrawalsLoading={isWithdrawalsLoading}
+            pendingOnly={withdrawalsPendingOnly}
+            onChangePendingOnly={handleToggleWithdrawalsPendingOnly}
             page={withdrawalsPage}
             pageSize={withdrawalsPageSize}
             totalElements={withdrawalsTotal}
@@ -477,6 +513,14 @@ export const AdminAuditLogView: React.FC = () => {
             isLoading={isDataRequestsLoading}
             canEdit={canEditDataRequests}
             onUpdateStatus={handleUpdateDataRequest}
+            filterStatus={dsrFilterStatus}
+            onChangeFilterStatus={setDsrFilterStatus}
+            filterRequestType={dsrFilterRequestType}
+            onChangeFilterRequestType={setDsrFilterRequestType}
+            filterOverdueOnly={dsrFilterOverdueOnly}
+            onChangeFilterOverdueOnly={setDsrFilterOverdueOnly}
+            onFilterSubmit={handleDsrFilterSubmit}
+            onResetFilter={handleDsrResetFilter}
             page={dataRequestsPage}
             pageSize={dataRequestsPageSize}
             totalElements={dataRequestsTotal}

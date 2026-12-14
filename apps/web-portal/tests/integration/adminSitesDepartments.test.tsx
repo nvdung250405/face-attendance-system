@@ -122,6 +122,10 @@ describe('UI-05 Quản lý Cơ sở & UI-06 Quản lý Phòng ban Integration', 
       await waitFor(() => {
         expect(screen.getByTestId(`site-row-${mockSiteList[0].id}`)).toBeTruthy()
       })
+      const sitesH1 = screen.getAllByRole('heading', { level: 1 })
+      expect(sitesH1).toHaveLength(1)
+      expect(sitesH1[0].textContent).toBe('Quản lý cơ sở')
+      expect(screen.queryByText(/\(Sites\)/i)).toBeNull()
       expect(screen.getByText(mockSiteList[0].siteCode)).toBeTruthy()
       expect(screen.getByText(mockSiteList[0].siteName)).toBeTruthy()
     })
@@ -158,7 +162,7 @@ describe('UI-05 Quản lý Cơ sở & UI-06 Quản lý Phòng ban Integration', 
 
       await waitFor(() => {
         expect(screen.getByTestId('sites-error-alert').textContent).toContain(
-          'Máy chủ gặp sự cố trong quá trình xử lý. Vui lòng thử lại sau.'
+          'Hệ thống đang gặp sự cố tạm thời.'
         )
       })
     })
@@ -225,6 +229,10 @@ describe('UI-05 Quản lý Cơ sở & UI-06 Quản lý Phòng ban Integration', 
       await waitFor(() => {
         expect(screen.getByTestId(`site-row-${mockSiteList[0].id}`)).toBeTruthy()
       })
+      const sitesH1 = screen.getAllByRole('heading', { level: 1 })
+      expect(sitesH1).toHaveLength(1)
+      expect(sitesH1[0].textContent).toBe('Quản lý cơ sở')
+      expect(screen.queryByText(/\(Sites\)/i)).toBeNull()
 
       // 1. Create -> 409 conflict then 201 success
       fireEvent.click(screen.getByTestId('btn-add-site'))
@@ -240,7 +248,7 @@ describe('UI-05 Quản lý Cơ sở & UI-06 Quản lý Phòng ban Integration', 
 
       await waitFor(() => {
         expect(screen.getByTestId('site-form-error').textContent).toContain(
-          'Xung đột dữ liệu: Thao tác không thể hoàn tất do trạng thái hiện tại không hợp lệ.'
+          'Dữ liệu bị trùng hoặc đã thay đổi trước đó.'
         )
       })
 
@@ -337,7 +345,7 @@ describe('UI-05 Quản lý Cơ sở & UI-06 Quản lý Phòng ban Integration', 
       renderView(<AdminDepartmentsView />)
       await waitFor(() => {
         expect(screen.getByTestId('departments-error-alert').textContent).toContain(
-          'Máy chủ gặp sự cố trong quá trình xử lý. Vui lòng thử lại sau.'
+          'Hệ thống đang gặp sự cố tạm thời.'
         )
       })
     })
@@ -421,7 +429,7 @@ describe('UI-05 Quản lý Cơ sở & UI-06 Quản lý Phòng ban Integration', 
 
       await waitFor(() => {
         expect(screen.getByTestId('department-form-error').textContent).toContain(
-          'Xung đột dữ liệu: Thao tác không thể hoàn tất do trạng thái hiện tại không hợp lệ.'
+          'Dữ liệu bị trùng hoặc đã thay đổi trước đó.'
         )
       })
 
@@ -480,7 +488,7 @@ describe('UI-05 Quản lý Cơ sở & UI-06 Quản lý Phòng ban Integration', 
       const first = renderView(<AppRoutes />, ['/admin/sites'])
       await waitFor(() => {
         expect(screen.queryByTestId('admin-sites-view')).toBeNull()
-        expect(screen.getByText('Truy cập bị từ chối')).toBeTruthy()
+        expect(screen.getByText('Không có quyền truy cập')).toBeTruthy()
       })
       first.unmount()
 
@@ -496,14 +504,14 @@ describe('UI-05 Quản lý Cơ sở & UI-06 Quản lý Phòng ban Integration', 
       const first = renderView(<AppRoutes />, ['/admin/sites'])
       await waitFor(() => {
         expect(screen.queryByTestId('admin-sites-view')).toBeNull()
-        expect(screen.getByText('Truy cập bị từ chối')).toBeTruthy()
+        expect(screen.getByText('Không có quyền truy cập')).toBeTruthy()
       })
       first.unmount()
 
       renderView(<AppRoutes />, ['/admin/departments'])
       await waitFor(() => {
         expect(screen.queryByTestId('admin-departments-view')).toBeNull()
-        expect(screen.getByText('Truy cập bị từ chối')).toBeTruthy()
+        expect(screen.getByText('Không có quyền truy cập')).toBeTruthy()
       })
     })
   })
@@ -587,6 +595,47 @@ describe('UI-05 Quản lý Cơ sở & UI-06 Quản lý Phòng ban Integration', 
       const codeSpan = screen.getAllByText(`(${mockSiteList[0].siteCode})`)[0]
       expect(codeSpan.className).toContain('text-slate-600')
       expect(codeSpan.className).not.toContain('text-slate-400')
+    })
+
+    it('UI-05: AdminSitesView đồng bộ keyword & activeOnly từ URL query string', async () => {
+      renderView(<AdminSitesView />, [
+        `/admin/sites?keyword=${encodeURIComponent(mockSiteList[0].siteCode)}&activeOnly=ACTIVE`,
+      ])
+
+      await waitFor(() => {
+        expect(screen.getByTestId(`site-row-${mockSiteList[0].id}`)).toBeTruthy()
+      })
+
+      expect((screen.getByTestId('sites-search-input') as HTMLInputElement).value).toBe(
+        mockSiteList[0].siteCode
+      )
+      expect((screen.getByTestId('sites-status-filter') as HTMLSelectElement).value).toBe('ACTIVE')
+    })
+
+    it('UI-06: AdminDepartmentsView đồng bộ URL (keyword, siteId, activeOnly) và SearchableCombobox cơ sở', async () => {
+      renderView(<AdminDepartmentsView />, [
+        `/admin/departments?keyword=${encodeURIComponent(mockDepartmentList[0].departmentCode)}&siteId=${mockSiteList[0].id}&activeOnly=ACTIVE`,
+      ])
+
+      await waitFor(() => {
+        expect(screen.getByTestId(`department-row-${mockDepartmentList[0].id}`)).toBeTruthy()
+      })
+
+      expect((screen.getByTestId('departments-search-input') as HTMLInputElement).value).toBe(
+        mockDepartmentList[0].departmentCode
+      )
+      expect((screen.getByTestId('departments-status-filter') as HTMLSelectElement).value).toBe(
+        'ACTIVE'
+      )
+
+      const siteCombobox = screen.getByTestId('departments-site-filter')
+      fireEvent.focus(siteCombobox)
+      const globalOption = await screen.findByRole('option', { name: 'Dùng chung toàn hệ thống' })
+      fireEvent.mouseDown(globalOption)
+
+      await waitFor(() => {
+        expect((siteCombobox as HTMLInputElement).value).toBe('Dùng chung toàn hệ thống')
+      })
     })
   })
 })

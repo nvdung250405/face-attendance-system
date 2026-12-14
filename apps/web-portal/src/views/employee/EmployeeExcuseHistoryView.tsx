@@ -12,7 +12,6 @@ import {
   FileQuestion,
   RotateCw,
   Plus,
-  AlertCircle,
   Calendar,
   MessageSquare,
   Eye,
@@ -20,7 +19,8 @@ import {
   CheckCircle2,
   XCircle,
 } from 'lucide-react'
-import { Button, TableSkeleton, PaginationBar, Badge, FilterToolbar } from '@/components/ui'
+import { Button, InlineErrorBanner, TableSkeleton, PaginationBar, Badge, FilterToolbar } from '@/components/ui'
+import { getExcuseStatusLabel, getExcuseTypeLabel, getPunchTypeLabel } from '@/constants/domainLabels'
 import { useUrlFilterState } from '@/hooks'
 import { excuseService } from '@/services/excuseService'
 import { attendanceService } from '@/services/attendanceService'
@@ -78,7 +78,7 @@ export const EmployeeExcuseHistoryView: React.FC = () => {
       const opts: ExcusePunchOption[] = (res?.content || []).map((log) => {
         const dateIso = log.workDate || toHanoiDateISO(log.punchTimestamp)
         const timeStr = formatTime(log.punchTimestamp)
-        const typeLabel = log.punchType === 'CHECK_IN' ? 'Vào ca' : 'Ra ca'
+        const typeLabel = getPunchTypeLabel(log.punchType)
         return {
           logId: log.id,
           label: `${dateIso} — ${typeLabel} (${timeStr})`,
@@ -137,26 +137,27 @@ export const EmployeeExcuseHistoryView: React.FC = () => {
   }, [requests, keyword])
 
   const renderStatusBadge = (status: ExcuseRequestStatus) => {
+    const label = getExcuseStatusLabel(status)
     switch (status) {
       case 'PENDING':
         return (
           <Badge variant="warning" className="shrink-0 gap-1">
             <Clock className="w-3 h-3 shrink-0" />
-            <span>Chờ duyệt</span>
+            <span>{label}</span>
           </Badge>
         )
       case 'APPROVED':
         return (
           <Badge variant="success" className="shrink-0 gap-1">
             <CheckCircle2 className="w-3 h-3 shrink-0" />
-            <span>Đã duyệt</span>
+            <span>{label}</span>
           </Badge>
         )
       case 'REJECTED':
         return (
           <Badge variant="danger" className="shrink-0 gap-1">
             <XCircle className="w-3 h-3 shrink-0" />
-            <span>Từ chối</span>
+            <span>{label}</span>
           </Badge>
         )
     }
@@ -167,11 +168,10 @@ export const EmployeeExcuseHistoryView: React.FC = () => {
       {/* ── Tiêu đề trang & Tác vụ ── */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="page-title">Đơn Giải Trình Công Của Tôi</h1>
+          <h1 className="page-title">Đơn giải trình của tôi</h1>
           <p className="page-subtitle">
-            Theo dõi tiến độ phê duyệt đơn điều chỉnh công và bổ sung lượt thiếu
-            (MISSING_PUNCH) (Tổng cộng:{' '}
-            <span className="font-semibold text-text-primary">{totalElements}</span> đơn)
+            Theo dõi tiến độ phê duyệt đơn điều chỉnh công và bổ sung lượt thiếu (Tổng:{' '}
+            <span className="font-semibold text-text-primary">{totalElements}</span> đơn).
           </p>
         </div>
 
@@ -204,24 +204,10 @@ export const EmployeeExcuseHistoryView: React.FC = () => {
 
       {/* Thông báo lỗi nếu có */}
       {errorMessage && (
-        <div
-          role="alert"
-          aria-live="assertive"
-          className="p-4 rounded-xl bg-rose-50 border border-rose-200 text-status-danger text-xs flex items-center justify-between gap-2"
-        >
-          <div className="flex items-center gap-2">
-            <AlertCircle className="w-4 h-4 shrink-0" />
-            <span>{errorMessage}</span>
-          </div>
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            onClick={() => void fetchMyExcuses(page, selectedStatus)}
-          >
-            Thử lại
-          </Button>
-        </div>
+        <InlineErrorBanner
+          message={errorMessage}
+          onRetry={() => void fetchMyExcuses(page, selectedStatus)}
+        />
       )}
 
       {/* ── Bộ lọc tìm kiếm & trạng thái ── */}
@@ -320,13 +306,11 @@ export const EmployeeExcuseHistoryView: React.FC = () => {
                     </td>
                     <td className="py-3 px-4 whitespace-nowrap text-xs">
                       <div className="font-semibold text-text-primary">
-                        {item.excuseType === 'MISSING_PUNCH'
-                          ? 'Bổ sung lượt thiếu'
-                          : 'Điều chỉnh lượt'}
+                        {getExcuseTypeLabel(item.excuseType)}
                       </div>
                       <div className="text-2xs text-text-secondary font-mono">
                         {item.targetDate ? formatDate(item.targetDate) : '—'} •{' '}
-                        {item.punchType === 'CHECK_OUT' ? 'Ra ca' : 'Vào ca'}
+                        {getPunchTypeLabel(item.punchType)}
                       </div>
                     </td>
                     <td className="py-3 px-4 text-text-secondary whitespace-nowrap tabular-nums text-xs">

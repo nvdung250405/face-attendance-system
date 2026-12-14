@@ -16,6 +16,7 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import type MockAdapter from 'axios-mock-adapter'
 import { AdminShellLayout } from '@/components/layout/AdminShellLayout'
 import { RouteLoadingFallback, AppRoutes } from '@/routes/AppRoutes'
+import { ROUTE_NAVIGATION_META } from '@/constants/navigation'
 import { apiClient } from '@/services/apiClient'
 import { useAuthStore } from '@/store/authStore'
 import { createMockServer, restoreMockServer, setupDefaultMockHandlers } from '@tests/mocks'
@@ -159,7 +160,7 @@ describe('Khung Bố cục Admin Shell Responsive (TST-WEB-005, TASK-WEB-009, UX
 
       // Khi collapsed=true, span nhãn bị unmount khỏi DOM trong sidebar nav
       const sidebar = screen.getByTestId('sidebar')
-      expect(within(sidebar).queryByText('Bảng điều khiển Live')).toBeNull()
+      expect(within(sidebar).queryByText('Chấm công trực tiếp')).toBeNull()
     })
 
     it('Sidebar mở rộng: nhãn menu hiển thị đầy đủ trong nav', () => {
@@ -167,59 +168,59 @@ describe('Khung Bố cục Admin Shell Responsive (TST-WEB-005, TASK-WEB-009, UX
 
       // Chưa collapse → nav sidebar chứa nhãn menu
       const sidebar = screen.getByTestId('sidebar')
-      expect(within(sidebar).getByText('Bảng điều khiển Live')).toBeDefined()
+      expect(within(sidebar).getByText('Chấm công trực tiếp')).toBeDefined()
       expect(within(sidebar).getByText('Chấm công & Báo cáo')).toBeDefined()
     })
   })
 
   // 3. Phân quyền Menu theo Vai trò
   describe('3. Phân quyền Điều hướng theo Vai trò Người dùng', () => {
-    it('HR_MANAGER thấy menu HR và không thấy Quản lý Kiosk hoặc Kiểm toán DPO', () => {
+    it('HR_MANAGER thấy menu HR và không thấy Quản lý trạm chấm công hoặc Kiểm toán & Tuân thủ', () => {
       renderShell('HR_MANAGER', '/admin/dashboard')
 
       expect(screen.getByText('Hồ sơ nhân sự')).toBeDefined()
       expect(screen.getByText('Ca & Phân ca')).toBeDefined()
-      expect(screen.queryByText('Quản lý Kiosk')).toBeNull()
-      expect(screen.queryByText('Kiểm toán & Tuân thủ DPO')).toBeNull()
+      expect(screen.queryByText('Quản lý trạm chấm công')).toBeNull()
+      expect(screen.queryByText('Kiểm toán & Tuân thủ')).toBeNull()
     })
 
-    it('DPO chỉ thấy menu Kiểm toán & Tuân thủ DPO, không thấy menu HR/ADMIN', () => {
+    it('DPO chỉ thấy menu Kiểm toán & Tuân thủ, không thấy menu HR/ADMIN', () => {
       renderShell('DPO', '/admin/compliance')
 
       const sidebar = screen.getByTestId('sidebar')
-      expect(screen.queryByText('Bảng điều khiển Live')).toBeNull()
+      expect(screen.queryByText('Chấm công trực tiếp')).toBeNull()
       expect(screen.queryByText('Chấm công & Báo cáo')).toBeNull()
       expect(screen.queryByText('Hồ sơ nhân sự')).toBeNull()
-      expect(screen.queryByText('Quản lý Kiosk')).toBeNull()
-      expect(sidebar.textContent).toContain('Kiểm toán & Tuân thủ DPO')
+      expect(screen.queryByText('Quản lý trạm chấm công')).toBeNull()
+      expect(sidebar.textContent).toContain('Kiểm toán & Tuân thủ')
     })
 
-    it('ADMIN thấy toàn bộ menu quản trị (bao gồm Kiosk, Tuân thủ) và nhóm Tự phục vụ Cá nhân', () => {
+    it('ADMIN thấy toàn bộ menu quản trị (bao gồm Trạm chấm công, Tuân thủ) và nhóm Tự phục vụ Cá nhân', () => {
       renderShell('ADMIN', '/admin/dashboard')
 
-      expect(screen.getByText('Quản lý Kiosk')).toBeDefined()
-      expect(screen.getByText('Kiểm toán & Tuân thủ DPO')).toBeDefined()
+      expect(screen.getByText('Quản lý trạm chấm công')).toBeDefined()
+      expect(screen.getByText('Kiểm toán & Tuân thủ')).toBeDefined()
       expect(screen.getByText('Tự phục vụ Cá nhân')).toBeDefined()
       expect(screen.getByText('Bảng công của tôi')).toBeDefined()
     })
 
-    it('DPO thấy menu Kiểm toán & Tuân thủ DPO, Tự phục vụ Cá nhân và breadcrumb hiển thị đúng (F-SPEC-03)', () => {
+    it('DPO thấy menu Kiểm toán & Tuân thủ, Tự phục vụ Cá nhân và breadcrumb hiển thị đúng (F-SPEC-03)', () => {
       renderShell('DPO', '/admin/compliance')
 
       const sidebar = screen.getByTestId('sidebar')
-      expect(sidebar.textContent).toContain('Kiểm toán & Tuân thủ DPO')
+      expect(sidebar.textContent).toContain('Kiểm toán & Tuân thủ')
       expect(sidebar.textContent).toContain('Tự phục vụ Cá nhân')
       const header = screen.getByTestId('top-header')
-      expect(header.textContent).toContain('Kiểm toán & Tuân thủ DPO')
+      expect(header.textContent).toContain('Kiểm toán & Tuân thủ')
     })
 
-    it('EMPLOYEE thấy menu Bảng công và Sinh trắc học, OTP & Mã PIN nhưng không thấy menu quản trị', () => {
+    it('EMPLOYEE thấy menu Bảng công và Sinh trắc học & Mã PIN nhưng không thấy menu quản trị', () => {
       renderShell('EMPLOYEE', '/employee/dashboard')
 
       const sidebar = screen.getByTestId('sidebar')
       expect(within(sidebar).getByText('Bảng công của tôi')).toBeDefined()
-      expect(within(sidebar).getByText('Sinh trắc học, OTP & Mã PIN')).toBeDefined()
-      expect(within(sidebar).queryByText('Bảng điều khiển Live')).toBeNull()
+      expect(within(sidebar).getByText('Sinh trắc học & Mã PIN')).toBeDefined()
+      expect(within(sidebar).queryByText('Chấm công trực tiếp')).toBeNull()
     })
   })
 
@@ -236,7 +237,7 @@ describe('Khung Bố cục Admin Shell Responsive (TST-WEB-005, TASK-WEB-009, UX
 
       // Breadcrumb nằm trong header, query qua testid
       const header = screen.getByTestId('top-header')
-      expect(header.textContent).toContain('Bảng điều khiển Live')
+      expect(header.textContent).toContain('Chấm công trực tiếp')
       expect(header.textContent).toContain('FAS Portal')
     })
 
@@ -254,7 +255,7 @@ describe('Khung Bố cục Admin Shell Responsive (TST-WEB-005, TASK-WEB-009, UX
       expect(stompEl.getAttribute('title')).toBe('Kết nối trực tiếp thời gian thực ổn định')
 
       const header = screen.getByTestId('top-header')
-      expect(header.textContent).toContain('Quản lý Nhân sự')
+      expect(header.textContent).toContain('Quản lý nhân sự')
     })
 
     it('Avatar button hiển thị với aria-expanded và id header-avatar', () => {
@@ -361,8 +362,9 @@ describe('Khung Bố cục Admin Shell Responsive (TST-WEB-005, TASK-WEB-009, UX
       )
 
       await waitFor(() => {
-        expect(document.title).toBe('Đăng nhập Cổng Web | Hệ thống Điểm danh Khuôn mặt')
+        expect(document.title).toBe('Đăng nhập | Hệ thống Điểm danh Khuôn mặt')
       })
+      expect(ROUTE_NAVIGATION_META).toHaveLength(21)
     })
   })
 })

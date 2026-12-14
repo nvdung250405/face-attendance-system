@@ -66,6 +66,15 @@ export const AttendanceFilterToolbar: React.FC<AttendanceFilterToolbarProps> = R
       return departments.filter((d) => d.siteId == null || d.siteId === siteId)
     }, [departments, siteId])
 
+    const siteOptions = useMemo(
+      () =>
+        sites.map((s) => ({
+          value: String(s.id),
+          label: `${s.siteName} (${s.siteCode})`,
+        })),
+      [sites]
+    )
+
     const employeeOptions = useMemo(
       () =>
         employees.map((emp) => ({
@@ -101,17 +110,15 @@ export const AttendanceFilterToolbar: React.FC<AttendanceFilterToolbarProps> = R
             className="w-full"
           />
 
-          <FilterToolbar.Select
+          <SearchableCombobox
+            id="filter-site-select"
+            data-testid="filter-site-select"
             value={siteId === '' ? '' : String(siteId)}
             onChange={(val) => onSiteIdChange(val ? Number(val) : '')}
+            options={siteOptions}
             placeholder="Tất cả cơ sở"
-            data-testid="filter-site-select"
             aria-label="Lọc theo cơ sở"
             className="w-full"
-            options={sites.map((s) => ({
-              value: String(s.id),
-              label: `${s.siteName} (${s.siteCode})`,
-            }))}
           />
 
           <FilterToolbar.Select

@@ -4,7 +4,7 @@
 
 import React, { useEffect, useRef } from 'react'
 import { FileSpreadsheet, Plus } from 'lucide-react'
-import { Button } from '@/components/ui'
+import { Button, InlineErrorBanner } from '@/components/ui'
 import { useUrlFilterState } from '@/hooks'
 import {
   BulkImportEmployeesModal,
@@ -116,7 +116,7 @@ export const EmployeeManagementView: React.FC = () => {
         <div>
           <h1 className="page-title">Hồ sơ nhân sự</h1>
           <p className="page-subtitle text-slate-600">
-            Quản lý danh sách nhân viên, phạm vi cơ sở (Sites), nhập hàng loạt và phân quyền RBAC
+            Quản lý danh sách nhân viên, phạm vi cơ sở, nhập hàng loạt và phân quyền tài khoản
           </p>
         </div>
         <div className="flex items-center gap-2.5 flex-wrap shrink-0">
@@ -147,16 +147,11 @@ export const EmployeeManagementView: React.FC = () => {
 
       {/* ── Vùng Cảnh báo Lỗi nếu có ── */}
       {errorMessage && (
-        <div
-          data-testid="employee-list-error"
-          role="alert"
-          className="p-4 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-sm font-medium flex items-center justify-between gap-3"
-        >
-          <span>{errorMessage}</span>
-          <Button type="button" variant="secondary" size="sm" onClick={() => void fetchEmployees()}>
-            Thử lại
-          </Button>
-        </div>
+        <InlineErrorBanner
+          testId="employee-list-error"
+          message={errorMessage}
+          onRetry={() => void fetchEmployees()}
+        />
       )}
 
       {/* ── Thanh Tìm kiếm & Bộ lọc ── */}

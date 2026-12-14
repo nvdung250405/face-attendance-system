@@ -8,6 +8,7 @@ import { apiClient } from './apiClient'
 import { normalizeApiError } from './errorNormalizer'
 import { sanitizeFormula } from '@/utils/security'
 import { formatDateTime } from '@/utils/date'
+import { getAttendanceStatusLabel, getCaptureSourceLabel } from '@/constants/domainLabels'
 import {
   unwrapApiResponse,
   type ApiResponse,
@@ -26,27 +27,6 @@ import {
 
 export const sanitizeFormulaValue = sanitizeFormula
 export { sanitizeFormula }
-
-const CALENDAR_STATUS_LABELS: Record<string, string> = {
-  ON_TIME: 'Đúng giờ',
-  LATE: 'Đi muộn',
-  EARLY_LEAVE: 'Về sớm',
-  OVERTIME: 'Tăng ca',
-  INCOMPLETE: 'Thiếu lượt ra',
-  ANOMALOUS: 'Bất thường',
-  ABSENT: 'Vắng mặt',
-  REST_DAY: 'Nghỉ tuần',
-  HOLIDAY: 'Nghỉ lễ',
-  ON_LEAVE: 'Nghỉ phép',
-}
-
-const CAPTURE_SOURCE_LABELS: Record<string, string> = {
-  KIOSK_FACE: 'Khuôn mặt',
-  KIOSK_PIN: 'Mã PIN',
-  EXCUSE_APPROVED: 'Giải trình duyệt',
-  HR_MANUAL: 'HR thủ công',
-  VERIFICATION_PIN: 'Mã PIN',
-}
 
 /**
  * Chuẩn hóa AttendanceLog từ API kèm các alias hiển thị chỉ đọc phục vụ chuyển tiếp UI Wave 2.
@@ -243,13 +223,11 @@ export class AttendanceService {
       sanitizeFormulaValue(r.dayOfWeek || ''),
       sanitizeFormulaValue(r.checkIn || '--:--'),
       sanitizeFormulaValue(r.checkOut || '--:--'),
-      sanitizeFormulaValue(CALENDAR_STATUS_LABELS[r.status] || r.status),
+      sanitizeFormulaValue(getAttendanceStatusLabel(r.status)),
       sanitizeFormulaValue(r.lateMinutes ? `${r.lateMinutes} phút` : '0'),
       sanitizeFormulaValue(r.workingHours != null ? `${r.workingHours}h` : ''),
       sanitizeFormulaValue(r.shiftCode || ''),
-      sanitizeFormulaValue(
-        CAPTURE_SOURCE_LABELS[r.verificationMethod || ''] || 'Khuôn mặt'
-      ),
+      sanitizeFormulaValue(getCaptureSourceLabel(r.verificationMethod)),
       sanitizeFormulaValue(r.kioskId || ''),
     ])
 

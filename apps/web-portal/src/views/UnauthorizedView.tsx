@@ -14,11 +14,9 @@ export const UnauthorizedView: React.FC = () => {
           <ShieldAlert size={32} strokeWidth={2} />
         </div>
         <div>
-          <div className="text-4xl font-black text-status-warning tracking-tight">403</div>
-          <h1 className="text-xl font-bold text-text-primary mt-1">Truy cập bị từ chối</h1>
+          <h1 className="text-xl font-bold text-text-primary">Không có quyền truy cập</h1>
           <p className="text-sm text-text-secondary leading-relaxed mt-2">
-            Tài khoản của bạn hiện không có quyền truy cập trang này. Vui lòng quay về trang chính
-            hoặc liên hệ quản trị viên nếu bạn cần được cấp quyền.
+            Tài khoản của bạn hiện không có quyền truy cập trang này; vui lòng liên hệ quản trị viên nếu cần cấp quyền.
           </p>
         </div>
         <div className="pt-2">
@@ -27,7 +25,7 @@ export const UnauthorizedView: React.FC = () => {
             className="inline-flex items-center justify-center gap-2 w-full sm:w-auto px-6 py-3 min-h-[44px] bg-brand-primary hover:bg-brand-hover text-white text-sm font-semibold rounded-xl shadow-xs transition-colors cursor-pointer"
           >
             <ArrowLeft size={18} />
-            <span>Quay về trang chính</span>
+            <span>Về trang chính</span>
           </Link>
         </div>
       </div>

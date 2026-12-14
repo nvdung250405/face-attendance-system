@@ -44,11 +44,12 @@ const toPaginatedArray = <T,>(items: T[]): T[] & PageResponse<T> =>
 
 // eslint-disable-next-line @typescript-eslint/no-unused-vars
 const mockStompSubscribe = vi.fn((_topic?: string, _cb?: unknown) => ({ unsubscribe: vi.fn() }))
+let mockStompConnected = true
 
 vi.mock('@/services/hooks/useStompClient', () => ({
   useStompClient: () => ({
-    status: 'CONNECTED',
-    isConnected: true,
+    status: mockStompConnected ? 'CONNECTED' : 'DISCONNECTED',
+    isConnected: mockStompConnected,
     connect: vi.fn(),
     disconnect: vi.fn(),
     subscribe: mockStompSubscribe,
@@ -247,6 +248,7 @@ describe('Module Quản trị Trạm Kiosk & Tuân thủ DPO (TASK-WEB-027)', ()
 
   beforeEach(() => {
     vi.restoreAllMocks()
+    mockStompConnected = true
     mock = createMockServer(apiClient)
     setupDefaultMockHandlers(mock)
     localStorage.clear()
@@ -526,8 +528,9 @@ describe('Module Quản trị Trạm Kiosk & Tuân thủ DPO (TASK-WEB-027)', ()
       )
 
       await waitFor(() => {
-        expect(screen.getByText('Quản lý Trạm Kiosk')).toBeTruthy()
+        expect(screen.getByText('Quản lý trạm chấm công')).toBeTruthy()
       })
+      expect(screen.queryByTestId('kiosk-stomp-warning-banner')).toBeNull()
 
       // KPI cards: 3 total, 1 ACTIVE_ONLINE healthy, 1 stale (>5m), 1 INACTIVE
       expect(screen.getByTestId('kpi-total-kiosks').textContent).toBe('3')
@@ -540,6 +543,19 @@ describe('Module Quản trị Trạm Kiosk & Tuân thủ DPO (TASK-WEB-027)', ()
       expect(screen.getByText('Tầng 2 - Canteen')).toBeTruthy()
       expect(screen.getByTestId('kiosk-dlq-badge-KSK-HQ-LOBBY-01').textContent).toContain('0 xung đột')
       expect(screen.getByTestId('kiosk-dlq-badge-KSK-F1-GATE-02').textContent).toContain('3 xung đột')
+    })
+
+    it('hiển thị cảnh báo mất kết nối thời gian thực khi STOMP ngắt kết nối', async () => {
+      mockStompConnected = false
+      render(
+        <MemoryRouter>
+          <AdminKioskManagementView />
+        </MemoryRouter>
+      )
+
+      const banner = await screen.findByTestId('kiosk-stomp-warning-banner')
+      expect(banner.getAttribute('role')).toBe('status')
+      expect(banner.textContent).toContain('Mất kết nối kênh cập nhật thời gian thực')
     })
 
     it('phát hiện và cảnh báo trạm Kiosk mất Ping quá 5 phút theo DD-WEB-019', async () => {
@@ -569,7 +585,7 @@ describe('Module Quản trị Trạm Kiosk & Tuân thủ DPO (TASK-WEB-027)', ()
         expect(screen.getByTestId('open-register-kiosk-btn')).toBeTruthy()
       })
 
-      expect(screen.getByText('Đăng ký Kiosk Mới')).toBeTruthy()
+      expect(screen.getByText('Đăng ký trạm')).toBeTruthy()
       const reissueBtn = screen.getByTestId('reissue-token-btn-KSK-HQ-LOBBY-01')
       expect(reissueBtn).toBeTruthy()
       expect(reissueBtn.getAttribute('aria-label')).toContain('Xoay vòng Secret Token cho trạm')
@@ -808,7 +824,7 @@ describe('Module Quản trị Trạm Kiosk & Tuân thủ DPO (TASK-WEB-027)', ()
       )
 
       await waitFor(() => {
-        expect(screen.getByText('Nhật ký Kiểm toán & Tuân thủ DPO')).toBeTruthy()
+        expect(screen.getByText('Kiểm toán & Tuân thủ')).toBeTruthy()
       })
 
       // Banner chỉ đọc
@@ -837,7 +853,9 @@ describe('Module Quản trị Trạm Kiosk & Tuân thủ DPO (TASK-WEB-027)', ()
         expect(screen.getByTestId('filter-action-input')).toBeTruthy()
       })
 
-      expect(screen.getByTestId('filter-email-input')).toBeTruthy()
+      expect(screen.getByTestId('filter-actor-id-combobox')).toBeTruthy()
+      expect(screen.getByTestId('filter-entity-type-input')).toBeTruthy()
+      expect(screen.getByTestId('filter-entity-id-input')).toBeTruthy()
       expect(screen.getByTestId('filter-start-date-input')).toBeTruthy()
       expect(screen.getByTestId('filter-end-date-input')).toBeTruthy()
       expect(screen.getByTestId('audit-search-btn')).toBeTruthy()
@@ -850,15 +868,15 @@ describe('Module Quản trị Trạm Kiosk & Tuân thủ DPO (TASK-WEB-027)', ()
       expect(screen.getByText('emp1042@company.com')).toBeTruthy()
 
       // Lọc theo form
-      fireEvent.change(screen.getByTestId('filter-email-input'), {
-        target: { value: 'emp1042@company.com' },
+      fireEvent.change(screen.getByTestId('filter-entity-type-input'), {
+        target: { value: 'KIOSK' },
       })
       fireEvent.click(screen.getByTestId('audit-search-btn'))
 
       await waitFor(() => {
         expect(complianceAdminService.getAuditLogs).toHaveBeenCalledWith(
           expect.objectContaining({
-            entityType: 'emp1042@company.com',
+            entityType: 'KIOSK',
           })
         )
       })
@@ -904,7 +922,7 @@ describe('Module Quản trị Trạm Kiosk & Tuân thủ DPO (TASK-WEB-027)', ()
         expect(screen.getByText('EMP-1042')).toBeTruthy()
       })
 
-      expect(screen.getByText('Danh Sách Ký Cam Kết Informed Consent')).toBeTruthy()
+      expect(screen.getByText('Danh sách ký cam kết đồng thuận')).toBeTruthy()
       expect(screen.getByText('Nguyễn Văn A')).toBeTruthy()
       expect(screen.getAllByText('Đăng ký mới').length).toBeGreaterThanOrEqual(2)
       expect(screen.getByText('EMP-1088')).toBeTruthy()
@@ -930,10 +948,6 @@ describe('Module Quản trị Trạm Kiosk & Tuân thủ DPO (TASK-WEB-027)', ()
       })
 
       expect(screen.getByText('Lịch Trình Tiêu Hủy Vector Sinh Trắc Học (20 Ngày)')).toBeTruthy()
-      expect(
-        screen.getAllByText(/Luật Bảo vệ Dữ liệu Cá nhân số 91\/2025\/QH15 & Nghị định 356\/2025\/NĐ-CP/i)
-          .length
-      ).toBeGreaterThan(0)
       expect(screen.getByText('Hạn Tiêu Hủy 20 Ngày')).toBeTruthy()
       expect(screen.getByText('3 mẫu')).toBeTruthy()
       expect(screen.getByText('ĐANG CHỜ TIÊU HỦY')).toBeTruthy()
@@ -958,11 +972,11 @@ describe('Module Quản trị Trạm Kiosk & Tuân thủ DPO (TASK-WEB-027)', ()
       })
 
       expect(screen.getByTestId('dpo-consent-withdrawals-table')).toBeTruthy()
-      expect(screen.getByText('Danh Sách Rút Cam Kết Informed Consent')).toBeTruthy()
-      expect(screen.getByText(/Quy định Tiêu hủy khi Rút Đồng thuận/i)).toBeTruthy()
+      expect(screen.getByText('Danh sách rút cam kết đồng thuận')).toBeTruthy()
+      expect(screen.queryByText(/Quy định Tiêu hủy khi Rút Đồng thuận/i)).toBeNull()
       expect(screen.getByText('Hạn Tiêu Hủy Sinh Trắc (7 ngày)')).toBeTruthy()
       expect(screen.getByText('Chuyển sang phương thức điểm danh thẻ từ')).toBeTruthy()
-      expect(screen.getByText('CHỜ TIÊU HỦY')).toBeTruthy()
+      expect(screen.getByText('Đang chờ xóa dữ liệu trong 7 ngày')).toBeTruthy()
     })
 
     it('vai trò DPO: ẩn tab Nhật ký Kiểm toán (Audit Logs), không gọi getAuditLogs và mặc định mở DPO Audit Logs', async () => {
@@ -1011,7 +1025,7 @@ describe('Module Quản trị Trạm Kiosk & Tuân thủ DPO (TASK-WEB-027)', ()
       })
 
       expect(screen.getByTestId('dpo-data-requests-table')).toBeTruthy()
-      expect(screen.getByText('Yêu Cầu Về Quyền Chủ Thể Dữ Liệu (DSR)')).toBeTruthy()
+      expect(screen.getByText('Yêu cầu về quyền chủ thể dữ liệu')).toBeTruthy()
 
       // Mở modal xử lý (quyền DPO)
       fireEvent.click(screen.getByTestId('review-request-btn-1'))

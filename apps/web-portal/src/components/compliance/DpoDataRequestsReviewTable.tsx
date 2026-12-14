@@ -7,12 +7,14 @@
  */
 
 import React, { useState } from 'react'
-import { X, ShieldAlert, Lock, CheckCircle2, Loader2, XCircle, Clock } from 'lucide-react'
+import { X, ShieldAlert, Lock, CheckCircle2, Loader2, XCircle, Clock, Search, RotateCcw } from 'lucide-react'
 import {
   Badge,
   Button,
+  Checkbox,
   DestructiveConfirmDialog,
   EmptyState,
+  InlineErrorBanner,
   NativeSelect,
   PaginationBar,
   TableSkeleton,
@@ -21,11 +23,18 @@ import {
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/dialog'
 import { DsrSlaWarningBadge } from './DsrSlaWarningBadge'
 import { useDpoDataRequestReview } from '@/hooks/useDpoDataRequestReview'
-import { getDsrTypeLabel } from '@/constants/domainLabels'
+import {
+  getDsrStatusLabel,
+  getDsrStatusMeta,
+  getDsrTypeLabel,
+  getDsrTypeMeta,
+  type GlossaryTone,
+} from '@/constants/domainLabels'
 import { formatDateTime } from '@/utils/date'
 import type {
   DataSubjectRequestItem,
   DataSubjectRequestStatus,
+  DataSubjectRequestType,
   UpdateDataSubjectRequest,
 } from '@/types'
 
@@ -34,6 +43,14 @@ interface DpoDataRequestsReviewTableProps {
   isLoading: boolean
   canEdit?: boolean
   onUpdateStatus?: (id: number, data: UpdateDataSubjectRequest) => Promise<void>
+  filterStatus?: DataSubjectRequestStatus | ''
+  onChangeFilterStatus?: (status: DataSubjectRequestStatus | '') => void
+  filterRequestType?: DataSubjectRequestType | ''
+  onChangeFilterRequestType?: (type: DataSubjectRequestType | '') => void
+  filterOverdueOnly?: boolean
+  onChangeFilterOverdueOnly?: (overdueOnly: boolean) => void
+  onFilterSubmit?: (e: React.FormEvent) => void
+  onResetFilter?: () => void
   page?: number
   pageSize?: number
   totalElements?: number
@@ -43,51 +60,57 @@ interface DpoDataRequestsReviewTableProps {
   onRefresh?: () => void
 }
 
+const TONE_TO_BADGE_VARIANT: Record<GlossaryTone, 'success' | 'info' | 'danger' | 'warning' | 'neutral'> = {
+  success: 'success',
+  info: 'info',
+  danger: 'danger',
+  warning: 'warning',
+  neutral: 'neutral',
+}
+
 function getRequestTypeBadge(type: string): {
   label: string
   variant: 'info' | 'warning' | 'danger' | 'neutral'
 } {
-  switch (type) {
-    case 'ACCESS':
-      return { label: getDsrTypeLabel('ACCESS'), variant: 'info' }
-    case 'CORRECTION':
-      return { label: getDsrTypeLabel('CORRECTION'), variant: 'warning' }
-    case 'ERASURE':
-      return { label: getDsrTypeLabel('ERASURE'), variant: 'danger' }
-    default:
-      return { label: getDsrTypeLabel(type), variant: 'neutral' }
+  const meta = getDsrTypeMeta(type)
+  const mappedVariant = TONE_TO_BADGE_VARIANT[meta.tone]
+  return {
+    label: meta.label || getDsrTypeLabel(type),
+    variant: mappedVariant === 'success' ? 'info' : mappedVariant,
   }
 }
 
 function getStatusBadge(status: string): {
   label: string
-  variant: 'success' | 'info' | 'danger' | 'warning'
+  variant: 'success' | 'info' | 'danger' | 'warning' | 'neutral'
   icon: React.ReactNode
 } {
+  const meta = getDsrStatusMeta(status)
+  const label = meta.label || getDsrStatusLabel(status)
   switch (status) {
     case 'FULFILLED':
       return {
-        label: 'ĐÃ HOÀN TẤT',
-        variant: 'success',
+        label,
+        variant: TONE_TO_BADGE_VARIANT[meta.tone],
         icon: <CheckCircle2 className="w-3 h-3 shrink-0" />,
       }
     case 'IN_PROGRESS':
       return {
-        label: 'ĐANG XỬ LÝ',
-        variant: 'info',
+        label,
+        variant: TONE_TO_BADGE_VARIANT[meta.tone],
         icon: <Loader2 className="w-3 h-3 shrink-0" />,
       }
     case 'REJECTED':
       return {
-        label: 'TỪ CHỐI',
-        variant: 'danger',
+        label,
+        variant: TONE_TO_BADGE_VARIANT[meta.tone],
         icon: <XCircle className="w-3 h-3 shrink-0" />,
       }
     case 'RECEIVED':
     default:
       return {
-        label: 'CHỜ TIẾP NHẬN',
-        variant: 'warning',
+        label,
+        variant: TONE_TO_BADGE_VARIANT[meta.tone],
         icon: <Clock className="w-3 h-3 shrink-0" />,
       }
   }
@@ -98,6 +121,14 @@ export const DpoDataRequestsReviewTable: React.FC<DpoDataRequestsReviewTableProp
   isLoading,
   canEdit = true,
   onUpdateStatus,
+  filterStatus = '',
+  onChangeFilterStatus,
+  filterRequestType = '',
+  onChangeFilterRequestType,
+  filterOverdueOnly = false,
+  onChangeFilterOverdueOnly,
+  onFilterSubmit,
+  onResetFilter,
   page = 0,
   pageSize = 20,
   totalElements,
@@ -162,7 +193,7 @@ export const DpoDataRequestsReviewTable: React.FC<DpoDataRequestsReviewTableProp
       setReviewNote('')
     } catch (err) {
       setModalError(
-        err instanceof Error && err.message ? err.message : 'Không thể cập nhật trạng thái DSR.'
+        err instanceof Error && err.message ? err.message : 'Không thể cập nhật trạng thái yêu cầu dữ liệu.'
       )
     } finally {
       setIsSubmitting(false)
@@ -194,21 +225,104 @@ export const DpoDataRequestsReviewTable: React.FC<DpoDataRequestsReviewTableProp
 
   return (
     <div className="space-y-4">
-      <div className="p-4 rounded-xl bg-indigo-50/90 border border-indigo-200 text-indigo-950 text-xs sm:text-sm leading-relaxed shadow-xs">
-        <strong className="font-bold">Quyền của Chủ thể Dữ liệu (Luật Bảo vệ Dữ liệu Cá nhân số 91/2025/QH15 &amp; Nghị định 356/2025/NĐ-CP):</strong>{' '}
-        Cán bộ Bảo vệ Dữ liệu (DPO) có quyền ghi độc quyền để thẩm tra và xử lý các yêu cầu truy cập
-        (ACCESS), đính chính (CORRECTION) hoặc xóa dữ liệu (ERASURE) trong thời hạn SLA 72 giờ.
-        {!canEdit && (
-          <span className="block mt-1 font-semibold text-amber-800">
-            Chế độ chỉ đọc (ADMIN): Theo nguyên tắc Phân tách Nhiệm vụ (SoD), chỉ DPO mới được phép xử lý DSR.
-          </span>
-        )}
-      </div>
+      {!canEdit && (
+        <InlineErrorBanner
+          tone="info"
+          testId="dsr-readonly-banner"
+          message="Chế độ chỉ đọc: Chỉ cán bộ bảo vệ dữ liệu mới có quyền thẩm tra và cập nhật yêu cầu dữ liệu cá nhân."
+        />
+      )}
+
+      {onFilterSubmit && (
+        <form
+          onSubmit={onFilterSubmit}
+          data-testid="dpo-dsr-filter-form"
+          className="card-surface p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 items-end"
+        >
+          <div>
+            <label
+              htmlFor="dsr-filter-status"
+              className="block text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1"
+            >
+              Trạng thái
+            </label>
+            <NativeSelect
+              id="dsr-filter-status"
+              data-testid="dsr-filter-status-select"
+              value={filterStatus}
+              onChange={(e) =>
+                onChangeFilterStatus?.(e.target.value as DataSubjectRequestStatus | '')
+              }
+            >
+              <option value="">Tất cả trạng thái</option>
+              <option value="RECEIVED">{getDsrStatusLabel('RECEIVED')}</option>
+              <option value="IN_PROGRESS">{getDsrStatusLabel('IN_PROGRESS')}</option>
+              <option value="FULFILLED">{getDsrStatusLabel('FULFILLED')}</option>
+              <option value="REJECTED">{getDsrStatusLabel('REJECTED')}</option>
+            </NativeSelect>
+          </div>
+
+          <div>
+            <label
+              htmlFor="dsr-filter-type"
+              className="block text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1"
+            >
+              Loại yêu cầu
+            </label>
+            <NativeSelect
+              id="dsr-filter-type"
+              data-testid="dsr-filter-type-select"
+              value={filterRequestType}
+              onChange={(e) =>
+                onChangeFilterRequestType?.(e.target.value as DataSubjectRequestType | '')
+              }
+            >
+              <option value="">Tất cả loại yêu cầu</option>
+              <option value="ACCESS">{getDsrTypeLabel('ACCESS')}</option>
+              <option value="CORRECTION">{getDsrTypeLabel('CORRECTION')}</option>
+              <option value="ERASURE">{getDsrTypeLabel('ERASURE')}</option>
+            </NativeSelect>
+          </div>
+
+          <div className="flex items-center">
+            <Checkbox
+              id="dsr-filter-overdue-only"
+              data-testid="dsr-filter-overdue-checkbox"
+              checked={filterOverdueOnly}
+              onChange={(e) => onChangeFilterOverdueOnly?.(e.target.checked)}
+              label="Chỉ quá hạn 72 giờ"
+            />
+          </div>
+
+          <div className="flex gap-2">
+            <Button
+              type="submit"
+              variant="primary"
+              size="sm"
+              data-testid="dsr-search-btn"
+              leftIcon={<Search className="w-3.5 h-3.5 shrink-0" />}
+              className="flex-1"
+            >
+              Tìm kiếm
+            </Button>
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              data-testid="dsr-reset-btn"
+              onClick={onResetFilter}
+              leftIcon={<RotateCcw className="w-3.5 h-3.5 shrink-0" />}
+            >
+              Đặt lại
+            </Button>
+          </div>
+        </form>
+      )}
 
       <div className="card-surface overflow-hidden">
         <div className="px-6 py-4 border-b border-border-subtle bg-slate-50/70">
           <h2 className="text-sm font-bold text-slate-900">
-            Yêu Cầu Về Quyền Chủ Thể Dữ Liệu (DSR)
+            Yêu cầu về quyền chủ thể dữ liệu
           </h2>
           <p className="text-xs text-slate-500">
             Thẩm tra và cập nhật kết quả xử lý các yêu cầu liên quan đến thông tin cá nhân và dữ liệu sinh trắc học
@@ -235,7 +349,7 @@ export const DpoDataRequestsReviewTable: React.FC<DpoDataRequestsReviewTableProp
                   Nội Dung Yêu Cầu
                 </th>
                 <th scope="col" className="py-3 px-4">
-                  Hạn SLA 72h
+                  Hạn xử lý 72 giờ
                 </th>
                 <th scope="col" className="py-3 px-4">
                   Trạng Thái
@@ -336,7 +450,7 @@ export const DpoDataRequestsReviewTable: React.FC<DpoDataRequestsReviewTableProp
                         ) : (
                           <span
                             data-testid={`dsr-readonly-badge-${item.id}`}
-                            title="Chỉ DPO mới có quyền ghi đối với DSR (SoD)"
+                            title="Chỉ cán bộ bảo vệ dữ liệu mới có quyền xử lý yêu cầu này"
                             className="inline-flex items-center gap-1 text-2xs font-semibold text-slate-500 bg-slate-100 px-2 py-1 rounded border border-slate-200"
                           >
                             <Lock className="w-3 h-3 shrink-0" />
@@ -447,7 +561,7 @@ export const DpoDataRequestsReviewTable: React.FC<DpoDataRequestsReviewTableProp
                   data-testid="dsr-terminal-notice"
                   className="p-2.5 rounded-lg bg-amber-50 border border-amber-200 text-amber-800 text-xs"
                 >
-                  Yêu cầu này đã ở trạng thái kết thúc ({selectedRequest.status}), không thể thay đổi
+                  Yêu cầu này đã ở trạng thái kết thúc ({getDsrStatusLabel(selectedRequest.status)}), không thể thay đổi
                   trạng thái.
                 </div>
               )}
@@ -468,10 +582,10 @@ export const DpoDataRequestsReviewTable: React.FC<DpoDataRequestsReviewTableProp
                     onChange={(e) => setReviewStatus(e.target.value as DataSubjectRequestStatus)}
                     className="h-auto min-h-0 px-3 py-2 text-xs border-slate-300"
                   >
-                    <option value="IN_PROGRESS">Đang xử lý (IN_PROGRESS)</option>
-                    <option value="FULFILLED">Đã hoàn tất / Chấp thuận (FULFILLED)</option>
-                    <option value="REJECTED">Từ chối yêu cầu (REJECTED)</option>
-                    <option value="RECEIVED">Tiếp nhận (RECEIVED)</option>
+                    <option value="IN_PROGRESS">{getDsrStatusLabel('IN_PROGRESS')}</option>
+                    <option value="FULFILLED">{getDsrStatusLabel('FULFILLED')}</option>
+                    <option value="REJECTED">{getDsrStatusLabel('REJECTED')}</option>
+                    <option value="RECEIVED">{getDsrStatusLabel('RECEIVED')}</option>
                   </NativeSelect>
                 </div>
 
@@ -480,7 +594,7 @@ export const DpoDataRequestsReviewTable: React.FC<DpoDataRequestsReviewTableProp
                     htmlFor="review-response-input"
                     className="block font-semibold text-slate-700 mb-1"
                   >
-                    Ghi chú thẩm tra (reviewNote)
+                    Ghi chú thẩm tra
                     {reviewStatus === 'REJECTED' && <span className="text-rose-500"> *</span>}
                   </label>
                   <Textarea
@@ -535,7 +649,7 @@ export const DpoDataRequestsReviewTable: React.FC<DpoDataRequestsReviewTableProp
           if (!isSubmitting) setPendingErasureConfirm(false)
         }}
         onConfirm={executeSubmitReview}
-        title="Xác nhận tiêu hủy dữ liệu cá nhân (DSR ERASURE)"
+        title="Xác nhận tiêu hủy dữ liệu cá nhân"
         description={
           selectedRequest
             ? `Hoàn tất yêu cầu xóa dữ liệu #${selectedRequest.id} cho nhân sự ${
@@ -546,13 +660,13 @@ export const DpoDataRequestsReviewTable: React.FC<DpoDataRequestsReviewTableProp
         severity="danger"
         impactItems={[
           'Toàn bộ mẫu vector sinh trắc học và dữ liệu cá nhân thuộc phạm vi yêu cầu sẽ được đánh dấu tiêu hủy vĩnh viễn.',
-          'Thao tác này không thể hoàn tác sau khi xác nhận hoàn tất (FULFILLED).',
-          'Hành động được ghi nhận bất biến vào nhật ký kiểm toán DPO.',
+          'Thao tác này không thể hoàn tác sau khi xác nhận hoàn tất.',
+          'Hành động được ghi nhận bất biến vào nhật ký kiểm toán.',
         ]}
         requireAcknowledgeCheckbox={true}
         acknowledgeLabel="Tôi xác nhận đã thực thi xóa dữ liệu theo đúng quy trình pháp lý Luật Bảo vệ Dữ liệu Cá nhân số 91/2025/QH15 và Nghị định 356/2025/NĐ-CP."
         confirmationPhrase="XOA DU LIEU"
-        confirmLabel="Xác nhận hoàn tất ERASURE"
+        confirmLabel="Xác nhận hoàn tất xóa dữ liệu"
         isLoading={isSubmitting}
         error={modalError}
         dataTestId="dsr-erasure-confirm-dialog"

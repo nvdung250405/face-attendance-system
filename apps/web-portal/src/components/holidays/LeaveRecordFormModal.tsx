@@ -196,7 +196,7 @@ const LeaveRecordFormInner: React.FC<
           className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs flex items-start gap-2"
         >
           <Lock className="w-4 h-4 shrink-0 text-amber-700 mt-0.5" />
-          <span>Khoảng ngày nghỉ phép rơi vào kỳ công đã CHỐT (LOCKED).</span>
+          <span>Khoảng ngày nghỉ phép rơi vào kỳ công đã chốt.</span>
         </div>
       )}
 

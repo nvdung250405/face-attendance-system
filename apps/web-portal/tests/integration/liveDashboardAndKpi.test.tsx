@@ -10,6 +10,7 @@ import { MemoryRouter } from 'react-router-dom'
 import { QueryClientProvider } from '@tanstack/react-query'
 import type MockAdapter from 'axios-mock-adapter'
 import { createQueryClient } from '@/services/queryClient'
+import { formatLocalDateISO } from '@/utils/date'
 import { KpiCardsGrid } from '@/components/dashboard/KpiCardsGrid'
 import { LiveAttendanceTable } from '@/components/dashboard/LiveAttendanceTable'
 import { AdminDashboardView } from '@/views/admin/AdminDashboardView'
@@ -21,11 +22,11 @@ import * as useLiveAttendanceModule from '@/services/hooks/useLiveAttendance'
 import { createMockServer, restoreMockServer, setupDefaultMockHandlers } from '@tests/mocks'
 import type { AttendanceRecord, AttendanceStats, UserProfile } from '@/types'
 
-const renderAdminDashboard = () => {
+const renderAdminDashboard = (initialEntries: string[] = ['/']) => {
   const qc = createQueryClient()
   return render(
     <QueryClientProvider client={qc}>
-      <MemoryRouter>
+      <MemoryRouter initialEntries={initialEntries}>
         <AdminDashboardView />
       </MemoryRouter>
     </QueryClientProvider>
@@ -441,7 +442,7 @@ describe('Bảng Chấm Công Trực Tiếp & Thẻ KPI (TASK-WEB-010)', () => {
       renderAdminDashboard()
 
       await waitFor(() => {
-        expect(screen.getByText(/Chào mừng trở lại/i)).toBeTruthy()
+        expect(screen.getByText('Chấm công trực tiếp')).toBeTruthy()
         expect(screen.getByTestId('kpi-total-employees').textContent).toBe('120')
         expect(screen.getByTestId('kpi-present-count').textContent).toBe('100')
         expect(screen.getByTestId('kpi-late-count').textContent).toBe('8')
@@ -489,7 +490,7 @@ describe('Bảng Chấm Công Trực Tiếp & Thẻ KPI (TASK-WEB-010)', () => {
         captureSource: 'KIOSK_FACE',
         punchTimestamp: '2026-10-14T08:45:00.000+07:00',
         siteTimezone: 'Asia/Ho_Chi_Minh',
-        workDate: '2026-10-14',
+        workDate: formatLocalDateISO(new Date()),
         punchType: 'CHECK_IN',
         verificationMethod: 'VERIFICATION_FACE',
         status: 'ON_TIME',
@@ -553,7 +554,7 @@ describe('Bảng Chấm Công Trực Tiếp & Thẻ KPI (TASK-WEB-010)', () => {
         captureSource: 'KIOSK_FACE',
         punchTimestamp: '2026-10-14T09:10:00.000+07:00',
         siteTimezone: 'Asia/Ho_Chi_Minh',
-        workDate: '2026-10-14',
+        workDate: formatLocalDateISO(new Date()),
         punchType: 'CHECK_IN',
         verificationMethod: 'VERIFICATION_FACE',
         status: 'LATE',
@@ -629,7 +630,7 @@ describe('Bảng Chấm Công Trực Tiếp & Thẻ KPI (TASK-WEB-010)', () => {
         captureSource: 'KIOSK_FACE',
         punchTimestamp: '2026-10-14T08:45:00.000+07:00',
         siteTimezone: 'Asia/Ho_Chi_Minh',
-        workDate: '2026-10-14',
+        workDate: formatLocalDateISO(new Date()),
         punchType: 'CHECK_IN',
         verificationMethod: 'ARCFACE_512D',
         status: 'ON_TIME',
@@ -707,10 +708,11 @@ describe('Bảng Chấm Công Trực Tiếp & Thẻ KPI (TASK-WEB-010)', () => {
 
       await waitFor(() => {
         expect(screen.getByTestId('dashboard-site-filter')).toBeTruthy()
-        expect(screen.getByRole('option', { name: 'Trụ sở chính' })).toBeTruthy()
       })
 
-      fireEvent.change(screen.getByTestId('dashboard-site-filter'), { target: { value: '1' } })
+      fireEvent.focus(screen.getByTestId('dashboard-site-filter'))
+      const siteOption = await screen.findByRole('option', { name: 'Trụ sở chính (HQ)' })
+      fireEvent.mouseDown(siteOption)
 
       await waitFor(() => {
         expect(summarySpy).toHaveBeenCalledWith(expect.objectContaining({ siteId: 1 }))
@@ -731,7 +733,7 @@ describe('Bảng Chấm Công Trực Tiếp & Thẻ KPI (TASK-WEB-010)', () => {
           captureSource: 'KIOSK_FACE',
           punchTimestamp: '2026-10-14T08:50:00.000+07:00',
           siteTimezone: 'Asia/Ho_Chi_Minh',
-          workDate: '2026-10-14',
+          workDate: formatLocalDateISO(new Date()),
           punchType: 'CHECK_IN',
           status: 'ON_TIME',
           lateMinutes: 0,
@@ -742,6 +744,106 @@ describe('Bảng Chấm Công Trực Tiếp & Thẻ KPI (TASK-WEB-010)', () => {
 
       expect(screen.queryByTestId('attendance-row-777')).toBeNull()
       expect(screen.getByTestId('kpi-present-count').textContent).toBe('100')
+    })
+
+    it('chọn date quá khứ truyền date vào query và bỏ qua sự kiện STOMP live (UI-02)', async () => {
+      let registeredCallback: ((rec: AttendanceRecord) => void) | undefined
+      vi.spyOn(useLiveAttendanceModule, 'useLiveAttendance').mockImplementation((opts) => {
+        const [events, setEvents] = useState<AttendanceRecord[]>([])
+        registeredCallback = (record: AttendanceRecord) => {
+          setEvents((prev) => [record, ...prev])
+          opts?.onRecordReceived?.(record)
+        }
+        return {
+          latestEvents: events,
+          isConnected: true,
+          connectionState: 'CONNECTED',
+          clearEvents: vi.fn(),
+        }
+      })
+
+      const summarySpy = vi.spyOn(attendanceService, 'getDashboardSummary').mockResolvedValue(mockStats)
+      const attendanceSpy = vi.spyOn(attendanceService, 'getAdminAttendance').mockResolvedValue({
+        content: [],
+        totalElements: 0,
+        totalPages: 1,
+        size: 50,
+        page: 0,
+        first: true,
+        last: true,
+      })
+
+      renderAdminDashboard()
+
+      await waitFor(() => {
+        expect(screen.getByTestId('dashboard-date-filter')).toBeTruthy()
+      })
+
+      fireEvent.change(screen.getByTestId('dashboard-date-filter'), {
+        target: { value: '2026-10-01' },
+      })
+
+      await waitFor(() => {
+        expect(summarySpy).toHaveBeenCalledWith(expect.objectContaining({ date: '2026-10-01' }))
+        expect(attendanceSpy).toHaveBeenCalledWith(
+          expect.objectContaining({ fromDate: '2026-10-01', toDate: '2026-10-01' })
+        )
+      })
+
+      // Sự kiện STOMP live của hôm nay bị bỏ qua khi đang xem ngày quá khứ
+      act(() => {
+        registeredCallback?.({
+          id: 888,
+          recordId: 888,
+          userId: 1888,
+          employeeCode: 'NV-888',
+          fullName: 'Nhân viên Ngày Khác',
+          department: 'Khối Công nghệ',
+          captureSource: 'KIOSK_FACE',
+          punchTimestamp: '2026-12-14T08:50:00.000+07:00',
+          siteTimezone: 'Asia/Ho_Chi_Minh',
+          workDate: formatLocalDateISO(new Date()),
+          punchType: 'CHECK_IN',
+          status: 'ON_TIME',
+          lateMinutes: 0,
+          overtimeMinutes: 0,
+          isOfflineSync: false,
+        })
+      })
+
+      expect(screen.queryByTestId('attendance-row-888')).toBeNull()
+      expect(screen.getByTestId('kpi-present-count').textContent).toBe('100')
+    })
+
+    it('đồng bộ date, siteId, departmentId từ URL query string khi khởi tạo (UI-02)', async () => {
+      vi.spyOn(siteDepartmentService, 'listSites').mockResolvedValue([
+        { id: 1, siteCode: 'HQ', siteName: 'Trụ sở chính', timezone: 'Asia/Ho_Chi_Minh', isActive: true },
+      ])
+      vi.spyOn(siteDepartmentService, 'listDepartments').mockResolvedValue([
+        { id: 10, departmentCode: 'TECH', departmentName: 'Khối Công nghệ', siteId: 1, isActive: true },
+      ])
+      const summarySpy = vi.spyOn(attendanceService, 'getDashboardSummary').mockResolvedValue(mockStats)
+      const attendanceSpy = vi.spyOn(attendanceService, 'getAdminAttendance').mockResolvedValue({
+        content: [],
+        totalElements: 0,
+        totalPages: 1,
+        size: 50,
+        page: 0,
+        first: true,
+        last: true,
+      })
+
+      renderAdminDashboard(['/?date=2026-10-14&siteId=1&departmentId=10'])
+
+      await waitFor(() => {
+        expect(summarySpy).toHaveBeenCalledWith(
+          expect.objectContaining({ date: '2026-10-14', siteId: 1, departmentId: 10 })
+        )
+        expect(attendanceSpy).toHaveBeenCalledWith(
+          expect.objectContaining({ fromDate: '2026-10-14', toDate: '2026-10-14', siteId: 1, departmentId: 10 })
+        )
+      })
+      expect((screen.getByTestId('dashboard-date-filter') as HTMLInputElement).value).toBe('2026-10-14')
     })
   })
 })

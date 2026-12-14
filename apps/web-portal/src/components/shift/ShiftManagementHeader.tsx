@@ -21,7 +21,7 @@ export const ShiftManagementHeader: React.FC<ShiftManagementHeaderProps> = ({
     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
       <div>
         <h1 className="page-title">
-          Quản Lý Ca Làm Việc & Phân Ca
+          Ca &amp; Phân ca
           {isAdjustmentLocked && (
             <span data-testid="shift-payroll-locked-badge" className="sr-only">
               Kỳ công đã khóa

@@ -11,7 +11,9 @@ import {
   Button,
   EmptyState,
   FilterToolbar,
+  InlineErrorBanner,
   PaginationBar,
+  SearchableCombobox,
   Switch,
   TableSkeleton,
   toast,
@@ -19,9 +21,18 @@ import {
 import { DepartmentFormDrawer } from '@/components/organization'
 import { siteDepartmentService } from '@/services/siteDepartmentService'
 import { normalizeApiError } from '@/services/errorNormalizer'
+import { useUrlFilterState } from '@/hooks'
 import type { DepartmentItem, SiteItem } from '@/types'
 
 type ActiveStatusFilter = 'ALL' | 'ACTIVE' | 'INACTIVE'
+
+const DEPARTMENTS_URL_DEFAULTS = { keyword: '', siteId: 'ALL', activeOnly: 'ALL' }
+
+function normalizeActiveStatus(raw: string): ActiveStatusFilter {
+  if (raw === 'ACTIVE' || raw === 'true') return 'ACTIVE'
+  if (raw === 'INACTIVE' || raw === 'false') return 'INACTIVE'
+  return 'ALL'
+}
 
 export const AdminDepartmentsView: React.FC = () => {
   const [departments, setDepartments] = useState<DepartmentItem[]>([])
@@ -30,9 +41,13 @@ export const AdminDepartmentsView: React.FC = () => {
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
   const [togglingId, setTogglingId] = useState<number | null>(null)
 
-  const [keyword, setKeyword] = useState('')
-  const [siteFilter, setSiteFilter] = useState<string>('ALL')
-  const [statusFilter, setStatusFilter] = useState<ActiveStatusFilter>('ALL')
+  const { state: urlState, setFilterValues, resetFilters } = useUrlFilterState({
+    defaults: DEPARTMENTS_URL_DEFAULTS,
+    replaceKeys: ['keyword'],
+  })
+  const keyword = urlState.keyword
+  const siteFilter = urlState.siteId || 'ALL'
+  const statusFilter = normalizeActiveStatus(urlState.activeOnly)
   const [page, setPage] = useState(0)
   const [pageSize, setPageSize] = useState(10)
 
@@ -45,6 +60,18 @@ export const AdminDepartmentsView: React.FC = () => {
     sites.forEach((site) => map.set(site.id, site))
     return map
   }, [sites])
+
+  const siteOptions = useMemo(
+    () => [
+      { value: 'ALL', label: 'Mọi cơ sở' },
+      { value: 'GLOBAL', label: 'Dùng chung toàn hệ thống' },
+      ...sites.map((site) => ({
+        value: String(site.id),
+        label: `${site.siteName} (${site.siteCode})`,
+      })),
+    ],
+    [sites]
+  )
 
   const loadDepartmentsAndSites = useCallback(async () => {
     const siteIdNum =
@@ -128,9 +155,7 @@ export const AdminDepartmentsView: React.FC = () => {
   )
 
   const handleResetFilters = () => {
-    setKeyword('')
-    setSiteFilter('ALL')
-    setStatusFilter('ALL')
+    resetFilters()
     setPage(0)
   }
 
@@ -199,16 +224,11 @@ export const AdminDepartmentsView: React.FC = () => {
       </div>
 
       {errorMessage && (
-        <div
-          data-testid="departments-error-alert"
-          role="alert"
-          className="p-4 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-sm font-medium flex items-center justify-between gap-3"
-        >
-          <span>{errorMessage}</span>
-          <Button type="button" variant="secondary" size="sm" onClick={() => void fetchData()}>
-            Thử lại
-          </Button>
-        </div>
+        <InlineErrorBanner
+          testId="departments-error-alert"
+          message={errorMessage}
+          onRetry={() => void fetchData()}
+        />
       )}
 
       <FilterToolbar className="flex flex-col md:flex-row gap-3 items-stretch md:items-center">
@@ -217,29 +237,24 @@ export const AdminDepartmentsView: React.FC = () => {
           data-testid="departments-search-input"
           value={keyword}
           onChange={(val) => {
-            setKeyword(val)
+            setFilterValues({ keyword: val })
             setPage(0)
           }}
           placeholder="Tìm theo mã phòng ban, tên phòng ban..."
           className="flex-1"
         />
-        <FilterToolbar.Select
+        <SearchableCombobox
           id="departments-site-filter"
           data-testid="departments-site-filter"
           aria-label="Lọc theo cơ sở"
-          value={siteFilter}
+          value={siteFilter === 'ALL' ? '' : siteFilter}
           onChange={(val) => {
-            setSiteFilter(val)
+            setFilterValues({ siteId: val || 'ALL' })
             setPage(0)
           }}
-          options={[
-            { value: 'ALL', label: 'Mọi cơ sở' },
-            { value: 'GLOBAL', label: 'Dùng chung toàn hệ thống' },
-            ...sites.map((site) => ({
-              value: String(site.id),
-              label: `${site.siteName} (${site.siteCode})`,
-            })),
-          ]}
+          placeholder="Mọi cơ sở"
+          className="w-full md:w-56"
+          options={siteOptions}
         />
         <FilterToolbar.Select
           id="departments-status-filter"
@@ -247,7 +262,7 @@ export const AdminDepartmentsView: React.FC = () => {
           aria-label="Lọc theo trạng thái hoạt động"
           value={statusFilter}
           onChange={(val) => {
-            setStatusFilter(val as ActiveStatusFilter)
+            setFilterValues({ activeOnly: val })
             setPage(0)
           }}
           options={[

@@ -27,7 +27,7 @@ export function useAdminKioskManagement() {
   const clearSecretToken = useKioskRegistryStore((s) => s.clearSecretToken)
   const clearStore = useKioskRegistryStore((s) => s.clearStore)
 
-  const { subscribe } = useStompClient()
+  const { subscribe, isConnected } = useStompClient()
 
   useEffect(() => {
     const handleStatusEvent = (message: { body: string }) => {
@@ -94,7 +94,7 @@ export function useAdminKioskManagement() {
         setKiosks(data)
       } catch (err) {
         const error = normalizeApiError(err)
-        if (!silent) setErrorMessage(error.message || 'Không thể tải danh sách trạm Kiosk.')
+        if (!silent) setErrorMessage(error.message || 'Không thể tải danh sách trạm chấm công.')
       } finally {
         if (!silent) setIsLoading(false)
       }
@@ -150,7 +150,7 @@ export function useAdminKioskManagement() {
       }
     } catch (err) {
       const error = normalizeApiError(err)
-      const msg = error.message || 'Không thể xoay vòng token cho trạm Kiosk.'
+      const msg = error.message || 'Không thể xoay vòng khóa kết nối cho trạm chấm công.'
       setReissueError(msg)
       toast.error(msg)
     } finally {
@@ -221,6 +221,7 @@ export function useAdminKioskManagement() {
 
   return {
     kiosks,
+    isConnected,
     isPingStale,
     selectedKioskId,
     setSelectedKioskId,

@@ -8,11 +8,11 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { RefreshCw } from 'lucide-react'
-import { Button, NativeSelect } from '@/components/ui'
+import { Button, InlineErrorBanner, Input, NativeSelect, SearchableCombobox } from '@/components/ui'
+import { useUrlFilterState } from '@/hooks'
 import { normalizeApiError } from '@/services/errorNormalizer'
 import { attendanceService } from '@/services/attendanceService'
 import { siteDepartmentService } from '@/services/siteDepartmentService'
-import { useAuthStore } from '@/store/authStore'
 import { attendanceKeys, departmentKeys, siteKeys } from '@/services/queryClient'
 import {
   useDashboardSummaryQuery,
@@ -40,11 +40,19 @@ const DEFAULT_SUMMARY: DashboardSummary = {
 const resolveRecordId = (rec: AttendanceRecord): number | undefined => rec.id ?? rec.recordId
 
 export const AdminDashboardView: React.FC = () => {
-  const user = useAuthStore((s) => s.user)
   const queryClient = useQueryClient()
+  const today = useMemo(() => formatLocalDateISO(new Date()), [])
+  const urlDefaults = useMemo(
+    () => ({ date: today, siteId: '', departmentId: '' }),
+    [today]
+  )
+  const { state: urlState, setFilterValues } = useUrlFilterState({
+    defaults: urlDefaults,
+  })
 
-  const [siteId, setSiteId] = useState<string>('')
-  const [departmentId, setDepartmentId] = useState<string>('')
+  const date = urlState.date || today
+  const siteId = urlState.siteId
+  const departmentId = urlState.departmentId
   const numericSiteId = siteId ? Number(siteId) : undefined
   const numericDepartmentId = departmentId ? Number(departmentId) : undefined
 
@@ -60,6 +68,16 @@ export const AdminDashboardView: React.FC = () => {
       ),
   })
   const sites = useMemo(() => sitesQuery.data ?? [], [sitesQuery.data])
+  const siteOptions = useMemo(
+    () => [
+      { value: '', label: 'Tất cả cơ sở' },
+      ...sites.map((s) => ({
+        value: String(s.id),
+        label: `${s.siteName} (${s.siteCode})`,
+      })),
+    ],
+    [sites]
+  )
   const departments = useMemo(() => departmentsQuery.data ?? [], [departmentsQuery.data])
   const activeDepartmentName = useMemo(() => {
     if (numericDepartmentId === undefined) return undefined
@@ -67,12 +85,15 @@ export const AdminDashboardView: React.FC = () => {
   }, [departments, numericDepartmentId])
 
   const summaryQuery = useDashboardSummaryQuery({
+    date,
     siteId: numericSiteId,
     departmentId: numericDepartmentId,
   })
   const attendanceQuery = useAdminAttendanceQuery({
     page: 0,
     size: 50,
+    fromDate: date,
+    toDate: date,
     siteId: numericSiteId,
     departmentId: numericDepartmentId,
   })
@@ -97,6 +118,9 @@ export const AdminDashboardView: React.FC = () => {
 
   const matchesActiveFilters = useCallback(
     (record: AttendanceRecord): boolean => {
+      if (date !== today || record.workDate !== date) {
+        return false
+      }
       if (numericSiteId !== undefined && record.siteId !== numericSiteId) {
         return false
       }
@@ -112,7 +136,7 @@ export const AdminDashboardView: React.FC = () => {
       }
       return true
     },
-    [numericSiteId, numericDepartmentId, activeDepartmentName]
+    [date, today, numericSiteId, numericDepartmentId, activeDepartmentName]
   )
 
   const handleRecordReceived = useCallback(
@@ -191,12 +215,14 @@ export const AdminDashboardView: React.FC = () => {
     const seen = new Set<number>()
     const merged: AttendanceRecord[] = []
 
-    for (const r of latestEvents) {
-      if (!matchesActiveFilters(r)) continue
-      const rid = resolveRecordId(r)
-      if (rid == null || !seen.has(rid)) {
-        if (rid != null) seen.add(rid)
-        merged.push(r)
+    if (date === today) {
+      for (const r of latestEvents) {
+        if (!matchesActiveFilters(r)) continue
+        const rid = resolveRecordId(r)
+        if (rid == null || !seen.has(rid)) {
+          if (rid != null) seen.add(rid)
+          merged.push(r)
+        }
       }
     }
     for (const r of initialRecords) {
@@ -207,7 +233,7 @@ export const AdminDashboardView: React.FC = () => {
       }
     }
     return merged.slice(0, 50)
-  }, [latestEvents, initialRecords, matchesActiveFilters])
+  }, [date, today, latestEvents, initialRecords, matchesActiveFilters])
 
   const selectedIndex = useMemo(() => {
     if (!selectedRecord) return -1
@@ -220,38 +246,38 @@ export const AdminDashboardView: React.FC = () => {
       {/* ── Tiêu đề trang & Thanh tác vụ ── */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="page-title">
-            Chào mừng trở lại, {user?.fullName || 'Quản Trị Viên'}
-          </h1>
+          <h1 className="page-title">Chấm công trực tiếp</h1>
           <p className="page-subtitle">
-            Giám sát thời gian thực các trạm điểm danh biên, nhịp tim Kiosk và chỉ số chấm công toàn công ty
+            Giám sát sự kiện chấm công thời gian thực và chỉ số điểm danh trong ngày.
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
-          <NativeSelect
+          <Input
+            type="date"
+            data-testid="dashboard-date-filter"
+            aria-label="Chọn ngày"
+            value={date}
+            onChange={(e) => setFilterValues({ date: e.target.value || today })}
+            className="w-40 text-xs"
+          />
+
+          <SearchableCombobox
+            id="dashboard-site-filter"
             data-testid="dashboard-site-filter"
             aria-label="Lọc theo cơ sở"
             value={siteId}
-            onChange={(e) => {
-              setSiteId(e.target.value)
-              setDepartmentId('')
-            }}
-            className="w-44 text-xs"
-          >
-            <option value="">Tất cả cơ sở</option>
-            {sites.map((s) => (
-              <option key={s.id} value={String(s.id)}>
-                {s.siteName}
-              </option>
-            ))}
-          </NativeSelect>
+            onChange={(val) => setFilterValues({ siteId: val, departmentId: '' })}
+            options={siteOptions}
+            placeholder="Tất cả cơ sở"
+            className="w-52 text-xs"
+          />
 
           <NativeSelect
             data-testid="dashboard-department-filter"
             aria-label="Lọc theo phòng ban"
             value={departmentId}
-            onChange={(e) => setDepartmentId(e.target.value)}
+            onChange={(e) => setFilterValues({ departmentId: e.target.value })}
             className="w-44 text-xs"
           >
             <option value="">Tất cả phòng ban</option>
@@ -278,22 +304,7 @@ export const AdminDashboardView: React.FC = () => {
 
       {/* ── Thông báo lỗi nếu có ── */}
       {errorMessage && (
-        <div
-          role="alert"
-          aria-live="assertive"
-          className="p-4 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-sm font-medium flex items-center justify-between"
-        >
-          <span>{errorMessage}</span>
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            onClick={loadDashboardData}
-            className="text-xs underline font-semibold text-rose-700 hover:text-rose-900"
-          >
-            Thử lại
-          </Button>
-        </div>
+        <InlineErrorBanner message={errorMessage} onRetry={loadDashboardData} />
       )}
 
       {/* ── Lưới 4 Thẻ KPI Chỉ Số Thời Gian Thực ── */}

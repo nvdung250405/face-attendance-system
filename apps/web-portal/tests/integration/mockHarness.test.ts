@@ -128,7 +128,9 @@ describe('Bộ Khung Kiểm thử Hợp đồng Giao diện & Mock Client (TASK-
       } catch (error) {
         const normalized = normalizeApiError(error)
         expect(normalized.statusCode).toBe(500)
-        expect(normalized.message).toBe('Máy chủ gặp sự cố trong quá trình xử lý. Vui lòng thử lại sau.')
+        expect(normalized.message).toBe(
+          'Hệ thống đang gặp sự cố tạm thời. Vui lòng thử lại sau hoặc liên hệ quản trị viên kèm mã yêu cầu.'
+        )
       }
     })
 

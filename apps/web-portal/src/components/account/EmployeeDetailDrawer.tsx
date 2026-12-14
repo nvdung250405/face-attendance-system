@@ -18,6 +18,7 @@ import { DetailDrawer } from '@/components/ui/DetailDrawer'
 import { Button } from '@/components/ui/button'
 import { useAuthStore } from '@/store/authStore'
 import { formatDate, formatDateTime } from '@/utils/date'
+import { getUserRoleLabel } from '@/constants/domainLabels'
 import {
   BiometricStatusBadge,
   EmploymentStatusBadge,
@@ -34,23 +35,11 @@ export interface EmployeeDetailDrawerProps {
   onOpenChangeRole?: (employee: EmployeeItem) => void
 }
 
-const ROLE_LABELS: Record<UserRole, { label: string; badgeClass: string }> = {
-  ADMIN: {
-    label: 'Quản trị viên (ADMIN)',
-    badgeClass: 'bg-purple-100 text-purple-800 border-purple-200',
-  },
-  HR_MANAGER: {
-    label: 'Quản lý Nhân sự (HR_MANAGER)',
-    badgeClass: 'bg-indigo-100 text-indigo-800 border-indigo-200',
-  },
-  EMPLOYEE: {
-    label: 'Nhân viên (EMPLOYEE)',
-    badgeClass: 'bg-blue-100 text-blue-800 border-blue-200',
-  },
-  DPO: {
-    label: 'Cán bộ Bảo vệ Dữ liệu (DPO)',
-    badgeClass: 'bg-emerald-100 text-emerald-800 border-emerald-200',
-  },
+const ROLE_BADGE_CLASS: Record<UserRole, string> = {
+  ADMIN: 'bg-purple-100 text-purple-800 border-purple-200',
+  HR_MANAGER: 'bg-indigo-100 text-indigo-800 border-indigo-200',
+  EMPLOYEE: 'bg-blue-100 text-blue-800 border-blue-200',
+  DPO: 'bg-emerald-100 text-emerald-800 border-emerald-200',
 }
 
 export const EmployeeDetailDrawer: React.FC<EmployeeDetailDrawerProps> = ({
@@ -92,13 +81,12 @@ export const EmployeeDetailDrawer: React.FC<EmployeeDetailDrawerProps> = ({
 
   const allowedSiteNames = (employee.allowedSiteIds ?? [employee.siteId]).map((id) => {
     const s = siteMap.get(id)
-    return s ? `${s.siteName} (${s.siteCode})` : `Site #${id}`
+    return s ? `${s.siteName} (${s.siteCode})` : `Cơ sở #${id}`
   })
 
-  const roleMeta = ROLE_LABELS[employee.role] || {
-    label: employee.role,
-    badgeClass: 'bg-slate-100 text-slate-800 border-slate-200',
-  }
+  const roleLabel = getUserRoleLabel(employee.role)
+  const roleBadgeClass =
+    ROLE_BADGE_CLASS[employee.role] ?? 'bg-slate-100 text-slate-800 border-slate-200'
 
   const pinLockedLabel = employee.pinLockedUntil
     ? formatDateTime(employee.pinLockedUntil)
@@ -198,7 +186,7 @@ export const EmployeeDetailDrawer: React.FC<EmployeeDetailDrawerProps> = ({
               <span className="font-semibold text-slate-900">
                 {primarySite
                   ? `${primarySite.siteName} (${primarySite.siteCode})`
-                  : `Site #${employee.siteId}`}
+                  : `Cơ sở #${employee.siteId}`}
               </span>
             </div>
             <div>
@@ -257,9 +245,9 @@ export const EmployeeDetailDrawer: React.FC<EmployeeDetailDrawerProps> = ({
           <div className="flex items-center justify-between">
             <span className="text-xs text-slate-500">Vai trò hiện hành</span>
             <span
-              className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-bold border ${roleMeta.badgeClass}`}
+              className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-bold border ${roleBadgeClass}`}
             >
-              {roleMeta.label}
+              {roleLabel}
             </span>
           </div>
         </div>

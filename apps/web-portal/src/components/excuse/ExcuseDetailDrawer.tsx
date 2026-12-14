@@ -24,7 +24,11 @@ import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { formatDate, formatDateTime } from '@/utils/date'
 import { sanitizeUserContent, isValidProofUrl } from '@/utils/security'
-import { getExcuseTypeLabel, getPunchTypeLabel } from '@/constants/domainLabels'
+import {
+  getExcuseStatusLabel,
+  getExcuseTypeLabel,
+  getPunchTypeLabel,
+} from '@/constants/domainLabels'
 import type { ExcuseRequestItem, ExcuseRequestStatus } from '@/types'
 
 export interface ExcuseRequestDetail extends ExcuseRequestItem {
@@ -75,29 +79,30 @@ export const ExcuseDetailDrawer: React.FC<ExcuseDetailDrawerProps> = ({
   }
 
   const renderStatusBadge = (status: ExcuseRequestStatus) => {
+    const label = getExcuseStatusLabel(status)
     switch (status) {
       case 'PENDING':
         return (
           <Badge variant="warning" icon={<Clock className="w-3 h-3 shrink-0" />} className="shrink-0 font-medium">
-            Chờ duyệt
+            {label}
           </Badge>
         )
       case 'APPROVED':
         return (
           <Badge variant="success" icon={<CheckCircle2 className="w-3 h-3 shrink-0" />} className="shrink-0 font-medium">
-            Đã duyệt
+            {label}
           </Badge>
         )
       case 'REJECTED':
         return (
           <Badge variant="danger" icon={<XCircle className="w-3 h-3 shrink-0" />} className="shrink-0 font-medium">
-            Từ chối
+            {label}
           </Badge>
         )
       default:
         return (
           <Badge variant="neutral" className="shrink-0 font-medium">
-            Không xác định
+            {label}
           </Badge>
         )
     }
@@ -243,7 +248,7 @@ export const ExcuseDetailDrawer: React.FC<ExcuseDetailDrawerProps> = ({
             <div className="grid grid-cols-2 gap-2">
               <div className="p-2.5 rounded-lg bg-white border border-slate-200 space-y-1">
                 <span className="text-2xs text-slate-500 block">
-                  Giờ quẹt ban đầu (Kiosk)
+                  Giờ chấm tại trạm ban đầu
                 </span>
                 <span className="font-mono font-semibold text-slate-700 block text-xs">
                   {detail.originalPunchTimestamp

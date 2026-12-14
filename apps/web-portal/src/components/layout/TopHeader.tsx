@@ -24,6 +24,7 @@ import { useAccountSecurityActions } from '@/hooks/useAccountSecurityActions'
 import { NotificationDrawer } from '@/components/notification'
 import { Button } from '@/components/ui'
 import { BREADCRUMB_MAP } from '@/constants/navigation'
+import { getUserRoleLabel } from '@/constants/domainLabels'
 
 const IconBell = ({
   hasUnread,
@@ -44,13 +45,6 @@ const IconBell = ({
     )}
   </div>
 )
-
-const ROLE_DISPLAY_NAMES: Record<string, string> = {
-  ADMIN: 'Quản trị viên',
-  HR_MANAGER: 'Quản lý Nhân sự',
-  DPO: 'Cán bộ DPO',
-  EMPLOYEE: 'Nhân viên',
-}
 
 export interface TopHeaderProps {
   sidebarWidth?: number
@@ -223,7 +217,7 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
                   {user?.fullName ?? 'Người dùng'}
                 </div>
                 <div className="text-[10px] text-indigo-600 font-semibold uppercase tracking-wider leading-tight mt-0.5">
-                  {ROLE_DISPLAY_NAMES[user?.role || ''] || user?.role}
+                  {getUserRoleLabel(user?.role)}
                 </div>
               </div>
               <span className="text-slate-400">
