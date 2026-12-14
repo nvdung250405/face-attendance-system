@@ -1,67 +1,87 @@
 /**
- * Custom hook quản lý toàn bộ trạng thái nghiệp vụ ca kíp và phân ca nhân sự
- * (SOL-WEB-007, BLD-WEB-019, UXD-WEB-006, FR-WEB-008, TASK-WEB-025, ARCH-W-01).
+ * Custom hook quản lý toàn bộ trạng thái nghiệp vụ ca kíp và phân ca nhân sự [UI-07, FR-11].
+ * - Hỗ trợ workingDays: Weekday[] & maxPairingWindowHours.
+ * - Dùng PUT /api/v1/admin/shifts/{id} khi chỉnh sửa toàn phần, PATCH khi bật/tắt trạng thái.
+ * - Hỗ trợ phân trang & lọc theo siteId trên GET /api/v1/admin/employee-shifts.
+ * - Dùng EmployeeShiftAssignment[] từ assignShiftBatch.
  */
 
 import { useState, useEffect, useCallback, useMemo } from 'react'
 import { toast } from '@/components/ui'
 import { shiftAdminService } from '@/services/shiftAdminService'
 import { adminEmployeeService } from '@/services/adminEmployeeService'
+import { siteDepartmentService } from '@/services/siteDepartmentService'
 import { usePayrollPeriodStore } from '@/store/payrollPeriodStore'
 import { useDebounce } from '@/hooks/useDebounce'
+import { previewShiftCode } from '@/utils/codePreview'
 import { formatLocalDateISO } from '@/utils/date'
 import type {
-  ShiftItem,
-  CreateShiftRequest,
-  UpdateShiftRequest,
-  EmployeeShiftAssignment,
   AssignShiftRequest,
-  OverlapConflictInfo,
+  CreateShiftRequest,
   EmployeeItem,
+  EmployeeShiftAssignment,
+  OverlapConflictInfo,
+  ShiftItem,
+  SiteItem,
+  UpdateShiftRequest,
+  Weekday,
 } from '@/types'
-import type { NormalizedApiError } from '@/services/errorNormalizer'
+import { normalizeApiError } from '@/services/errorNormalizer'
+
+const DEFAULT_WORKING_DAYS: Weekday[] = ['MON', 'TUE', 'WED', 'THU', 'FRI']
 
 export const useAdminShiftManagement = () => {
   const [activeTab, setActiveTab] = useState<'shifts' | 'assignments'>('shifts')
   const [assignmentViewMode, setAssignmentViewMode] = useState<'table' | 'weekly'>('table')
 
-  // Cờ khóa kỳ công từ store trung tâm
   const isAdjustmentLocked = usePayrollPeriodStore((state) => state.isAdjustmentLocked)
   const selectedPeriod = usePayrollPeriodStore((state) => state.selectedPeriod)
+
+  // Danh mục cơ sở (Site)
+  const [sites, setSites] = useState<SiteItem[]>([])
 
   // Danh mục ca
   const [shifts, setShifts] = useState<ShiftItem[]>([])
   const [isLoadingShifts, setIsLoadingShifts] = useState<boolean>(true)
   const [togglingShiftId, setTogglingShiftId] = useState<number | null>(null)
 
-  // Map tra cứu ca O(1)
   const shiftsMap = useMemo(() => {
     return new Map<number, ShiftItem>(shifts.map((s) => [s.id, s]))
   }, [shifts])
 
-  // Danh sách phân ca
+  // Danh sách phân ca (phân trang từ Backend)
   const [assignments, setAssignments] = useState<EmployeeShiftAssignment[]>([])
+  const [assignmentPage, setAssignmentPage] = useState<number>(0)
+  const [assignmentPageSize, setAssignmentPageSize] = useState<number>(20)
+  const [assignmentTotalElements, setAssignmentTotalElements] = useState<number>(0)
+  const [assignmentTotalPages, setAssignmentTotalPages] = useState<number>(1)
   const [isLoadingAssignments, setIsLoadingAssignments] = useState<boolean>(false)
   const [deletingAssignmentId, setDeletingAssignmentId] = useState<number | null>(null)
+  const [editingAssignment, setEditingAssignment] = useState<EmployeeShiftAssignment | null>(null)
+  const [updatingAssignmentId, setUpdatingAssignmentId] = useState<number | null>(null)
+  const [editAssignmentError, setEditAssignmentError] = useState<string | null>(null)
 
   // Danh sách nhân sự phục vụ phân ca
   const [employees, setEmployees] = useState<EmployeeItem[]>([])
   const [isLoadingEmployees, setIsLoadingEmployees] = useState<boolean>(false)
 
-  // Bộ lọc lịch phân ca (STAB-004 useDebounce 350ms)
+  // Bộ lọc lịch phân ca
   const [searchEmployeeKeyword, setSearchEmployeeKeyword] = useState<string>('')
   const debouncedEmployeeKeyword = useDebounce(searchEmployeeKeyword, 350)
   const [filterShiftId, setFilterShiftId] = useState<string>('')
+  const [filterSiteId, setFilterSiteId] = useState<string>('')
 
   // Trạng thái Drawer Ca làm việc (Tạo mới / Chỉnh sửa)
   const [isShiftDrawerOpen, setIsShiftDrawerOpen] = useState<boolean>(false)
   const [editingShift, setEditingShift] = useState<ShiftItem | null>(null)
-  const [shiftFormData, setShiftFormData] = useState<CreateShiftRequest & { isActive?: boolean }>({
-    shiftCode: undefined,
-    name: '',
+  const [shiftFormData, setShiftFormData] = useState<CreateShiftRequest>({
+    shiftCode: '',
+    shiftName: '',
     startTime: '08:00',
     endTime: '17:30',
+    workingDays: DEFAULT_WORKING_DAYS,
     gracePeriodMinutes: 15,
+    maxPairingWindowHours: 16,
     isOvernight: false,
     isActive: true,
   })
@@ -71,10 +91,10 @@ export const useAdminShiftManagement = () => {
   // Trạng thái Drawer Phân ca nhân sự
   const [isAssignDrawerOpen, setIsAssignDrawerOpen] = useState<boolean>(false)
   const [assignFormData, setAssignFormData] = useState<AssignShiftRequest>({
-    employeeId: 0,
+    userId: 0,
     shiftId: 0,
-    effectiveStartDate: '',
-    effectiveEndDate: '',
+    effectiveFrom: '',
+    effectiveTo: '',
   })
   const [assignFormError, setAssignFormError] = useState<string | null>(null)
   const [overlapConflict, setOverlapConflict] = useState<OverlapConflictInfo | null>(null)
@@ -82,36 +102,57 @@ export const useAdminShiftManagement = () => {
   const [batchProgressText, setBatchProgressText] = useState<string | null>(null)
   const [shiftFieldErrors, setShiftFieldErrors] = useState<Record<string, string>>({})
   const [assignFieldErrors, setAssignFieldErrors] = useState<Record<string, string>>({})
+  const [shiftsError, setShiftsError] = useState<string | null>(null)
+  const [assignmentsError, setAssignmentsError] = useState<string | null>(null)
 
-  // Tải danh mục ca
+  const loadSites = useCallback(async () => {
+    try {
+      const list = await siteDepartmentService.listSites()
+      setSites(list)
+    } catch {
+      // Không chặn UI chính nếu danh sách cơ sở lỗi nhẹ
+    }
+  }, [])
+
   const loadShifts = useCallback(async () => {
     try {
       setIsLoadingShifts(true)
+      setShiftsError(null)
       const data = await shiftAdminService.getShifts()
       setShifts(data || [])
     } catch (err) {
-      const error = err as NormalizedApiError
-      toast.error(error.message || 'Không thể tải danh sách ca làm việc.')
+      const error = normalizeApiError(err)
+      const msg = error.message || 'Không thể tải danh sách ca làm việc.'
+      setShiftsError(msg)
+      toast.error(msg)
     } finally {
       setIsLoadingShifts(false)
     }
   }, [])
 
-  // Tải danh sách phân ca
   const loadAssignments = useCallback(async () => {
     try {
       setIsLoadingAssignments(true)
-      const data = await shiftAdminService.getEmployeeShifts()
-      setAssignments(data || [])
+      setAssignmentsError(null)
+      const pageRes = await shiftAdminService.getEmployeeShifts({
+        shiftId: filterShiftId ? Number(filterShiftId) : undefined,
+        siteId: filterSiteId ? Number(filterSiteId) : undefined,
+        page: assignmentViewMode === 'weekly' ? 0 : assignmentPage,
+        size: assignmentViewMode === 'weekly' ? 100 : assignmentPageSize,
+      })
+      setAssignments(pageRes.content || [])
+      setAssignmentTotalElements(pageRes.totalElements ?? pageRes.content?.length ?? 0)
+      setAssignmentTotalPages(Math.max(1, pageRes.totalPages ?? 1))
     } catch (err) {
-      const error = err as NormalizedApiError
-      toast.error(error.message || 'Không thể tải lịch phân ca nhân sự.')
+      const error = normalizeApiError(err)
+      const msg = error.message || 'Không thể tải lịch phân ca nhân sự.'
+      setAssignmentsError(msg)
+      toast.error(msg)
     } finally {
       setIsLoadingAssignments(false)
     }
-  }, [])
+  }, [filterShiftId, filterSiteId, assignmentPage, assignmentPageSize, assignmentViewMode])
 
-  // Tải danh sách nhân sự (WEB-F-10: ARCH-004 không dùng console.error)
   const loadEmployees = useCallback(async (): Promise<EmployeeItem[]> => {
     try {
       setIsLoadingEmployees(true)
@@ -127,20 +168,39 @@ export const useAdminShiftManagement = () => {
   }, [])
 
   useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    void Promise.allSettled([loadShifts(), loadAssignments(), loadEmployees()])
-  }, [loadShifts, loadAssignments, loadEmployees])
+    let active = true
+    void Promise.resolve().then(() => {
+      if (active) {
+        void Promise.allSettled([loadSites(), loadShifts(), loadEmployees()])
+      }
+    })
+    return () => {
+      active = false
+    }
+  }, [loadSites, loadShifts, loadEmployees])
+
+  useEffect(() => {
+    let active = true
+    void Promise.resolve().then(() => {
+      if (active) void loadAssignments()
+    })
+    return () => {
+      active = false
+    }
+  }, [loadAssignments])
 
   // ── Thao tác Danh mục Ca ───────────────────────────────────────────────────
 
   const handleOpenCreateShiftDrawer = () => {
     setEditingShift(null)
     setShiftFormData({
-      shiftCode: undefined,
-      name: '',
+      shiftCode: '',
+      shiftName: '',
       startTime: '08:00',
       endTime: '17:30',
+      workingDays: DEFAULT_WORKING_DAYS,
       gracePeriodMinutes: 15,
+      maxPairingWindowHours: 16,
       isOvernight: false,
       isActive: true,
     })
@@ -153,10 +213,15 @@ export const useAdminShiftManagement = () => {
     setEditingShift(shift)
     setShiftFormData({
       shiftCode: shift.shiftCode,
-      name: shift.name,
+      shiftName: shift.shiftName || shift.name || '',
       startTime: shift.startTime,
       endTime: shift.endTime,
+      workingDays:
+        Array.isArray(shift.workingDays) && shift.workingDays.length > 0
+          ? shift.workingDays
+          : DEFAULT_WORKING_DAYS,
       gracePeriodMinutes: shift.gracePeriodMinutes,
+      maxPairingWindowHours: shift.maxPairingWindowHours ?? 16,
       isOvernight: shift.isOvernight ?? false,
       isActive: shift.isActive,
     })
@@ -170,9 +235,10 @@ export const useAdminShiftManagement = () => {
     setShiftFormError(null)
     setShiftFieldErrors({})
 
-    if (!shiftFormData.name.trim()) {
+    const trimmedName = shiftFormData.shiftName.trim()
+    if (!trimmedName) {
       setShiftFormError('Tên ca làm việc không được để trống.')
-      setShiftFieldErrors({ name: 'Tên ca làm việc không được để trống.' })
+      setShiftFieldErrors({ shiftName: 'Tên ca làm việc không được để trống.' })
       return
     }
     if (shiftFormData.startTime === shiftFormData.endTime) {
@@ -180,30 +246,52 @@ export const useAdminShiftManagement = () => {
       setShiftFieldErrors({ endTime: 'Giờ kết thúc ca phải khác giờ bắt đầu ca.' })
       return
     }
+    if (!shiftFormData.workingDays || shiftFormData.workingDays.length === 0) {
+      setShiftFormError('Vui lòng chọn ít nhất 1 ngày làm việc trong tuần.')
+      setShiftFieldErrors({ workingDays: 'Vui lòng chọn ít nhất 1 ngày làm việc.' })
+      return
+    }
+
+    const pairingHours = Number(shiftFormData.maxPairingWindowHours ?? 16)
+    if (Number.isNaN(pairingHours) || pairingHours < 8 || pairingHours > 20) {
+      setShiftFormError('Cửa sổ ghép cặp công phải nằm trong khoảng 8 đến 20 giờ.')
+      setShiftFieldErrors({ maxPairingWindowHours: 'Giá trị hợp lệ từ 8 đến 20 giờ.' })
+      return
+    }
+
+    const resolvedCode = (
+      shiftFormData.shiftCode?.trim() ||
+      editingShift?.shiftCode ||
+      previewShiftCode(trimmedName, shiftFormData.startTime, shiftFormData.endTime)
+    ).toUpperCase()
 
     try {
       setIsSubmittingShift(true)
       if (editingShift) {
         const updateData: UpdateShiftRequest = {
-          name: shiftFormData.name.trim(),
+          shiftCode: resolvedCode,
+          shiftName: trimmedName,
           startTime: shiftFormData.startTime,
           endTime: shiftFormData.endTime,
-          gracePeriodMinutes: Number(shiftFormData.gracePeriodMinutes),
-          isOvernight: shiftFormData.isOvernight,
-          isActive: shiftFormData.isActive,
+          workingDays: shiftFormData.workingDays,
+          gracePeriodMinutes: Number(shiftFormData.gracePeriodMinutes ?? 15),
+          maxPairingWindowHours: pairingHours,
+          isOvernight: shiftFormData.isOvernight ?? false,
+          isActive: shiftFormData.isActive ?? true,
         }
-        await shiftAdminService.updateShift(editingShift.id, updateData)
-        toast.success(`Đã cập nhật ca ${editingShift.name} thành công!`)
+        await shiftAdminService.replaceShift(editingShift.id, updateData)
+        toast.success(`Đã cập nhật ca ${trimmedName} thành công!`)
       } else {
         const createData: CreateShiftRequest = {
-          name: shiftFormData.name.trim(),
+          shiftCode: resolvedCode,
+          shiftName: trimmedName,
           startTime: shiftFormData.startTime,
           endTime: shiftFormData.endTime,
-          gracePeriodMinutes: Number(shiftFormData.gracePeriodMinutes),
-          isOvernight: shiftFormData.isOvernight,
-        }
-        if (shiftFormData.shiftCode && shiftFormData.shiftCode.trim()) {
-          createData.shiftCode = shiftFormData.shiftCode.trim().toUpperCase()
+          workingDays: shiftFormData.workingDays,
+          gracePeriodMinutes: Number(shiftFormData.gracePeriodMinutes ?? 15),
+          maxPairingWindowHours: pairingHours,
+          isOvernight: shiftFormData.isOvernight ?? false,
+          isActive: true,
         }
         await shiftAdminService.createShift(createData)
         toast.success('Đã tạo mới ca làm việc thành công!')
@@ -211,7 +299,7 @@ export const useAdminShiftManagement = () => {
       setIsShiftDrawerOpen(false)
       await loadShifts()
     } catch (err) {
-      const error = err as NormalizedApiError
+      const error = normalizeApiError(err)
       setShiftFormError(error.message || 'Lưu ca làm việc thất bại.')
       if (error.fieldErrors) {
         setShiftFieldErrors(error.fieldErrors)
@@ -221,15 +309,16 @@ export const useAdminShiftManagement = () => {
     }
   }
 
-  // WEB-F-02 (STAB-002): Quản lý togglingShiftId khóa disabled tránh spam click
   const handleToggleShiftActive = async (shift: ShiftItem) => {
     try {
       setTogglingShiftId(shift.id)
-      await shiftAdminService.updateShift(shift.id, { isActive: !shift.isActive })
-      toast.success(`Đã ${!shift.isActive ? 'kích hoạt' : 'vô hiệu hóa'} ca ${shift.name}.`)
+      await shiftAdminService.patchShift(shift.id, { isActive: !shift.isActive })
+      toast.success(
+        `Đã ${!shift.isActive ? 'kích hoạt' : 'vô hiệu hóa'} ca ${shift.shiftName || shift.name || shift.shiftCode}.`
+      )
       await loadShifts()
     } catch (err) {
-      const error = err as NormalizedApiError
+      const error = normalizeApiError(err)
       toast.error(error.message || 'Không thể đổi trạng thái ca.')
     } finally {
       setTogglingShiftId(null)
@@ -249,10 +338,10 @@ export const useAdminShiftManagement = () => {
     }
     const today = formatLocalDateISO(new Date())
     setAssignFormData({
-      employeeId: currentEmployees[0]?.id || 0,
+      userId: currentEmployees[0]?.id || 0,
       shiftId: shifts[0]?.id || 0,
-      effectiveStartDate: today,
-      effectiveEndDate: today,
+      effectiveFrom: today,
+      effectiveTo: today,
     })
     setAssignFormError(null)
     setAssignFieldErrors({})
@@ -260,16 +349,16 @@ export const useAdminShiftManagement = () => {
     setIsAssignDrawerOpen(true)
   }
 
-  const handleQuickAssign = (employeeId: number, dateStr: string) => {
+  const handleQuickAssign = (userId: number, dateStr: string) => {
     if (isAdjustmentLocked) {
       toast.warning('Kỳ công hiện tại đang bị khóa. Không thể thực hiện phân ca mới.')
       return
     }
     setAssignFormData({
-      employeeId,
+      userId,
       shiftId: shifts[0]?.id || 0,
-      effectiveStartDate: dateStr,
-      effectiveEndDate: dateStr,
+      effectiveFrom: dateStr,
+      effectiveTo: dateStr,
     })
     setAssignFormError(null)
     setAssignFieldErrors({})
@@ -278,17 +367,17 @@ export const useAdminShiftManagement = () => {
   }
 
   const checkClientSideOverlap = (
-    employeeId: number,
+    userId: number,
     startDateStr: string,
     endDateStr: string
   ): OverlapConflictInfo | null => {
-    const existing = assignments.filter((a) => a.employeeId === employeeId || a.userId === employeeId)
+    const existing = assignments.filter((a) => a.userId === userId || a.employeeId === userId)
     const newStart = new Date(startDateStr).getTime()
     const newEnd = endDateStr ? new Date(endDateStr).getTime() : Infinity
 
     for (const item of existing) {
-      const startStr = item.effectiveStartDate || item.effectiveFrom || ''
-      const endStr = item.effectiveEndDate || item.effectiveTo
+      const startStr = item.effectiveFrom || item.effectiveStartDate || ''
+      const endStr = item.effectiveTo ?? item.effectiveEndDate
       const curStart = new Date(startStr).getTime()
       const curEnd = endStr ? new Date(endStr).getTime() : Infinity
 
@@ -313,7 +402,7 @@ export const useAdminShiftManagement = () => {
           conflictingAssignmentId: item.id,
           suggestedStartDate: suggestedStartFormatted,
           suggestedEndDate: suggestedEndFormatted,
-          message: `Lịch phân ca bị chồng lấn với ca ${item.shiftName} (${dateRangeText}).`,
+          message: `Lịch phân ca bị chồng lấn với ca ${item.shiftName || `#${item.shiftId}`} (${dateRangeText}).`,
         }
       }
     }
@@ -326,9 +415,9 @@ export const useAdminShiftManagement = () => {
     setAssignFieldErrors({})
     setOverlapConflict(null)
 
-    if (!assignFormData.employeeId) {
+    if (!assignFormData.userId) {
       setAssignFormError('Vui lòng chọn nhân sự được phân ca.')
-      setAssignFieldErrors({ employeeId: 'Vui lòng chọn nhân sự được phân ca.' })
+      setAssignFieldErrors({ userId: 'Vui lòng chọn nhân sự được phân ca.' })
       return
     }
     if (!assignFormData.shiftId) {
@@ -336,24 +425,23 @@ export const useAdminShiftManagement = () => {
       setAssignFieldErrors({ shiftId: 'Vui lòng chọn ca làm việc áp dụng.' })
       return
     }
-    if (!assignFormData.effectiveStartDate || !assignFormData.effectiveEndDate) {
-      setAssignFormError('Vui lòng nhập đầy đủ ngày bắt đầu và kết thúc hiệu lực.')
+    if (!assignFormData.effectiveFrom) {
+      setAssignFormError('Vui lòng nhập ngày bắt đầu hiệu lực.')
       setAssignFieldErrors({
-        effectiveStartDate: 'Vui lòng nhập ngày bắt đầu hiệu lực.',
-        effectiveEndDate: 'Vui lòng nhập ngày kết thúc hiệu lực.',
+        effectiveFrom: 'Vui lòng nhập ngày bắt đầu hiệu lực.',
       })
       return
     }
-    if (assignFormData.effectiveStartDate > assignFormData.effectiveEndDate) {
+    if (assignFormData.effectiveTo && assignFormData.effectiveFrom > assignFormData.effectiveTo) {
       setAssignFormError('Ngày bắt đầu không được lớn hơn ngày kết thúc.')
-      setAssignFieldErrors({ effectiveStartDate: 'Ngày bắt đầu không được lớn hơn ngày kết thúc.' })
+      setAssignFieldErrors({ effectiveFrom: 'Ngày bắt đầu không được lớn hơn ngày kết thúc.' })
       return
     }
 
     const clientConflict = checkClientSideOverlap(
-      assignFormData.employeeId,
-      assignFormData.effectiveStartDate,
-      assignFormData.effectiveEndDate
+      assignFormData.userId,
+      assignFormData.effectiveFrom,
+      assignFormData.effectiveTo ?? ''
     )
     if (clientConflict) {
       setOverlapConflict(clientConflict)
@@ -363,12 +451,15 @@ export const useAdminShiftManagement = () => {
 
     try {
       setIsSubmittingAssign(true)
-      await shiftAdminService.assignShift(assignFormData)
+      await shiftAdminService.assignShift({
+        ...assignFormData,
+        effectiveTo: assignFormData.effectiveTo || null,
+      })
       toast.success('Phân ca cho nhân sự thành công!')
       setIsAssignDrawerOpen(false)
       await loadAssignments()
     } catch (err) {
-      const error = err as NormalizedApiError
+      const error = normalizeApiError(err)
       if (error.fieldErrors) {
         setAssignFieldErrors(error.fieldErrors)
       }
@@ -388,17 +479,17 @@ export const useAdminShiftManagement = () => {
 
   const handleBatchAssign = async (params: {
     mode: 'department' | 'multi' | 'single'
-    employeeIds: number[]
+    userIds: number[]
     shiftId: number
-    effectiveStartDate: string
-    effectiveEndDate: string
+    effectiveFrom: string
+    effectiveTo: string
     departmentName?: string
   }) => {
     setAssignFormError(null)
     setAssignFieldErrors({})
     setOverlapConflict(null)
 
-    if (params.employeeIds.length === 0) {
+    if (params.userIds.length === 0) {
       setAssignFormError('Vui lòng chọn ít nhất 1 nhân sự để phân ca.')
       return
     }
@@ -407,57 +498,40 @@ export const useAdminShiftManagement = () => {
       setAssignFieldErrors({ shiftId: 'Vui lòng chọn ca làm việc áp dụng.' })
       return
     }
-    if (!params.effectiveStartDate || !params.effectiveEndDate) {
-      setAssignFormError('Vui lòng nhập đầy đủ ngày bắt đầu và kết thúc hiệu lực.')
+    if (!params.effectiveFrom) {
+      setAssignFormError('Vui lòng nhập ngày bắt đầu hiệu lực.')
       return
     }
-    if (params.effectiveStartDate > params.effectiveEndDate) {
+    if (params.effectiveTo && params.effectiveFrom > params.effectiveTo) {
       setAssignFormError('Ngày bắt đầu không được lớn hơn ngày kết thúc.')
       return
     }
 
     try {
       setIsSubmittingAssign(true)
-      setBatchProgressText(`Chuẩn bị phân ca cho ${params.employeeIds.length} nhân sự...`)
+      setBatchProgressText(`Đang xử lý phân ca hàng loạt cho ${params.userIds.length} nhân sự...`)
 
-      const empMap = new Map<number, string>()
-      employees.forEach((e) => empMap.set(e.id, `${e.fullName} (${e.employeeCode})`))
+      const created = await shiftAdminService.assignShiftBatch({
+        userIds: params.userIds,
+        shiftId: params.shiftId,
+        effectiveFrom: params.effectiveFrom,
+        effectiveTo: params.effectiveTo || null,
+      })
 
-      const result = await shiftAdminService.assignShiftBatch(
-        {
-          employeeIds: params.employeeIds,
-          shiftId: params.shiftId,
-          effectiveStartDate: params.effectiveStartDate,
-          effectiveEndDate: params.effectiveEndDate,
-        },
-        empMap,
-        (completed, total) => {
-          setBatchProgressText(`Đang xử lý phân ca... ${completed}/${total} nhân sự`)
-        }
-      )
-
-      if (result.successCount > 0) {
-        let msg = `Đã phân ca thành công cho ${result.successCount}/${result.total} nhân sự.`
-        if (result.failedCount > 0) {
-          msg += ` (${result.failedCount} nhân sự bị trùng ca hoặc lỗi).`
-          toast.warning(msg)
-        } else {
-          toast.success(msg)
-        }
-        setIsAssignDrawerOpen(false)
-        await loadAssignments()
-      } else {
-        const failureDetails = result.failures
-          .slice(0, 3)
-          .map((f) => `${f.employeeName}: ${f.reason}`)
-          .join('; ')
-        setAssignFormError(
-          `Không thể phân ca cho nhân sự nào. Chi tiết: ${failureDetails}${result.failures.length > 3 ? '...' : ''}`
-        )
-      }
+      toast.success(`Đã phân ca thành công cho ${created.length} nhân sự!`)
+      setIsAssignDrawerOpen(false)
+      await loadAssignments()
     } catch (err) {
-      const error = err as NormalizedApiError
-      setAssignFormError(error.message || 'Phân ca hàng loạt thất bại.')
+      const error = normalizeApiError(err)
+      if (error.statusCode === 409 || error.overlapConflict) {
+        const conflict = error.overlapConflict || {
+          message: error.message || 'Có nhân sự bị chồng lấn lịch phân ca.',
+        }
+        setOverlapConflict(conflict)
+        setAssignFormError(conflict.message || error.message)
+      } else {
+        setAssignFormError(error.message || 'Phân ca hàng loạt thất bại.')
+      }
       if (error.fieldErrors) {
         setAssignFieldErrors(error.fieldErrors)
       }
@@ -471,17 +545,75 @@ export const useAdminShiftManagement = () => {
     if (overlapConflict?.suggestedStartDate && overlapConflict?.suggestedEndDate) {
       setAssignFormData((prev) => ({
         ...prev,
-        effectiveStartDate: overlapConflict.suggestedStartDate!,
-        effectiveEndDate: overlapConflict.suggestedEndDate!,
+        effectiveFrom: overlapConflict.suggestedStartDate!,
+        effectiveTo: overlapConflict.suggestedEndDate!,
       }))
       setOverlapConflict(null)
       setAssignFormError(null)
     }
   }
 
+  const handleOpenEditAssignmentModal = (assignment: EmployeeShiftAssignment) => {
+    if (isAdjustmentLocked) {
+      toast.warning('Kỳ công hiện tại đang bị khóa. Không thể chỉnh sửa ngày kết thúc phân ca.')
+      return
+    }
+    setEditAssignmentError(null)
+    setEditingAssignment(assignment)
+  }
+
+  const handleCloseEditAssignmentModal = () => {
+    setEditingAssignment(null)
+    setEditAssignmentError(null)
+  }
+
+  const handleUpdateAssignmentEffectiveTo = async (
+    assignmentId: number,
+    effectiveTo: string | null
+  ): Promise<boolean> => {
+    if (isAdjustmentLocked) {
+      setEditAssignmentError('Kỳ công hiện tại đang bị khóa. Không thể chỉnh sửa phân ca.')
+      return false
+    }
+
+    const target =
+      editingAssignment?.id === assignmentId
+        ? editingAssignment
+        : assignments.find((a) => a.id === assignmentId)
+    const effectiveFrom = target?.effectiveFrom || target?.effectiveStartDate || ''
+    if (effectiveTo !== null && effectiveFrom && effectiveTo < effectiveFrom) {
+      setEditAssignmentError('Ngày kết thúc hiệu lực phải lớn hơn hoặc bằng ngày bắt đầu hiệu lực.')
+      return false
+    }
+
+    try {
+      setUpdatingAssignmentId(assignmentId)
+      setEditAssignmentError(null)
+      await shiftAdminService.updateEmployeeShift(assignmentId, { effectiveTo })
+      toast.success('Đã cập nhật ngày kết thúc hiệu lực phân ca thành công!')
+      setEditingAssignment(null)
+      await loadAssignments()
+      return true
+    } catch (err) {
+      const error = normalizeApiError(err)
+      let msg = error.message || 'Cập nhật ngày kết thúc phân ca thất bại.'
+      if (error.code === 'PERIOD_LOCKED') {
+        msg = error.message || 'Kỳ công đã chốt, không thể chỉnh sửa phân ca.'
+      } else if (error.code === 'SHIFT_OVERLAPPING' || error.statusCode === 409) {
+        msg =
+          error.overlapConflict?.message ||
+          error.message ||
+          'Ngày kết thúc mới gây chồng lấn với lịch phân ca khác.'
+      }
+      setEditAssignmentError(msg)
+      return false
+    } finally {
+      setUpdatingAssignmentId(null)
+    }
+  }
+
   const [assignmentToDelete, setAssignmentToDelete] = useState<EmployeeShiftAssignment | null>(null)
 
-  // WEB-F-01 (STAB-002): Quản lý deletingAssignmentId khóa disabled tránh double click DELETE
   const handleRemoveAssignment = (assignment: EmployeeShiftAssignment) => {
     if (isAdjustmentLocked) {
       toast.warning('Kỳ công hiện tại đang bị khóa. Không thể gỡ bỏ phân ca.')
@@ -493,15 +625,15 @@ export const useAdminShiftManagement = () => {
   const confirmRemoveAssignment = async () => {
     if (!assignmentToDelete) return
     const assignment = assignmentToDelete
-    setAssignmentToDelete(null)
 
     try {
       setDeletingAssignmentId(assignment.id)
       await shiftAdminService.removeShiftAssignment(assignment.id)
+      setAssignmentToDelete(null)
       toast.success('Đã hủy phân ca thành công.')
       await loadAssignments()
     } catch (err) {
-      const error = err as NormalizedApiError
+      const error = normalizeApiError(err)
       toast.error(error.message || 'Không thể hủy phân ca.')
     } finally {
       setDeletingAssignmentId(null)
@@ -510,17 +642,13 @@ export const useAdminShiftManagement = () => {
 
   const filteredAssignments = useMemo(() => {
     const kw = debouncedEmployeeKeyword.trim().toLowerCase()
-    return assignments.filter((a) => {
-      const matchKeyword =
-        !kw ||
+    if (!kw) return assignments
+    return assignments.filter(
+      (a) =>
         (a.fullName || '').toLowerCase().includes(kw) ||
         (a.employeeCode || '').toLowerCase().includes(kw)
-
-      const matchShift = !filterShiftId || String(a.shiftId) === filterShiftId
-
-      return matchKeyword && matchShift
-    })
-  }, [assignments, debouncedEmployeeKeyword, filterShiftId])
+    )
+  }, [assignments, debouncedEmployeeKeyword])
 
   return {
     activeTab,
@@ -529,19 +657,33 @@ export const useAdminShiftManagement = () => {
     setAssignmentViewMode,
     isAdjustmentLocked,
     selectedPeriod,
+    sites,
     shifts,
     isLoadingShifts,
+    shiftsError,
     togglingShiftId,
     shiftsMap,
     assignments,
+    assignmentPage,
+    setAssignmentPage,
+    assignmentPageSize,
+    setAssignmentPageSize,
+    assignmentTotalElements,
+    assignmentTotalPages,
     isLoadingAssignments,
+    assignmentsError,
     deletingAssignmentId,
+    editingAssignment,
+    updatingAssignmentId,
+    editAssignmentError,
     employees,
     isLoadingEmployees,
     searchEmployeeKeyword,
     setSearchEmployeeKeyword,
     filterShiftId,
     setFilterShiftId,
+    filterSiteId,
+    setFilterSiteId,
     isShiftDrawerOpen,
     setIsShiftDrawerOpen,
     editingShift,
@@ -571,6 +713,9 @@ export const useAdminShiftManagement = () => {
     handleSaveAssign,
     handleBatchAssign,
     handleApplySuggestedSlot,
+    handleOpenEditAssignmentModal,
+    handleCloseEditAssignmentModal,
+    handleUpdateAssignmentEffectiveTo,
     handleRemoveAssignment,
     assignmentToDelete,
     setAssignmentToDelete,

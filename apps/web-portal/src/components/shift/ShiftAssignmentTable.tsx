@@ -1,5 +1,6 @@
 import React, { useState, useMemo } from 'react'
-import { Trash2 } from 'lucide-react'
+import { Pencil, Trash2 } from 'lucide-react'
+import { Button } from '@/components/ui/button'
 import { PaginationBar } from '@/components/ui/pagination-bar'
 import { TableSkeleton } from '@/components/ui/table-skeleton'
 import { isOvernightShift } from '@/utils/date'
@@ -11,9 +12,13 @@ export interface ShiftAssignmentTableProps {
   isLoadingAssignments: boolean
   isAdjustmentLocked: boolean
   deletingAssignmentId?: number | null
+  updatingAssignmentId?: number | null
+  onEditAssignment?: (assignment: EmployeeShiftAssignment) => void
   onRemoveAssignment: (assignment: EmployeeShiftAssignment) => void
   page?: number
   pageSize?: number
+  totalElements?: number
+  totalPages?: number
   onPageChange?: (newPage: number) => void
   onPageSizeChange?: (newPageSize: number) => void
 }
@@ -24,9 +29,13 @@ export const ShiftAssignmentTable: React.FC<ShiftAssignmentTableProps> = ({
   isLoadingAssignments,
   isAdjustmentLocked,
   deletingAssignmentId,
+  updatingAssignmentId,
+  onEditAssignment,
   onRemoveAssignment,
   page,
   pageSize,
+  totalElements: serverTotalElements,
+  totalPages: serverTotalPages,
   onPageChange,
   onPageSizeChange,
 }) => {
@@ -38,9 +47,10 @@ export const ShiftAssignmentTable: React.FC<ShiftAssignmentTableProps> = ({
   const handlePageChange = onPageChange || setLocalPage
   const handlePageSizeChange = onPageSizeChange || setLocalPageSize
 
-  const totalElements = filteredAssignments.length
-  const totalPages = Math.max(1, Math.ceil(totalElements / currentPageSize))
-  const activePage = Math.min(Math.max(0, currentPage), totalPages - 1)
+  const totalElements = serverTotalElements ?? filteredAssignments.length
+  const totalPages =
+    serverTotalPages ?? Math.max(1, Math.ceil(totalElements / Math.max(1, currentPageSize)))
+  const activePage = Math.min(Math.max(0, currentPage), Math.max(0, totalPages - 1))
 
   const displayedAssignments = useMemo(() => {
     if (page !== undefined) return filteredAssignments
@@ -67,10 +77,10 @@ export const ShiftAssignmentTable: React.FC<ShiftAssignmentTableProps> = ({
           <tbody className="divide-y divide-border-subtle">
             {isLoadingAssignments ? (
               <TableSkeleton columns={6} rows={5} hasActionColumn ariaLabel="Đang tải lịch phân ca..." />
-            ) : filteredAssignments.length === 0 ? (
+            ) : displayedAssignments.length === 0 ? (
               <tr>
                 <td colSpan={6} className="py-8 text-center text-text-secondary">
-                  Không có lịch phân ca nào phù hợp. Bấm "Phân Ca Nhân Sự" để tạo lịch mới.
+                  Không có lịch phân ca nào phù hợp. Bấm &ldquo;Phân Ca Nhân Sự&rdquo; để tạo lịch mới.
                 </td>
               </tr>
             ) : (
@@ -86,29 +96,33 @@ export const ShiftAssignmentTable: React.FC<ShiftAssignmentTableProps> = ({
                       <div>
                         <span
                           className="font-semibold text-text-primary block text-xs truncate max-w-[200px]"
-                          title={item.fullName}
+                          title={item.fullName || `#${item.userId}`}
                         >
-                          {item.fullName}
+                          {item.fullName || `Nhân sự #${item.userId}`}
                         </span>
-                        <span className="text-2xs font-mono text-slate-400">
-                          {item.employeeCode}
+                        <span className="text-2xs font-mono text-slate-600">
+                          {item.employeeCode || `ID: ${item.userId}`}
                         </span>
                       </div>
                     </td>
                     <td className="py-3.5 px-4 text-xs">
                       <span
                         className="font-semibold text-text-secondary truncate max-w-[200px] inline-block align-middle"
-                        title={item.shiftName}
+                        title={item.shiftName || matchedShift?.shiftName}
                       >
-                        {item.shiftName}
+                        {item.shiftName || matchedShift?.shiftName || `Ca #${item.shiftId}`}
                       </span>
-                      <span className="ml-1 text-2xs font-mono text-indigo-600 font-bold shrink-0">
-                        ({item.shiftCode})
-                      </span>
+                      {(item.shiftCode || matchedShift?.shiftCode) && (
+                        <span className="ml-1 text-2xs font-mono text-indigo-600 font-bold shrink-0">
+                          ({item.shiftCode || matchedShift?.shiftCode})
+                        </span>
+                      )}
                     </td>
                     <td className="py-3.5 px-4 text-text-secondary text-xs font-mono">
                       <div className="inline-flex items-center gap-1.5 flex-wrap">
-                        <span>{matchedShift ? `${matchedShift.startTime} - ${matchedShift.endTime}` : 'Theo ca'}</span>
+                        <span>
+                          {matchedShift ? `${matchedShift.startTime} - ${matchedShift.endTime}` : 'Theo ca'}
+                        </span>
                         {matchedShift &&
                           (Boolean(matchedShift.isOvernight) ||
                             isOvernightShift(matchedShift.startTime, matchedShift.endTime)) && (
@@ -123,22 +137,50 @@ export const ShiftAssignmentTable: React.FC<ShiftAssignmentTableProps> = ({
                       </div>
                     </td>
                     <td className="py-3.5 px-4 font-mono text-text-secondary text-xs">
-                      {item.effectiveStartDate || item.effectiveFrom || '—'}
+                      {item.effectiveFrom || item.effectiveStartDate || '—'}
                     </td>
                     <td className="py-3.5 px-4 font-mono text-text-secondary text-xs">
-                      {item.effectiveEndDate || item.effectiveTo || 'Vô thời hạn'}
+                      {item.effectiveTo || item.effectiveEndDate || 'Vô thời hạn'}
                     </td>
                     <td className="py-3.5 px-4 text-right sticky right-0 bg-white group-hover:bg-bg-app shadow-[-6px_0_10px_-4px_rgba(0,0,0,0.06)] z-10 whitespace-nowrap">
-                      <button
-                        type="button"
-                        onClick={() => onRemoveAssignment(item)}
-                        disabled={isAdjustmentLocked || deletingAssignmentId === item.id}
-                        data-testid={`remove-assignment-btn-${item.id}`}
-                        title="Hủy lịch phân ca"
-                        className="p-1.5 rounded-lg border border-slate-200 text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors disabled:opacity-40 shrink-0"
-                      >
-                        <Trash2 className="w-3.5 h-3.5 shrink-0" />
-                      </button>
+                      <div className="inline-flex items-center justify-end gap-1.5">
+                        {onEditAssignment && (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="icon"
+                            onClick={() => onEditAssignment(item)}
+                            disabled={
+                              isAdjustmentLocked ||
+                              updatingAssignmentId === item.id ||
+                              deletingAssignmentId === item.id
+                            }
+                            data-testid={`edit-assignment-btn-${item.id}`}
+                            aria-label="Chỉnh sửa ngày kết thúc hiệu lực"
+                            title="Chỉnh sửa ngày kết thúc hiệu lực"
+                            className="h-auto w-auto min-h-0 p-1.5 rounded-lg border-slate-200 text-slate-600 hover:text-indigo-600 hover:bg-indigo-50"
+                          >
+                            <Pencil className="w-3.5 h-3.5 shrink-0" />
+                          </Button>
+                        )}
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="icon"
+                          onClick={() => onRemoveAssignment(item)}
+                          disabled={
+                            isAdjustmentLocked ||
+                            deletingAssignmentId === item.id ||
+                            updatingAssignmentId === item.id
+                          }
+                          data-testid={`remove-assignment-btn-${item.id}`}
+                          aria-label="Hủy lịch phân ca"
+                          title="Hủy lịch phân ca"
+                          className="h-auto w-auto min-h-0 p-1.5 rounded-lg border-slate-200 text-slate-600 hover:text-rose-600 hover:bg-rose-50"
+                        >
+                          <Trash2 className="w-3.5 h-3.5 shrink-0" />
+                        </Button>
+                      </div>
                     </td>
                   </tr>
                 )

@@ -4,6 +4,7 @@
 
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import {
+  AUTH_LOGOUT_EVENT_KEY,
   useAuthStore,
   getDefaultPathForRole,
   setupMultiTabAuthSync,
@@ -23,6 +24,9 @@ describe('Zustand Auth Store (TASK-WEB-016)', () => {
       fullName: 'Ngô Văn Dũng',
       email: 'dung.nv@company.com',
       role: 'EMPLOYEE',
+      siteId: 1,
+      employmentStatus: 'ACTIVE',
+      biometricStatus: 'ENROLLED',
       status: 'ACTIVE',
       department: 'Phòng Kỹ thuật',
     },
@@ -44,7 +48,7 @@ describe('Zustand Auth Store (TASK-WEB-016)', () => {
       expect(getDefaultPathForRole('EMPLOYEE')).toBe('/employee/dashboard')
       expect(getDefaultPathForRole('HR_MANAGER')).toBe('/admin/dashboard')
       expect(getDefaultPathForRole('ADMIN')).toBe('/admin/dashboard')
-      expect(getDefaultPathForRole('DPO')).toBe('/admin/dashboard')
+      expect(getDefaultPathForRole('DPO')).toBe('/admin/compliance')
       expect(getDefaultPathForRole(undefined)).toBe('/login')
     })
   })
@@ -130,6 +134,45 @@ describe('Zustand Auth Store (TASK-WEB-016)', () => {
       expect(useAuthStore.getState().user).toBeNull()
 
       cleanup()
+    })
+
+    it('đồng bộ đăng xuất khi tab khác phát tín hiệu AUTH_LOGOUT_EVENT_KEY', () => {
+      const cleanup = setupMultiTabAuthSync()
+      useAuthStore.getState().setSession(sampleSession)
+
+      const markerPayload = JSON.stringify({
+        type: 'LOGOUT',
+        occurredAt: Date.now(),
+      })
+      localStorage.setItem(AUTH_LOGOUT_EVENT_KEY, markerPayload)
+      const logoutEvent = new StorageEvent('storage', {
+        key: AUTH_LOGOUT_EVENT_KEY,
+        newValue: markerPayload,
+      })
+      window.dispatchEvent(logoutEvent)
+
+      expect(useAuthStore.getState().isAuthenticated).toBe(false)
+      expect(useAuthStore.getState().user).toBeNull()
+      expect(useAuthStore.getState().session).toBeNull()
+      expect(localStorage.getItem(AUTH_STORAGE_KEY)).toBeNull()
+
+      cleanup()
+    })
+
+    it('clearSession và forceLogout đều phát AUTH_LOGOUT_EVENT_KEY để thông báo cho các tab khác', () => {
+      useAuthStore.getState().setSession(sampleSession)
+      useAuthStore.getState().clearSession()
+
+      const markerRaw = localStorage.getItem(AUTH_LOGOUT_EVENT_KEY)
+      expect(markerRaw).not.toBeNull()
+      expect(JSON.parse(markerRaw!).type).toBe('LOGOUT')
+
+      useAuthStore.getState().setSession(sampleSession)
+      useAuthStore.getState().forceLogout('SESSION_REVOKED')
+
+      expect(useAuthStore.getState().isAuthenticated).toBe(false)
+      expect(useAuthStore.getState().forcedLogoutBanner?.reason).toBe('SESSION_REVOKED')
+      expect(JSON.parse(localStorage.getItem(AUTH_LOGOUT_EVENT_KEY)!).type).toBe('LOGOUT')
     })
   })
 })

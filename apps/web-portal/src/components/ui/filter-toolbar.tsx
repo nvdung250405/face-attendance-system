@@ -2,6 +2,8 @@ import React, { useState, useEffect, useRef } from 'react'
 import { Search, X, RotateCcw } from 'lucide-react'
 import { Button } from './button'
 import { Badge } from './badge'
+import { Input } from './input'
+import { NativeSelect } from './native-select'
 import { cn } from '@/utils/cn'
 import { useDebounce } from '@/hooks/useDebounce'
 
@@ -93,10 +95,10 @@ export function FilterToolbarSearch({
 
   return (
     <div className={cn('relative flex-1 min-w-[200px]', className)}>
-      <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400">
+      <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400 z-10">
         <Search className="w-4 h-4 shrink-0" aria-hidden="true" />
       </div>
-      <input
+      <Input
         id={id}
         type="text"
         value={activeValue}
@@ -107,7 +109,7 @@ export function FilterToolbarSearch({
         data-testid={dataTestId}
         aria-label={ariaLabel ?? placeholder}
         className={cn(
-          'h-9 w-full rounded-lg border border-slate-200 bg-white pl-9 pr-8 text-xs font-medium text-slate-800 placeholder:text-slate-400 focus:outline-hidden focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/15 shadow-2xs transition-all disabled:bg-slate-50 disabled:text-slate-400 disabled:cursor-not-allowed',
+          'h-9 min-h-0 max-sm:min-h-[44px] w-full rounded-lg border-slate-200 pl-9 pr-8 text-xs font-medium text-slate-800 shadow-2xs',
           inputClassName
         )}
       />
@@ -158,14 +160,14 @@ export function FilterToolbarSelect({
 }: FilterToolbarSelectProps) {
   return (
     <div className={cn('w-full sm:w-auto min-w-[140px]', className)}>
-      <select
+      <NativeSelect
         id={id}
         value={value}
         onChange={(e) => onChange(e.target.value)}
         disabled={disabled}
         aria-label={ariaLabel ?? label ?? placeholder}
         data-testid={dataTestId}
-        className="h-9 w-full rounded-lg border border-slate-200 bg-white px-3 text-xs font-medium text-slate-700 focus:outline-hidden focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/15 shadow-2xs transition-all disabled:bg-slate-50 disabled:cursor-not-allowed cursor-pointer"
+        className="h-9 min-h-0 max-sm:min-h-[44px] w-full rounded-lg border-slate-200 px-3 text-xs font-medium text-slate-700 shadow-2xs"
       >
         {placeholder && <option value="">{placeholder}</option>}
         {options.map((opt) => {
@@ -177,7 +179,7 @@ export function FilterToolbarSelect({
             </option>
           )
         })}
-      </select>
+      </NativeSelect>
     </div>
   )
 }
@@ -217,7 +219,7 @@ export function FilterToolbarDateRange({
       data-testid={dataTestId}
     >
       {label && <span className="text-xs font-medium text-slate-500 shrink-0">{label}</span>}
-      <input
+      <Input
         type="date"
         value={from}
         onChange={(e) => onFromChange?.(e.target.value)}
@@ -225,12 +227,12 @@ export function FilterToolbarDateRange({
         title={fromLabel}
         aria-label={fromLabel}
         data-testid={fromDataTestId}
-        className="h-9 rounded-lg border border-slate-200 bg-white px-3 text-xs font-medium text-slate-700 focus:outline-hidden focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/15 shadow-2xs transition-all disabled:bg-slate-50 cursor-pointer"
+        className="h-9 min-h-0 max-sm:min-h-[44px] w-auto rounded-lg border-slate-200 px-3 text-xs font-medium text-slate-700 shadow-2xs cursor-pointer"
       />
       <span className="text-slate-400 text-xs font-medium shrink-0" aria-hidden="true">
         —
       </span>
-      <input
+      <Input
         type="date"
         value={to}
         onChange={(e) => onToChange?.(e.target.value)}
@@ -238,7 +240,7 @@ export function FilterToolbarDateRange({
         title={toLabel}
         aria-label={toLabel}
         data-testid={toDataTestId}
-        className="h-9 rounded-lg border border-slate-200 bg-white px-3 text-xs font-medium text-slate-700 focus:outline-hidden focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/15 shadow-2xs transition-all disabled:bg-slate-50 cursor-pointer"
+        className="h-9 min-h-0 max-sm:min-h-[44px] w-auto rounded-lg border-slate-200 px-3 text-xs font-medium text-slate-700 shadow-2xs cursor-pointer"
       />
     </div>
   )

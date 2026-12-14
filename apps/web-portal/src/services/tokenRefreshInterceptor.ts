@@ -6,16 +6,15 @@
  * - Bắt mã phản hồi HTTP 401 Token Expired.
  * - Quản lý Mutex Promise Queue chống giông bão Refresh Token (Race Condition)
  *   khi nhiều request đồng thời nhận 401.
- * - Chỉ phát đúng 1 request POST /api/v1/auth/refresh với Refresh Token.
+ * - Chỉ phát đúng 1 request POST /api/v1/auth/refresh (qua HttpOnly cookie hoặc refreshToken fallback).
  * - Giải phóng hàng đợi và retry toàn bộ các request đang treo với Access Token mới.
  * - Tự động đăng xuất (Logout) và xóa phiên khi Refresh Token hết hạn hoặc không hợp lệ.
  */
 
 import axios, { type AxiosInstance, type InternalAxiosRequestConfig } from 'axios'
-import type { ApiResponse, AuthSession, TokenResponse } from '@/types'
+import { unwrapApiResponse, type ApiResponse, type AuthSession, type TokenResponse } from '@/types'
 import { safeLocalStorage, AUTH_STORAGE_KEY } from './storage'
 import { useAuthStore } from '@/store/authStore'
-import { logoutService } from './logoutService'
 
 interface QueueItem {
   resolve: (token: string) => void
@@ -81,7 +80,6 @@ export function attachTokenRefreshInterceptor(
   const refreshUrl = options.refreshUrl || '/api/v1/auth/refresh'
 
   const handleSessionExpired = () => {
-    logoutService.clearLocalSession()
     options.onSessionExpired?.()
   }
 
@@ -90,7 +88,6 @@ export function attachTokenRefreshInterceptor(
     async (error) => {
       const originalRequest = error.config as CustomAxiosRequestConfig | undefined
 
-      // Bỏ qua nếu không phải lỗi từ server có config hoặc là request tới auth login / refresh
       if (!originalRequest) {
         return Promise.reject(error)
       }
@@ -99,6 +96,8 @@ export function attachTokenRefreshInterceptor(
       const isAuthEndpoint =
         requestUrl.includes('/auth/login') ||
         requestUrl.includes('/auth/refresh') ||
+        requestUrl.includes('/auth/forgot-password') ||
+        requestUrl.includes('/auth/reset-password') ||
         requestUrl.includes(refreshUrl)
 
       // Kiểm tra HTTP 401 và request chưa từng retry
@@ -125,9 +124,9 @@ export function attachTokenRefreshInterceptor(
 
         const session =
           useAuthStore.getState().session || safeLocalStorage.getItem<AuthSession>(AUTH_STORAGE_KEY)
-        if (!session || !session.refreshToken) {
+        if (!session) {
           isRefreshing = false
-          processQueue(new Error('No refresh token available'), null)
+          processQueue(new Error('No active session available for refresh'), null)
           handleSessionExpired()
           return Promise.reject(error)
         }
@@ -138,45 +137,47 @@ export function attachTokenRefreshInterceptor(
             axios.create({
               baseURL: instance.defaults.baseURL,
               timeout: 5000,
+              withCredentials: true,
             })
 
-          // Chuẩn hóa refreshUrl: Nếu baseURL kết thúc bằng /api/v1 và refreshUrl bắt đầu bằng /api/v1 thì loại bỏ để không bị /api/v1/api/v1
           const normalizedRefreshUrl =
             instance.defaults.baseURL?.endsWith('/api/v1') && refreshUrl.startsWith('/api/v1')
               ? refreshUrl.slice('/api/v1'.length) || '/'
               : refreshUrl
 
-          const res = await refreshClient.post<ApiResponse<TokenResponse>>(normalizedRefreshUrl, {
-            refreshToken: session.refreshToken,
-          })
+          const requestBody = session.refreshToken
+            ? { refreshToken: session.refreshToken }
+            : undefined
 
-          const tokenData = res.data?.data
+          const res = await refreshClient.post<ApiResponse<TokenResponse> | TokenResponse>(
+            normalizedRefreshUrl,
+            requestBody
+          )
+
+          const tokenData = unwrapApiResponse(res.data)
           const newAccessToken = tokenData?.accessToken
 
           if (!newAccessToken) {
             throw new Error('Refresh response missing access token')
           }
 
+          const ttlSeconds = tokenData.expiresInSeconds ?? tokenData.expiresIn
           const updatedSession: AuthSession = {
             ...session,
             accessToken: newAccessToken,
             refreshToken: tokenData.refreshToken || session.refreshToken,
-            expiresAt: Date.now() + (tokenData.expiresIn ? tokenData.expiresIn * 1000 : 3600000),
+            expiresAt: Date.now() + (ttlSeconds ? ttlSeconds * 1000 : 900_000),
           }
 
-          // SEC-01: Không ghi trực tiếp updatedSession vào localStorage tránh rò rỉ accessToken.
-          // Uỷ thác hoàn toàn cho Zustand setSession tự động strip accessToken khi lưu storage.
+          // SEC-01: Không ghi trực tiếp token vào localStorage; uỷ thác cho Zustand setSession.
           useAuthStore.getState().setSession(updatedSession)
 
-          // Giải phóng các request đang chờ trong queue
           processQueue(null, newAccessToken)
 
-          // Thử lại request ban đầu với token mới
           originalRequest.headers = originalRequest.headers || {}
           originalRequest.headers.Authorization = `Bearer ${newAccessToken}`
           return instance(originalRequest)
         } catch (refreshErr) {
-          // Khi Refresh Token hết hạn hoặc server từ chối cấp lại
           processQueue(refreshErr, null)
           handleSessionExpired()
           return Promise.reject(refreshErr)

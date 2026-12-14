@@ -1,28 +1,36 @@
 /**
- * Hộp thoại Xuất Báo Cáo Bảng Công Excel/PDF (BLD-WEB-016, TASK-WEB-020, DD-WEB-017, SOL-WEB-005).
- *
- * Cho phép HR / Quản trị viên tùy chỉnh:
- * 1. Định dạng xuất: Excel Spreadsheet (.xlsx / .csv) hoặc Báo cáo PDF (.pdf).
- * 2. Tên công ty xuất hiện trên đầu tệp: mặc định "CÔNG TY CỔ PHẦN CÔNG NGHỆ FAS".
- * 3. Tiêu đề báo cáo & Kỳ báo cáo (tháng/năm).
- * 4. Chống Formula Injection tự động và hỗ trợ in ấn trực tiếp.
+ * Hộp thoại Xuất Báo Cáo Bảng Công Excel/PDF [UI-03, FR-18].
+ * Đồng bộ tham số query OpenAPI GET /api/v1/admin/reports/export:
+ * { fromDate, toDate, siteId, departmentId, userId }.
  */
 
-import React, { useState } from 'react'
+import React, { useMemo, useState } from 'react'
 import {
   FileSpreadsheet,
   FileText,
   Printer,
   X,
   Building2,
-  Calendar,
   AlertCircle,
   Download,
 } from 'lucide-react'
-import { Dialog, DialogContent } from '@/components/ui/dialog'
-import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
-import type { AttendanceReportItem } from '@/types'
+import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
+import { Button, Input, Label, NativeSelect, SearchableCombobox } from '@/components/ui'
+import { useDirtyFormGuard } from '@/hooks'
+import { normalizeApiError } from '@/services/errorNormalizer'
+import type { AttendanceReportItem, DepartmentItem, EmployeeItem, SiteItem } from '@/types'
+
+export interface ExportReportOptionsPayload {
+  format: 'xlsx' | 'pdf'
+  companyName: string
+  reportTitle: string
+  period: string
+  fromDate?: string
+  toDate?: string
+  siteId?: number
+  departmentId?: number
+  userId?: number
+}
 
 export interface ExportReportModalProps {
   isOpen: boolean
@@ -31,12 +39,15 @@ export interface ExportReportModalProps {
   records: AttendanceReportItem[]
   currentPeriod?: string
   currentDepartment?: string
-  onExport: (options: {
-    format: 'xlsx' | 'pdf'
-    companyName: string
-    reportTitle: string
-    period: string
-  }) => Promise<void>
+  initialFromDate?: string
+  initialToDate?: string
+  initialSiteId?: number | ''
+  initialDepartmentId?: number | ''
+  initialUserId?: number | ''
+  sites?: SiteItem[]
+  departments?: DepartmentItem[]
+  employees?: EmployeeItem[]
+  onExport: (options: ExportReportOptionsPayload) => Promise<void>
   onPrintPreview?: (options: {
     companyName: string
     reportTitle: string
@@ -49,6 +60,14 @@ export const ExportReportModal: React.FC<ExportReportModalProps> = ({
   onClose,
   recordsCount,
   currentPeriod,
+  initialFromDate = '',
+  initialToDate = '',
+  initialSiteId = '',
+  initialDepartmentId = '',
+  initialUserId = '',
+  sites = [],
+  departments = [],
+  employees = [],
   onExport,
   onPrintPreview,
 }) => {
@@ -59,11 +78,45 @@ export const ExportReportModal: React.FC<ExportReportModalProps> = ({
   const [format, setFormat] = useState<'xlsx' | 'pdf'>('xlsx')
   const [companyName, setCompanyName] = useState('CÔNG TY CỔ PHẦN CÔNG NGHỆ FAS')
   const [reportTitle, setReportTitle] = useState('BÁO CÁO BẢNG CHẤM CÔNG NHÂN SỰ')
-  const [period, setPeriod] = useState(defaultPeriod)
+  const [fromDate, setFromDate] = useState(initialFromDate)
+  const [toDate, setToDate] = useState(initialToDate)
+  const [siteId, setSiteId] = useState<string>(initialSiteId === '' ? '' : String(initialSiteId))
+  const [departmentId, setDepartmentId] = useState<string>(
+    initialDepartmentId === '' ? '' : String(initialDepartmentId)
+  )
+  const [userId, setUserId] = useState<string>(initialUserId === '' ? '' : String(initialUserId))
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
 
+  const employeeOptions = useMemo(
+    () =>
+      employees.map((emp) => ({
+        value: String(emp.id),
+        label: `${emp.employeeCode} — ${emp.fullName}`,
+        description: emp.departmentName ?? undefined,
+      })),
+    [employees]
+  )
+
+  const isDirty =
+    format !== 'xlsx' ||
+    fromDate !== initialFromDate ||
+    toDate !== initialToDate ||
+    siteId !== (initialSiteId === '' ? '' : String(initialSiteId)) ||
+    departmentId !== (initialDepartmentId === '' ? '' : String(initialDepartmentId)) ||
+    userId !== (initialUserId === '' ? '' : String(initialUserId))
+  const { confirmClose } = useDirtyFormGuard({ isDirty, isOpen })
+  const handleRequestClose = () => confirmClose(onClose)
+
+  const filteredDepartments = useMemo(() => {
+    if (!siteId) return departments
+    const numericSite = Number(siteId)
+    return departments.filter((d) => d.siteId == null || d.siteId === numericSite)
+  }, [departments, siteId])
+
   if (!isOpen) return null
+
+  const derivedPeriod = fromDate ? fromDate.slice(0, 7) : defaultPeriod
 
   const handleConfirm = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -74,18 +127,33 @@ export const ExportReportModal: React.FC<ExportReportModalProps> = ({
       return
     }
 
+    if (fromDate && toDate && fromDate > toDate) {
+      setErrorMessage('Ngày bắt đầu không được lớn hơn ngày kết thúc.')
+      return
+    }
+
+    const parsedUserId = userId.trim() ? Number(userId.trim()) : undefined
+    if (parsedUserId !== undefined && (!Number.isInteger(parsedUserId) || parsedUserId <= 0)) {
+      setErrorMessage('Mã nhân sự phải là số nguyên dương.')
+      return
+    }
+
     try {
       setIsSubmitting(true)
       await onExport({
         format,
         companyName: companyName.trim(),
         reportTitle: reportTitle.trim() || 'BÁO CÁO BẢNG CHẤM CÔNG NHÂN SỰ',
-        period: period.trim() || defaultPeriod,
+        period: derivedPeriod,
+        fromDate: fromDate || undefined,
+        toDate: toDate || undefined,
+        siteId: siteId ? Number(siteId) : undefined,
+        departmentId: departmentId ? Number(departmentId) : undefined,
+        userId: parsedUserId,
       })
       onClose()
     } catch (err) {
-      const error = err as { message?: string }
-      setErrorMessage(error.message || 'Không thể xuất báo cáo. Vui lòng thử lại.')
+      setErrorMessage(normalizeApiError(err).message || 'Không thể xuất báo cáo. Vui lòng thử lại.')
     } finally {
       setIsSubmitting(false)
     }
@@ -96,7 +164,7 @@ export const ExportReportModal: React.FC<ExportReportModalProps> = ({
       onPrintPreview({
         companyName: companyName.trim(),
         reportTitle: reportTitle.trim() || 'BÁO CÁO BẢNG CHẤM CÔNG NHÂN SỰ',
-        period: period.trim() || defaultPeriod,
+        period: derivedPeriod,
       })
     }
   }
@@ -105,7 +173,7 @@ export const ExportReportModal: React.FC<ExportReportModalProps> = ({
     <Dialog
       open={isOpen}
       onOpenChange={(open) => {
-        if (!open) onClose()
+        if (!open) handleRequestClose()
       }}
     >
       <DialogContent
@@ -124,18 +192,22 @@ export const ExportReportModal: React.FC<ExportReportModalProps> = ({
               )}
             </div>
             <div>
-              <h3 className="text-sm font-bold text-text-primary">Xuất Báo Cáo Bảng Công</h3>
+              <DialogTitle className="text-sm font-bold text-text-primary">
+                Xuất Báo Cáo Bảng Công
+              </DialogTitle>
             </div>
           </div>
 
-          <button
+          <Button
             type="button"
-            onClick={onClose}
+            variant="ghost"
+            size="sm"
+            onClick={handleRequestClose}
             aria-label="Đóng"
-            className="p-1.5 rounded-lg text-text-tertiary hover:text-text-primary hover:bg-slate-100"
+            className="p-1.5 text-text-tertiary hover:text-text-primary hover:bg-slate-100"
           >
             <X className="w-4 h-4" />
-          </button>
+          </Button>
         </div>
 
         {errorMessage && (
@@ -163,21 +235,22 @@ export const ExportReportModal: React.FC<ExportReportModalProps> = ({
                     : 'border-border-subtle hover:bg-slate-50'
                 }`}
               >
-                <input
-                  type="radio"
-                  name="exportFormat"
-                  value="xlsx"
-                  data-testid="export-format-xlsx"
-                  checked={format === 'xlsx'}
-                  onChange={() => setFormat('xlsx')}
-                  className="sr-only"
-                />
+                <span className="sr-only">
+                  <Input
+                    type="radio"
+                    name="exportFormat"
+                    value="xlsx"
+                    data-testid="export-format-xlsx"
+                    checked={format === 'xlsx'}
+                    onChange={() => setFormat('xlsx')}
+                  />
+                </span>
                 <div className="w-8 h-8 rounded-lg bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
                   <FileSpreadsheet className="w-4 h-4" />
                 </div>
                 <div>
                   <div className="text-xs font-bold text-text-primary">Excel Spreadsheet</div>
-                  <div className="text-2xs text-text-secondary">Tệp .xlsx / .csv bảng tính</div>
+                  <div className="text-2xs text-text-secondary">Tệp .xlsx chuẩn máy chủ</div>
                 </div>
               </label>
 
@@ -189,15 +262,16 @@ export const ExportReportModal: React.FC<ExportReportModalProps> = ({
                     : 'border-border-subtle hover:bg-slate-50'
                 }`}
               >
-                <input
-                  type="radio"
-                  name="exportFormat"
-                  value="pdf"
-                  data-testid="export-format-pdf"
-                  checked={format === 'pdf'}
-                  onChange={() => setFormat('pdf')}
-                  className="sr-only"
-                />
+                <span className="sr-only">
+                  <Input
+                    type="radio"
+                    name="exportFormat"
+                    value="pdf"
+                    data-testid="export-format-pdf"
+                    checked={format === 'pdf'}
+                    onChange={() => setFormat('pdf')}
+                  />
+                </span>
                 <div className="w-8 h-8 rounded-lg bg-rose-100 text-rose-700 flex items-center justify-center shrink-0">
                   <FileText className="w-4 h-4" />
                 </div>
@@ -209,23 +283,106 @@ export const ExportReportModal: React.FC<ExportReportModalProps> = ({
             </div>
           </div>
 
-          {/* Tên công ty */}
-          <Input
-            id="export-company-name"
-            type="text"
-            data-testid="export-company-name-input"
-            label={
-              <span className="flex items-center gap-1.5">
-                <Building2 className="w-3.5 h-3.5 text-text-tertiary" />
-                <span>Tên công ty / Cơ quan</span>
-              </span>
-            }
-            value={companyName}
-            onChange={(e) => setCompanyName(e.target.value)}
-            placeholder="VD: CÔNG TY CỔ PHẦN CÔNG NGHỆ FAS..."
-          />
+          {/* Khoảng ngày lọc */}
+          <div className="grid grid-cols-2 gap-3">
+            <Input
+              id="export-from-date"
+              type="date"
+              data-testid="export-from-date-input"
+              label="Từ ngày"
+              value={fromDate}
+              onChange={(e) => setFromDate(e.target.value)}
+            />
+            <Input
+              id="export-to-date"
+              type="date"
+              data-testid="export-to-date-input"
+              label="Đến ngày"
+              value={toDate}
+              onChange={(e) => setToDate(e.target.value)}
+            />
+          </div>
 
-          {/* Tiêu đề báo cáo */}
+          {/* Cơ sở & Phòng ban */}
+          <div className="grid grid-cols-2 gap-3">
+            <div className="space-y-1.5">
+              <label htmlFor="export-site-select" className="text-xs font-semibold text-text-secondary block">
+                Cơ sở
+              </label>
+              <NativeSelect
+                id="export-site-select"
+                data-testid="export-site-select"
+                value={siteId}
+                onChange={(e) => {
+                  setSiteId(e.target.value)
+                  setDepartmentId('')
+                }}
+                className="text-xs rounded-xl p-2.5"
+              >
+                <option value="">Tất cả cơ sở</option>
+                {sites.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.siteName}
+                  </option>
+                ))}
+              </NativeSelect>
+            </div>
+
+            <div className="space-y-1.5">
+              <label htmlFor="export-dept-select" className="text-xs font-semibold text-text-secondary block">
+                Phòng ban
+              </label>
+              <NativeSelect
+                id="export-dept-select"
+                data-testid="export-department-select"
+                value={departmentId}
+                onChange={(e) => setDepartmentId(e.target.value)}
+                className="text-xs rounded-xl p-2.5"
+              >
+                <option value="">Tất cả phòng ban</option>
+                {filteredDepartments.map((d) => (
+                  <option key={d.id} value={d.id}>
+                    {d.departmentName}
+                  </option>
+                ))}
+              </NativeSelect>
+            </div>
+          </div>
+
+          {/* Tùy chọn userId & Tên công ty */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="space-y-1.5">
+              <Label htmlFor="export-user-id" className="text-xs font-semibold text-text-secondary block">
+                Nhân sự (tùy chọn)
+              </Label>
+              <SearchableCombobox
+                id="export-user-id"
+                data-testid="export-user-combobox"
+                value={userId}
+                onChange={setUserId}
+                options={employeeOptions}
+                placeholder="Tất cả nhân sự (tùy chọn)"
+                aria-label="Chọn nhân sự xuất báo cáo"
+                disabled={isSubmitting}
+              />
+            </div>
+
+            <Input
+              id="export-company-name"
+              type="text"
+              data-testid="export-company-name-input"
+              label={
+                <span className="flex items-center gap-1.5">
+                  <Building2 className="w-3.5 h-3.5 text-text-tertiary" />
+                  <span>Tên công ty</span>
+                </span>
+              }
+              value={companyName}
+              onChange={(e) => setCompanyName(e.target.value)}
+              placeholder="VD: CÔNG TY CỔ PHẦN CÔNG NGHỆ FAS..."
+            />
+          </div>
+
           <Input
             id="export-report-title"
             type="text"
@@ -241,26 +398,9 @@ export const ExportReportModal: React.FC<ExportReportModalProps> = ({
             placeholder="VD: BÁO CÁO BẢNG CHẤM CÔNG NHÂN SỰ..."
           />
 
-          {/* Kỳ báo cáo */}
-          <Input
-            id="export-period"
-            type="text"
-            data-testid="export-period-input"
-            label={
-              <span className="flex items-center gap-1.5">
-                <Calendar className="w-3.5 h-3.5 text-text-tertiary" />
-                <span>Kỳ báo cáo (Tháng/Năm)</span>
-              </span>
-            }
-            value={period}
-            onChange={(e) => setPeriod(e.target.value)}
-            className="font-mono"
-            placeholder="YYYY-MM (VD: 2026-10)"
-          />
-
           {/* Thông tin số lượng bản ghi */}
           <div className="p-3 bg-slate-50 rounded-xl border border-border-subtle flex items-center justify-between text-2xs text-text-secondary">
-            <span>Số lượng bản ghi sẵn sàng xuất:</span>
+            <span>Số bản ghi trên trang hiện tại:</span>
             <span className="font-bold font-mono text-text-primary text-xs" data-testid="export-records-count">
               {recordsCount} bản ghi
             </span>
@@ -289,7 +429,7 @@ export const ExportReportModal: React.FC<ExportReportModalProps> = ({
                 type="button"
                 variant="secondary"
                 size="sm"
-                onClick={onClose}
+                onClick={handleRequestClose}
                 data-testid="cancel-export-btn"
               >
                 Hủy

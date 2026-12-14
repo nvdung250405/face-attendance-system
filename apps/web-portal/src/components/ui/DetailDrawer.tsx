@@ -15,6 +15,7 @@ import {
   SheetFooter,
 } from './sheet'
 import { cn } from '@/utils/cn'
+import { useDirtyFormGuard } from '@/hooks/useDirtyFormGuard'
 
 export type DetailDrawerSize = 'sm' | 'md' | 'default' | 'lg' | 'xl' | 'full'
 
@@ -31,13 +32,15 @@ export interface DetailDrawerProps {
   className?: string
   contentClassName?: string
   closeButtonAriaLabel?: string
+  isDirty?: boolean
+  dirtyConfirmMessage?: string
   'data-testid'?: string
 }
 
 const SIZE_CLASSES: Record<DetailDrawerSize, string> = {
   sm: 'sm:max-w-[380px]',
-  md: 'sm:max-w-[420px]',
-  default: 'sm:max-w-[480px]',
+  md: 'sm:max-w-drawer',
+  default: 'sm:max-w-drawer',
   lg: 'sm:max-w-[560px]',
   xl: 'sm:max-w-[640px]',
   full: 'sm:max-w-full',
@@ -56,10 +59,19 @@ export const DetailDrawer: React.FC<DetailDrawerProps> = ({
   className,
   contentClassName,
   closeButtonAriaLabel = 'Đóng ngăn chi tiết',
+  isDirty = false,
+  dirtyConfirmMessage,
   'data-testid': testId = 'detail-drawer',
 }) => {
+  const { confirmClose } = useDirtyFormGuard({
+    isDirty,
+    isOpen,
+    confirmMessage: dirtyConfirmMessage,
+  })
+  const handleRequestClose = () => confirmClose(onClose)
+
   return (
-    <Sheet open={isOpen} onOpenChange={(open) => !open && onClose()}>
+    <Sheet open={isOpen} onOpenChange={(open) => !open && handleRequestClose()}>
       <SheetContent
         side="right"
         hideCloseButton
@@ -90,7 +102,7 @@ export const DetailDrawer: React.FC<DetailDrawerProps> = ({
             {headerActions}
             <button
               type="button"
-              onClick={onClose}
+              onClick={handleRequestClose}
               aria-label={closeButtonAriaLabel}
               data-testid="detail-drawer-close-btn"
               className="p-2.5 rounded-xl min-w-[44px] min-h-[44px] flex items-center justify-center text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors focus:outline-hidden focus-visible:ring-2 focus-visible:ring-indigo-600 cursor-pointer shrink-0"

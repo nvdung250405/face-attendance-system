@@ -1,20 +1,20 @@
 /**
- * Hợp đồng dữ liệu Kết xuất Báo cáo Bảng công (API-WEB-018, APD-WEB-012, FR-WEB-006).
+ * Hợp đồng dữ liệu Kết xuất Báo cáo Bảng công (openapi.yaml) [FR-18].
  */
 
 export interface ExportReportParams {
-  period: string // YYYY-MM
-  departmentId?: string | number
-  format?: 'xlsx' | 'csv' | 'pdf'
-  keyword?: string
-  status?: string
-  fromDate?: string
-  toDate?: string
+  fromDate?: string // YYYY-MM-DD
+  toDate?: string // YYYY-MM-DD
+  siteId?: number
+  departmentId?: number
+  userId?: number
+  /** Chỉ dùng cho tên tệp mặc định phía client; không gửi lên query string API */
+  period?: string
 }
 
 export interface ExportReportResult {
-  blob: Blob
-  filename: string
+  readonly blob: Blob
+  readonly filename: string
 }
 
 export interface AttendanceReportItem {
@@ -26,7 +26,7 @@ export interface AttendanceReportItem {
   punchType?: string
   status: string
   lateMinutes?: number
-  kioskId?: string
+  kioskId?: string | null
   verificationMethod?: string
 }
 

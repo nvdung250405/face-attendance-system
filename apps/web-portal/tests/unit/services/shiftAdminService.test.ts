@@ -1,66 +1,56 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { AxiosError, AxiosHeaders } from 'axios'
 import { apiClient } from '@/services/apiClient'
 import { shiftAdminService } from '@/services/shiftAdminService'
 
-describe('ShiftAdminService - Batch Assign Shifts (TASK-BE-042 / TASK-WEB-034)', () => {
+describe('ShiftAdminService - Batch Assign Shifts (openapi.yaml)', () => {
   beforeEach(() => {
-    vi.clearAllMocks()
+    vi.restoreAllMocks()
   })
 
-  it('1. assignShiftBatch gọi POST /api/v1/admin/employee-shifts/batch với đúng payload và trả về kết quả tổng hợp', async () => {
-    const mockBatchResponse = {
-      total: 2,
-      successCount: 1,
-      failedCount: 1,
-      failures: [
-        {
-          userId: 102,
-          employeeCode: 'NV-102',
-          fullName: 'Trần Văn Bình',
-          reason: 'Nhân viên đã được phân ca trong khoảng thời gian này',
-        },
-      ],
-      assignments: [
-        {
-          id: 501,
-          userId: 101,
-          employeeCode: 'NV-101',
-          fullName: 'Nguyễn Văn Nam',
-          shiftId: 1,
-          shiftCode: 'CA_SANG',
-          shiftName: 'Ca Sáng Hành Chính',
-          effectiveFrom: '2026-03-01',
-          effectiveTo: '2026-03-31',
-          createdAt: '2026-03-01T08:00:00Z',
-        },
-      ],
-    }
+  it('1. assignShiftBatch gọi POST /api/v1/admin/employee-shifts/batch và trả về danh sách EmployeeShiftAssignment', async () => {
+    const mockAssignments = [
+      {
+        id: 501,
+        userId: 101,
+        employeeCode: 'NV-101',
+        fullName: 'Nguyễn Văn Nam',
+        shiftId: 1,
+        shiftCode: 'CA_SANG',
+        shiftName: 'Ca Sáng Hành Chính',
+        effectiveFrom: '2026-03-01',
+        effectiveTo: '2026-03-31',
+        createdAt: '2026-03-01T08:00:00Z',
+      },
+      {
+        id: 502,
+        userId: 102,
+        employeeCode: 'NV-102',
+        fullName: 'Trần Văn Bình',
+        shiftId: 1,
+        shiftCode: 'CA_SANG',
+        shiftName: 'Ca Sáng Hành Chính',
+        effectiveFrom: '2026-03-01',
+        effectiveTo: '2026-03-31',
+        createdAt: '2026-03-01T08:00:00Z',
+      },
+    ]
 
     const postSpy = vi.spyOn(apiClient, 'post').mockResolvedValueOnce({
       data: {
         success: true,
         code: 'SHIFT_ASSIGN_BATCH_SUCCESS',
         message: 'Phân ca hàng loạt hoàn tất',
-        data: mockBatchResponse,
+        data: mockAssignments,
       },
     })
 
-    const onProgress = vi.fn()
-    const employeeMap = new Map<number, string>([
-      [101, 'Nguyễn Văn Nam'],
-      [102, 'Trần Văn Bình'],
-    ])
-
-    const result = await shiftAdminService.assignShiftBatch(
-      {
-        employeeIds: [101, 102],
-        shiftId: 1,
-        effectiveStartDate: '2026-03-01',
-        effectiveEndDate: '2026-03-31',
-      },
-      employeeMap,
-      onProgress
-    )
+    const result = await shiftAdminService.assignShiftBatch({
+      userIds: [101, 102],
+      shiftId: 1,
+      effectiveFrom: '2026-03-01',
+      effectiveTo: '2026-03-31',
+    })
 
     expect(postSpy).toHaveBeenCalledWith('/api/v1/admin/employee-shifts/batch', {
       userIds: [101, 102],
@@ -69,86 +59,127 @@ describe('ShiftAdminService - Batch Assign Shifts (TASK-BE-042 / TASK-WEB-034)',
       effectiveTo: '2026-03-31',
     })
 
-    expect(onProgress).toHaveBeenCalledWith(0, 2)
-    expect(onProgress).toHaveBeenCalledWith(2, 2)
-
-    expect(result.total).toBe(2)
-    expect(result.successCount).toBe(1)
-    expect(result.failedCount).toBe(1)
-    expect(result.failures).toHaveLength(1)
-    expect(result.failures[0]).toEqual({
-      employeeId: 102,
-      employeeName: 'Trần Văn Bình',
-      reason: 'Nhân viên đã được phân ca trong khoảng thời gian này',
-    })
-    expect(result.assignments).toHaveLength(1)
-    expect(result.assignments[0].id).toBe(501)
-    expect(result.assignments[0].employeeCode).toBe('NV-101')
+    expect(result).toHaveLength(2)
+    expect(result[0].id).toBe(501)
+    expect(result[0].employeeId).toBe(101)
+    expect(result[0].effectiveStartDate).toBe('2026-03-01')
+    expect(result[1].employeeCode).toBe('NV-102')
   })
 
-  it('2. assignShiftBatch xử lý fallback employeeName từ employeeMap khi backend không trả về fullName', async () => {
-    const mockBatchResponse = {
-      total: 1,
-      successCount: 0,
-      failedCount: 1,
-      failures: [
-        {
-          userId: 999,
-          reason: 'Lỗi tài khoản',
-        },
-      ],
-      assignments: [],
-    }
-
-    vi.spyOn(apiClient, 'post').mockResolvedValueOnce({
-      data: {
-        success: true,
-        data: mockBatchResponse,
-      },
-    })
-
-    const employeeMap = new Map<number, string>([[999, 'Nhân viên Fallback']])
-
-    const result = await shiftAdminService.assignShiftBatch(
-      {
-        employeeIds: [999],
-        shiftId: 2,
-        effectiveStartDate: '2026-04-01',
-        effectiveEndDate: '2026-04-30',
-      },
-      employeeMap
-    )
-
-    expect(result.failedCount).toBe(1)
-    expect(result.failures[0].employeeName).toBe('Nhân viên Fallback')
-  })
-
-  it('3. assignShiftBatch hỗ trợ các trường chuẩn userIds, effectiveFrom, effectiveTo (F-SPEC-07)', async () => {
+  it('2. assignShiftBatch chuẩn hóa effectiveTo = null khi bỏ trống', async () => {
     const postSpy = vi.spyOn(apiClient, 'post').mockResolvedValueOnce({
       data: {
         success: true,
-        data: {
-          total: 1,
-          successCount: 1,
-          failedCount: 0,
-          failures: [],
-          assignments: [],
-        },
+        data: [],
       },
     })
 
-    await shiftAdminService.assignShiftBatch({
+    const result = await shiftAdminService.assignShiftBatch({
       userIds: [201],
       shiftId: 5,
       effectiveFrom: '2026-05-01',
-      effectiveTo: '2026-05-31',
     })
 
     expect(postSpy).toHaveBeenCalledWith('/api/v1/admin/employee-shifts/batch', {
       userIds: [201],
       shiftId: 5,
       effectiveFrom: '2026-05-01',
-      effectiveTo: '2026-05-31',
+      effectiveTo: null,
+    })
+    expect(result).toEqual([])
+  })
+
+  it('3. assignShiftBatch ném lỗi chuẩn hóa khi backend trả 409 SHIFT_OVERLAPPING (batch nguyên tử)', async () => {
+    vi.spyOn(apiClient, 'post').mockRejectedValueOnce(new Error('409 SHIFT_OVERLAPPING'))
+
+    await expect(
+      shiftAdminService.assignShiftBatch({
+        userIds: [101, 102],
+        shiftId: 1,
+        effectiveFrom: '2026-03-01',
+        effectiveTo: '2026-03-31',
+      })
+    ).rejects.toMatchObject({
+      message: '409 SHIFT_OVERLAPPING',
+    })
+  })
+
+  it('4. updateEmployeeShift gọi PATCH /api/v1/admin/employee-shifts/{id} với effectiveTo hoặc null (SYNC-04)', async () => {
+    const patchSpy = vi.spyOn(apiClient, 'patch').mockResolvedValueOnce({
+      data: {
+        success: true,
+        data: {
+          id: 501,
+          userId: 101,
+          shiftId: 1,
+          effectiveFrom: '2026-03-01',
+          effectiveTo: '2026-06-30',
+        },
+      },
+    })
+
+    const updated = await shiftAdminService.updateEmployeeShift(501, {
+      effectiveTo: '2026-06-30',
+    })
+    expect(patchSpy).toHaveBeenCalledWith('/api/v1/admin/employee-shifts/501', {
+      effectiveTo: '2026-06-30',
+    })
+    expect(updated.effectiveTo).toBe('2026-06-30')
+    expect(updated.effectiveEndDate).toBe('2026-06-30')
+
+    patchSpy.mockResolvedValueOnce({
+      data: {
+        success: true,
+        data: {
+          id: 501,
+          userId: 101,
+          shiftId: 1,
+          effectiveFrom: '2026-03-01',
+          effectiveTo: null,
+        },
+      },
+    })
+    const cleared = await shiftAdminService.updateEmployeeShift(501, { effectiveTo: null })
+    expect(patchSpy).toHaveBeenCalledWith('/api/v1/admin/employee-shifts/501', {
+      effectiveTo: null,
+    })
+    expect(cleared.effectiveTo).toBeNull()
+  })
+
+  it('5. updateEmployeeShift chuẩn hóa 409 PERIOD_LOCKED và SHIFT_OVERLAPPING (SYNC-04)', async () => {
+    const headers = new AxiosHeaders()
+    vi.spyOn(apiClient, 'patch').mockRejectedValueOnce(
+      new AxiosError('Conflict', 'ERR_BAD_REQUEST', undefined, undefined, {
+        status: 409,
+        statusText: 'Conflict',
+        headers,
+        config: { headers },
+        data: { code: 'PERIOD_LOCKED' },
+      })
+    )
+
+    await expect(
+      shiftAdminService.updateEmployeeShift(501, { effectiveTo: '2026-03-15' })
+    ).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'PERIOD_LOCKED',
+    })
+
+    vi.spyOn(apiClient, 'patch').mockRejectedValueOnce(
+      new AxiosError('Conflict', 'ERR_BAD_REQUEST', undefined, undefined, {
+        status: 409,
+        statusText: 'Conflict',
+        headers,
+        config: { headers },
+        data: { code: 'SHIFT_OVERLAPPING' },
+      })
+    )
+
+    await expect(
+      shiftAdminService.updateEmployeeShift(501, { effectiveTo: '2026-07-31' })
+    ).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'SHIFT_OVERLAPPING',
     })
   })
 })

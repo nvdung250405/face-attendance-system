@@ -17,7 +17,7 @@
 | [`src/store/`](src/store/) | State Management | Zustand global stores (`authStore.ts`, `toastStore.ts`) |
 | [`src/hooks/`](src/hooks/) | Custom Hooks | Xử lý WebSocket STOMP, live buffer, window responsive hooks |
 | [`src/services/`](src/services/) | Network Services | Axios HTTP API Clients giao tiếp với Backend (`/api/v1/...`) |
-| [`src/types/`](src/types/) | Type Definitions | TypeScript Interfaces đồng bộ với JSON Schemas trong `contracts/` |
+| [`src/types/`](src/types/) | Type Definitions | TypeScript Interfaces đồng bộ với JSON Schemas trong `docs/design/contracts/` |
 | [`src/utils/`](src/utils/) | Utilities | Hàm tiện ích xử lý ngày tháng, format code, sanitization |
 
 ---
@@ -52,8 +52,8 @@ Chỉnh trực tiếp `VITE_ENABLE_MOCK=true` (chạy độc lập không cần 
 npm run dev
 ```
 
-* Khi cần chạy nhanh chế độ mock mà không sửa `.env`, vẫn có thể dùng `npm run dev:mock` (`vite --mode mock` đọc từ `.env.mock`).
 * Khi `VITE_ENABLE_MOCK=true`: tự động kích hoạt mock server mô phỏng REST API và nút đăng nhập nhanh 1-click trên trang Login.
+* Khi `VITE_ENABLE_MOCK=false`: kết nối trực tiếp với Backend thực qua `VITE_BACKEND_TARGET`.
 
 ### 3.2. Chế độ Phát triển Tích hợp (Full-stack Integration Dev)
 Kết nối trực tiếp với backend Spring Boot và cơ sở dữ liệu PostgreSQL (`VITE_ENABLE_MOCK=false` trong `.env`):

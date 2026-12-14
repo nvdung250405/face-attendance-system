@@ -38,10 +38,12 @@ const STATUS_CONFIG: Record<
   LATE: { label: 'Đi muộn', variant: 'warning', icon: AlertTriangle },
   EARLY_LEAVE: { label: 'Về sớm', variant: 'warning', icon: Clock },
   OVERTIME: { label: 'Tăng ca', variant: 'info', icon: Clock },
+  INCOMPLETE: { label: 'Thiếu lượt ra', variant: 'warning', icon: AlertTriangle },
   ANOMALOUS: { label: 'Bất thường', variant: 'destructive', icon: AlertTriangle },
   ABSENT: { label: 'Vắng mặt', variant: 'destructive', icon: ShieldAlert },
   REST_DAY: { label: 'Nghỉ tuần', variant: 'neutral', icon: MinusCircle },
   HOLIDAY: { label: 'Nghỉ lễ', variant: 'info', icon: Calendar },
+  ON_LEAVE: { label: 'Nghỉ phép', variant: 'info', icon: Calendar },
   EXCUSE_PENDING: { label: 'Chờ duyệt giải trình', variant: 'info', icon: FileQuestion },
 }
 
@@ -49,7 +51,7 @@ export const AttendanceStatusBadge: React.FC<AttendanceStatusBadgeProps> = React
   ({
     status,
     lateMinutes,
-    showIcon = false,
+    showIcon = true,
     shortLate = false,
     lateFormat,
     size = 'default',

@@ -1,9 +1,28 @@
+/**
+ * DpoDataRequestsReviewTable: Bảng thẩm tra Yêu cầu Chủ thể Dữ liệu DSR [UI-13, FR-09].
+ * - Tuân thủ SoD (NFR-15): chỉ DPO có quyền ghi (PATCH /api/v1/dpo/data-requests/{id}); ADMIN chỉ đọc.
+ * - Hỗ trợ 3 loại DSR: ACCESS, CORRECTION, ERASURE.
+ * - Hiển thị DsrSlaWarningBadge (cảnh báo quá hạn / sắp đến hạn 72 giờ).
+ * - Kích hoạt SPRUCE DestructiveConfirmDialog khi hoàn tất (FULFILLED) yêu cầu ERASURE.
+ */
+
 import React, { useState } from 'react'
-import { X, ShieldAlert, CheckCircle, Clock, XCircle, AlertCircle } from 'lucide-react'
-import { Button, TableSkeleton, PaginationBar } from '@/components/ui'
+import { X, ShieldAlert, Lock, CheckCircle2, Loader2, XCircle, Clock } from 'lucide-react'
+import {
+  Badge,
+  Button,
+  DestructiveConfirmDialog,
+  EmptyState,
+  NativeSelect,
+  PaginationBar,
+  TableSkeleton,
+  Textarea,
+} from '@/components/ui'
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/dialog'
+import { DsrSlaWarningBadge } from './DsrSlaWarningBadge'
+import { useDpoDataRequestReview } from '@/hooks/useDpoDataRequestReview'
+import { getDsrTypeLabel } from '@/constants/domainLabels'
 import { formatDateTime } from '@/utils/date'
-import { dataSubjectService } from '@/services/dataSubjectService'
 import type {
   DataSubjectRequestItem,
   DataSubjectRequestStatus,
@@ -13,6 +32,7 @@ import type {
 interface DpoDataRequestsReviewTableProps {
   dataRequests: DataSubjectRequestItem[]
   isLoading: boolean
+  canEdit?: boolean
   onUpdateStatus?: (id: number, data: UpdateDataSubjectRequest) => Promise<void>
   page?: number
   pageSize?: number
@@ -20,67 +40,55 @@ interface DpoDataRequestsReviewTableProps {
   totalPages?: number
   onPageChange?: (page: number) => void
   onPageSizeChange?: (size: number) => void
+  onRefresh?: () => void
 }
 
-function getRequestTypeBadge(type: string) {
+function getRequestTypeBadge(type: string): {
+  label: string
+  variant: 'info' | 'warning' | 'danger' | 'neutral'
+} {
   switch (type) {
     case 'ACCESS':
-      return {
-        label: 'Truy cập dữ liệu',
-        className: 'badge-info',
-      }
+      return { label: getDsrTypeLabel('ACCESS'), variant: 'info' }
     case 'CORRECTION':
-    case 'RECTIFICATION':
-      return {
-        label: 'Đính chính thông tin',
-        className: 'badge-warning',
-      }
+      return { label: getDsrTypeLabel('CORRECTION'), variant: 'warning' }
     case 'ERASURE':
-      return {
-        label: 'Xóa dữ liệu',
-        className: 'badge-danger',
-      }
-    case 'EXPORT':
-      return {
-        label: 'Trích xuất dữ liệu',
-        className: 'badge-primary',
-      }
+      return { label: getDsrTypeLabel('ERASURE'), variant: 'danger' }
     default:
-      return {
-        label: type,
-        className: 'badge-slate',
-      }
+      return { label: getDsrTypeLabel(type), variant: 'neutral' }
   }
 }
 
-function getStatusBadge(status: string) {
+function getStatusBadge(status: string): {
+  label: string
+  variant: 'success' | 'info' | 'danger' | 'warning'
+  icon: React.ReactNode
+} {
   switch (status) {
     case 'FULFILLED':
-    case 'COMPLETED':
       return {
         label: 'ĐÃ HOÀN TẤT',
-        className: 'badge-success',
-        icon: CheckCircle,
+        variant: 'success',
+        icon: <CheckCircle2 className="w-3 h-3 shrink-0" />,
       }
     case 'IN_PROGRESS':
       return {
         label: 'ĐANG XỬ LÝ',
-        className: 'badge-info',
-        icon: Clock,
+        variant: 'info',
+        icon: <Loader2 className="w-3 h-3 shrink-0" />,
       }
     case 'REJECTED':
       return {
         label: 'TỪ CHỐI',
-        className: 'badge-danger',
-        icon: XCircle,
+        variant: 'danger',
+        icon: <XCircle className="w-3 h-3 shrink-0" />,
       }
     case 'RECEIVED':
-    case 'PENDING':
     default:
       return {
         label: 'CHỜ TIẾP NHẬN',
-        className: 'badge-warning',
-        icon: AlertCircle,
+        variant: 'warning',
+        icon: <Clock className="w-3 h-3 shrink-0" />,
       }
   }
 }
@@ -88,6 +96,7 @@ function getStatusBadge(status: string) {
 export const DpoDataRequestsReviewTable: React.FC<DpoDataRequestsReviewTableProps> = ({
   dataRequests,
   isLoading,
+  canEdit = true,
   onUpdateStatus,
   page = 0,
   pageSize = 20,
@@ -95,76 +104,112 @@ export const DpoDataRequestsReviewTable: React.FC<DpoDataRequestsReviewTableProp
   totalPages,
   onPageChange,
   onPageSizeChange,
+  onRefresh,
 }) => {
   const effectiveTotal = totalElements ?? dataRequests.length
   const effectiveTotalPages = totalPages ?? Math.max(1, Math.ceil(effectiveTotal / pageSize))
+  const { updateDataRequestStatus } = useDpoDataRequestReview()
+
   const [selectedRequest, setSelectedRequest] = useState<DataSubjectRequestItem | null>(null)
   const [reviewStatus, setReviewStatus] = useState<DataSubjectRequestStatus>('FULFILLED')
   const [reviewNote, setReviewNote] = useState('')
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [modalError, setModalError] = useState<string | null>(null)
+  const [pendingErasureConfirm, setPendingErasureConfirm] = useState<boolean>(false)
 
   const handleOpenReviewModal = (item: DataSubjectRequestItem) => {
+    if (!canEdit) return
     setSelectedRequest(item)
-    // Default to current status if valid, else FULFILLED
     const currentStatus = item.status as DataSubjectRequestStatus
     if (['RECEIVED', 'IN_PROGRESS', 'FULFILLED', 'REJECTED'].includes(currentStatus)) {
       setReviewStatus(currentStatus)
-    } else if (item.status === 'COMPLETED') {
-      setReviewStatus('FULFILLED')
     } else {
       setReviewStatus('FULFILLED')
     }
-    setReviewNote(item.response || item.adminNote || '')
+    setReviewNote(item.reviewNote || item.response || item.adminNote || '')
     setModalError(null)
+    setPendingErasureConfirm(false)
   }
 
   const handleCloseModal = () => {
+    if (isSubmitting) return
     setSelectedRequest(null)
     setReviewNote('')
     setModalError(null)
+    setPendingErasureConfirm(false)
   }
 
-  const handleSubmitReview = async (e: React.FormEvent) => {
-    e.preventDefault()
-    if (!selectedRequest) return
+  const isTerminalSelected =
+    selectedRequest?.status === 'FULFILLED' || selectedRequest?.status === 'REJECTED'
 
+  const executeSubmitReview = async () => {
+    if (!selectedRequest) return
     try {
       setIsSubmitting(true)
       setModalError(null)
       const payload: UpdateDataSubjectRequest = {
         status: reviewStatus,
-        response: reviewNote.trim() || undefined,
-        adminNote: reviewNote.trim() || undefined,
+        reviewNote: reviewNote.trim() || undefined,
       }
 
       if (onUpdateStatus) {
         await onUpdateStatus(selectedRequest.id, payload)
       } else {
-        await dataSubjectService.updateDataRequestStatus(selectedRequest.id, payload)
+        await updateDataRequestStatus(selectedRequest.id, payload)
       }
-      handleCloseModal()
+      setPendingErasureConfirm(false)
+      setSelectedRequest(null)
+      setReviewNote('')
     } catch (err) {
-      const error = err as { message?: string }
-      setModalError(error.message || 'Không thể cập nhật trạng thái yêu cầu dữ liệu.')
+      setModalError(
+        err instanceof Error && err.message ? err.message : 'Không thể cập nhật trạng thái DSR.'
+      )
     } finally {
       setIsSubmitting(false)
     }
   }
 
+  const handleSubmitReview = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!selectedRequest || !canEdit) return
+
+    if (isTerminalSelected) {
+      setModalError('Yêu cầu đã ở trạng thái kết thúc, không thể thay đổi trạng thái.')
+      return
+    }
+
+    if (reviewStatus === 'REJECTED' && !reviewNote.trim()) {
+      setModalError('Vui lòng nhập lý do từ chối yêu cầu dữ liệu.')
+      return
+    }
+
+    // Yêu cầu ERASURE khi hoàn tất (FULFILLED) bắt buộc qua xác nhận 2 bước SPRUCE
+    if (selectedRequest.requestType === 'ERASURE' && reviewStatus === 'FULFILLED') {
+      setPendingErasureConfirm(true)
+      return
+    }
+
+    await executeSubmitReview()
+  }
+
   return (
     <div className="space-y-4">
-      {/* ── Banner Hướng dẫn Pháp lý DSR theo NĐ 13/2023 ── */}
       <div className="p-4 rounded-xl bg-indigo-50/90 border border-indigo-200 text-indigo-950 text-xs sm:text-sm leading-relaxed shadow-xs">
-        <strong className="font-bold">Quyền của Chủ thể Dữ liệu (Decree 13/2023/NĐ-CP):</strong>{' '}
-        Cán bộ Bảo vệ Dữ liệu (DPO) có nghĩa vụ tiếp nhận, thẩm tra và xử lý các yêu cầu truy cập, đính chính, hoặc xóa dữ liệu cá nhân của nhân sự trong thời hạn 72 giờ kể từ khi tiếp nhận yêu cầu hợp lệ.
+        <strong className="font-bold">Quyền của Chủ thể Dữ liệu (Luật Bảo vệ Dữ liệu Cá nhân số 91/2025/QH15 &amp; Nghị định 356/2025/NĐ-CP):</strong>{' '}
+        Cán bộ Bảo vệ Dữ liệu (DPO) có quyền ghi độc quyền để thẩm tra và xử lý các yêu cầu truy cập
+        (ACCESS), đính chính (CORRECTION) hoặc xóa dữ liệu (ERASURE) trong thời hạn SLA 72 giờ.
+        {!canEdit && (
+          <span className="block mt-1 font-semibold text-amber-800">
+            Chế độ chỉ đọc (ADMIN): Theo nguyên tắc Phân tách Nhiệm vụ (SoD), chỉ DPO mới được phép xử lý DSR.
+          </span>
+        )}
       </div>
 
       <div className="card-surface overflow-hidden">
         <div className="px-6 py-4 border-b border-border-subtle bg-slate-50/70">
-          <h3 className="text-sm font-bold text-slate-900">
+          <h2 className="text-sm font-bold text-slate-900">
             Yêu Cầu Về Quyền Chủ Thể Dữ Liệu (DSR)
-          </h3>
+          </h2>
           <p className="text-xs text-slate-500">
             Thẩm tra và cập nhật kết quả xử lý các yêu cầu liên quan đến thông tin cá nhân và dữ liệu sinh trắc học
           </p>
@@ -174,16 +219,33 @@ export const DpoDataRequestsReviewTable: React.FC<DpoDataRequestsReviewTableProp
           <table className="w-full text-left text-sm" data-testid="dpo-data-requests-table">
             <thead>
               <tr className="bg-slate-50/95 sticky top-0 z-10 border-b border-slate-200 text-[11px] font-bold text-slate-500 uppercase tracking-wider">
-                <th scope="col" className="py-3 px-4 sticky left-0 z-20 bg-slate-50/95 shadow-[4px_0_8px_-2px_rgba(0,0,0,0.04)]">
+                <th
+                  scope="col"
+                  className="py-3 px-4 sticky left-0 z-20 bg-slate-50/95 shadow-[4px_0_8px_-2px_rgba(0,0,0,0.04)]"
+                >
                   Mã NV
                 </th>
-                <th scope="col" className="py-3 px-4">Họ và Tên</th>
-                <th scope="col" className="py-3 px-4">Loại Quyền Dữ Liệu</th>
-                <th scope="col" className="py-3 px-4">Nội Dung Yêu Cầu</th>
-                <th scope="col" className="py-3 px-4">Thời Điểm Gửi</th>
-                <th scope="col" className="py-3 px-4">Trạng Thái</th>
-                <th scope="col" className="py-3 px-4">Ghi Chú Phản Hồi</th>
-                <th scope="col" className="py-3 px-4 text-center">Thao Tác</th>
+                <th scope="col" className="py-3 px-4">
+                  Họ và Tên
+                </th>
+                <th scope="col" className="py-3 px-4">
+                  Loại Quyền Dữ Liệu
+                </th>
+                <th scope="col" className="py-3 px-4">
+                  Nội Dung Yêu Cầu
+                </th>
+                <th scope="col" className="py-3 px-4">
+                  Hạn SLA 72h
+                </th>
+                <th scope="col" className="py-3 px-4">
+                  Trạng Thái
+                </th>
+                <th scope="col" className="py-3 px-4">
+                  Ghi Chú Phản Hồi
+                </th>
+                <th scope="col" className="py-3 px-4 text-center">
+                  Thao Tác
+                </th>
               </tr>
             </thead>
             <tbody className="divide-y divide-border-subtle">
@@ -191,16 +253,27 @@ export const DpoDataRequestsReviewTable: React.FC<DpoDataRequestsReviewTableProp
                 <TableSkeleton columns={8} rows={5} ariaLabel="Đang nạp danh sách yêu cầu quyền dữ liệu..." />
               ) : dataRequests.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="py-12 text-center text-text-secondary">
-                    Chưa có yêu cầu quyền chủ thể dữ liệu nào được gửi đến.
+                  <td colSpan={8} className="py-6">
+                    <EmptyState
+                      dataTestId="dpo-dsr-empty-state"
+                      title="Chưa có yêu cầu quyền chủ thể dữ liệu nào"
+                      description="Các yêu cầu truy cập, đính chính hoặc xóa dữ liệu từ nhân viên sẽ hiển thị tại đây."
+                      action={
+                        <Button type="button" variant="outline" size="sm" onClick={onRefresh}>
+                          Tải lại dữ liệu
+                        </Button>
+                      }
+                    />
                   </td>
                 </tr>
               ) : (
                 dataRequests.map((item) => {
                   const typeBadge = getRequestTypeBadge(item.requestType)
                   const statusBadge = getStatusBadge(item.status)
-                  const detailText = item.detail || item.details || item.reason || '—'
-                  const responseText = item.response || item.adminNote || item.responseSummary || '—'
+                  const detailText =
+                    item.description || item.detail || item.details || item.reason || '—'
+                  const responseText =
+                    item.reviewNote || item.response || item.adminNote || item.responseSummary || '—'
 
                   return (
                     <tr
@@ -209,7 +282,7 @@ export const DpoDataRequestsReviewTable: React.FC<DpoDataRequestsReviewTableProp
                       className="hover:bg-slate-50/80 group transition-colors"
                     >
                       <td className="py-3 px-4 font-mono font-bold text-xs text-text-primary sticky left-0 z-10 bg-white group-hover:bg-slate-50 shadow-[4px_0_8px_-2px_rgba(0,0,0,0.04)] whitespace-nowrap">
-                        {item.employeeCode || `NV-${item.employeeId ?? item.id}`}
+                        {item.employeeCode || `NV-${item.userId ?? item.employeeId ?? item.id}`}
                       </td>
                       <td className="py-3 px-4 font-semibold text-xs text-text-primary">
                         <span className="truncate max-w-[180px] block" title={item.fullName || '—'}>
@@ -217,31 +290,59 @@ export const DpoDataRequestsReviewTable: React.FC<DpoDataRequestsReviewTableProp
                         </span>
                       </td>
                       <td className="py-3 px-4 whitespace-nowrap">
-                        <span className={typeBadge.className}>{typeBadge.label}</span>
+                        <Badge variant={typeBadge.variant}>{typeBadge.label}</Badge>
                       </td>
-                      <td className="py-3 px-4 text-xs text-text-secondary max-w-[220px] truncate" title={detailText}>
+                      <td
+                        className="py-3 px-4 text-xs text-text-secondary max-w-[220px] truncate"
+                        title={detailText}
+                      >
                         {detailText}
                       </td>
-                      <td className="py-3 px-4 text-xs text-text-secondary whitespace-nowrap font-mono">
-                        {formatDateTime(item.submittedAt || item.createdAt || item.requestedAt)}
+                      <td className="py-3 px-4 whitespace-nowrap">
+                        <DsrSlaWarningBadge
+                          dueAt={item.dueAt}
+                          isOverdue={item.isOverdue}
+                          status={item.status}
+                          dataTestId={`dsr-sla-badge-${item.id}`}
+                        />
                       </td>
                       <td className="py-3 px-4 whitespace-nowrap">
-                        <span className={statusBadge.className}>{statusBadge.label}</span>
+                        <Badge variant={statusBadge.variant} icon={statusBadge.icon}>
+                          {statusBadge.label}
+                        </Badge>
                       </td>
-                      <td className="py-3 px-4 text-xs text-text-secondary max-w-[200px] truncate" title={responseText}>
-                        {responseText !== '—' ? responseText : <span className="text-text-muted italic">Chưa phản hồi</span>}
+                      <td
+                        className="py-3 px-4 text-xs text-text-secondary max-w-[200px] truncate"
+                        title={responseText}
+                      >
+                        {responseText !== '—' ? (
+                          responseText
+                        ) : (
+                          <span className="text-text-muted italic">Chưa phản hồi</span>
+                        )}
                       </td>
                       <td className="py-3 px-4 text-center whitespace-nowrap">
-                        <Button
-                          type="button"
-                          variant="secondary"
-                          size="sm"
-                          data-testid={`review-request-btn-${item.id}`}
-                          onClick={() => handleOpenReviewModal(item)}
-                          className="text-xs font-semibold"
-                        >
-                          Xử lý
-                        </Button>
+                        {canEdit ? (
+                          <Button
+                            type="button"
+                            variant="secondary"
+                            size="sm"
+                            data-testid={`review-request-btn-${item.id}`}
+                            onClick={() => handleOpenReviewModal(item)}
+                            className="text-xs font-semibold"
+                          >
+                            Xử lý
+                          </Button>
+                        ) : (
+                          <span
+                            data-testid={`dsr-readonly-badge-${item.id}`}
+                            title="Chỉ DPO mới có quyền ghi đối với DSR (SoD)"
+                            className="inline-flex items-center gap-1 text-2xs font-semibold text-slate-500 bg-slate-100 px-2 py-1 rounded border border-slate-200"
+                          >
+                            <Lock className="w-3 h-3 shrink-0" />
+                            <span>Chỉ đọc</span>
+                          </span>
+                        )}
                       </td>
                     </tr>
                   )
@@ -251,7 +352,6 @@ export const DpoDataRequestsReviewTable: React.FC<DpoDataRequestsReviewTableProp
           </table>
         </div>
 
-        {/* Phân trang DPO Data Requests (F-SPEC-04) */}
         <PaginationBar
           page={page}
           pageSize={pageSize}
@@ -264,9 +364,9 @@ export const DpoDataRequestsReviewTable: React.FC<DpoDataRequestsReviewTableProp
         />
       </div>
 
-      {/* ── Modal Thẩm Tra & Phản Hồi Yêu Cầu DSR của DPO ── */}
+      {/* Modal Thẩm Tra & Phản Hồi Yêu Cầu DSR của DPO */}
       <Dialog
-        open={Boolean(selectedRequest)}
+        open={Boolean(selectedRequest) && !pendingErasureConfirm}
         onOpenChange={(open) => !open && handleCloseModal()}
       >
         <DialogContent
@@ -287,23 +387,27 @@ export const DpoDataRequestsReviewTable: React.FC<DpoDataRequestsReviewTableProp
                     </DialogDescription>
                   </div>
                 </div>
-                <button
+                <Button
                   type="button"
+                  variant="ghost"
+                  size="icon"
                   onClick={handleCloseModal}
                   aria-label="Đóng hộp thoại"
-                  className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 transition-colors"
+                  className="h-auto w-auto p-1.5 rounded-lg text-slate-600 hover:text-slate-800 hover:bg-slate-100 transition-colors"
                 >
                   <X className="w-4 h-4 shrink-0" />
-                </button>
+                </Button>
               </div>
 
-              {/* Thông tin tóm tắt yêu cầu */}
               <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 text-xs space-y-2">
                 <div className="grid grid-cols-2 gap-2">
                   <div>
                     <span className="text-slate-500 font-medium block">Nhân sự:</span>
                     <span className="font-bold text-slate-800">
-                      {selectedRequest.fullName || '—'} ({selectedRequest.employeeCode || `NV-${selectedRequest.employeeId ?? selectedRequest.id}`})
+                      {selectedRequest.fullName || '—'} (
+                      {selectedRequest.employeeCode ||
+                        `NV-${selectedRequest.userId ?? selectedRequest.id}`}
+                      )
                     </span>
                   </div>
                   <div>
@@ -313,46 +417,81 @@ export const DpoDataRequestsReviewTable: React.FC<DpoDataRequestsReviewTableProp
                     </span>
                   </div>
                 </div>
+                <div className="flex items-center justify-between pt-1">
+                  <span className="text-slate-500">
+                    Ngày gửi: {formatDateTime(selectedRequest.createdAt)}
+                  </span>
+                  <DsrSlaWarningBadge
+                    dueAt={selectedRequest.dueAt}
+                    isOverdue={selectedRequest.isOverdue}
+                    status={selectedRequest.status}
+                  />
+                </div>
                 <div>
-                  <span className="text-slate-500 font-medium block">Nội dung yêu cầu chi tiết:</span>
+                  <span className="text-slate-500 font-medium block">
+                    Nội dung yêu cầu chi tiết:
+                  </span>
                   <p className="mt-1 p-2 bg-white rounded-lg border border-slate-200 text-slate-800 font-mono text-2xs leading-relaxed break-words">
-                    {selectedRequest.detail || selectedRequest.details || selectedRequest.reason || '—'}
+                    {selectedRequest.description ||
+                      selectedRequest.detail ||
+                      selectedRequest.details ||
+                      selectedRequest.reason ||
+                      '—'}
                   </p>
                 </div>
               </div>
 
-              {/* Form cập nhật trạng thái & ghi chú phản hồi */}
+              {isTerminalSelected && (
+                <div
+                  role="alert"
+                  data-testid="dsr-terminal-notice"
+                  className="p-2.5 rounded-lg bg-amber-50 border border-amber-200 text-amber-800 text-xs"
+                >
+                  Yêu cầu này đã ở trạng thái kết thúc ({selectedRequest.status}), không thể thay đổi
+                  trạng thái.
+                </div>
+              )}
+
               <div className="space-y-3 text-xs">
                 <div>
-                  <label htmlFor="review-status-select" className="block font-semibold text-slate-700 mb-1">
+                  <label
+                    htmlFor="review-status-select"
+                    className="block font-semibold text-slate-700 mb-1"
+                  >
                     Trạng thái xử lý <span className="text-rose-500">*</span>
                   </label>
-                  <select
+                  <NativeSelect
                     id="review-status-select"
                     data-testid="request-status-select"
                     value={reviewStatus}
+                    disabled={isTerminalSelected || isSubmitting}
                     onChange={(e) => setReviewStatus(e.target.value as DataSubjectRequestStatus)}
-                    className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500 bg-white"
+                    className="h-auto min-h-0 px-3 py-2 text-xs border-slate-300"
                   >
                     <option value="IN_PROGRESS">Đang xử lý (IN_PROGRESS)</option>
                     <option value="FULFILLED">Đã hoàn tất / Chấp thuận (FULFILLED)</option>
                     <option value="REJECTED">Từ chối yêu cầu (REJECTED)</option>
                     <option value="RECEIVED">Tiếp nhận (RECEIVED)</option>
-                  </select>
+                  </NativeSelect>
                 </div>
 
                 <div>
-                  <label htmlFor="review-response-input" className="block font-semibold text-slate-700 mb-1">
-                    Ghi chú thẩm tra / Nội dung phản hồi nhân sự
+                  <label
+                    htmlFor="review-response-input"
+                    className="block font-semibold text-slate-700 mb-1"
+                  >
+                    Ghi chú thẩm tra (reviewNote)
+                    {reviewStatus === 'REJECTED' && <span className="text-rose-500"> *</span>}
                   </label>
-                  <textarea
+                  <Textarea
                     id="review-response-input"
                     data-testid="request-response-input"
                     rows={4}
                     value={reviewNote}
+                    disabled={isTerminalSelected || isSubmitting}
                     onChange={(e) => setReviewNote(e.target.value)}
                     placeholder="Nhập chi tiết biện pháp đã thực hiện hoặc lý do từ chối theo điều khoản pháp lý..."
-                    className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500 placeholder:text-slate-400"
+                    className="px-3 py-2 text-xs border-slate-300"
                   />
                 </div>
               </div>
@@ -363,7 +502,6 @@ export const DpoDataRequestsReviewTable: React.FC<DpoDataRequestsReviewTableProp
                 </div>
               )}
 
-              {/* Nút hành động */}
               <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
                 <Button
                   type="button"
@@ -373,14 +511,14 @@ export const DpoDataRequestsReviewTable: React.FC<DpoDataRequestsReviewTableProp
                   onClick={handleCloseModal}
                   disabled={isSubmitting}
                 >
-                  Hủy bỏ
+                  Hủy
                 </Button>
                 <Button
                   type="submit"
                   variant="primary"
                   size="sm"
                   data-testid="submit-review-btn"
-                  disabled={isSubmitting}
+                  disabled={isSubmitting || isTerminalSelected}
                 >
                   {isSubmitting ? 'Đang lưu...' : 'Lưu kết quả xử lý'}
                 </Button>
@@ -389,6 +527,36 @@ export const DpoDataRequestsReviewTable: React.FC<DpoDataRequestsReviewTableProp
           )}
         </DialogContent>
       </Dialog>
+
+      {/* Xác nhận SPRUCE 2 bước khi hoàn tất yêu cầu ERASURE */}
+      <DestructiveConfirmDialog
+        isOpen={pendingErasureConfirm}
+        onClose={() => {
+          if (!isSubmitting) setPendingErasureConfirm(false)
+        }}
+        onConfirm={executeSubmitReview}
+        title="Xác nhận tiêu hủy dữ liệu cá nhân (DSR ERASURE)"
+        description={
+          selectedRequest
+            ? `Hoàn tất yêu cầu xóa dữ liệu #${selectedRequest.id} cho nhân sự ${
+                selectedRequest.fullName || selectedRequest.employeeCode || `#${selectedRequest.userId}`
+              }.`
+            : undefined
+        }
+        severity="danger"
+        impactItems={[
+          'Toàn bộ mẫu vector sinh trắc học và dữ liệu cá nhân thuộc phạm vi yêu cầu sẽ được đánh dấu tiêu hủy vĩnh viễn.',
+          'Thao tác này không thể hoàn tác sau khi xác nhận hoàn tất (FULFILLED).',
+          'Hành động được ghi nhận bất biến vào nhật ký kiểm toán DPO.',
+        ]}
+        requireAcknowledgeCheckbox={true}
+        acknowledgeLabel="Tôi xác nhận đã thực thi xóa dữ liệu theo đúng quy trình pháp lý Luật Bảo vệ Dữ liệu Cá nhân số 91/2025/QH15 và Nghị định 356/2025/NĐ-CP."
+        confirmationPhrase="XOA DU LIEU"
+        confirmLabel="Xác nhận hoàn tất ERASURE"
+        isLoading={isSubmitting}
+        error={modalError}
+        dataTestId="dsr-erasure-confirm-dialog"
+      />
     </div>
   )
 }

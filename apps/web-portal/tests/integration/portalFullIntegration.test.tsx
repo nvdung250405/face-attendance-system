@@ -20,6 +20,7 @@ import { useAuthStore } from '@/store/authStore'
 import { usePayrollPeriodStore } from '@/store/payrollPeriodStore'
 import { useNotificationStore } from '@/store/notificationStore'
 import { attendanceService } from '@/services/attendanceService'
+import { authService } from '@/services/authService'
 import { consentService } from '@/services/consentService'
 import { dataSubjectService } from '@/services/dataSubjectService'
 import { payrollPeriodService } from '@/services/payrollPeriodService'
@@ -70,6 +71,9 @@ const mockHrUser: UserProfile = {
   fullName: 'Trần Thị Thu Hà',
   email: 'hr.manager@company.com',
   role: 'HR_MANAGER',
+  siteId: 1,
+  employmentStatus: 'ACTIVE',
+  biometricStatus: 'ENROLLED',
   status: 'ACTIVE',
   hasBiometric: true,
   hasPin: true,
@@ -82,6 +86,9 @@ const mockAdminUser: UserProfile = {
   fullName: 'Nguyễn Quản Trị',
   email: 'admin@company.com',
   role: 'ADMIN',
+  siteId: 1,
+  employmentStatus: 'ACTIVE',
+  biometricStatus: 'ENROLLED',
   status: 'ACTIVE',
   hasBiometric: true,
   hasPin: true,
@@ -94,6 +101,9 @@ const mockEmployeeUser: UserProfile = {
   fullName: 'Đỗ Hoàng Nam',
   email: 'nam.dh@company.com',
   role: 'EMPLOYEE',
+  siteId: 1,
+  employmentStatus: 'ACTIVE',
+  biometricStatus: 'NOT_CONSENTED',
   status: 'ACTIVE',
   hasBiometric: false,
   hasPin: false,
@@ -106,6 +116,9 @@ const mockForcedUser: UserProfile = {
   fullName: 'Phạm Minh Quân',
   email: 'quan.pm@company.com',
   role: 'EMPLOYEE',
+  siteId: 1,
+  employmentStatus: 'ACTIVE',
+  biometricStatus: 'NOT_CONSENTED',
   status: 'ACTIVE',
   mustChangePassword: true,
   hasBiometric: false,
@@ -114,38 +127,58 @@ const mockForcedUser: UserProfile = {
 }
 
 const mockInitialStats: AttendanceStats = {
+  date: '2026-10-14',
+  totalActiveEmployees: 100,
+  checkedInCount: 75,
   totalEmployees: 100,
   presentCount: 75,
   onTimeCount: 70,
   lateCount: 5,
   absentCount: 25,
+  onLeaveCount: 0,
+  incompleteCount: 0,
+  openDlqCount: 0,
 }
 
 const mockInitialRecord: AttendanceRecord = {
+  id: 501,
   recordId: 501,
+  userId: 1001,
   employeeId: 1001,
   employeeCode: 'NV-1001',
   fullName: 'Nguyễn Văn An',
   department: 'Phòng Kỹ thuật',
+  captureSource: 'KIOSK_FACE',
   punchTimestamp: '2026-10-14T08:05:00.000+07:00',
+  siteTimezone: 'Asia/Ho_Chi_Minh',
+  workDate: '2026-10-14',
   punchType: 'CHECK_IN',
   verificationMethod: 'VERIFICATION_FACE',
   status: 'ON_TIME',
   lateMinutes: 0,
+  overtimeMinutes: 0,
+  isOfflineSync: false,
   kioskId: 'KSK-01',
 }
 
 const mockNewStompRecord: AttendanceRecord = {
+  id: 502,
   recordId: 502,
+  userId: 1002,
   employeeId: 1002,
   employeeCode: 'NV-1002',
   fullName: 'Lê Hoàng Yến',
   department: 'Phòng Kinh doanh',
+  captureSource: 'KIOSK_FACE',
   punchTimestamp: '2026-10-14T08:16:00.000+07:00',
+  siteTimezone: 'Asia/Ho_Chi_Minh',
+  workDate: '2026-10-14',
   punchType: 'CHECK_IN',
   verificationMethod: 'VERIFICATION_FACE',
   status: 'ON_TIME',
   lateMinutes: 0,
+  overtimeMinutes: 0,
+  isOfflineSync: false,
   kioskId: 'KSK-01',
 }
 
@@ -163,10 +196,14 @@ const mockShifts: ShiftItem[] = [
   {
     id: 1,
     shiftCode: 'CA_SANG',
+    shiftName: 'Ca Sáng Hành Chính',
     name: 'Ca Sáng Hành Chính',
     startTime: '08:00',
     endTime: '12:00',
     gracePeriodMinutes: 15,
+    maxPairingWindowHours: 14,
+    workingDays: ['MON', 'TUE', 'WED', 'THU', 'FRI'],
+    isOvernight: false,
     isActive: true,
   },
 ]
@@ -174,12 +211,15 @@ const mockShifts: ShiftItem[] = [
 const mockAssignments: EmployeeShiftAssignment[] = [
   {
     id: 301,
+    userId: 101,
     employeeId: 101,
     employeeCode: 'NV-101',
     fullName: 'Đỗ Hoàng Nam',
     shiftId: 1,
     shiftCode: 'CA_SANG',
     shiftName: 'Ca Sáng Hành Chính',
+    effectiveFrom: '2026-10-12',
+    effectiveTo: '2026-10-16',
     effectiveStartDate: '2026-10-12',
     effectiveEndDate: '2026-10-16',
   },
@@ -191,6 +231,9 @@ const mockPayrollPeriods: PayrollPeriodResponse[] = [
     periodYear: 2026,
     periodMonth: 10,
     status: 'OPEN',
+    pendingExcuses: 0,
+    incompleteLogs: 0,
+    openConflicts: 0,
     createdAt: '2026-10-01T00:00:00Z',
   },
 ]
@@ -198,7 +241,7 @@ const mockPayrollPeriods: PayrollPeriodResponse[] = [
 // Helper tạo phiên đăng nhập hợp lệ và ghi vào storage để AppRoutes.initialize() đọc được
 const setupUserSession = (user: UserProfile) => {
   const session: AuthSession = {
-    accessToken: `mock-jwt-token-${user.id}`,
+    accessToken: `mock-jwt-token-${user.role.toLowerCase()}-${user.id}`,
     refreshToken: `mock-refresh-token-${user.id}`,
     tokenType: 'Bearer',
     expiresAt: Date.now() + 3600000,
@@ -227,7 +270,6 @@ describe('TASK-WEB-021: Tích Hợp Toàn Trình Giao Diện Cổng Web (BLD-WEB
     vi.restoreAllMocks()
     mockServer = createMockServer(apiClient)
     setupDefaultMockHandlers(mockServer)
-    window.confirm = vi.fn().mockReturnValue(true)
 
     useAuthStore.getState().clearSession()
     usePayrollPeriodStore.getState().clearStore()
@@ -235,17 +277,31 @@ describe('TASK-WEB-021: Tích Hợp Toàn Trình Giao Diện Cổng Web (BLD-WEB
 
     // Mock API services mặc định
     vi.spyOn(attendanceService, 'getAdminAttendance').mockResolvedValue(mockPageRecords)
-    vi.spyOn(attendanceService, 'getAttendanceStats').mockResolvedValue(mockInitialStats)
-    vi.spyOn(attendanceService, 'getPersonalAttendance').mockResolvedValue({
+    vi.spyOn(attendanceService, 'getDashboardSummary').mockResolvedValue(mockInitialStats)
+    vi.spyOn(attendanceService, 'getMyAttendanceCalendar').mockResolvedValue({
       month: 10,
       year: 2026,
-      totalWorkDays: 20,
-      totalOnTimeDays: 19,
-      totalLateDays: 1,
-      records: [],
+      days: [],
+    })
+    vi.spyOn(attendanceService, 'getMyAttendance').mockResolvedValue({
+      content: [],
+      page: 0,
+      size: 10,
+      totalElements: 0,
+      totalPages: 1,
+      first: true,
+      last: true,
     })
     vi.spyOn(shiftAdminService, 'getShifts').mockResolvedValue(mockShifts)
-    vi.spyOn(shiftAdminService, 'getEmployeeShifts').mockResolvedValue(mockAssignments)
+    vi.spyOn(shiftAdminService, 'getEmployeeShifts').mockResolvedValue({
+      content: mockAssignments,
+      page: 0,
+      size: 100,
+      totalElements: mockAssignments.length,
+      totalPages: 1,
+      first: true,
+      last: true,
+    })
     vi.spyOn(payrollPeriodService, 'getPayrollPeriods').mockResolvedValue(mockPayrollPeriods)
     vi.spyOn(notificationService, 'getNotifications').mockResolvedValue([])
     vi.spyOn(adminEmployeeService, 'getEmployees').mockResolvedValue({
@@ -297,11 +353,11 @@ describe('TASK-WEB-021: Tích Hợp Toàn Trình Giao Diện Cổng Web (BLD-WEB
     it('đăng nhập thành công với vai trò HR_MANAGER điều hướng vào /admin/dashboard và hiển thị Shell Layout', async () => {
       renderAppAt('/login')
 
-      // Nhập thông tin đăng nhập với email chứa hr -> HR_MANAGER
-      fireEvent.change(screen.getByLabelText(/Email doanh nghiệp/i), {
+      // Nhập thông tin đăng nhập qua identifier-input & password-input (UI-01)
+      fireEvent.change(screen.getByTestId('identifier-input'), {
         target: { value: 'hr.manager@company.com' },
       })
-      fireEvent.change(screen.getByLabelText(/Mật khẩu/i), {
+      fireEvent.change(screen.getByTestId('password-input'), {
         target: { value: 'SecurePass@123' },
       })
 
@@ -326,16 +382,15 @@ describe('TASK-WEB-021: Tích Hợp Toàn Trình Giao Diện Cổng Web (BLD-WEB
       })
     })
 
-    it('phân quyền RBAC: Tài khoản EMPLOYEE cố vào /admin/* bị chặn chuyển về /employee/dashboard', async () => {
+    it('phân quyền RBAC: Tài khoản EMPLOYEE cố vào /admin/* bị chặn chuyển về /unauthorized', async () => {
       setupUserSession(mockEmployeeUser)
 
       // EMPLOYEE cố truy cập /admin/employees
       renderAppAt('/admin/employees')
 
       await waitFor(() => {
-        // Tự động chuyển hướng về trang tự phục vụ nhân viên
-        expect(screen.getByTestId('employee-dashboard-view')).toBeTruthy()
-        expect(screen.getByText('Cổng Thông Tin Nhân Viên')).toBeTruthy()
+        // Tự động chuyển hướng về trang từ chối quyền truy cập (UI-18)
+        expect(screen.getByText('Truy cập bị từ chối')).toBeTruthy()
       })
     })
 
@@ -421,7 +476,21 @@ describe('TASK-WEB-021: Tích Hợp Toàn Trình Giao Diện Cổng Web (BLD-WEB
     let enrollmentSuccessCallback: ((data: EnrollmentSuccessMessage) => void) | null = null
 
     beforeEach(() => {
-      setupUserSession({ ...mockEmployeeUser, hasBiometric: false })
+      const notConsentedUser: UserProfile = {
+        ...mockEmployeeUser,
+        biometricStatus: 'NOT_CONSENTED',
+        hasBiometric: false,
+      }
+      if (mockServer) {
+        mockServer.reset()
+        mockServer.onGet(/\/api\/v1\/auth\/me$/).reply(200, {
+          success: true,
+          code: 'OK',
+          data: notConsentedUser,
+        })
+        setupDefaultMockHandlers(mockServer)
+      }
+      setupUserSession(notConsentedUser)
 
       enrollmentSuccessCallback = null
       vi.spyOn(useEnrollmentStatusModule, 'useEnrollmentStatus').mockImplementation((options) => {
@@ -439,9 +508,12 @@ describe('TASK-WEB-021: Tích Hợp Toàn Trình Giao Diện Cổng Web (BLD-WEB
 
     it('mở modal ký cam kết, cuộn 100% điều khoản, ký thành công sinh OTP 6 số và QR', async () => {
       const mockConsentResult: ConsentResult = {
+        enrollmentSessionId: 4091,
         otp: '849201',
         qrCodeData: 'https://fas.company.com/enroll?otp=849201',
         expiresAt: new Date(Date.now() + 172800000).toISOString(),
+        sessionPurpose: 'INITIAL_ENROLL',
+        consentVersion: 'v1.0-2026',
       }
       vi.spyOn(consentService, 'submitConsent').mockResolvedValueOnce(mockConsentResult)
 
@@ -455,7 +527,7 @@ describe('TASK-WEB-021: Tích Hợp Toàn Trình Giao Diện Cổng Web (BLD-WEB
       fireEvent.click(screen.getByTestId('open-consent-modal-btn'))
 
       expect(screen.getByTestId('consent-modal')).toBeTruthy()
-      expect(screen.getByText(/Cam kết Thu thập & Xử lý Dữ liệu Sinh trắc học/i)).toBeTruthy()
+      expect(screen.getByText(/Chấp thuận Thu thập & Xử lý Dữ liệu Sinh trắc học/i)).toBeTruthy()
 
       // Nút ký bị khóa khi chưa cuộn hết điều khoản
       const signBtn = screen.getByTestId('submit-consent-btn')
@@ -487,8 +559,11 @@ describe('TASK-WEB-021: Tích Hợp Toàn Trình Giao Diện Cổng Web (BLD-WEB
       act(() => {
         enrollmentSuccessCallback!({
           status: 'ENROLLMENT_SUCCESS',
-          otp: '849201',
-          employeeId: 101,
+          enrollmentSessionId: 4091,
+          sessionPurpose: 'INITIAL_ENROLL',
+          userId: 101,
+          templateCount: 3,
+          poses: ['FRONTAL', 'LEFT_TILT', 'RIGHT_TILT'],
           message: 'Kích hoạt thành công',
           activatedAt: new Date().toISOString(),
         })
@@ -506,12 +581,30 @@ describe('TASK-WEB-021: Tích Hợp Toàn Trình Giao Diện Cổng Web (BLD-WEB
   // 4. Luồng Vòng Đời: Rút Consent & Chốt Kỳ Công Lan Tỏa Cờ Khóa
   // ══════════════════════════════════════════════════════════════════════════════
   describe('4. Luồng Vòng Đời: Rút Consent & Chốt Kỳ Công Lan Tỏa Cờ Khóa', () => {
-    it('nhân viên rút cam kết sinh trắc 2 bước hiển thị cảnh báo tiêu hủy 7 ngày và chuyển sang PIN', async () => {
-      setupUserSession({ ...mockEmployeeUser, hasBiometric: true })
+    it('nhân viên rút cam kết sinh trắc SPRUCE hiển thị cảnh báo tiêu hủy 7 ngày và chuyển sang PIN', async () => {
+      const enrolledUser: UserProfile = {
+        ...mockEmployeeUser,
+        biometricStatus: 'ENROLLED',
+        hasBiometric: true,
+      }
+      if (mockServer) {
+        mockServer.reset()
+        mockServer.onGet(/\/api\/v1\/auth\/me$/).reply(200, {
+          success: true,
+          code: 'OK',
+          data: enrolledUser,
+        })
+        setupDefaultMockHandlers(mockServer)
+      }
+      setupUserSession(enrolledUser)
 
       const withdrawSpy = vi.spyOn(dataSubjectService, 'withdrawConsent').mockResolvedValueOnce({
+        id: 1,
+        userId: 101,
         withdrawnAt: new Date().toISOString(),
+        biometricDisposalDueAt: new Date(Date.now() + 7 * 86400000).toISOString(),
         retentionDeadline: new Date(Date.now() + 7 * 86400000).toISOString(),
+        status: 'PENDING_DISPOSAL',
         message: 'Rút cam kết thành công',
       })
 
@@ -521,31 +614,26 @@ describe('TASK-WEB-021: Tích Hợp Toàn Trình Giao Diện Cổng Web (BLD-WEB
         expect(screen.getByTestId('open-withdraw-modal-btn')).toBeTruthy()
       })
 
-      // Mở modal rút cam kết
+      // Mở modal rút cam kết SPRUCE
       fireEvent.click(screen.getByTestId('open-withdraw-modal-btn'))
 
-      // Bước 1: Cảnh báo hệ quả
-      expect(screen.getByText(/Bước 1\/2: Cảnh báo hệ quả pháp lý & vận hành/i)).toBeTruthy()
-      expect(screen.getByText(/Tiêu hủy trong 7 ngày:/i)).toBeTruthy()
-      expect(screen.getByText(/Chuyển sang PIN dự phòng:/i)).toBeTruthy()
+      expect(screen.getByTestId('consent-withdrawal-modal')).toBeTruthy()
+      expect(screen.getByText(/lên lịch tiêu hủy vĩnh viễn trong vòng 7 ngày/i)).toBeTruthy()
+      expect(screen.getByText(/Chuyển sang sử dụng Mã PIN 6 chữ số dự phòng/i)).toBeTruthy()
 
-      // Sang Bước 2
-      fireEvent.click(screen.getByTestId('withdrawal-next-step-btn'))
-      expect(screen.getByText(/Bước 2\/2: Xác nhận hủy dữ liệu nhận diện/i)).toBeTruthy()
-
-      // Tích xác nhận
-      fireEvent.click(screen.getByTestId('confirm-withdrawal-checkbox'))
-      fireEvent.click(screen.getByTestId('confirm-withdraw-submit-btn'))
+      fireEvent.click(screen.getByTestId('consent-withdrawal-modal-ack-checkbox'))
+      fireEvent.click(screen.getByTestId('consent-withdrawal-modal-confirm'))
 
       await waitFor(() => {
         expect(withdrawSpy).toHaveBeenCalled()
-        // hasBiometric chuyển về false
         expect(useAuthStore.getState().user?.hasBiometric).toBe(false)
+        expect(useAuthStore.getState().user?.biometricStatus).toBe('WITHDRAWN')
       })
     })
 
     it('chốt kỳ công tại AdminPayrollPeriodView lan tỏa cờ isAdjustmentLocked và vô hiệu hóa nút hủy phân ca trên AdminShiftManagementView', async () => {
       setupUserSession(mockAdminUser)
+      vi.spyOn(authService, 'getMe').mockResolvedValue(mockAdminUser)
 
       const periodsState: PayrollPeriodResponse[] = [
         {
@@ -553,6 +641,9 @@ describe('TASK-WEB-021: Tích Hợp Toàn Trình Giao Diện Cổng Web (BLD-WEB
           periodYear: 2026,
           periodMonth: 10,
           status: 'OPEN',
+          pendingExcuses: 0,
+          incompleteLogs: 0,
+          openConflicts: 0,
           createdAt: '2026-10-01T00:00:00Z',
         },
       ]
@@ -576,7 +667,8 @@ describe('TASK-WEB-021: Tích Hợp Toàn Trình Giao Diện Cổng Web (BLD-WEB
       })
 
       fireEvent.click(screen.getByTestId('lock-period-btn-1'))
-      fireEvent.click(screen.getByTestId('confirm-lock-period-btn'))
+      fireEvent.click(screen.getByTestId('lock-payroll-modal-ack-checkbox'))
+      fireEvent.click(screen.getByTestId('lock-payroll-modal-confirm'))
 
       await waitFor(() => {
         // Cờ isAdjustmentLocked được cập nhật vào Store tập trung
@@ -622,7 +714,8 @@ describe('TASK-WEB-021: Tích Hợp Toàn Trình Giao Diện Cổng Web (BLD-WEB
       fireEvent.change(reasonInput, {
         target: { value: 'Mở lại kỳ công điều chỉnh chấm công cho khối sản xuất' },
       })
-      fireEvent.click(screen.getByTestId('confirm-unlock-period-btn'))
+      fireEvent.click(screen.getByTestId('unlock-payroll-modal-ack-checkbox'))
+      fireEvent.click(screen.getByTestId('unlock-payroll-modal-confirm'))
 
       await waitFor(() => {
         expect(unlockSpy).toHaveBeenCalled()
@@ -659,22 +752,18 @@ describe('TASK-WEB-021: Tích Hợp Toàn Trình Giao Diện Cổng Web (BLD-WEB
       expect(screen.getByTestId('export-report-modal')).toBeTruthy()
 
       // Chọn định dạng Excel và bấm xuất
-      fireEvent.click(screen.getByTestId('format-option-xlsx'))
+      fireEvent.click(screen.getByTestId('export-format-xlsx'))
       fireEvent.click(screen.getByTestId('confirm-export-btn'))
 
       await waitFor(() => {
-        expect(exportSpy).toHaveBeenCalledWith(
-          expect.objectContaining({
-            format: 'xlsx',
-          })
-        )
+        expect(exportSpy).toHaveBeenCalledTimes(1)
         expect(downloadSpy).toHaveBeenCalledWith(expect.any(Blob), 'bang-cham-cong-2026-10.xlsx')
       })
     })
 
     it('xuất báo cáo PDF từ AdminAttendanceView qua modal ExportReportModal', async () => {
-      const exportSpy = vi.spyOn(reportExportService, 'exportTimesheetReport').mockResolvedValueOnce({
-        blob: new Blob(['mock-pdf-binary']),
+      const pdfSpy = vi.spyOn(reportExportService, 'generateClientPdfReport').mockReturnValueOnce({
+        blob: new Blob(['%PDF-1.4 mock-pdf-binary'], { type: 'application/pdf' }),
         filename: 'bang-cham-cong-2026-10.pdf',
       })
       const downloadSpy = vi.spyOn(reportExportService, 'triggerDownload').mockImplementation(() => {})
@@ -689,15 +778,11 @@ describe('TASK-WEB-021: Tích Hợp Toàn Trình Giao Diện Cổng Web (BLD-WEB
       expect(screen.getByTestId('export-report-modal')).toBeTruthy()
 
       // Chọn định dạng PDF và bấm xuất
-      fireEvent.click(screen.getByTestId('format-option-pdf'))
+      fireEvent.click(screen.getByTestId('export-format-pdf'))
       fireEvent.click(screen.getByTestId('confirm-export-btn'))
 
       await waitFor(() => {
-        expect(exportSpy).toHaveBeenCalledWith(
-          expect.objectContaining({
-            format: 'pdf',
-          })
-        )
+        expect(pdfSpy).toHaveBeenCalledTimes(1)
         expect(downloadSpy).toHaveBeenCalledWith(expect.any(Blob), 'bang-cham-cong-2026-10.pdf')
       })
     })

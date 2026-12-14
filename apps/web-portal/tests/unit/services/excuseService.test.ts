@@ -36,9 +36,12 @@ describe('ExcuseService (API-BE-026, API-BE-027, API-BE-028, API-BE-029)', () =>
     })
 
     const payload = {
+      excuseType: 'ADJUST_PUNCH' as const,
       attendanceLogId: 98231,
-      reason: 'Sự cố kẹt xe tuyến đường Nguyễn Trãi',
+      targetDate: '2026-10-18',
+      punchType: 'CHECK_IN' as const,
       requestedPunchTimestamp: '2026-10-18T08:00:00Z',
+      reason: 'Sự cố kẹt xe tuyến đường Nguyễn Trãi',
     }
 
     const res = await excuseService.submitExcuseRequest(payload)
@@ -130,7 +133,7 @@ describe('ExcuseService (API-BE-026, API-BE-027, API-BE-028, API-BE-029)', () =>
 
     const res = await excuseService.approveExcuseRequest(101, 'Đồng ý duyệt')
     expect(apiClient.post).toHaveBeenCalledWith('/api/v1/admin/excuse-requests/101/approve', {
-      reviewNote: 'Đồng ý duyệt',
+      note: 'Đồng ý duyệt',
     })
     expect(res.status).toBe('APPROVED')
   })

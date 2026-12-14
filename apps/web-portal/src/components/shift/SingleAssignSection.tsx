@@ -1,4 +1,5 @@
 import React from 'react'
+import { Label, NativeSelect } from '@/components/ui'
 import type { EmployeeItem } from '@/types'
 
 export interface SingleAssignSectionProps {
@@ -16,15 +17,16 @@ export const SingleAssignSection: React.FC<SingleAssignSectionProps> = ({
 }) => {
   return (
     <div className="space-y-1">
-      <label className="text-xs font-semibold text-text-secondary">
+      <Label htmlFor="select-assign-employee" className="text-xs font-semibold text-text-secondary">
         Chọn nhân sự áp dụng <span className="text-status-danger">*</span>
-      </label>
-      <select
+      </Label>
+      <NativeSelect
+        id="select-assign-employee"
         value={employeeId}
         onChange={(e) => onChangeEmployeeId(Number(e.target.value))}
         disabled={isLoadingEmployees || employees.length === 0}
         data-testid="select-assign-employee"
-        className="w-full px-3 py-2 text-xs rounded-xl border border-border-subtle bg-white disabled:opacity-60 cursor-pointer"
+        className="text-xs rounded-xl cursor-pointer"
       >
         {isLoadingEmployees ? (
           <option value={0}>Đang tải danh sách nhân sự...</option>
@@ -35,12 +37,12 @@ export const SingleAssignSection: React.FC<SingleAssignSectionProps> = ({
             <option value={0}>-- Chọn nhân sự ({employees.length} nhân sự) --</option>
             {employees.map((emp) => (
               <option key={emp.id} value={emp.id}>
-                {emp.fullName} ({emp.employeeCode}) - {emp.department || 'Chưa phân ban'}
+                {emp.fullName} ({emp.employeeCode}) - {emp.departmentName || emp.department || 'Chưa phân ban'}
               </option>
             ))}
           </>
         )}
-      </select>
+      </NativeSelect>
     </div>
   )
 }

@@ -11,10 +11,14 @@
  */
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import { render, screen, fireEvent, cleanup } from '@testing-library/react'
+import { render, screen, fireEvent, cleanup, within, waitFor } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
+import type MockAdapter from 'axios-mock-adapter'
 import { AdminShellLayout } from '@/components/layout/AdminShellLayout'
+import { RouteLoadingFallback, AppRoutes } from '@/routes/AppRoutes'
+import { apiClient } from '@/services/apiClient'
 import { useAuthStore } from '@/store/authStore'
+import { createMockServer, restoreMockServer, setupDefaultMockHandlers } from '@tests/mocks'
 
 // Stub useStompConnectionStore — cung cấp đủ interface (status + setStatus)
 vi.mock('@/store/stompConnectionStore', () => ({
@@ -42,6 +46,9 @@ function renderShell(role: 'HR_MANAGER' | 'ADMIN' | 'EMPLOYEE' | 'DPO' = 'HR_MAN
     email: 'test@company.com',
     fullName: 'Nguyen Van A',
     role,
+    siteId: 1,
+    employmentStatus: 'ACTIVE' as const,
+    biometricStatus: 'NOT_CONSENTED' as const,
     status: 'ACTIVE' as const,
     department: 'HR',
   }
@@ -74,12 +81,17 @@ function renderShell(role: 'HR_MANAGER' | 'ADMIN' | 'EMPLOYEE' | 'DPO' = 'HR_MAN
 }
 
 describe('Khung Bố cục Admin Shell Responsive (TST-WEB-005, TASK-WEB-009, UXD-WEB-001)', () => {
+  let mock: MockAdapter
+
   beforeEach(() => {
+    mock = createMockServer(apiClient)
+    setupDefaultMockHandlers(mock)
     useAuthStore.getState().clearSession()
   })
 
   afterEach(() => {
     cleanup()
+    restoreMockServer(mock)
   })
 
   // 1. Cấu trúc tổng thể
@@ -97,7 +109,7 @@ describe('Khung Bố cục Admin Shell Responsive (TST-WEB-005, TASK-WEB-009, UX
       renderShell()
 
       const mainViewport = screen.getByTestId('main-viewport')
-      expect(mainViewport.style.paddingTop).toBe('64px')
+      expect(mainViewport.className).toContain('pt-top-header')
     })
 
     it('Render nội dung trang con qua Outlet', () => {
@@ -147,7 +159,7 @@ describe('Khung Bố cục Admin Shell Responsive (TST-WEB-005, TASK-WEB-009, UX
 
       // Khi collapsed=true, span nhãn bị unmount khỏi DOM trong sidebar nav
       const sidebar = screen.getByTestId('sidebar')
-      expect(sidebar.querySelector('nav span.truncate')).toBeNull()
+      expect(within(sidebar).queryByText('Bảng điều khiển Live')).toBeNull()
     })
 
     it('Sidebar mở rộng: nhãn menu hiển thị đầy đủ trong nav', () => {
@@ -155,48 +167,59 @@ describe('Khung Bố cục Admin Shell Responsive (TST-WEB-005, TASK-WEB-009, UX
 
       // Chưa collapse → nav sidebar chứa nhãn menu
       const sidebar = screen.getByTestId('sidebar')
-      const navLabels = sidebar.querySelectorAll('nav span.truncate')
-      const labelTexts = Array.from(navLabels).map((el) => el.textContent)
-      expect(labelTexts).toContain('Bảng điều khiển Live')
-      expect(labelTexts).toContain('Chấm công & Báo cáo')
+      expect(within(sidebar).getByText('Bảng điều khiển Live')).toBeDefined()
+      expect(within(sidebar).getByText('Chấm công & Báo cáo')).toBeDefined()
     })
   })
 
   // 3. Phân quyền Menu theo Vai trò
   describe('3. Phân quyền Điều hướng theo Vai trò Người dùng', () => {
-    it('HR_MANAGER thấy toàn bộ menu quản trị', () => {
+    it('HR_MANAGER thấy menu HR và không thấy Quản lý Kiosk hoặc Kiểm toán DPO', () => {
       renderShell('HR_MANAGER', '/admin/dashboard')
 
       expect(screen.getByText('Hồ sơ nhân sự')).toBeDefined()
       expect(screen.getByText('Ca & Phân ca')).toBeDefined()
-      expect(screen.getByText('Quản lý Kiosk')).toBeDefined()
+      expect(screen.queryByText('Quản lý Kiosk')).toBeNull()
+      expect(screen.queryByText('Kiểm toán & Tuân thủ DPO')).toBeNull()
     })
 
-    it('DPO không thấy menu Hồ sơ nhân sự và Quản lý Kiosk', () => {
-      renderShell('DPO', '/admin/dashboard')
+    it('DPO chỉ thấy menu Kiểm toán & Tuân thủ DPO, không thấy menu HR/ADMIN', () => {
+      renderShell('DPO', '/admin/compliance')
 
+      const sidebar = screen.getByTestId('sidebar')
+      expect(screen.queryByText('Bảng điều khiển Live')).toBeNull()
+      expect(screen.queryByText('Chấm công & Báo cáo')).toBeNull()
       expect(screen.queryByText('Hồ sơ nhân sự')).toBeNull()
       expect(screen.queryByText('Quản lý Kiosk')).toBeNull()
-      expect(screen.getByText('Kiểm toán & Tuân thủ DPO')).toBeDefined()
+      expect(sidebar.textContent).toContain('Kiểm toán & Tuân thủ DPO')
     })
 
-    it('DPO thấy menu Kiểm toán & Tuân thủ DPO và breadcrumb hiển thị đúng (F-SPEC-03)', () => {
+    it('ADMIN thấy toàn bộ menu quản trị (bao gồm Kiosk, Tuân thủ) và nhóm Tự phục vụ Cá nhân', () => {
+      renderShell('ADMIN', '/admin/dashboard')
+
+      expect(screen.getByText('Quản lý Kiosk')).toBeDefined()
+      expect(screen.getByText('Kiểm toán & Tuân thủ DPO')).toBeDefined()
+      expect(screen.getByText('Tự phục vụ Cá nhân')).toBeDefined()
+      expect(screen.getByText('Bảng công của tôi')).toBeDefined()
+    })
+
+    it('DPO thấy menu Kiểm toán & Tuân thủ DPO, Tự phục vụ Cá nhân và breadcrumb hiển thị đúng (F-SPEC-03)', () => {
       renderShell('DPO', '/admin/compliance')
 
       const sidebar = screen.getByTestId('sidebar')
       expect(sidebar.textContent).toContain('Kiểm toán & Tuân thủ DPO')
+      expect(sidebar.textContent).toContain('Tự phục vụ Cá nhân')
       const header = screen.getByTestId('top-header')
       expect(header.textContent).toContain('Kiểm toán & Tuân thủ DPO')
     })
 
-    it('EMPLOYEE thấy menu Bảng công và Đăng ký sinh trắc nhưng không thấy menu quản trị', () => {
+    it('EMPLOYEE thấy menu Bảng công và Sinh trắc học, OTP & Mã PIN nhưng không thấy menu quản trị', () => {
       renderShell('EMPLOYEE', '/employee/dashboard')
 
       const sidebar = screen.getByTestId('sidebar')
-      const navLabels = Array.from(sidebar.querySelectorAll('nav span.truncate')).map((el) => el.textContent)
-      expect(navLabels).toContain('Bảng công của tôi')
-      expect(navLabels).toContain('Đăng ký sinh trắc & OTP')
-      expect(navLabels).not.toContain('Bảng điều khiển Live')
+      expect(within(sidebar).getByText('Bảng công của tôi')).toBeDefined()
+      expect(within(sidebar).getByText('Sinh trắc học, OTP & Mã PIN')).toBeDefined()
+      expect(within(sidebar).queryByText('Bảng điều khiển Live')).toBeNull()
     })
   })
 
@@ -269,6 +292,77 @@ describe('Khung Bố cục Admin Shell Responsive (TST-WEB-005, TASK-WEB-009, UX
       fireEvent.click(toggleBtn)
 
       expect(screen.queryByTestId('mobile-overlay')).toBeNull()
+    })
+  })
+
+  // 6. UI-24 Session Sync (GET /auth/me) & GlobalFooter
+  describe('6. UI-24 Session Sync & GlobalFooter', () => {
+    it('gọi GET /api/v1/auth/me khi đã đăng nhập để đồng bộ hồ sơ người dùng', async () => {
+      renderShell('HR_MANAGER', '/admin/dashboard')
+
+      await waitFor(() => {
+        expect(useAuthStore.getState().user?.fullName).toBe('Nguyễn Quản Trị Nhân Sự')
+      })
+    })
+
+    it('GlobalFooter hiển thị SLA >= 99.5%, Enterprise 2.0 và Luật 91/2025/QH15 & Nghị định 356/2025/NĐ-CP', () => {
+      renderShell('HR_MANAGER', '/admin/dashboard')
+
+      const footer = screen.getByTestId('global-footer')
+      expect(footer.textContent).toContain('SLA >= 99.5%')
+      expect(footer.textContent).toContain('Enterprise 2.0')
+      expect(footer.textContent).toContain('Luật Bảo vệ Dữ liệu Cá nhân số 91/2025/QH15')
+      expect(footer.textContent).toContain('Nghị định 356/2025/NĐ-CP')
+    })
+  })
+
+  // 7. UXE-04: Skip Link, main-content landmark & RouteLoadingFallback status
+  describe('7. UXE-04: Skip Link, main-content landmark & RouteLoadingFallback status', () => {
+    it('render Skip Link tới #main-content và thuộc tính id/tabIndex trên thẻ main', () => {
+      renderShell('HR_MANAGER', '/admin/dashboard')
+
+      const skipLink = screen.getByRole('link', { name: 'Bỏ qua đến nội dung chính' })
+      expect(skipLink.getAttribute('href')).toBe('#main-content')
+
+      const mainEl = screen.getByTestId('main-viewport')
+      expect(mainEl.getAttribute('id')).toBe('main-content')
+      expect(mainEl.getAttribute('tabindex')).toBe('-1')
+    })
+
+    it('RouteLoadingFallback có role="status" và aria-live="polite"', () => {
+      render(<RouteLoadingFallback />)
+
+      const fallback = screen.getByTestId('route-loading-fallback')
+      expect(fallback.getAttribute('role')).toBe('status')
+      expect(fallback.getAttribute('aria-live')).toBe('polite')
+    })
+  })
+
+  // 8. UXE-10 & UXE-22: TopHeader @theme tokens & document.title sync
+  describe('8. UXE-10 & UXE-22: TopHeader @theme tokens & document.title sync', () => {
+    it('UXE-22: TopHeader dùng token md:left-sidebar và md:left-sidebar-collapsed thay vì arbitrary px', () => {
+      renderShell('HR_MANAGER', '/admin/dashboard')
+
+      const header = screen.getByTestId('top-header')
+      expect(header.className).toContain('md:left-sidebar')
+      expect(header.className).not.toContain('md:left-[260px]')
+
+      fireEvent.click(screen.getByRole('button', { name: 'Thu gọn sidebar' }))
+      expect(header.className).toContain('md:left-sidebar-collapsed')
+      expect(header.className).not.toContain('md:left-[72px]')
+    })
+
+    it('UXE-10: AppRoutes cập nhật document.title theo route hiện hành', async () => {
+      useAuthStore.getState().clearSession()
+      render(
+        <MemoryRouter initialEntries={['/login']}>
+          <AppRoutes />
+        </MemoryRouter>
+      )
+
+      await waitFor(() => {
+        expect(document.title).toBe('Đăng nhập Cổng Web | Hệ thống Điểm danh Khuôn mặt')
+      })
     })
   })
 })

@@ -1,6 +1,6 @@
 /**
- * Chuẩn hóa cấu trúc bao bọc phản hồi API và phân trang theo Backend FAS REST API
- * (APD-BE-002, APD-BE-004, DATA-WEB-004).
+ * Chuẩn hóa cấu trúc bao bọc phản hồi API, phân trang và ProblemDetails Extension theo OpenAPI
+ * (openapi.yaml, APD-BE-002, APD-BE-004, DATA-WEB-004).
  */
 
 export interface ApiResponse<T> {
@@ -29,4 +29,32 @@ export interface ApiError {
   message: string
   timestamp: string
   details?: Record<string, string>
+}
+
+export interface BulkImportRowError {
+  readonly rowNumber: number
+  readonly field: string
+  readonly reason: string
+}
+
+export interface PayrollPeriodUnresolvedItems {
+  readonly pendingExcuses: number
+  readonly incompleteLogs: number
+  readonly openConflicts: number
+}
+
+/**
+ * Trích xuất payload dữ liệu từ phản hồi raw OpenAPI hoặc wrapper ApiResponse<T> cũ.
+ */
+export function unwrapApiResponse<T>(payload: ApiResponse<T> | T): T {
+  if (
+    payload !== null &&
+    typeof payload === 'object' &&
+    'success' in payload &&
+    'data' in payload &&
+    (payload as ApiResponse<T>).data !== undefined
+  ) {
+    return (payload as ApiResponse<T>).data
+  }
+  return payload as T
 }

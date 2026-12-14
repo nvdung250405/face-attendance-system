@@ -1,63 +1,86 @@
 /**
- * Dịch vụ Quản lý Hồ sơ Nhân sự Phía Quản trị (AdminEmployeeService - APD-WEB-004, API-WEB-009, API-WEB-010, DD-WEB-018).
- *
- * Quản lý danh mục nhân sự, tạo/sửa/đổi trạng thái và cấp lại mật khẩu tạm.
- * RÀNG BUỘC BẢO MẬT: Mật khẩu tạm (temporaryPassword) tuyệt đối KHÔNG được lưu hay cache vào Storage.
+ * Dịch vụ Quản lý Hồ sơ Nhân sự Phía Quản trị (AdminEmployeeService)
+ * (openapi.yaml: /api/v1/admin/employees*) [FR-05][FR-19][FR-22].
  */
 
 import { apiClient } from './apiClient'
 import { normalizeApiError } from './errorNormalizer'
 import { employeeService } from './employeeService'
-import type {
-  ApiResponse,
-  EmployeeItem,
-  CreateEmployeeRequest,
-  CreateEmployeeResponse,
-  UpdateEmployeeRequest,
-  EmployeeSearchCriteria,
-  PaginatedResult,
-  UserStatus,
-  UserRole,
+import {
+  unwrapApiResponse,
+  type ApiResponse,
+  type BulkImportEmployeesResponse,
+  type CreateEmployeeRequest,
+  type EmployeeImportTemplateFormat,
+  type EmployeeImportTemplateResult,
+  type EmployeeItem,
+  type EmployeeSearchCriteria,
+  type PageResponse,
+  type ResetCredentialsRequest,
+  type ResetCredentialsResponse,
+  type UpdateEmployeeRequest,
+  type UpdateEmploymentStatusRequest,
+  type UserProfile,
+  type UserRole,
 } from '@/types'
 
-export interface ResetEmployeeCredentialsResponse {
-  temporaryPassword: string
-  message: string
+/**
+ * Chuẩn hóa UserProfile từ API kèm các alias hiển thị chỉ đọc phục vụ chuyển tiếp UI Wave 2.
+ */
+export function adaptEmployeeItem(raw: UserProfile | EmployeeItem): EmployeeItem {
+  return {
+    ...raw,
+    status: raw.employmentStatus,
+    department: raw.departmentName ?? undefined,
+    hasBiometric: raw.biometricStatus === 'ENROLLED',
+  }
+}
+
+function extractFilename(disposition: unknown, fallback: string): string {
+  if (typeof disposition !== 'string') return fallback
+  const match = disposition.match(/filename[^;=\n]*=((['"]).*?\2|[^;\n]*)/)
+  if (match && match[1]) {
+    return match[1].replace(/['"]/g, '').trim()
+  }
+  return fallback
 }
 
 export class AdminEmployeeService {
   /**
    * Tra cứu danh sách nhân sự có phân trang và bộ lọc (GET /api/v1/admin/employees)
    */
-  async getEmployees(criteria?: EmployeeSearchCriteria): Promise<PaginatedResult<EmployeeItem>> {
+  async getEmployees(criteria?: EmployeeSearchCriteria): Promise<PageResponse<EmployeeItem>> {
     try {
-      let backendCriteria = criteria
-      if (criteria?.status) {
-        // Backend Spring Boot enum uses TERMINATED thay vì INACTIVE
-        const mappedStatus: UserStatus = criteria.status === 'INACTIVE' ? 'TERMINATED' : criteria.status
-        backendCriteria = {
-          ...criteria,
-          status: mappedStatus,
-        }
+      const params: EmployeeSearchCriteria = {}
+      if (criteria?.search) params.search = criteria.search
+      if (criteria?.siteId !== undefined) params.siteId = criteria.siteId
+      if (criteria?.departmentId !== undefined) params.departmentId = criteria.departmentId
+      if (criteria?.employmentStatus) params.employmentStatus = criteria.employmentStatus
+      if (criteria?.biometricStatus) params.biometricStatus = criteria.biometricStatus
+      if (criteria?.role) params.role = criteria.role
+      if (criteria?.page !== undefined) params.page = criteria.page
+      if (criteria?.size !== undefined) params.size = criteria.size
+      if (criteria?.sort) params.sort = criteria.sort
+
+      const response = await apiClient.get<
+        ApiResponse<PageResponse<UserProfile>> | PageResponse<UserProfile>
+      >('/api/v1/admin/employees', { params })
+      const pageData = unwrapApiResponse(response.data)
+      return {
+        ...pageData,
+        content: (pageData.content || []).map(adaptEmployeeItem),
       }
-      const response = await apiClient.get<ApiResponse<PaginatedResult<EmployeeItem>>>(
-        '/api/v1/admin/employees',
-        { params: backendCriteria }
-      )
-      return response.data.data
     } catch (error) {
       throw normalizeApiError(error)
     }
   }
 
   /**
-   * Lấy chi tiết hồ sơ nhân sự theo ID (GET /api/v1/admin/employees/{id})
+   * Nạp toàn bộ nhân sự phân trang (size=100 tuân thủ @Max(100) backend) phục vụ bộ chọn phân ca.
    */
-  /**
-   * Tra cứu toàn bộ nhân sự (tự động nạp phân trang với kích thước trang chuẩn size=100 tuân thủ @Max(100) backend)
-   * Phục vụ các bộ chọn nhân sự toàn hệ thống như Phân ca làm việc.
-   */
-  async getAllEmployees(criteria?: Omit<EmployeeSearchCriteria, 'page' | 'size'>): Promise<EmployeeItem[]> {
+  async getAllEmployees(
+    criteria?: Omit<EmployeeSearchCriteria, 'page' | 'size'>
+  ): Promise<EmployeeItem[]> {
     try {
       const pageSize = 100
       const firstPage = await this.getEmployees({ ...criteria, page: 0, size: pageSize })
@@ -82,128 +105,163 @@ export class AdminEmployeeService {
     }
   }
 
+  /**
+   * Lấy chi tiết hồ sơ nhân sự theo ID (GET /api/v1/admin/employees/{id})
+   */
   async getEmployeeById(id: number): Promise<EmployeeItem> {
     try {
-      const response = await apiClient.get<ApiResponse<EmployeeItem>>(`/api/v1/admin/employees/${id}`)
-      return response.data.data
-    } catch (error) {
-      throw normalizeApiError(error)
-    }
-  }
-
-  /**
-   * Tạo mới hồ sơ nhân sự (POST /api/v1/admin/employees)
-   * Trả về temporaryPassword hiển thị 1 lần trên giao diện, không lưu vào storage.
-   */
-  async createEmployee(data: CreateEmployeeRequest): Promise<CreateEmployeeResponse> {
-    try {
-      interface RawCreateEmployeeDto {
-        employeeId?: number
-        id?: number
-        employeeCode?: string
-        fullName?: string
-        email?: string
-        role?: UserRole
-        status?: UserStatus
-        department?: string
-        hasBiometric?: boolean
-        hasPin?: boolean
-        temporaryPassword?: string
-        createdAt?: string
-        employee?: EmployeeItem
-      }
-
-      const response = await apiClient.post<ApiResponse<RawCreateEmployeeDto>>(
-        '/api/v1/admin/employees',
-        data
+      const response = await apiClient.get<ApiResponse<UserProfile> | UserProfile>(
+        `/api/v1/admin/employees/${id}`
       )
-      const resData = response.data?.data
-      if (!resData) {
-        throw new Error('Không nhận được dữ liệu phản hồi từ máy chủ')
-      }
-
-      // Nếu đã có cấu trúc lồng { employee, temporaryPassword } (từ mock)
-      if (resData.employee) {
-        return {
-          employee: resData.employee,
-          temporaryPassword: resData.temporaryPassword,
-        }
-      }
-
-      // Chuẩn hóa từ backend REST DTO phẳng: CreateEmployeeResponse
-      const employee: EmployeeItem = {
-        id: Number(resData.employeeId ?? resData.id ?? 0),
-        employeeCode: String(resData.employeeCode || ''),
-        fullName: String(resData.fullName || ''),
-        email: String(resData.email || ''),
-        role: (resData.role as UserRole) || 'EMPLOYEE',
-        status: (resData.status as UserStatus) || 'PENDING_CONSENT',
-        department: String(resData.department || ''),
-        hasBiometric: Boolean(resData.hasBiometric),
-        hasPin: Boolean(resData.hasPin),
-        createdAt: String(resData.createdAt || new Date().toISOString()),
-      }
-
-      return {
-        employee,
-        temporaryPassword: resData.temporaryPassword,
-      }
+      return adaptEmployeeItem(unwrapApiResponse(response.data))
     } catch (error) {
       throw normalizeApiError(error)
     }
   }
 
   /**
-   * Cập nhật thông tin hồ sơ nhân sự (PATCH /api/v1/admin/employees/{id})
+   * Tạo mới hồ sơ nhân sự (POST /api/v1/admin/employees).
+   * Cố ý không gửi trường role theo nguyên tắc SoD (mặc định EMPLOYEE).
+   */
+  async createEmployee(data: CreateEmployeeRequest): Promise<EmployeeItem> {
+    try {
+      const payload: CreateEmployeeRequest = {
+        employeeCode: data.employeeCode,
+        fullName: data.fullName,
+        email: data.email,
+        siteId: data.siteId,
+        ...(data.allowedSiteIds !== undefined ? { allowedSiteIds: data.allowedSiteIds } : {}),
+        ...(data.departmentId !== undefined ? { departmentId: data.departmentId } : {}),
+      }
+
+      const response = await apiClient.post<ApiResponse<UserProfile> | UserProfile>(
+        '/api/v1/admin/employees',
+        payload
+      )
+      return adaptEmployeeItem(unwrapApiResponse(response.data))
+    } catch (error) {
+      throw normalizeApiError(error)
+    }
+  }
+
+  /**
+   * Cập nhật toàn bộ hồ sơ nhân sự, siteId/allowedSiteIds (PUT /api/v1/admin/employees/{id})
    */
   async updateEmployee(id: number, data: UpdateEmployeeRequest): Promise<EmployeeItem> {
     try {
-      const response = await apiClient.patch<ApiResponse<EmployeeItem>>(
+      const payload: UpdateEmployeeRequest = {
+        fullName: data.fullName,
+        email: data.email,
+        siteId: data.siteId,
+        ...(data.allowedSiteIds !== undefined ? { allowedSiteIds: data.allowedSiteIds } : {}),
+        ...(data.departmentId !== undefined ? { departmentId: data.departmentId } : {}),
+      }
+
+      const response = await apiClient.put<ApiResponse<UserProfile> | UserProfile>(
         `/api/v1/admin/employees/${id}`,
-        data
+        payload
       )
-      return response.data.data
+      return adaptEmployeeItem(unwrapApiResponse(response.data))
     } catch (error) {
       throw normalizeApiError(error)
     }
   }
 
-  async updateEmployeeStatus(id: number, status: UserStatus, reason?: string): Promise<EmployeeItem> {
+  /**
+   * Chuyển trạng thái làm việc (PATCH /api/v1/admin/employees/{id}/status)
+   */
+  async updateEmployeeStatus(
+    id: number,
+    request: UpdateEmploymentStatusRequest
+  ): Promise<EmployeeItem> {
     try {
-      const backendStatus = status === 'INACTIVE' ? 'TERMINATED' : status
-      const response = await apiClient.patch<ApiResponse<EmployeeItem>>(
+      const payload: UpdateEmploymentStatusRequest = {
+        employmentStatus: request.employmentStatus,
+        ...(request.terminatedDate !== undefined ? { terminatedDate: request.terminatedDate } : {}),
+        ...(request.reason !== undefined ? { reason: request.reason } : {}),
+      }
+
+      const response = await apiClient.patch<ApiResponse<UserProfile> | UserProfile>(
         `/api/v1/admin/employees/${id}/status`,
-        {
-          status: backendStatus,
-          reason: reason || (backendStatus === 'TERMINATED' ? 'Vô hiệu hóa qua Cổng Quản trị' : 'Kích hoạt lại qua Cổng Quản trị'),
-        }
+        payload
       )
-      return response.data.data
+      return adaptEmployeeItem(unwrapApiResponse(response.data))
     } catch (error) {
       throw normalizeApiError(error)
     }
   }
 
   /**
-   * Cấp lại mật khẩu tạm cho nhân sự (POST /api/v1/admin/employees/{id}/credentials/reset)
-   * Trả về temporaryPassword hiển thị duy nhất 1 lần, các phiên cũ bị thu hồi.
+   * Đặt lại mật khẩu hoặc mã PIN cho nhân viên (POST /api/v1/admin/employees/{id}/credentials/reset)
    */
-  async resetCredentials(id: number): Promise<ResetEmployeeCredentialsResponse> {
+  async resetCredentials(
+    id: number,
+    request: ResetCredentialsRequest
+  ): Promise<ResetCredentialsResponse> {
     try {
-      const response = await apiClient.post<ApiResponse<ResetEmployeeCredentialsResponse>>(
-        `/api/v1/admin/employees/${id}/credentials/reset`
-      )
-      return response.data.data
+      const payload: ResetCredentialsRequest = {
+        resetType: request.resetType,
+        ...(request.newPin !== undefined ? { newPin: request.newPin } : {}),
+      }
+
+      const response = await apiClient.post<
+        ApiResponse<ResetCredentialsResponse> | ResetCredentialsResponse
+      >(`/api/v1/admin/employees/${id}/credentials/reset`, payload)
+      return unwrapApiResponse(response.data)
     } catch (error) {
       throw normalizeApiError(error)
     }
   }
 
   /**
-   * Cập nhật vai trò người dùng (PATCH /api/v1/admin/users/{id}/role - API-BE-043)
+   * Nhập hàng loạt hồ sơ nhân sự từ tệp .xlsx hoặc .csv (POST /api/v1/admin/employees/import)
    */
-  async updateUserRole(userId: number, role: UserRole): Promise<void> {
-    return employeeService.updateUserRole(userId, role)
+  async bulkImportEmployees(file: File): Promise<BulkImportEmployeesResponse> {
+    try {
+      const formData = new FormData()
+      formData.append('file', file)
+
+      const response = await apiClient.post<
+        ApiResponse<BulkImportEmployeesResponse> | BulkImportEmployeesResponse
+      >('/api/v1/admin/employees/import', formData, {
+        headers: { 'Content-Type': 'multipart/form-data' },
+      })
+      return unwrapApiResponse(response.data)
+    } catch (error) {
+      throw normalizeApiError(error)
+    }
+  }
+
+  /**
+   * Tải tệp mẫu nhập hàng loạt nhân sự (.xlsx hoặc .csv) (GET /api/v1/admin/employees/import/template)
+   */
+  async downloadImportTemplate(
+    format: EmployeeImportTemplateFormat = 'xlsx'
+  ): Promise<EmployeeImportTemplateResult> {
+    try {
+      const response = await apiClient.get<Blob>('/api/v1/admin/employees/import/template', {
+        params: { format },
+        responseType: 'blob',
+      })
+      const filename = extractFilename(
+        response.headers?.['content-disposition'],
+        `employee-import-template.${format}`
+      )
+      return {
+        blob: response.data,
+        filename,
+      }
+    } catch (error) {
+      throw normalizeApiError(error)
+    }
+  }
+
+  /**
+   * Cập nhật vai trò người dùng (PATCH /api/v1/admin/users/{id}/role)
+   */
+  async updateUserRole(userId: number, role: UserRole): Promise<EmployeeItem> {
+    const updated = await employeeService.updateUserRole(userId, role)
+    return adaptEmployeeItem(updated)
   }
 }
 

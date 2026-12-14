@@ -12,6 +12,10 @@ export const NotFoundView: React.FC = () => {
         <div>
           <div className="text-4xl font-black text-brand-primary tracking-tight">404</div>
           <h1 className="text-xl font-bold text-text-primary mt-1">Không tìm thấy trang</h1>
+          <p className="text-sm text-text-secondary leading-relaxed mt-2">
+            Đường dẫn bạn truy cập không tồn tại hoặc đã được thay đổi. Vui lòng kiểm tra lại địa
+            chỉ hoặc quay về trang chủ.
+          </p>
         </div>
         <div className="pt-2">
           <Link

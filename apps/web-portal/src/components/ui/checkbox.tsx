@@ -13,6 +13,7 @@ const Checkbox = React.forwardRef<HTMLInputElement, CheckboxProps>(
   ({ className, label, description, error, id, disabled, checked, ...props }, ref) => {
     const generatedId = React.useId()
     const inputId = id || generatedId
+    const errorId = `${inputId}-error`
 
     return (
       <div className="flex flex-col gap-1 select-none">
@@ -30,6 +31,8 @@ const Checkbox = React.forwardRef<HTMLInputElement, CheckboxProps>(
               ref={ref}
               disabled={disabled}
               checked={checked}
+              aria-invalid={error ? 'true' : undefined}
+              aria-describedby={error ? errorId : undefined}
               className="peer sr-only"
               {...props}
             />
@@ -37,14 +40,14 @@ const Checkbox = React.forwardRef<HTMLInputElement, CheckboxProps>(
               className={cn(
                 'w-5 h-5 rounded-md border border-slate-300 bg-white transition-all duration-150 flex items-center justify-center',
                 'peer-focus-visible:ring-2 peer-focus-visible:ring-brand-primary peer-focus-visible:ring-offset-2',
-                'peer-checked:bg-brand-primary peer-checked:border-brand-primary peer-checked:text-white',
+                'peer-checked:bg-brand-primary peer-checked:border-brand-primary peer-checked:text-white peer-checked:[&_svg]:opacity-100',
                 'peer-hover:border-slate-400 group-hover:border-indigo-400',
                 disabled && 'bg-slate-100 border-slate-200 peer-checked:bg-slate-400',
                 error && 'border-status-danger',
                 className
               )}
             >
-              <Check className="w-3.5 h-3.5 stroke-[3] opacity-0 peer-checked:opacity-100 transition-opacity text-white" />
+              <Check className="w-3.5 h-3.5 stroke-[3] opacity-0 transition-opacity text-white" />
             </div>
           </div>
           {(label || description) && (
@@ -62,7 +65,11 @@ const Checkbox = React.forwardRef<HTMLInputElement, CheckboxProps>(
             </div>
           )}
         </label>
-        {error && <span className="text-xs text-status-danger font-medium ml-7">{error}</span>}
+        {error && (
+          <span id={errorId} role="alert" className="text-xs text-status-danger font-medium ml-7">
+            {error}
+          </span>
+        )}
       </div>
     )
   }

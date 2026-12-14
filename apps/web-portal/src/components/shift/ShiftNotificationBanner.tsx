@@ -1,5 +1,6 @@
 import React from 'react'
 import { AlertTriangle, CheckCircle2, X } from 'lucide-react'
+import { Button } from '@/components/ui'
 
 interface ShiftNotificationBannerProps {
   notification: {
@@ -33,13 +34,16 @@ export const ShiftNotificationBanner: React.FC<ShiftNotificationBannerProps> = (
         )}
         <span>{notification.message}</span>
       </div>
-      <button
+      <Button
         type="button"
+        variant="ghost"
+        size="icon"
         onClick={onClose}
-        className="text-slate-400 hover:text-slate-600"
+        aria-label="Đóng thông báo"
+        className="h-auto w-auto min-h-0 p-1 text-slate-600 hover:text-slate-800 hover:bg-transparent"
       >
         <X className="w-3.5 h-3.5" />
-      </button>
+      </Button>
     </div>
   )
 }

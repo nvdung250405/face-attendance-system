@@ -3,18 +3,21 @@
  * (SOL-WEB-007, SOL-WEB-008, BLD-WEB-019, UXD-WEB-006, FR-WEB-008, FR-WEB-010, TASK-WEB-025).
  */
 
-import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { QueryClientProvider } from '@tanstack/react-query'
+import type MockAdapter from 'axios-mock-adapter'
 import { createQueryClient } from '@/services/queryClient'
 import { AdminShiftManagementView } from '@/views/admin/AdminShiftManagementView'
 import { AdminPayrollPeriodView } from '@/views/admin/AdminPayrollPeriodView'
+import { apiClient } from '@/services/apiClient'
 import { useAuthStore } from '@/store/authStore'
 import { usePayrollPeriodStore } from '@/store/payrollPeriodStore'
 import { shiftAdminService } from '@/services/shiftAdminService'
 import { adminEmployeeService } from '@/services/adminEmployeeService'
 import { payrollPeriodService } from '@/services/payrollPeriodService'
+import { createMockServer, restoreMockServer, setupDefaultMockHandlers } from '@tests/mocks'
 import type {
   ShiftItem,
   EmployeeShiftAssignment,
@@ -29,6 +32,9 @@ const mockAdminUser: UserProfile = {
   fullName: 'Quản trị viên Hệ thống',
   email: 'admin@company.com',
   role: 'ADMIN',
+  siteId: 1,
+  employmentStatus: 'ACTIVE',
+  biometricStatus: 'ENROLLED',
   status: 'ACTIVE',
   hasBiometric: true,
   hasPin: true,
@@ -39,30 +45,39 @@ const mockShifts: ShiftItem[] = [
   {
     id: 1,
     shiftCode: 'CA_HC',
+    shiftName: 'Ca Hành Chính',
     name: 'Ca Hành Chính',
     startTime: '08:00',
     endTime: '17:30',
     gracePeriodMinutes: 15,
+    maxPairingWindowHours: 14,
+    workingDays: ['MON', 'TUE', 'WED', 'THU', 'FRI'],
     isOvernight: false,
     isActive: true,
   },
   {
     id: 2,
     shiftCode: 'CA_CHIEU',
+    shiftName: 'Ca Chiều',
     name: 'Ca Chiều',
     startTime: '13:00',
     endTime: '21:00',
     gracePeriodMinutes: 10,
+    maxPairingWindowHours: 14,
+    workingDays: ['MON', 'TUE', 'WED', 'THU', 'FRI'],
     isOvernight: false,
     isActive: true,
   },
   {
     id: 3,
     shiftCode: 'CA_DEM',
+    shiftName: 'Ca Đêm',
     name: 'Ca Đêm',
     startTime: '22:00',
     endTime: '06:00',
     gracePeriodMinutes: 10,
+    maxPairingWindowHours: 14,
+    workingDays: ['MON', 'TUE', 'WED', 'THU', 'FRI'],
     isOvernight: true,
     isActive: true,
   },
@@ -74,8 +89,14 @@ const mockEmployees: EmployeeItem[] = [
     employeeCode: 'NV-101',
     fullName: 'Nguyễn Văn Nam',
     email: 'nam.nv@company.com',
+    siteId: 1,
+    allowedSiteIds: [1],
+    departmentId: 4,
+    departmentName: 'Phòng Kỹ thuật',
     department: 'Phòng Kỹ thuật',
     role: 'EMPLOYEE',
+    employmentStatus: 'ACTIVE',
+    biometricStatus: 'ENROLLED',
     status: 'ACTIVE',
     hasBiometric: true,
     hasPin: true,
@@ -86,12 +107,15 @@ const mockEmployees: EmployeeItem[] = [
 const mockAssignments: EmployeeShiftAssignment[] = [
   {
     id: 501,
+    userId: 101,
     employeeId: 101,
     employeeCode: 'NV-101',
     fullName: 'Nguyễn Văn Nam',
     shiftId: 1,
     shiftCode: 'CA_HC',
     shiftName: 'Ca Hành Chính',
+    effectiveFrom: '2026-10-01',
+    effectiveTo: '2026-10-15',
     effectiveStartDate: '2026-10-01',
     effectiveEndDate: '2026-10-15',
   },
@@ -103,6 +127,9 @@ const mockPayrollPeriods: PayrollPeriodResponse[] = [
     periodYear: 2026,
     periodMonth: 10,
     status: 'OPEN',
+    pendingExcuses: 0,
+    incompleteLogs: 0,
+    openConflicts: 0,
     lockedById: null,
     lockedByName: null,
     lockedAt: null,
@@ -117,6 +144,9 @@ const mockPayrollPeriods: PayrollPeriodResponse[] = [
     periodYear: 2026,
     periodMonth: 9,
     status: 'LOCKED',
+    pendingExcuses: 0,
+    incompleteLogs: 0,
+    openConflicts: 0,
     lockedById: 1,
     lockedByName: 'Quản trị viên Hệ thống',
     lockedAt: '2026-10-01T08:00:00Z',
@@ -151,8 +181,12 @@ const renderPayrollPeriodView = () => {
 }
 
 describe('Module Ca kíp & Kỳ công (TASK-WEB-025)', () => {
+  let mock: MockAdapter
+
   beforeEach(() => {
     vi.restoreAllMocks()
+    mock = createMockServer(apiClient)
+    setupDefaultMockHandlers(mock)
 
     useAuthStore.setState({
       session: {
@@ -173,35 +207,57 @@ describe('Module Ca kíp & Kỳ công (TASK-WEB-025)', () => {
     })
 
     vi.spyOn(shiftAdminService, 'getShifts').mockResolvedValue(mockShifts)
-    vi.spyOn(shiftAdminService, 'getEmployeeShifts').mockResolvedValue(mockAssignments)
+    vi.spyOn(shiftAdminService, 'getEmployeeShifts').mockResolvedValue({
+      content: mockAssignments,
+      page: 0,
+      size: 100,
+      totalElements: mockAssignments.length,
+      totalPages: 1,
+      first: true,
+      last: true,
+    })
     vi.spyOn(shiftAdminService, 'createShift').mockImplementation(async (req) => ({
       id: 4,
       shiftCode: req.shiftCode || 'SHIFT-CUSTOM',
-      name: req.name,
+      shiftName: req.shiftName,
+      name: req.shiftName,
       startTime: req.startTime,
       endTime: req.endTime,
       gracePeriodMinutes: req.gracePeriodMinutes || 15,
-      isOvernight: req.isOvernight,
+      maxPairingWindowHours: req.maxPairingWindowHours || 14,
+      workingDays: req.workingDays,
+      isOvernight: Boolean(req.isOvernight),
       isActive: true,
     }))
-    vi.spyOn(shiftAdminService, 'updateShift').mockImplementation(async (id, req) => ({
+    vi.spyOn(shiftAdminService, 'replaceShift').mockImplementation(async (id, req) => ({
       id,
       shiftCode: 'CA_HC',
-      name: req.name || 'Ca Hành Chính',
+      shiftName: req.shiftName || 'Ca Hành Chính',
+      name: req.shiftName || 'Ca Hành Chính',
       startTime: req.startTime || '08:00',
       endTime: req.endTime || '17:30',
       gracePeriodMinutes: req.gracePeriodMinutes || 15,
-      isOvernight: req.isOvernight,
+      maxPairingWindowHours: req.maxPairingWindowHours || 14,
+      workingDays: req.workingDays || ['MON', 'TUE', 'WED', 'THU', 'FRI'],
+      isOvernight: Boolean(req.isOvernight),
       isActive: req.isActive !== undefined ? req.isActive : true,
+    }))
+    vi.spyOn(shiftAdminService, 'patchShift').mockImplementation(async (id, req) => ({
+      ...mockShifts[0],
+      id,
+      isActive: req.isActive !== undefined ? req.isActive : false,
     }))
     vi.spyOn(shiftAdminService, 'assignShift').mockResolvedValue({
       id: 502,
+      userId: 101,
       employeeId: 101,
       employeeCode: 'NV-101',
       fullName: 'Nguyễn Văn Nam',
       shiftId: 2,
       shiftCode: 'CA_CHIEU',
       shiftName: 'Ca Chiều',
+      effectiveFrom: '2026-10-16',
+      effectiveTo: '2026-10-31',
       effectiveStartDate: '2026-10-16',
       effectiveEndDate: '2026-10-31',
     })
@@ -222,6 +278,9 @@ describe('Module Ca kíp & Kỳ công (TASK-WEB-025)', () => {
       periodYear: 2026,
       periodMonth: 10,
       status: 'LOCKED',
+      pendingExcuses: 0,
+      incompleteLogs: 0,
+      openConflicts: 0,
       lockedById: 1,
       lockedByName: 'Quản trị viên Hệ thống',
       lockedAt: '2026-10-14T10:00:00Z',
@@ -232,12 +291,19 @@ describe('Module Ca kíp & Kỳ công (TASK-WEB-025)', () => {
       periodYear: 2026,
       periodMonth: 9,
       status: 'OPEN',
+      pendingExcuses: 0,
+      incompleteLogs: 0,
+      openConflicts: 0,
       unlockedById: 1,
       unlockedByName: 'Quản trị viên Hệ thống',
       unlockedAt: '2026-10-14T10:05:00Z',
       unlockReason: 'Điều chỉnh bổ sung giờ công phòng Kỹ thuật',
       createdAt: '2026-09-01T00:00:00Z',
     })
+  })
+
+  afterEach(() => {
+    restoreMockServer(mock)
   })
 
   // ── 1. Quản lý Danh mục Ca làm việc (Shift Catalog) ─────────────────────────
@@ -292,7 +358,7 @@ describe('Module Ca kíp & Kỳ công (TASK-WEB-025)', () => {
         expect(shiftAdminService.createShift).toHaveBeenCalledWith(
           expect.objectContaining({
             shiftCode: 'CA_DEM',
-            name: 'Ca Đêm',
+            shiftName: 'Ca Đêm',
             startTime: '22:00',
             endTime: '06:00',
             isOvernight: true,
@@ -323,7 +389,7 @@ describe('Module Ca kíp & Kỳ công (TASK-WEB-025)', () => {
       await waitFor(() => {
         expect(shiftAdminService.createShift).toHaveBeenCalledWith(
           expect.objectContaining({
-            name: 'Ca Tự Động',
+            shiftName: 'Ca Tự Động',
             startTime: '09:00',
             endTime: '18:00',
           })
@@ -358,7 +424,7 @@ describe('Module Ca kíp & Kỳ công (TASK-WEB-025)', () => {
       fireEvent.click(screen.getByTestId('submit-shift-btn'))
 
       await waitFor(() => {
-        expect(shiftAdminService.updateShift).toHaveBeenCalledWith(
+        expect(shiftAdminService.replaceShift).toHaveBeenCalledWith(
           3,
           expect.objectContaining({
             isOvernight: false,
@@ -378,7 +444,7 @@ describe('Module Ca kíp & Kỳ công (TASK-WEB-025)', () => {
       fireEvent.click(toggleButton)
 
       await waitFor(() => {
-        expect(shiftAdminService.updateShift).toHaveBeenCalledWith(1, { isActive: false })
+        expect(shiftAdminService.patchShift).toHaveBeenCalledWith(1, { isActive: false })
       })
     })
   })
@@ -479,8 +545,6 @@ describe('Module Ca kíp & Kỳ công (TASK-WEB-025)', () => {
     })
 
     it('7. Hủy lịch phân ca của nhân sự', async () => {
-      window.confirm = vi.fn().mockReturnValue(true)
-
       renderShiftManagementView()
 
       fireEvent.click(screen.getByTestId('tab-assignments-btn'))
@@ -518,11 +582,11 @@ describe('Module Ca kíp & Kỳ công (TASK-WEB-025)', () => {
       const createShiftBtn = screen.getByTestId('open-create-shift-drawer-btn') as HTMLButtonElement
       expect(createShiftBtn.disabled).toBe(false)
 
-      // Các nút Sửa / Tạm dừng trong ShiftCatalogTable cũng không bị disabled khi khóa kỳ công (F-SPEC-10)
+      // UXE-32: Các nút Sửa / Tạm dừng trong ShiftCatalogTable bị disabled khi khóa kỳ công
       const editShiftBtn = screen.getByTestId('edit-shift-btn-1') as HTMLButtonElement
       const toggleShiftBtn = screen.getByTestId('toggle-shift-active-btn-1') as HTMLButtonElement
-      expect(editShiftBtn.disabled).toBe(false)
-      expect(toggleShiftBtn.disabled).toBe(false)
+      expect(editShiftBtn.disabled).toBe(true)
+      expect(toggleShiftBtn.disabled).toBe(true)
 
       // Chuyển tab sang Phân ca
       fireEvent.click(screen.getByTestId('tab-assignments-btn'))
@@ -536,6 +600,8 @@ describe('Module Ca kíp & Kỳ công (TASK-WEB-025)', () => {
       vi.spyOn(shiftAdminService, 'createShift').mockRejectedValueOnce({
         message: 'Dữ liệu không hợp lệ',
         statusCode: 400,
+        code: 'VALIDATION_ERROR',
+        isNetworkError: false,
         fieldErrors: {
           shiftName: 'Tên ca làm việc đã tồn tại trong hệ thống',
         },
@@ -589,8 +655,9 @@ describe('Module Ca kíp & Kỳ công (TASK-WEB-025)', () => {
       // Modal xác nhận xuất hiện
       expect(screen.getByTestId('lock-payroll-modal')).toBeTruthy()
 
-      // Xác nhận chốt kỳ
-      const confirmButton = screen.getByTestId('confirm-lock-period-btn')
+      // Tick checkbox SPRUCE rồi xác nhận chốt kỳ
+      fireEvent.click(screen.getByTestId('lock-payroll-modal-ack-checkbox'))
+      const confirmButton = screen.getByTestId('lock-payroll-modal-confirm')
       fireEvent.click(confirmButton)
 
       await waitFor(() => {
@@ -602,7 +669,13 @@ describe('Module Ca kíp & Kỳ công (TASK-WEB-025)', () => {
     })
 
     it('11. Mở lại kỳ công (ADMIN): Yêu cầu nhập lý do bắt buộc -> Mở lại thành công -> OPEN', async () => {
-      // Đặt kỳ chọn là kỳ đã chốt (Tháng 9)
+      // Đặt kỳ chọn là kỳ đã chốt (Tháng 9), reload sau unlock trả về trạng thái OPEN
+      vi.spyOn(payrollPeriodService, 'getPayrollPeriods')
+        .mockResolvedValueOnce(mockPayrollPeriods)
+        .mockResolvedValueOnce([
+          mockPayrollPeriods[0],
+          { ...mockPayrollPeriods[1], status: 'OPEN' },
+        ])
       usePayrollPeriodStore.setState({
         selectedPeriod: mockPayrollPeriods[1],
         isAdjustmentLocked: true,
@@ -621,19 +694,20 @@ describe('Module Ca kíp & Kỳ công (TASK-WEB-025)', () => {
       // Modal yêu cầu lý do xuất hiện
       expect(screen.getByTestId('unlock-payroll-modal')).toBeTruthy()
 
-      // Nhập lý do mở lại kỳ công
+      // Nhập lý do mở lại kỳ công & tick checkbox SPRUCE
       const reasonInput = screen.getByTestId('input-unlock-reason')
       fireEvent.change(reasonInput, {
         target: { value: 'Điều chỉnh bổ sung giờ công phòng Kỹ thuật' },
       })
+      fireEvent.click(screen.getByTestId('unlock-payroll-modal-ack-checkbox'))
 
       // Xác nhận mở lại
-      const confirmUnlockButton = screen.getByTestId('confirm-unlock-period-btn')
+      const confirmUnlockButton = screen.getByTestId('unlock-payroll-modal-confirm')
       fireEvent.click(confirmUnlockButton)
 
       await waitFor(() => {
         expect(payrollPeriodService.unlockPeriod).toHaveBeenCalledWith('2026-09', {
-          reason: 'Điều chỉnh bổ sung giờ công phòng Kỹ thuật',
+          unlockReason: 'Điều chỉnh bổ sung giờ công phòng Kỹ thuật',
         })
       })
 
@@ -664,8 +738,12 @@ describe('Module Ca kíp & Kỳ công (TASK-WEB-025)', () => {
         employeeCode: 'NV-201',
         fullName: 'Trần Văn A',
         email: 'a@company.com',
+        siteId: 1,
         department: 'Sản xuất',
+        departmentName: 'Sản xuất',
         role: 'EMPLOYEE',
+        employmentStatus: 'ACTIVE',
+        biometricStatus: 'NOT_CONSENTED',
         status: 'ACTIVE',
         hasBiometric: false,
         hasPin: false,
@@ -676,8 +754,12 @@ describe('Module Ca kíp & Kỳ công (TASK-WEB-025)', () => {
         employeeCode: 'NV-202',
         fullName: 'Lê Thị B',
         email: 'b@company.com',
+        siteId: 1,
         department: 'Kho vận',
+        departmentName: 'Kho vận',
         role: 'EMPLOYEE',
+        employmentStatus: 'ACTIVE',
+        biometricStatus: 'NOT_CONSENTED',
         status: 'ACTIVE',
         hasBiometric: false,
         hasPin: false,
@@ -752,8 +834,12 @@ describe('Module Ca kíp & Kỳ công (TASK-WEB-025)', () => {
           employeeCode: 'NV-101',
           fullName: 'Nguyễn Văn Nam',
           email: 'nam@company.com',
+          siteId: 1,
           department: 'Phòng Kỹ thuật',
+          departmentName: 'Phòng Kỹ thuật',
           role: 'EMPLOYEE',
+          employmentStatus: 'ACTIVE',
+          biometricStatus: 'ENROLLED',
           status: 'ACTIVE',
           hasBiometric: true,
           hasPin: true,
@@ -764,8 +850,12 @@ describe('Module Ca kíp & Kỳ công (TASK-WEB-025)', () => {
           employeeCode: 'NV-102',
           fullName: 'Trần Văn Bình',
           email: 'binh@company.com',
+          siteId: 1,
           department: 'Phòng Kỹ thuật',
+          departmentName: 'Phòng Kỹ thuật',
           role: 'EMPLOYEE',
+          employmentStatus: 'ACTIVE',
+          biometricStatus: 'ENROLLED',
           status: 'ACTIVE',
           hasBiometric: true,
           hasPin: true,
@@ -776,8 +866,12 @@ describe('Module Ca kíp & Kỳ công (TASK-WEB-025)', () => {
           employeeCode: 'NV-103',
           fullName: 'Lê Thị Cúc',
           email: 'cuc@company.com',
+          siteId: 1,
           department: 'Phòng Kinh doanh',
+          departmentName: 'Phòng Kinh doanh',
           role: 'EMPLOYEE',
+          employmentStatus: 'ACTIVE',
+          biometricStatus: 'ENROLLED',
           status: 'ACTIVE',
           hasBiometric: true,
           hasPin: true,
@@ -786,13 +880,9 @@ describe('Module Ca kíp & Kỳ công (TASK-WEB-025)', () => {
       ]
 
       vi.spyOn(adminEmployeeService, 'getAllEmployees').mockResolvedValue(mockDeptEmployees)
-      const batchSpy = vi.spyOn(shiftAdminService, 'assignShiftBatch').mockResolvedValue({
-        total: 2,
-        successCount: 2,
-        failedCount: 0,
-        failures: [],
-        assignments: [],
-      })
+      const batchSpy = vi
+        .spyOn(shiftAdminService, 'assignShiftBatch')
+        .mockResolvedValue([])
 
       renderShiftManagementView()
 
@@ -830,11 +920,9 @@ describe('Module Ca kíp & Kỳ công (TASK-WEB-025)', () => {
       await waitFor(() => {
         expect(batchSpy).toHaveBeenCalledWith(
           expect.objectContaining({
-            employeeIds: [101, 102],
+            userIds: [101, 102],
             shiftId: 1,
-          }),
-          expect.any(Map),
-          expect.any(Function)
+          })
         )
       })
     })
@@ -846,8 +934,12 @@ describe('Module Ca kíp & Kỳ công (TASK-WEB-025)', () => {
           employeeCode: 'NV-101',
           fullName: 'Nguyễn Văn Nam',
           email: 'nam@company.com',
+          siteId: 1,
           department: 'Phòng Kỹ thuật',
+          departmentName: 'Phòng Kỹ thuật',
           role: 'EMPLOYEE',
+          employmentStatus: 'ACTIVE',
+          biometricStatus: 'ENROLLED',
           status: 'ACTIVE',
           hasBiometric: true,
           hasPin: true,
@@ -858,8 +950,12 @@ describe('Module Ca kíp & Kỳ công (TASK-WEB-025)', () => {
           employeeCode: 'NV-102',
           fullName: 'Trần Văn Bình',
           email: 'binh@company.com',
+          siteId: 1,
           department: 'Phòng Kỹ thuật',
+          departmentName: 'Phòng Kỹ thuật',
           role: 'EMPLOYEE',
+          employmentStatus: 'ACTIVE',
+          biometricStatus: 'ENROLLED',
           status: 'ACTIVE',
           hasBiometric: true,
           hasPin: true,
@@ -868,13 +964,9 @@ describe('Module Ca kíp & Kỳ công (TASK-WEB-025)', () => {
       ]
 
       vi.spyOn(adminEmployeeService, 'getAllEmployees').mockResolvedValue(mockMultiEmployees)
-      const batchSpy = vi.spyOn(shiftAdminService, 'assignShiftBatch').mockResolvedValue({
-        total: 1,
-        successCount: 1,
-        failedCount: 0,
-        failures: [],
-        assignments: [],
-      })
+      const batchSpy = vi
+        .spyOn(shiftAdminService, 'assignShiftBatch')
+        .mockResolvedValue([])
 
       renderShiftManagementView()
 
@@ -907,11 +999,9 @@ describe('Module Ca kíp & Kỳ công (TASK-WEB-025)', () => {
       await waitFor(() => {
         expect(batchSpy).toHaveBeenCalledWith(
           expect.objectContaining({
-            employeeIds: [101],
+            userIds: [101],
             shiftId: 1,
-          }),
-          expect.any(Map),
-          expect.any(Function)
+          })
         )
       })
     })

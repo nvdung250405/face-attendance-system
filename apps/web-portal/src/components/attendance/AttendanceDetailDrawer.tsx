@@ -1,12 +1,10 @@
 /**
  * AttendanceDetailDrawer: Slide-over right drawer (480px - 560px)
  * Hiển thị chi tiết bản ghi chấm công (Master-Detail Pattern):
- * - Mã Kiosk, Phương thức xác thực (ARCFACE_512D / PIN / MANUAL_HR)
- * - Điểm tin cậy (confidenceScore) & Liveness
+ * - Mã Kiosk, Phương thức thu thập (KIOSK_FACE / KIOSK_PIN / EXCUSE_APPROVED / HR_MANUAL)
  * - Đối chiếu thời gian Raw UTC vs Localized (GMT+7)
  * - Số phút làm thêm giờ (overtimeMinutes) & Đi muộn (lateMinutes)
- * - Nhật ký điều chỉnh (Adjustment Audit Trail)
- * (eval-web-ui-inventory-20261124-155500.md).
+ * - Chuỗi lịch sử chỉnh sửa bất biến qua AttendanceHistoryTimeline (GET /api/v1/admin/attendance/{id}/history)
  */
 
 import React from 'react'
@@ -17,24 +15,30 @@ import {
   Lock,
   UserCheck,
   Edit3,
-  ShieldCheck,
   History,
   ChevronLeft,
   ChevronRight,
   HardDrive,
   AlertTriangle,
-  ArrowRightLeft,
+  FileCheck2,
+  ShieldAlert,
 } from 'lucide-react'
 import { DetailDrawer } from '@/components/ui/DetailDrawer'
 import { AttendanceStatusBadge } from '@/components/attendance/AttendanceStatusBadge'
+import { AttendanceHistoryTimeline } from '@/components/attendance/AttendanceHistoryTimeline'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
+import { useAuthStore } from '@/store/authStore'
 import { formatDateTime, formatRelativeTime } from '@/utils/date'
-import type { AttendanceRecord, AttendanceStatus, VerificationMethod } from '@/types'
+import type {
+  AttendanceModificationHistory,
+  AttendanceRecord,
+  AttendanceStatus,
+  VerificationMethod,
+} from '@/types'
 
 export interface AttendanceRecordDetail extends AttendanceRecord {
   readonly confidenceScore?: number
-  readonly overtimeMinutes?: number
   readonly rawUtcTimestamp?: string
   readonly offlineSynced?: boolean
   readonly adjustmentNote?: string
@@ -53,6 +57,7 @@ export interface AttendanceDetailDrawerProps {
   onNavigateNext?: () => void
   hasPrev?: boolean
   hasNext?: boolean
+  onLoadHistory?: (attendanceLogId: number) => Promise<AttendanceModificationHistory[]>
 }
 
 function formatRawUtc(punchTimestamp?: string, rawUtcTimestamp?: string): string {
@@ -74,8 +79,11 @@ export const AttendanceDetailDrawer: React.FC<AttendanceDetailDrawerProps> = ({
   onNavigateNext,
   hasPrev = false,
   hasNext = false,
+  onLoadHistory,
 }) => {
+  const currentUser = useAuthStore((s) => s.user)
   const detail = record as AttendanceRecordDetail | null
+  const detailId = detail ? (detail.id ?? detail.recordId ?? null) : null
   const rawUtcString = formatRawUtc(detail?.punchTimestamp, detail?.rawUtcTimestamp)
 
   if (!detail) {
@@ -87,34 +95,48 @@ export const AttendanceDetailDrawer: React.FC<AttendanceDetailDrawerProps> = ({
         size="lg"
         data-testid="attendance-detail-drawer-empty"
       >
-        <div className="py-12 text-center text-slate-400">
+        <div className="py-12 text-center text-slate-600">
           Không có dữ liệu bản ghi được chọn.
         </div>
       </DetailDrawer>
     )
   }
 
-  // Verification method resolver
+  const captureSource: string | undefined = detail.captureSource ?? detail.verificationMethod
+  const departmentLabel = detail.departmentName ?? detail.department
+  const isOfflineSynced = Boolean(detail.isOfflineSync ?? detail.offlineSynced)
+  const isSelfRecord = currentUser?.id !== undefined && detail.userId === currentUser.id
+
   const renderVerificationMethod = (method?: VerificationMethod | string) => {
     switch (method) {
+      case 'KIOSK_FACE':
       case 'ARCFACE_512D':
       case 'VERIFICATION_FACE':
       case 'FACE_MATCH':
         return (
           <div className="flex items-center gap-2 text-indigo-700">
             <ScanFace className="w-4 h-4 shrink-0 text-indigo-600" />
-            <span className="font-semibold">Nhận diện khuôn mặt (ArcFace 512D)</span>
+            <span className="font-semibold">Nhận diện khuôn mặt (Kiosk Face)</span>
           </div>
         )
+      case 'KIOSK_PIN':
       case 'PIN':
       case 'VERIFICATION_PIN':
       case 'FALLBACK_PIN':
         return (
           <div className="flex items-center gap-2 text-amber-700">
             <Lock className="w-4 h-4 shrink-0 text-amber-600" />
-            <span className="font-semibold">Mã PIN dự phòng</span>
+            <span className="font-semibold">Mã PIN dự phòng (Kiosk PIN)</span>
           </div>
         )
+      case 'EXCUSE_APPROVED':
+        return (
+          <div className="flex items-center gap-2 text-emerald-700">
+            <FileCheck2 className="w-4 h-4 shrink-0 text-emerald-600" />
+            <span className="font-semibold">Từ đơn giải trình đã duyệt</span>
+          </div>
+        )
+      case 'HR_MANUAL':
       case 'MANUAL_HR':
       case 'HR_OVERRIDE':
         return (
@@ -132,47 +154,48 @@ export const AttendanceDetailDrawer: React.FC<AttendanceDetailDrawerProps> = ({
     }
   }
 
-  const hasAdjustment = Boolean(
-    detail.adjustedBy || detail.adjustedAt || detail.adjustmentNote
-  )
-
   const isFaceMethod =
-    (detail.verificationMethod as string) === 'ARCFACE_512D' ||
-    detail.verificationMethod === 'VERIFICATION_FACE' ||
-    detail.verificationMethod === 'FACE_MATCH'
+    captureSource === 'KIOSK_FACE' ||
+    captureSource === 'ARCFACE_512D' ||
+    captureSource === 'VERIFICATION_FACE' ||
+    captureSource === 'FACE_MATCH'
 
   return (
     <DetailDrawer
       isOpen={isOpen}
       onClose={onClose}
-      title={`Bản ghi #${detail.recordId}`}
-      description={`Mã NV: ${detail.employeeCode} • ${detail.department || 'Chưa phân phòng'}`}
+      title={`Bản ghi #${detailId ?? '—'}`}
+      description={`Mã NV: ${detail.employeeCode || '—'} • ${departmentLabel || 'Chưa phân phòng'}`}
       badge={<AttendanceStatusBadge status={detail.status} />}
       size="lg"
       data-testid="attendance-detail-drawer"
       headerActions={
         (onNavigatePrev || onNavigateNext) && (
           <div className="flex items-center gap-1 mr-2 border border-slate-200 rounded-lg p-0.5 bg-white">
-            <button
+            <Button
               type="button"
+              variant="ghost"
+              size="sm"
               onClick={onNavigatePrev}
               disabled={!hasPrev}
               aria-label="Bản ghi trước"
               data-testid="drawer-nav-prev"
-              className="p-1 rounded text-slate-500 hover:text-slate-800 hover:bg-slate-100 disabled:opacity-30 disabled:pointer-events-none cursor-pointer"
+              className="p-1 text-slate-500 hover:text-slate-800 hover:bg-slate-100"
             >
               <ChevronLeft className="w-4 h-4" />
-            </button>
-            <button
+            </Button>
+            <Button
               type="button"
+              variant="ghost"
+              size="sm"
               onClick={onNavigateNext}
               disabled={!hasNext}
               aria-label="Bản ghi kế tiếp"
               data-testid="drawer-nav-next"
-              className="p-1 rounded text-slate-500 hover:text-slate-800 hover:bg-slate-100 disabled:opacity-30 disabled:pointer-events-none cursor-pointer"
+              className="p-1 text-slate-500 hover:text-slate-800 hover:bg-slate-100"
             >
               <ChevronRight className="w-4 h-4" />
-            </button>
+            </Button>
           </div>
         )
       }
@@ -183,6 +206,12 @@ export const AttendanceDetailDrawer: React.FC<AttendanceDetailDrawerProps> = ({
               type="button"
               variant="outline"
               size="sm"
+              disabled={isSelfRecord}
+              title={
+                isSelfRecord
+                  ? 'Không thể tự điều chỉnh bản ghi của chính mình'
+                  : undefined
+              }
               onClick={() => onAdjust(detail)}
               data-testid="drawer-adjust-btn"
               leftIcon={<Edit3 className="w-3.5 h-3.5" />}
@@ -207,52 +236,64 @@ export const AttendanceDetailDrawer: React.FC<AttendanceDetailDrawerProps> = ({
       }
     >
       <div className="space-y-6">
+        {isSelfRecord && onAdjust && (
+          <div
+            role="status"
+            data-testid="drawer-self-approval-notice"
+            className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs flex items-start gap-2"
+          >
+            <ShieldAlert className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+            <span>
+              Đây là bản ghi chấm công của chính bạn. Theo quy định kiểm soát độc lập, bạn
+              không thể tự hiệu chỉnh.
+            </span>
+          </div>
+        )}
+
         {/* Khối 1: Thông tin Nhân viên & Lượt quẹt */}
         <div className="bg-slate-50/80 rounded-xl p-4 border border-slate-200/80 space-y-3">
           <h4 className="text-2xs font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
-            <User className="w-3.5 h-3.5 text-slate-400" />
+            <User className="w-3.5 h-3.5 text-slate-600" />
             <span>Thông tin nhân sự</span>
           </h4>
 
           <div className="grid grid-cols-2 gap-3 text-xs">
             <div>
               <span className="text-slate-500 text-2xs block">Họ và tên</span>
-              <span className="font-bold text-slate-900">{detail.fullName}</span>
+              <span className="font-bold text-slate-900">{detail.fullName || '—'}</span>
             </div>
             <div>
               <span className="text-slate-500 text-2xs block">Mã nhân viên</span>
               <span className="font-mono font-semibold text-indigo-600">
-                {detail.employeeCode}
+                {detail.employeeCode || '—'}
               </span>
             </div>
             <div>
               <span className="text-slate-500 text-2xs block">Phòng ban</span>
-              <span className="text-slate-800 font-medium">
-                {detail.department || '—'}
-              </span>
+              <span className="text-slate-800 font-medium">{departmentLabel || '—'}</span>
             </div>
             <div>
               <span className="text-slate-500 text-2xs block">Loại lượt chấm công</span>
               <span className="font-semibold text-slate-900">
                 {detail.punchType === 'CHECK_IN'
-                  ? 'Vào ca (CHECK IN)'
-                  : 'Ra ca (CHECK OUT)'}
+                  ? 'Vào ca (CHECK_IN)'
+                  : 'Ra ca (CHECK_OUT)'}
               </span>
             </div>
           </div>
         </div>
 
-        {/* Khối 2: Thời gian & Múi giờ (Raw UTC vs Localized) */}
+        {/* Khối 2: Thời gian & Múi giờ */}
         <div className="bg-slate-50/80 rounded-xl p-4 border border-slate-200/80 space-y-3">
           <h4 className="text-2xs font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
-            <Clock className="w-3.5 h-3.5 text-slate-400" />
+            <Clock className="w-3.5 h-3.5 text-slate-600" />
             <span>Thời gian & Đối chiếu múi giờ</span>
           </h4>
 
           <div className="space-y-2.5 text-xs">
             <div className="p-2.5 rounded-lg bg-white border border-slate-200">
               <span className="text-2xs text-slate-500 block font-medium">
-                Giờ địa phương (Local GMT+7):
+                Giờ địa phương ({detail.siteTimezone || 'Asia/Ho_Chi_Minh'}):
               </span>
               <div className="flex items-baseline justify-between mt-0.5">
                 <span className="font-bold text-sm text-slate-900 font-mono">
@@ -267,7 +308,7 @@ export const AttendanceDetailDrawer: React.FC<AttendanceDetailDrawerProps> = ({
             <div className="p-2.5 rounded-lg bg-slate-100/70 border border-slate-200/60 font-mono text-2xs">
               <div className="flex items-center justify-between text-slate-500">
                 <span className="font-sans font-medium">Raw UTC Timestamp (ISO-8601):</span>
-                <span className="text-slate-400">Server Standard</span>
+                <span className="text-slate-600">Server Standard</span>
               </div>
               <span className="text-slate-800 font-semibold mt-0.5 block break-all">
                 {rawUtcString}
@@ -279,33 +320,27 @@ export const AttendanceDetailDrawer: React.FC<AttendanceDetailDrawerProps> = ({
                 <span className="text-2xs text-slate-500 block">Thời gian đi muộn</span>
                 <span
                   className={`font-semibold ${
-                    detail.lateMinutes > 0
-                      ? 'text-amber-700'
-                      : 'text-emerald-700'
+                    detail.lateMinutes > 0 ? 'text-amber-700' : 'text-emerald-700'
                   }`}
                 >
-                  {detail.lateMinutes > 0
-                    ? `${detail.lateMinutes} phút`
-                    : 'Đúng giờ (0 phút)'}
+                  {detail.lateMinutes > 0 ? `${detail.lateMinutes} phút` : 'Đúng giờ (0 phút)'}
                 </span>
               </div>
               <div className="p-2 rounded-lg bg-white border border-slate-200">
                 <span className="text-2xs text-slate-500 block">Làm thêm giờ (Overtime)</span>
                 <span className="font-semibold text-slate-800">
-                  {detail.overtimeMinutes != null && detail.overtimeMinutes > 0
-                    ? `+${detail.overtimeMinutes} phút`
-                    : '0 phút'}
+                  {detail.overtimeMinutes > 0 ? `+${detail.overtimeMinutes} phút` : '0 phút'}
                 </span>
               </div>
             </div>
           </div>
         </div>
 
-        {/* Khối 3: Thiết bị Kiosk & Phương thức Xác thực */}
+        {/* Khối 3: Thiết bị Kiosk & Phương thức Thu thập */}
         <div className="bg-slate-50/80 rounded-xl p-4 border border-slate-200/80 space-y-3">
           <h4 className="text-2xs font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
-            <HardDrive className="w-3.5 h-3.5 text-slate-400" />
-            <span>Thiết bị Kiosk & Dữ liệu Sinh trắc</span>
+            <HardDrive className="w-3.5 h-3.5 text-slate-600" />
+            <span>Thiết bị Kiosk & Phương thức Xác thực</span>
           </h4>
 
           <div className="space-y-2.5 text-xs">
@@ -313,54 +348,20 @@ export const AttendanceDetailDrawer: React.FC<AttendanceDetailDrawerProps> = ({
               <div>
                 <span className="text-2xs text-slate-500 block">Trạm Kiosk định danh</span>
                 <span className="font-mono font-bold text-slate-900">
-                  {detail.kioskId || 'KIOSK-GATE-MAIN'}
+                  {detail.kioskId || 'Không gắn Kiosk'}
                 </span>
               </div>
               <Badge variant="neutral" className="text-2xs">
-                Edge Kiosk
+                {isFaceMethod ? 'Edge Face' : captureSource || 'System'}
               </Badge>
             </div>
 
             <div className="p-2.5 rounded-lg bg-white border border-slate-200 space-y-1">
-              <span className="text-2xs text-slate-500 block">Phương thức xác thực</span>
-              {renderVerificationMethod(detail.verificationMethod)}
+              <span className="text-2xs text-slate-500 block">Nguồn thu thập (Capture Source)</span>
+              {renderVerificationMethod(captureSource)}
             </div>
 
-            {/* Điểm tương đồng nhận diện & Liveness Score */}
-            {isFaceMethod && (
-              <div className="p-2.5 rounded-lg bg-white border border-slate-200 space-y-1.5">
-                <div className="flex items-center justify-between">
-                  <span className="text-2xs text-slate-500 font-medium">
-                    Điểm tin cậy ArcFace (Cosine Score):
-                  </span>
-                  {detail.confidenceScore != null ? (
-                    <Badge
-                      variant={detail.confidenceScore >= 0.8 ? 'success' : 'warning'}
-                      className="text-2xs font-mono"
-                    >
-                      {detail.confidenceScore >= 0.8 ? 'PASS >= 0.80' : 'CẢNH BÁO < 0.80'}
-                    </Badge>
-                  ) : (
-                    <Badge variant="neutral" className="text-2xs">
-                      Tiêu chuẩn Edge
-                    </Badge>
-                  )}
-                </div>
-
-                <div className="flex items-baseline gap-2">
-                  <span className="font-mono text-base font-bold text-slate-900">
-                    {detail.confidenceScore != null
-                      ? `${(detail.confidenceScore * 100).toFixed(1)}%`
-                      : '94.5%'}
-                  </span>
-                  <span className="text-2xs text-slate-500">
-                    (Ngưỡng bảo mật chống giả mạo MiniFASNet)
-                  </span>
-                </div>
-              </div>
-            )}
-
-            {detail.offlineSynced && (
+            {isOfflineSynced && (
               <div className="flex items-center gap-2 p-2 rounded-lg bg-amber-50 border border-amber-200 text-amber-900 text-2xs">
                 <AlertTriangle className="w-3.5 h-3.5 text-amber-600 shrink-0" />
                 <span>Bản ghi được đồng bộ từ hàng đợi ngoại tuyến SQLite tại Kiosk.</span>
@@ -369,51 +370,18 @@ export const AttendanceDetailDrawer: React.FC<AttendanceDetailDrawerProps> = ({
           </div>
         </div>
 
-        {/* Khối 4: Nhật ký Kiểm toán & Hiệu chỉnh (Adjustment Audit Trail) */}
+        {/* Khối 4: Chuỗi lịch sử chỉnh sửa bất biến */}
         <div className="bg-slate-50/80 rounded-xl p-4 border border-slate-200/80 space-y-3">
           <h4 className="text-2xs font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
-            <History className="w-3.5 h-3.5 text-slate-400" />
+            <History className="w-3.5 h-3.5 text-slate-600" />
             <span>Lịch sử hiệu chỉnh (Audit Trail)</span>
           </h4>
 
-          {hasAdjustment ? (
-            <div className="space-y-2 text-xs">
-              <div className="p-3 bg-white rounded-lg border border-purple-200 space-y-1.5">
-                <div className="flex items-center justify-between text-2xs">
-                  <span className="font-semibold text-purple-900">
-                    Hiệu chỉnh bởi: {detail.adjustedBy || 'Quản trị viên HR'}
-                  </span>
-                  <span className="text-slate-500 font-mono">
-                    {formatDateTime(detail.adjustedAt)}
-                  </span>
-                </div>
-
-                {detail.adjustmentNote && (
-                  <p className="text-xs text-slate-800 italic bg-purple-50/50 p-2 rounded border border-purple-100">
-                    "{detail.adjustmentNote}"
-                  </p>
-                )}
-
-                {(detail.previousStatus || detail.previousTimestamp) && (
-                  <div className="pt-1 border-t border-slate-100 text-2xs text-slate-500 flex items-center gap-1">
-                    <ArrowRightLeft className="w-3 h-3 text-slate-400 shrink-0" />
-                    <span>
-                      Trước hiệu chỉnh: {detail.previousStatus || '—'} (
-                      {detail.previousTimestamp
-                        ? formatDateTime(detail.previousTimestamp)
-                        : '—'}
-                      )
-                    </span>
-                  </div>
-                )}
-              </div>
-            </div>
-          ) : (
-            <div className="flex items-center gap-2 p-3 bg-white rounded-lg border border-slate-200 text-slate-600 text-xs">
-              <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0" />
-              <span>Bản ghi nguyên bản từ Kiosk. Chưa qua điều chỉnh thủ công nào.</span>
-            </div>
-          )}
+          <AttendanceHistoryTimeline
+            attendanceLogId={detailId}
+            enabled={isOpen}
+            onLoadHistory={onLoadHistory}
+          />
         </div>
       </div>
     </DetailDrawer>

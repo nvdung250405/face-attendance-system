@@ -1,140 +1,223 @@
 /**
- * Dịch vụ Điểm danh & Thống kê Chấm công (API-WEB-004, DATA-WEB-004, SOL-WEB-004).
- * Cung cấp các API truy vấn lịch sử chấm công quản trị và thống kê KPI thời gian thực.
+ * Dịch vụ Điểm danh, Bảng điều khiển & Lịch công Cá nhân
+ * (openapi.yaml: /api/v1/admin/dashboard/summary, /api/v1/admin/attendance*, /api/v1/employee/attendance*)
+ * [FR-13][FR-14][FR-15][FR-16].
  */
 
 import { apiClient } from './apiClient'
 import { normalizeApiError } from './errorNormalizer'
 import { sanitizeFormula } from '@/utils/security'
-import type {
-  ApiResponse,
-  PaginatedResult,
-  AttendanceRecord,
-  AttendanceQueryParams,
-  AttendanceStats,
-  PersonalAttendanceResponse,
-  PersonalAttendanceDayRecord,
-  AdjustAttendanceRequest,
+import { formatDateTime } from '@/utils/date'
+import {
+  unwrapApiResponse,
+  type ApiResponse,
+  type AttendanceCalendarResponse,
+  type AttendanceLog,
+  type AttendanceModificationHistory,
+  type AttendanceQueryParams,
+  type CreateManualAttendanceRequest,
+  type DashboardSummary,
+  type DashboardSummaryQueryParams,
+  type EmployeeAttendanceQueryParams,
+  type PageResponse,
+  type PersonalAttendanceDayRecord,
+  type UpdateAttendanceRequest,
 } from '@/types'
 
-/**
- * Làm sạch dữ liệu chống Formula Injection khi xuất file Excel/CSV (DD-WEB-017, SEC-001)
- * Tái sử dụng sanitizeFormula tập trung từ utils/security.
- */
 export const sanitizeFormulaValue = sanitizeFormula
 export { sanitizeFormula }
 
+const CALENDAR_STATUS_LABELS: Record<string, string> = {
+  ON_TIME: 'Đúng giờ',
+  LATE: 'Đi muộn',
+  EARLY_LEAVE: 'Về sớm',
+  OVERTIME: 'Tăng ca',
+  INCOMPLETE: 'Thiếu lượt ra',
+  ANOMALOUS: 'Bất thường',
+  ABSENT: 'Vắng mặt',
+  REST_DAY: 'Nghỉ tuần',
+  HOLIDAY: 'Nghỉ lễ',
+  ON_LEAVE: 'Nghỉ phép',
+}
+
+const CAPTURE_SOURCE_LABELS: Record<string, string> = {
+  KIOSK_FACE: 'Khuôn mặt',
+  KIOSK_PIN: 'Mã PIN',
+  EXCUSE_APPROVED: 'Giải trình duyệt',
+  HR_MANUAL: 'HR thủ công',
+  VERIFICATION_PIN: 'Mã PIN',
+}
+
+/**
+ * Chuẩn hóa AttendanceLog từ API kèm các alias hiển thị chỉ đọc phục vụ chuyển tiếp UI Wave 2.
+ */
+export function adaptAttendanceLog(raw: AttendanceLog): AttendanceLog {
+  return {
+    ...raw,
+    recordId: raw.id,
+    employeeId: raw.userId,
+    department: raw.departmentName ?? undefined,
+    verificationMethod: raw.captureSource,
+  }
+}
+
 export class AttendanceService {
   /**
-   * Tra cứu danh sách điểm danh quản trị toàn công ty (GET /api/v1/admin/attendance)
+   * Tổng hợp chỉ số KPI bảng điều khiển chấm công (GET /api/v1/admin/dashboard/summary)
+   */
+  async getDashboardSummary(params?: DashboardSummaryQueryParams): Promise<DashboardSummary> {
+    try {
+      const queryParams: DashboardSummaryQueryParams = {}
+      if (params?.date) queryParams.date = params.date
+      if (params?.siteId !== undefined) queryParams.siteId = params.siteId
+      if (params?.departmentId !== undefined) queryParams.departmentId = params.departmentId
+
+      const response = await apiClient.get<ApiResponse<DashboardSummary> | DashboardSummary>(
+        '/api/v1/admin/dashboard/summary',
+        { params: queryParams }
+      )
+      return unwrapApiResponse(response.data)
+    } catch (error) {
+      throw normalizeApiError(error)
+    }
+  }
+
+  /**
+   * Tra cứu danh sách điểm danh toàn hệ thống (GET /api/v1/admin/attendance)
    */
   async getAdminAttendance(
-    params?: Partial<AttendanceQueryParams>
-  ): Promise<PaginatedResult<AttendanceRecord>> {
+    params?: AttendanceQueryParams
+  ): Promise<PageResponse<AttendanceLog>> {
     try {
-      const response = await apiClient.get<ApiResponse<PaginatedResult<AttendanceRecord>>>(
-        '/api/v1/admin/attendance',
-        { params }
-      )
-      return response.data.data
-    } catch (error) {
-      throw normalizeApiError(error)
-    }
-  }
+      const queryParams: AttendanceQueryParams = {}
+      if (params?.siteId !== undefined) queryParams.siteId = params.siteId
+      if (params?.departmentId !== undefined) queryParams.departmentId = params.departmentId
+      if (params?.userId !== undefined) queryParams.userId = params.userId
+      if (params?.status) queryParams.status = params.status
+      if (params?.captureSource) queryParams.captureSource = params.captureSource
+      if (params?.fromDate) queryParams.fromDate = params.fromDate
+      if (params?.toDate) queryParams.toDate = params.toDate
+      if (params?.page !== undefined) queryParams.page = params.page
+      if (params?.size !== undefined) queryParams.size = params.size
+      if (params?.sort) queryParams.sort = params.sort
 
-  /**
-   * Lấy thống kê KPI điểm danh trong ngày (GET /api/v1/admin/attendance/stats)
-   */
-  async getAttendanceStats(date?: string): Promise<AttendanceStats> {
-    try {
-      const response = await apiClient.get<ApiResponse<AttendanceStats>>(
-        '/api/v1/admin/attendance/stats',
-        { params: { date } }
-      )
-      return response.data.data
-    } catch (error) {
-      throw normalizeApiError(error)
-    }
-  }
-
-  /**
-   * Điều chỉnh giờ công hoặc trạng thái điểm danh thủ công (PATCH /api/v1/admin/attendance/{id} - API-WEB-021)
-   */
-  async adjustAttendance(
-    id: number,
-    data: AdjustAttendanceRequest
-  ): Promise<AttendanceRecord> {
-    try {
-      const response = await apiClient.patch<ApiResponse<AttendanceRecord>>(
-        `/api/v1/admin/attendance/${id}`,
-        data
-      )
-      return response.data.data
-    } catch (error) {
-      throw normalizeApiError(error)
-    }
-  }
-
-  /**
-   * Tra cứu lịch sử chấm công cá nhân theo tháng (GET /api/v1/employee/attendance - API-WEB-005, ARC-018)
-   */
-  async getPersonalAttendance(params?: {
-    month?: number
-    year?: number
-  }): Promise<PersonalAttendanceResponse> {
-    try {
-      const response = await apiClient.get<ApiResponse<PersonalAttendanceResponse>>(
-        '/api/v1/employee/attendance',
-        { params }
-      )
-      const data = response.data.data
-      if (data && Array.isArray(data.records)) {
-        return {
-          ...data,
-          records: data.records.map(
-            (
-              r: PersonalAttendanceDayRecord & {
-                checkInTime?: string | number | null
-                checkOutTime?: string | number | null
-              }
-            ) => ({
-              ...r,
-              checkIn: r.checkIn || (r.checkInTime ? String(r.checkInTime) : null),
-              checkOut: r.checkOut || (r.checkOutTime ? String(r.checkOutTime) : null),
-              checkInLogId: r.checkInLogId ?? null,
-              checkOutLogId: r.checkOutLogId ?? null,
-            })
-          ),
-        }
+      const response = await apiClient.get<
+        ApiResponse<PageResponse<AttendanceLog>> | PageResponse<AttendanceLog>
+      >('/api/v1/admin/attendance', { params: queryParams })
+      const pageData = unwrapApiResponse(response.data)
+      return {
+        ...pageData,
+        content: (pageData.content || []).map(adaptAttendanceLog),
       }
-      return data
     } catch (error) {
       throw normalizeApiError(error)
     }
   }
 
   /**
-   * Tra cứu danh sách các lượt quẹt thẻ chi tiết của chính nhân viên (GET /api/v1/employee/attendance/logs)
+   * Bổ sung thủ công bản ghi chấm công (POST /api/v1/admin/attendance; No Self-Approval)
    */
-  async getPersonalAttendanceLogs(params?: {
-    month?: number
-    year?: number
-    page?: number
-    size?: number
-  }): Promise<PaginatedResult<AttendanceRecord>> {
+  async createManualAttendance(data: CreateManualAttendanceRequest): Promise<AttendanceLog> {
     try {
-      const response = await apiClient.get<ApiResponse<PaginatedResult<AttendanceRecord>>>(
-        '/api/v1/employee/attendance/logs',
-        { params }
+      const payload: CreateManualAttendanceRequest = {
+        userId: data.userId,
+        punchType: data.punchType,
+        punchTimestamp: data.punchTimestamp,
+        reason: data.reason,
+      }
+      const response = await apiClient.post<ApiResponse<AttendanceLog> | AttendanceLog>(
+        '/api/v1/admin/attendance',
+        payload
       )
-      return response.data.data
+      return adaptAttendanceLog(unwrapApiResponse(response.data))
     } catch (error) {
       throw normalizeApiError(error)
     }
   }
 
   /**
-   * Xuất báo cáo bảng công cá nhân định dạng CSV có phòng chống Formula Injection (DD-WEB-017, BLD-WEB-008)
+   * Điều chỉnh thủ công bản ghi chấm công (PATCH /api/v1/admin/attendance/{id})
+   */
+  async adjustAttendance(id: number, data: UpdateAttendanceRequest): Promise<AttendanceLog> {
+    try {
+      const payload: UpdateAttendanceRequest = {
+        reason: data.reason,
+        ...(data.punchTimestamp !== undefined ? { punchTimestamp: data.punchTimestamp } : {}),
+        ...(data.punchType !== undefined ? { punchType: data.punchType } : {}),
+        ...(data.status !== undefined ? { status: data.status } : {}),
+      }
+      const response = await apiClient.patch<ApiResponse<AttendanceLog> | AttendanceLog>(
+        `/api/v1/admin/attendance/${id}`,
+        payload
+      )
+      return adaptAttendanceLog(unwrapApiResponse(response.data))
+    } catch (error) {
+      throw normalizeApiError(error)
+    }
+  }
+
+  /**
+   * Tra cứu chuỗi lịch sử chỉnh sửa bất biến của một bản ghi công (GET /api/v1/admin/attendance/{id}/history)
+   */
+  async getAttendanceHistory(id: number): Promise<AttendanceModificationHistory[]> {
+    try {
+      const response = await apiClient.get<
+        ApiResponse<AttendanceModificationHistory[]> | AttendanceModificationHistory[]
+      >(`/api/v1/admin/attendance/${id}/history`)
+      return unwrapApiResponse(response.data) || []
+    } catch (error) {
+      throw normalizeApiError(error)
+    }
+  }
+
+  /**
+   * Tra cứu danh sách lượt chấm công cá nhân phân trang (GET /api/v1/employee/attendance)
+   */
+  async getMyAttendance(
+    params?: EmployeeAttendanceQueryParams
+  ): Promise<PageResponse<AttendanceLog>> {
+    try {
+      const queryParams: EmployeeAttendanceQueryParams = {}
+      if (params?.fromDate) queryParams.fromDate = params.fromDate
+      if (params?.toDate) queryParams.toDate = params.toDate
+      if (params?.page !== undefined) queryParams.page = params.page
+      if (params?.size !== undefined) queryParams.size = params.size
+      if (params?.sort) queryParams.sort = params.sort
+
+      const response = await apiClient.get<
+        ApiResponse<PageResponse<AttendanceLog>> | PageResponse<AttendanceLog>
+      >('/api/v1/employee/attendance', { params: queryParams })
+      const pageData = unwrapApiResponse(response.data)
+      return {
+        ...pageData,
+        content: (pageData.content || []).map(adaptAttendanceLog),
+      }
+    } catch (error) {
+      throw normalizeApiError(error)
+    }
+  }
+
+  /**
+   * Tra cứu lịch công cá nhân theo tháng (GET /api/v1/employee/attendance/calendar)
+   */
+  async getMyAttendanceCalendar(params: {
+    year: number
+    month: number
+  }): Promise<AttendanceCalendarResponse> {
+    try {
+      const response = await apiClient.get<
+        ApiResponse<AttendanceCalendarResponse> | AttendanceCalendarResponse
+      >('/api/v1/employee/attendance/calendar', {
+        params: { year: params.year, month: params.month },
+      })
+      return unwrapApiResponse(response.data)
+    } catch (error) {
+      throw normalizeApiError(error)
+    }
+  }
+
+  /**
+   * Xuất bảng công cá nhân CSV có chống Formula Injection (CWE-1236)
    */
   exportPersonalAttendanceCsv(
     month: number,
@@ -155,27 +238,17 @@ export class AttendanceService {
       'Trạm Kiosk',
     ]
 
-    const statusLabels: Record<string, string> = {
-      ON_TIME: 'Đúng giờ',
-      LATE: 'Đi muộn',
-      EARLY_LEAVE: 'Về sớm',
-      ABSENT: 'Vắng mặt',
-      REST_DAY: 'Nghỉ tuần',
-      HOLIDAY: 'Nghỉ lễ',
-      EXCUSE_PENDING: 'Chờ duyệt giải trình',
-    }
-
     const rows = records.map((r) => [
       sanitizeFormulaValue(r.date),
       sanitizeFormulaValue(r.dayOfWeek || ''),
       sanitizeFormulaValue(r.checkIn || '--:--'),
       sanitizeFormulaValue(r.checkOut || '--:--'),
-      sanitizeFormulaValue(statusLabels[r.status] || r.status),
+      sanitizeFormulaValue(CALENDAR_STATUS_LABELS[r.status] || r.status),
       sanitizeFormulaValue(r.lateMinutes ? `${r.lateMinutes} phút` : '0'),
       sanitizeFormulaValue(r.workingHours != null ? `${r.workingHours}h` : ''),
-      sanitizeFormulaValue(r.shiftCode || 'CA_HANH_CHINH'),
+      sanitizeFormulaValue(r.shiftCode || ''),
       sanitizeFormulaValue(
-        r.verificationMethod === 'VERIFICATION_PIN' ? 'Mã PIN' : 'Khuôn mặt'
+        CAPTURE_SOURCE_LABELS[r.verificationMethod || ''] || 'Khuôn mặt'
       ),
       sanitizeFormulaValue(r.kioskId || ''),
     ])
@@ -191,12 +264,12 @@ export class AttendanceService {
       `BẢNG CHẤM CÔNG CÁ NHÂN THÁNG ${month}/${year}`,
       `Nhân viên: ${sanitizeFormulaValue(employeeInfo.fullName)} (${sanitizeFormulaValue(employeeInfo.employeeCode)})`,
       `Phòng ban: ${sanitizeFormulaValue(employeeInfo.department || 'Chung')}`,
-      `Thời điểm xuất: ${new Date().toLocaleString('vi-VN')}`,
+      `Thời điểm xuất: ${formatDateTime(new Date().toISOString())}`,
       '',
     ]
 
     const csvContent =
-      '\uFEFF' + // UTF-8 BOM để Excel hiển thị tiếng Việt chuẩn
+      '\uFEFF' +
       metaLines.join('\n') +
       headers.map(escapeCell).join(',') +
       '\n' +

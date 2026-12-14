@@ -1,5 +1,6 @@
 import React from 'react'
 import { Users } from 'lucide-react'
+import { Label, NativeSelect } from '@/components/ui'
 import type { EmployeeItem } from '@/types'
 
 export interface DepartmentAssignSectionProps {
@@ -22,20 +23,24 @@ export const DepartmentAssignSection: React.FC<DepartmentAssignSectionProps> = (
   return (
     <div className="space-y-2.5 bg-slate-50/80 p-3.5 rounded-xl border border-slate-200">
       <div className="space-y-1">
-        <label className="text-xs font-semibold text-text-secondary flex items-center justify-between">
+        <Label
+          htmlFor="select-assign-department"
+          className="text-xs font-semibold text-text-secondary flex items-center justify-between"
+        >
           <span>
             Chọn Phòng Ban Áp Dụng <span className="text-status-danger">*</span>
           </span>
           <span className="text-2xs font-normal text-slate-500">
             Tự động gán cho toàn bộ nhân sự trong phòng
           </span>
-        </label>
-        <select
+        </Label>
+        <NativeSelect
+          id="select-assign-department"
           value={effectiveDept}
           onChange={(e) => onSelectDept(e.target.value)}
           data-testid="select-assign-department"
           disabled={isLoadingEmployees || departments.length === 0}
-          className="w-full px-3 py-2 text-xs rounded-xl border border-border-subtle bg-white font-medium cursor-pointer"
+          className="text-xs rounded-xl font-medium cursor-pointer"
         >
           {isLoadingEmployees ? (
             <option value="">Đang tải danh sách phòng ban...</option>
@@ -48,7 +53,7 @@ export const DepartmentAssignSection: React.FC<DepartmentAssignSectionProps> = (
               </option>
             ))
           )}
-        </select>
+        </NativeSelect>
       </div>
 
       {/* Tóm tắt nhân sự thuộc phòng ban */}
@@ -67,7 +72,7 @@ export const DepartmentAssignSection: React.FC<DepartmentAssignSectionProps> = (
             </span>
           </div>
           {departmentEmployees.length === 0 ? (
-            <p className="text-2xs text-slate-400 italic">
+            <p className="text-2xs text-slate-600 italic">
               Không có nhân sự đang hoạt động nào thuộc phòng ban này.
             </p>
           ) : (

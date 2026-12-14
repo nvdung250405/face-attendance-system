@@ -48,8 +48,8 @@ export const AuditDiffModal: React.FC<AuditDiffModalProps> = ({
 }) => {
   const diffRows = useMemo<DiffRow[]>(() => {
     if (!selectedLogDetail) return []
-    const oldObj = parseJsonOrObject(selectedLogDetail.oldValues)
-    const newObj = parseJsonOrObject(selectedLogDetail.newValues)
+    const oldObj = parseJsonOrObject(selectedLogDetail.beforeState ?? selectedLogDetail.oldValues)
+    const newObj = parseJsonOrObject(selectedLogDetail.afterState ?? selectedLogDetail.newValues)
 
     if (!oldObj && !newObj) return []
 
@@ -96,14 +96,16 @@ export const AuditDiffModal: React.FC<AuditDiffModalProps> = ({
                   Đối chiếu so sánh thay đổi dữ liệu cấu hình và trạng thái hệ thống
                 </DialogDescription>
               </div>
-              <button
+              <Button
                 type="button"
+                variant="ghost"
+                size="icon"
                 onClick={onClose}
                 aria-label="Đóng hộp thoại"
-                className="min-w-[44px] min-h-[44px] p-1.5 flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 transition-colors focus:outline-hidden focus-visible:ring-2 focus-visible:ring-indigo-600 cursor-pointer"
+                className="min-w-[44px] min-h-[44px] p-1.5 flex items-center justify-center rounded-lg text-slate-600 hover:text-slate-800 hover:bg-slate-100 transition-colors focus:outline-hidden focus-visible:ring-2 focus-visible:ring-indigo-600 cursor-pointer"
               >
                 <X className="w-4 h-4 shrink-0" />
-              </button>
+              </Button>
             </div>
 
             <div className="space-y-3 text-xs">
@@ -198,7 +200,7 @@ export const AuditDiffModal: React.FC<AuditDiffModalProps> = ({
                                 </span>
                               )}
                               {row.type === 'UNCHANGED' && (
-                                <span className="text-slate-400 text-2xs">Giữ nguyên</span>
+                                <span className="text-slate-600 text-2xs">Giữ nguyên</span>
                               )}
                             </td>
                           </tr>
@@ -209,27 +211,29 @@ export const AuditDiffModal: React.FC<AuditDiffModalProps> = ({
                 </div>
               )}
 
-              {selectedLogDetail.oldValues && (
-                <div className="space-y-1">
-                  <span className="font-semibold text-slate-500">Giá trị trước thay đổi:</span>
-                  <pre className="p-2.5 bg-rose-50/60 text-rose-900 border border-rose-200 rounded-lg text-xs overflow-x-auto font-mono">
-                    {typeof selectedLogDetail.oldValues === 'string'
-                      ? selectedLogDetail.oldValues
-                      : JSON.stringify(selectedLogDetail.oldValues, null, 2)}
-                  </pre>
-                </div>
-              )}
+              {(selectedLogDetail.beforeState || selectedLogDetail.oldValues) && (() => {
+                const rawOld: unknown = selectedLogDetail.beforeState ?? selectedLogDetail.oldValues
+                return (
+                  <div className="space-y-1">
+                    <span className="font-semibold text-slate-500">Giá trị trước thay đổi:</span>
+                    <pre className="p-2.5 bg-rose-50/60 text-rose-900 border border-rose-200 rounded-lg text-xs overflow-x-auto font-mono">
+                      {typeof rawOld === 'string' ? rawOld : JSON.stringify(rawOld, null, 2)}
+                    </pre>
+                  </div>
+                )
+              })()}
 
-              {selectedLogDetail.newValues && (
-                <div className="space-y-1">
-                  <span className="font-semibold text-slate-500">Giá trị mới cập nhật:</span>
-                  <pre className="p-2.5 bg-emerald-50 text-emerald-900 border border-emerald-200 rounded-lg text-xs overflow-x-auto font-mono">
-                    {typeof selectedLogDetail.newValues === 'string'
-                      ? selectedLogDetail.newValues
-                      : JSON.stringify(selectedLogDetail.newValues, null, 2)}
-                  </pre>
-                </div>
-              )}
+              {(selectedLogDetail.afterState || selectedLogDetail.newValues) && (() => {
+                const rawNew: unknown = selectedLogDetail.afterState ?? selectedLogDetail.newValues
+                return (
+                  <div className="space-y-1">
+                    <span className="font-semibold text-slate-500">Giá trị mới cập nhật:</span>
+                    <pre className="p-2.5 bg-emerald-50 text-emerald-900 border border-emerald-200 rounded-lg text-xs overflow-x-auto font-mono">
+                      {typeof rawNew === 'string' ? rawNew : JSON.stringify(rawNew, null, 2)}
+                    </pre>
+                  </div>
+                )
+              })()}
             </div>
 
             <div className="flex justify-end pt-2">

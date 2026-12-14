@@ -22,7 +22,7 @@ export const KioskKpiCards: React.FC<KioskKpiCardsProps> = ({
           <div className="w-9 h-9 rounded-xl ring-1 ring-indigo-500/20 bg-indigo-50/70 text-indigo-600 flex items-center justify-center shadow-xs">
             <Server size={18} />
           </div>
-          <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Tất cả</span>
+          <span className="text-[10px] font-bold uppercase tracking-wider text-slate-600">Tất cả</span>
         </div>
         <div>
           <div className="text-xs font-semibold text-slate-500">Tổng số trạm</div>

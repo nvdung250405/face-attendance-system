@@ -4,7 +4,7 @@
  *
  * Hiển thị:
  * - Thông tin bản quyền doanh nghiệp và phiên bản hệ thống.
- * - Liên kết tuân thủ bảo vệ dữ liệu cá nhân & sinh trắc học (Nghị định 13/2023/NĐ-CP).
+ * - Liên kết tuân thủ bảo vệ dữ liệu cá nhân & sinh trắc học (Luật Bảo vệ Dữ liệu Cá nhân số 91/2025/QH15 & Nghị định 356/2025/NĐ-CP).
  * - Chỉ báo trạng thái máy chủ và thời gian vận hành hệ thống.
  */
 
@@ -29,23 +29,23 @@ export const GlobalFooter: React.FC = () => {
           <span>Bảo lưu mọi quyền.</span>
           <span className="hidden md:inline text-slate-300">•</span>
           <span className="inline-flex items-center gap-1 font-mono text-[11px] bg-slate-100 text-slate-600 px-2 py-0.5 rounded-md border border-slate-200/60 font-semibold">
-            v2.4.0
+            Enterprise 2.0
           </span>
         </div>
 
-        {/* Trạng thái SLA & Tuân thủ NĐ13 */}
+        {/* Trạng thái SLA & Tuân thủ Luật 91/2025/QH15 & NĐ 356/2025/NĐ-CP */}
         <div className="flex flex-wrap items-center justify-center sm:justify-end gap-x-4 gap-y-1 text-[11px] sm:text-xs">
           <div className="flex items-center gap-1.5 text-emerald-600 font-medium">
             <span className="inline-flex rounded-full h-2 w-2 bg-emerald-500" />
             <Server size={13} className="shrink-0" />
-            <span>Hệ thống trực tuyến (SLA 99.9%)</span>
+            <span>Hệ thống trực tuyến (SLA &gt;= 99.5%)</span>
           </div>
 
           <span className="hidden sm:inline text-slate-300">|</span>
 
           <div className="flex items-center gap-1 text-slate-600 hover:text-indigo-600 transition-colors">
             <ShieldCheck size={13} className="text-indigo-500 shrink-0" />
-            <span>Tuân thủ NĐ 13/2023/NĐ-CP</span>
+            <span>Tuân thủ Luật Bảo vệ Dữ liệu Cá nhân số 91/2025/QH15 &amp; Nghị định 356/2025/NĐ-CP</span>
           </div>
         </div>
       </div>

@@ -9,7 +9,7 @@ import { QueryClientProvider } from '@tanstack/react-query'
 import { createQueryClient } from '@/services/queryClient'
 import { useAttendanceStatsQuery, useAdminAttendanceQuery } from '@/services/hooks/useAttendanceQueries'
 import { attendanceService } from '@/services/attendanceService'
-import type { AttendanceStats, PaginatedResult, AttendanceRecord } from '@/types'
+import type { DashboardSummary, PaginatedResult, AttendanceRecord } from '@/types'
 
 describe('useAttendanceQueries (F-TECH-01)', () => {
   let queryClient = createQueryClient()
@@ -23,15 +23,19 @@ describe('useAttendanceQueries (F-TECH-01)', () => {
     <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
   )
 
-  it('useAttendanceStatsQuery gọi attendanceService.getAttendanceStats và trả về data', async () => {
-    const mockStats: AttendanceStats = {
-      totalEmployees: 100,
-      presentCount: 80,
+  it('useAttendanceStatsQuery gọi attendanceService.getDashboardSummary và adapt thành AttendanceStats', async () => {
+    const mockSummary: DashboardSummary = {
+      date: '2026-10-14',
+      totalActiveEmployees: 100,
+      checkedInCount: 80,
       onTimeCount: 75,
       lateCount: 5,
       absentCount: 20,
+      onLeaveCount: 0,
+      incompleteCount: 0,
+      openDlqCount: 0,
     }
-    vi.spyOn(attendanceService, 'getAttendanceStats').mockResolvedValue(mockStats)
+    vi.spyOn(attendanceService, 'getDashboardSummary').mockResolvedValue(mockSummary)
 
     const { result } = renderHook(() => useAttendanceStatsQuery('2026-10-14'), { wrapper })
 
@@ -39,8 +43,12 @@ describe('useAttendanceQueries (F-TECH-01)', () => {
       expect(result.current.isSuccess).toBe(true)
     })
 
-    expect(result.current.data).toEqual(mockStats)
-    expect(attendanceService.getAttendanceStats).toHaveBeenCalledWith('2026-10-14')
+    expect(result.current.data).toEqual({
+      ...mockSummary,
+      presentCount: 80,
+      totalEmployees: 100,
+    })
+    expect(attendanceService.getDashboardSummary).toHaveBeenCalledWith({ date: '2026-10-14' })
   })
 
   it('useAdminAttendanceQuery gọi attendanceService.getAdminAttendance với params', async () => {

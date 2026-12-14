@@ -1,12 +1,11 @@
 /**
  * React Hook useLiveAttendance
- * (DD-WEB-007, DD-WEB-010, APD-WEB-003, BLD-WEB-011, TASK-WEB-015).
+ * (stomp-websocket.yaml, DD-WEB-007, DD-WEB-010, APD-WEB-003, BLD-WEB-011).
  *
  * Lắng nghe kênh STOMP '/topic/live-attendance':
- * - Nhận thông điệp AttendanceRecord theo thời gian thực.
+ * - Khử trùng lặp bản ghi theo `id` (LiveAttendanceEvent.id).
  * - Duy trì danh sách hiển thị cục bộ (Optimistic Prepend tối đa 50 bản ghi mới nhất).
  * - Cập nhật đồng bộ vào bộ nhớ đệm TanStack Query Cache qua handleLiveAttendanceEvent.
- * - Tự động hủy đăng ký khi unmount, bảo vệ chống rò rỉ bộ nhớ.
  */
 
 import { useState, useEffect, useCallback, useRef } from 'react'
@@ -39,6 +38,12 @@ export interface UseLiveAttendanceResult {
 export const LIVE_ATTENDANCE_TOPIC = '/topic/live-attendance'
 export const DEFAULT_MAX_RECORDS = 50
 
+type AttendanceWithEventId = AttendanceRecord & { id?: number; recordId?: number }
+
+function resolveEventId(record: AttendanceWithEventId): number | undefined {
+  return record.id ?? record.recordId
+}
+
 export function useLiveAttendance(options: UseLiveAttendanceOptions = {}): UseLiveAttendanceResult {
   const {
     maxRecords = DEFAULT_MAX_RECORDS,
@@ -64,47 +69,46 @@ export function useLiveAttendance(options: UseLiveAttendanceOptions = {}): UseLi
   }, [queryClient])
 
   useEffect(() => {
-    // 1. Theo dõi trạng thái kết nối
     const unbindStatus = service.onStatusChange((status) => {
       setIsConnected(status === 'CONNECTED')
     })
 
-    // 2. Tự động kết nối nếu được yêu cầu
     if (autoConnect) {
       service.activate()
     }
 
-    // 3. Đăng ký kênh '/topic/live-attendance'
     const subscription = service.subscribe(LIVE_ATTENDANCE_TOPIC, (message: IMessage) => {
       try {
-        const record = JSON.parse(message.body) as AttendanceRecord
+        const record = JSON.parse(message.body) as AttendanceWithEventId
         if (!record || typeof record !== 'object') return
 
-        // Chống trùng lặp recordId khi STOMP gửi lại bản tin (F-TECH-02)
-        if (record.recordId != null && seenRecordIdsRef.current.has(record.recordId)) {
+        const eventId = resolveEventId(record)
+
+        // Chống trùng lặp theo id (LiveAttendanceEvent.id) khi STOMP gửi lại bản tin
+        if (eventId != null && seenRecordIdsRef.current.has(eventId)) {
           return
         }
-        if (record.recordId != null) {
-          seenRecordIdsRef.current.add(record.recordId)
+        if (eventId != null) {
+          seenRecordIdsRef.current.add(eventId)
         }
 
-        // Cập nhật danh sách hiển thị cục bộ (chèn đầu, giữ tối đa maxRecords)
         setLatestEvents((prev) => {
-          const filtered = prev.filter((r) => r.recordId !== record.recordId)
+          const filtered =
+            eventId != null
+              ? prev.filter((r) => resolveEventId(r as AttendanceWithEventId) !== eventId)
+              : prev
           return [record, ...filtered].slice(0, maxRecords)
         })
 
-        // Cập nhật TanStack Query Cache (Live Table + KPI + Invalidation)
         handleLiveAttendanceEvent(record, queryClient)
-
-        // Kích hoạt callback nếu có
         onRecordReceivedRef.current?.(record)
       } catch (err) {
-        console.error('[useLiveAttendance] Failed to parse message body:', err)
+        if (import.meta.env.DEV) {
+          console.error('[useLiveAttendance] Failed to parse message body:', err)
+        }
       }
     })
 
-    // 4. Cleanup an toàn khi unmount
     return () => {
       subscription.unsubscribe()
       unbindStatus()

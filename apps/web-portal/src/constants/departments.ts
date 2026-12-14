@@ -1,23 +1,9 @@
 /**
- * Standardized Department Names (EXP3-16, SOL-BE-004, TASK-WEB-019).
- * Centralized source of truth to avoid shotgun surgery across views.
+ * @deprecated Danh mục phòng ban tĩnh đã ngừng sử dụng.
+ * Nguồn dữ liệu chuẩn được tải động từ `siteDepartmentService.listDepartments()` (UI-06, FR-11).
  */
+export const DEPARTMENTS: readonly string[] = [] as const
 
-export const DEPARTMENTS = [
-  'Phòng Kỹ thuật & Tích hợp',
-  'Phòng Nhân sự & Đào tạo',
-  'Phòng Kinh doanh & Khách hàng',
-  'Phòng Kế toán - Tài chính',
-  'Phòng Kho vận & Logistics',
-  'Ban Quản Trị Hệ Thống',
-  'Ban Pháp chế & Bảo mật',
-  'Phòng Kỹ thuật',
-  'Phòng Nhân sự',
-  'Phòng Kế toán',
-  'Phòng Kinh doanh',
-  'Ban Giám đốc',
-] as const
-
-export type DepartmentName = (typeof DEPARTMENTS)[number]
+export type DepartmentName = string
 
 export const DEFAULT_DEPARTMENTS = DEPARTMENTS

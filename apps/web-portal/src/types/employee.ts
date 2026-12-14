@@ -1,47 +1,91 @@
 /**
- * Hợp đồng dữ liệu Quản lý Nhân sự (API-WEB-006, API-WEB-009, API-WEB-010).
+ * Hợp đồng dữ liệu Quản lý Nhân sự (openapi.yaml: UserProfile, CreateEmployeeRequest,
+ * UpdateEmployeeRequest, UpdateEmploymentStatusRequest, ResetCredentialsRequest/Response,
+ * BulkImportEmployeesResponse) [FR-19][FR-22].
  */
 
-import type { UserRole, UserStatus } from './auth'
+import type { BulkImportRowError } from './api'
+import type {
+  BiometricStatus,
+  EmploymentStatus,
+  UserProfile,
+  UserRole,
+  UserStatus,
+} from './auth'
 
-export interface EmployeeItem {
-  readonly id: number
-  readonly employeeCode: string
-  readonly fullName: string
-  readonly email: string
-  readonly department: string
-  readonly role: UserRole
-  readonly status: UserStatus
-  readonly hasBiometric: boolean
-  readonly hasPin: boolean
-  readonly createdAt: string
+export type { BulkImportRowError }
+
+export interface EmployeeItem extends UserProfile {
+  /** @deprecated Alias hiển thị tạm thời tới Wave 2; luôn đọc `employmentStatus` */
+  readonly status?: UserStatus
+  /** @deprecated Alias hiển thị tạm thời tới Wave 2; luôn đọc `departmentName` */
+  readonly department?: string
+  /** @deprecated Alias hiển thị tạm thời tới Wave 2; suy từ `biometricStatus === 'ENROLLED'` */
+  readonly hasBiometric?: boolean
+  /** @deprecated Alias hiển thị tạm thời tới Wave 2 */
+  readonly hasPin?: boolean
 }
 
 export interface CreateEmployeeRequest {
-  employeeCode?: string
+  employeeCode: string
   fullName: string
   email: string
-  department: string
-  role: UserRole
+  siteId: number
+  allowedSiteIds?: number[]
+  departmentId?: number | null
 }
 
-export interface CreateEmployeeResponse {
-  employee: EmployeeItem
-  temporaryPassword?: string
-}
+export type CreateEmployeeResponse = EmployeeItem
 
 export interface UpdateEmployeeRequest {
-  fullName?: string
-  department?: string
-  role?: UserRole
+  fullName: string
+  email: string
+  siteId: number
+  allowedSiteIds?: number[]
+  departmentId?: number | null
+}
+
+export interface UpdateEmploymentStatusRequest {
+  employmentStatus: EmploymentStatus
+  terminatedDate?: string | null // YYYY-MM-DD, bắt buộc khi TERMINATED
+  reason?: string
+}
+
+export type CredentialResetType = 'PASSWORD' | 'PIN' | 'BOTH'
+
+export interface ResetCredentialsRequest {
+  resetType: CredentialResetType
+  newPin?: string
+}
+
+export interface ResetCredentialsResponse {
+  readonly userId: number
+  readonly resetType: CredentialResetType | string
+  readonly sessionsRevoked: boolean
+  readonly passwordResetEmailQueued: boolean
 }
 
 export interface EmployeeSearchCriteria {
+  search?: string
+  siteId?: number
+  departmentId?: number
+  employmentStatus?: EmploymentStatus
+  biometricStatus?: BiometricStatus
+  role?: UserRole
   page?: number
   size?: number
-  keyword?: string
-  department?: string
-  status?: UserStatus
-  role?: UserRole
-  hasBiometric?: boolean
+  sort?: string
+}
+
+export interface BulkImportEmployeesResponse {
+  readonly importedCount: number
+  readonly fileName: string
+  readonly importedAt: string
+}
+
+export type EmployeeImportTemplateFormat = 'xlsx' | 'csv'
+
+export interface EmployeeImportTemplateResult {
+  readonly blob: Blob
+  readonly filename: string
 }

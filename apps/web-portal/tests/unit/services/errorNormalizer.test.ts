@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { AxiosError, AxiosHeaders } from 'axios'
-import { normalizeApiError } from '@/services/errorNormalizer'
+import { isNormalizedApiError, normalizeApiError } from '@/services/errorNormalizer'
 
 describe('errorNormalizer - Chuẩn hóa lỗi API (TASK-WEB-023)', () => {
   it('1. Chuẩn hóa lỗi mạng (Network Error / No response)', () => {
@@ -112,7 +112,7 @@ describe('errorNormalizer - Chuẩn hóa lỗi API (TASK-WEB-023)', () => {
     expect(normalized.type).toBe('https://api.fas.vn/errors/unprocessable-entity')
     expect(normalized.fieldErrors.reason).toBe('Lý do giải trình không được để trống')
     expect(normalized.fieldErrors.attendanceDate).toBe('Ngày chấm công không hợp lệ')
-    expect(normalized.message).toBe('Dữ liệu không đáp ứng quy chuẩn nghiệp vụ của hệ thống')
+    expect(normalized.message).toBe('Dữ liệu không đáp ứng quy chuẩn nghiệp vụ của hệ thống.')
   })
 
   it('4. Chuẩn hóa lỗi HTTP 401 Unauthorized', () => {
@@ -130,7 +130,7 @@ describe('errorNormalizer - Chuẩn hóa lỗi API (TASK-WEB-023)', () => {
 
     const normalized = normalizeApiError(error)
     expect(normalized.statusCode).toBe(401)
-    expect(normalized.message).toBe('Token đã hết hạn')
+    expect(normalized.message).toBe('Phiên làm việc đã hết hạn hoặc thông tin xác thực không hợp lệ.')
   })
 
   it('5. Chuẩn hóa lỗi HTTP 403 Forbidden', () => {
@@ -209,7 +209,11 @@ describe('errorNormalizer - Chuẩn hóa lỗi API (TASK-WEB-023)', () => {
 
     expect(normalized.statusCode).toBe(0)
     expect(normalized.code).toBe('CLIENT_ERROR')
-    expect(normalized.message).toBe('Lỗi logic client')
+    if (import.meta.env.DEV) {
+      expect(normalized.message).toBe('Lỗi logic client')
+    } else {
+      expect(normalized.message).toBe('Đã xảy ra lỗi không xác định tại giao diện.')
+    }
   })
 
   it('10. Che giấu chi tiết lỗi cơ sở dữ liệu trên HTTP 500 khi không ở chế độ DEV (F-SPEC-06)', () => {
@@ -236,5 +240,207 @@ describe('errorNormalizer - Chuẩn hóa lỗi API (TASK-WEB-023)', () => {
     } finally {
       import.meta.env.DEV = originalDev
     }
+  })
+
+  it('11. Trích xuất rowErrors từ BulkImportValidationProblem (422)', () => {
+    const headers = new AxiosHeaders()
+    const error = new AxiosError('Unprocessable Entity', 'ERR_BAD_REQUEST', undefined, undefined, {
+      status: 422,
+      statusText: 'Unprocessable Entity',
+      headers,
+      config: { headers },
+      data: {
+        code: 'BULK_IMPORT_VALIDATION_FAILED',
+        detail: 'Tệp nhập nhân sự có 2 dòng không hợp lệ.',
+        rowErrors: [
+          { rowNumber: 2, field: 'email', reason: 'Email không đúng định dạng' },
+          { rowNumber: 5, field: 'siteCode', reason: 'Mã cơ sở không tồn tại' },
+        ],
+      },
+    })
+
+    const normalized = normalizeApiError(error)
+    expect(normalized.statusCode).toBe(422)
+    expect(normalized.code).toBe('BULK_IMPORT_VALIDATION_FAILED')
+    expect(normalized.rowErrors).toEqual([
+      { rowNumber: 2, field: 'email', reason: 'Email không đúng định dạng' },
+      { rowNumber: 5, field: 'siteCode', reason: 'Mã cơ sở không tồn tại' },
+    ])
+  })
+
+  it('12. Trích xuất unresolvedItems từ PayrollPeriodUnresolvedItemsProblem (409)', () => {
+    const headers = new AxiosHeaders()
+    const error = new AxiosError('Conflict', 'ERR_BAD_REQUEST', undefined, undefined, {
+      status: 409,
+      statusText: 'Conflict',
+      headers,
+      config: { headers },
+      data: {
+        code: 'PAYROLL_PERIOD_UNRESOLVED_ITEMS',
+        pendingExcuses: 3,
+        incompleteLogs: 2,
+        openConflicts: 1,
+      },
+    })
+
+    const normalized = normalizeApiError(error)
+    expect(normalized.statusCode).toBe(409)
+    expect(normalized.code).toBe('PAYROLL_PERIOD_UNRESOLVED_ITEMS')
+    expect(normalized.unresolvedItems).toEqual({
+      pendingExcuses: 3,
+      incompleteLogs: 2,
+      openConflicts: 1,
+    })
+    expect(normalized.message).toContain('Không thể khóa kỳ công')
+  })
+
+  it('13. Chuẩn hóa RATE_LIMITED (429) kèm header Retry-After -> retryAfterSeconds', () => {
+    const headers = new AxiosHeaders({ 'retry-after': '45' })
+    const error = new AxiosError('Too Many Requests', 'ERR_BAD_REQUEST', undefined, undefined, {
+      status: 429,
+      statusText: 'Too Many Requests',
+      headers,
+      config: { headers },
+      data: {
+        code: 'RATE_LIMITED',
+      },
+    })
+
+    const normalized = normalizeApiError(error)
+    expect(normalized.statusCode).toBe(429)
+    expect(normalized.code).toBe('RATE_LIMITED')
+    expect(normalized.retryAfterSeconds).toBe(45)
+    expect(normalized.message).toContain('quá nhiều yêu cầu')
+  })
+
+  it('14. Chuẩn hóa các mã lỗi SoD & Governance (SELF_APPROVAL_FORBIDDEN, SOD_VIOLATION, LAST_ADMIN_CANNOT_BE_DEMOTED)', () => {
+    const makeCodeError = (status: number, code: string) =>
+      new AxiosError('Error', 'ERR_BAD_REQUEST', undefined, undefined, {
+        status,
+        statusText: 'Error',
+        headers: new AxiosHeaders(),
+        config: { headers: new AxiosHeaders() },
+        data: { code },
+      })
+
+    const selfApproval = normalizeApiError(makeCodeError(403, 'SELF_APPROVAL_FORBIDDEN'))
+    expect(selfApproval.code).toBe('SELF_APPROVAL_FORBIDDEN')
+    expect(selfApproval.message).toContain('tự phê duyệt')
+    expect(selfApproval.message).not.toContain('(SoD)')
+
+    const sodViolation = normalizeApiError(makeCodeError(403, 'SOD_VIOLATION'))
+    expect(sodViolation.code).toBe('SOD_VIOLATION')
+    expect(sodViolation.message).toContain('phân tách nhiệm vụ')
+    expect(sodViolation.message).not.toContain('(SoD)')
+
+    const lastAdmin = normalizeApiError(makeCodeError(409, 'LAST_ADMIN_CANNOT_BE_DEMOTED'))
+    expect(lastAdmin.code).toBe('LAST_ADMIN_CANNOT_BE_DEMOTED')
+    expect(lastAdmin.message).toContain('quản trị viên')
+    expect(lastAdmin.message).not.toContain('(ADMIN)')
+  })
+
+  it('15. Allowlist-first precedence: ưu tiên OPENAPI_ERROR_CODE_MESSAGES trước raw server detail/message (WEB-EVAL-01)', () => {
+    const error = new AxiosError('Conflict', 'ERR_BAD_REQUEST', undefined, undefined, {
+      status: 409,
+      statusText: 'Conflict',
+      headers: new AxiosHeaders(),
+      config: { headers: new AxiosHeaders() },
+      data: {
+        code: 'PERIOD_LOCKED',
+        detail: 'Raw Java exception: Period 2026-11 is locked in table payroll_periods',
+        message: 'Internal lock error',
+      },
+    })
+
+    const normalized = normalizeApiError(error)
+    expect(normalized.message).toBe('Kỳ công đã bị khóa, không thể thực hiện thao tác điều chỉnh.')
+    expect(normalized.message).not.toContain('Raw Java exception')
+  })
+
+  it('16. Không lộ mã HTTP status (${status}) trong thông điệp mặc định (WEB-EVAL-01)', () => {
+    const error = new AxiosError('Teapot', 'ERR_BAD_REQUEST', undefined, undefined, {
+      status: 418,
+      statusText: "I'm a teapot",
+      headers: new AxiosHeaders(),
+      config: { headers: new AxiosHeaders() },
+      data: {
+        message: 'Raw server text',
+      },
+    })
+
+    const normalized = normalizeApiError(error)
+    expect(normalized.message).toBe('Đã xảy ra lỗi. Vui lòng thử lại.')
+    expect(normalized.message).not.toContain('418')
+    expect(normalized.message).not.toContain('Raw server text')
+  })
+
+  it('17. Không lộ error.message hoặc raw string error khi ngoài DEV (WEB-EVAL-01)', () => {
+    const originalDev = import.meta.env.DEV
+    try {
+      import.meta.env.DEV = false
+
+      const errObj = normalizeApiError(new Error('SQL syntax error near SELECT *'))
+      expect(errObj.message).toBe('Đã xảy ra lỗi không xác định tại giao diện.')
+      expect(errObj.message).not.toContain('SQL')
+
+      const strErr = normalizeApiError('Uncaught TypeError: undefined is not a function')
+      expect(strErr.message).toBe('Đã xảy ra lỗi không mong muốn.')
+      expect(strErr.message).not.toContain('TypeError')
+    } finally {
+      import.meta.env.DEV = originalDev
+    }
+  })
+
+  it('18. Idempotency guard: isNormalizedApiError & bảo toàn lỗi đã chuẩn hóa khi gọi lại normalizeApiError (WEB-EVAL-20)', () => {
+    expect(isNormalizedApiError(null)).toBe(false)
+    expect(isNormalizedApiError({})).toBe(false)
+    expect(isNormalizedApiError(new Error('plain'))).toBe(false)
+
+    const rawErr = new AxiosError('Forbidden', 'ERR_BAD_REQUEST', undefined, undefined, {
+      status: 403,
+      statusText: 'Forbidden',
+      headers: new AxiosHeaders(),
+      config: { headers: new AxiosHeaders() },
+      data: {
+        code: 'SELF_APPROVAL_FORBIDDEN',
+        invalidParams: [{ field: 'approverId', reason: 'Không được tự duyệt' }],
+      },
+    })
+
+    const first = normalizeApiError(rawErr)
+    expect(isNormalizedApiError(first)).toBe(true)
+
+    const second = normalizeApiError(first)
+    expect(second).toBe(first)
+    expect(second.code).toBe('SELF_APPROVAL_FORBIDDEN')
+    expect(second.statusCode).toBe(403)
+    expect(second.fieldErrors.approverId).toBe('Không được tự duyệt')
+  })
+
+  it('19. Trích xuất requestId theo thứ tự ưu tiên data.requestId ?? headers[x-request-id] (SYNC-08)', () => {
+    const headersWithId = new AxiosHeaders({ 'x-request-id': 'hdr-req-999' })
+
+    const errWithBodyRequestId = new AxiosError('Bad Request', 'ERR_BAD_REQUEST', undefined, undefined, {
+      status: 400,
+      statusText: 'Bad Request',
+      headers: headersWithId,
+      config: { headers: headersWithId },
+      data: {
+        code: 'VALIDATION_FAILED',
+        requestId: 'body-req-123',
+      },
+    })
+    expect(normalizeApiError(errWithBodyRequestId).requestId).toBe('body-req-123')
+
+    const errWithHeaderOnly = new AxiosError('Server Error', 'ERR_BAD_RESPONSE', undefined, undefined, {
+      status: 500,
+      statusText: 'Internal Server Error',
+      headers: headersWithId,
+      config: { headers: headersWithId },
+      data: {
+        code: 'INTERNAL_SERVER_ERROR',
+      },
+    })
+    expect(normalizeApiError(errWithHeaderOnly).requestId).toBe('hdr-req-999')
   })
 })

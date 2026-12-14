@@ -1,7 +1,7 @@
 import React from 'react'
 import { List, CalendarDays, Search, X, RotateCcw } from 'lucide-react'
-import { Button } from '@/components/ui'
-import type { ShiftItem } from '@/types'
+import { Button, Input, NativeSelect } from '@/components/ui'
+import type { ShiftItem, SiteItem } from '@/types'
 
 export interface ShiftAssignmentToolbarProps {
   assignmentViewMode: 'table' | 'weekly'
@@ -10,6 +10,9 @@ export interface ShiftAssignmentToolbarProps {
   onChangeSearchKeyword: (val: string) => void
   filterShiftId: string
   onChangeFilterShiftId: (val: string) => void
+  filterSiteId: string
+  onChangeFilterSiteId: (val: string) => void
+  sites: SiteItem[]
   shifts: ShiftItem[]
   filteredCount: number
   totalCount: number
@@ -23,12 +26,15 @@ export const ShiftAssignmentToolbar: React.FC<ShiftAssignmentToolbarProps> = ({
   onChangeSearchKeyword,
   filterShiftId,
   onChangeFilterShiftId,
+  filterSiteId,
+  onChangeFilterSiteId,
+  sites,
   shifts,
   filteredCount,
   totalCount,
   onResetFilters,
 }) => {
-  const hasActiveFilters = Boolean(searchEmployeeKeyword || filterShiftId)
+  const hasActiveFilters = Boolean(searchEmployeeKeyword || filterShiftId || filterSiteId)
 
   const handleReset = () => {
     if (onResetFilters) {
@@ -36,6 +42,7 @@ export const ShiftAssignmentToolbar: React.FC<ShiftAssignmentToolbarProps> = ({
     } else {
       onChangeSearchKeyword('')
       onChangeFilterShiftId('')
+      onChangeFilterSiteId('')
     }
   }
 
@@ -44,79 +51,106 @@ export const ShiftAssignmentToolbar: React.FC<ShiftAssignmentToolbarProps> = ({
       <div className="flex flex-wrap items-center gap-3 w-full sm:w-auto">
         {/* Toggle Chế độ xem: Bảng vs Lịch tuần */}
         <div className="inline-flex p-1 rounded-xl bg-slate-100 border border-border-subtle shrink-0">
-          <button
+          <Button
             type="button"
+            variant="ghost"
+            size="sm"
             onClick={() => onChangeViewMode('table')}
             data-testid="view-mode-table"
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+            className={`h-auto min-h-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold ${
               assignmentViewMode === 'table'
-                ? 'bg-white text-brand-primary shadow-2xs font-bold'
-                : 'text-text-secondary hover:text-text-primary'
+                ? 'bg-white text-brand-primary shadow-2xs font-bold hover:bg-white hover:text-brand-primary'
+                : 'text-text-secondary hover:text-text-primary hover:bg-transparent'
             }`}
           >
             <List className="w-3.5 h-3.5 shrink-0" />
             <span>Dạng Bảng</span>
-          </button>
-          <button
+          </Button>
+          <Button
             type="button"
+            variant="ghost"
+            size="sm"
             onClick={() => onChangeViewMode('weekly')}
             data-testid="view-mode-weekly"
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+            className={`h-auto min-h-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold ${
               assignmentViewMode === 'weekly'
-                ? 'bg-white text-brand-primary shadow-2xs font-bold'
-                : 'text-text-secondary hover:text-text-primary'
+                ? 'bg-white text-brand-primary shadow-2xs font-bold hover:bg-white hover:text-brand-primary'
+                : 'text-text-secondary hover:text-text-primary hover:bg-transparent'
             }`}
           >
             <CalendarDays className="w-3.5 h-3.5 shrink-0" />
             <span>Lịch Tuần</span>
-          </button>
+          </Button>
         </div>
 
         {/* Tìm kiếm theo tên / mã nhân viên */}
         {assignmentViewMode === 'table' && (
-          <div className="relative w-full sm:w-64">
-            <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400">
-              <Search className="w-4 h-4 shrink-0" />
-            </div>
-            <input
+          <div className="w-full sm:w-56">
+            <Input
               type="text"
+              inputSize="sm"
               maxLength={100}
               value={searchEmployeeKeyword}
               onChange={(e) => onChangeSearchKeyword(e.target.value)}
               data-testid="search-assigned-employee-input"
+              aria-label="Tìm kiếm nhân viên theo mã hoặc họ tên"
               placeholder="Mã NV hoặc Họ tên..."
-              className="w-full pl-9 pr-8 py-1.5 text-xs rounded-lg border border-slate-200 bg-white placeholder-slate-400 text-slate-800 shadow-2xs focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
+              leftIcon={<Search className="w-4 h-4 shrink-0" />}
+              rightIcon={
+                searchEmployeeKeyword ? (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    data-testid="search-assigned-employee-clear"
+                    onClick={() => onChangeSearchKeyword('')}
+                    className="h-auto w-auto min-h-0 p-0.5 text-slate-600 hover:text-slate-800 hover:bg-transparent"
+                    title="Xóa tìm kiếm"
+                    aria-label="Xóa tìm kiếm"
+                  >
+                    <X className="w-3.5 h-3.5 shrink-0" />
+                  </Button>
+                ) : undefined
+              }
+              className="text-xs rounded-lg shadow-2xs"
             />
-            {searchEmployeeKeyword && (
-              <button
-                type="button"
-                data-testid="search-assigned-employee-clear"
-                onClick={() => onChangeSearchKeyword('')}
-                className="absolute inset-y-0 right-0 pr-2.5 flex items-center text-slate-400 hover:text-slate-600 transition-colors cursor-pointer"
-                title="Xóa tìm kiếm"
-                aria-label="Xóa tìm kiếm"
-              >
-                <X className="w-3.5 h-3.5 shrink-0" />
-              </button>
-            )}
           </div>
+        )}
+
+        {/* Lọc theo Cơ sở (siteId) */}
+        {assignmentViewMode === 'table' && (
+          <NativeSelect
+            value={filterSiteId}
+            onChange={(e) => onChangeFilterSiteId(e.target.value)}
+            data-testid="filter-assigned-site-select"
+            aria-label="Lọc theo cơ sở"
+            className="h-8 sm:h-8 min-h-0 px-3 py-1.5 text-xs font-medium text-slate-700 rounded-lg shadow-2xs w-auto"
+          >
+            <option value="">Tất cả cơ sở</option>
+            {sites.map((site) => (
+              <option key={site.id} value={site.id}>
+                {site.siteName}
+              </option>
+            ))}
+          </NativeSelect>
         )}
 
         {/* Lọc theo ca làm việc */}
         {assignmentViewMode === 'table' && (
-          <select
+          <NativeSelect
             value={filterShiftId}
             onChange={(e) => onChangeFilterShiftId(e.target.value)}
             data-testid="filter-assigned-shift-select"
-            className="px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-lg shadow-2xs focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 w-auto"
+            aria-label="Lọc theo ca làm việc"
+            className="h-8 sm:h-8 min-h-0 px-3 py-1.5 text-xs font-medium text-slate-700 rounded-lg shadow-2xs w-auto"
           >
             <option value="">Tất cả ca làm việc</option>
             {shifts.map((s) => (
               <option key={s.id} value={s.id}>
-                {s.name} ({s.shiftCode})
+                {s.shiftName || s.name} ({s.shiftCode})
               </option>
             ))}
-          </select>
+          </NativeSelect>
         )}
       </div>
 

@@ -7,12 +7,15 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { QueryClientProvider } from '@tanstack/react-query'
+import type MockAdapter from 'axios-mock-adapter'
 import { createQueryClient } from '@/services/queryClient'
 import { AdminAttendanceView } from '@/views/admin/AdminAttendanceView'
+import { apiClient } from '@/services/apiClient'
 import { useAuthStore } from '@/store/authStore'
 import { attendanceService } from '@/services/attendanceService'
 import { reportExportService } from '@/services/reportExportService'
 import * as useLiveAttendanceModule from '@/services/hooks/useLiveAttendance'
+import { createMockServer, restoreMockServer, setupDefaultMockHandlers } from '@tests/mocks'
 import type { AttendanceRecord, AttendanceStats, UserProfile, PageResponse } from '@/types'
 
 const renderAdminAttendance = () => {
@@ -32,6 +35,9 @@ const mockAdminUser: UserProfile = {
   fullName: 'Nguyễn Quản Trị Nhân Sự',
   email: 'hr.manager@company.com',
   role: 'HR_MANAGER',
+  siteId: 1,
+  employmentStatus: 'ACTIVE',
+  biometricStatus: 'ENROLLED',
   status: 'ACTIVE',
   hasBiometric: true,
   hasPin: true,
@@ -39,51 +45,78 @@ const mockAdminUser: UserProfile = {
 }
 
 const mockStats: AttendanceStats = {
+  date: '2026-10-14',
+  totalActiveEmployees: 128,
+  checkedInCount: 96,
   totalEmployees: 128,
   presentCount: 96,
   onTimeCount: 88,
   lateCount: 8,
   absentCount: 32,
+  onLeaveCount: 0,
+  incompleteCount: 0,
+  openDlqCount: 0,
 }
 
 const mockRecords: AttendanceRecord[] = [
   {
+    id: 201,
     recordId: 201,
+    userId: 2001,
     employeeId: 2001,
     employeeCode: 'NV-2001',
     fullName: 'Hoàng Kim Chi',
     department: 'Khối Công nghệ',
+    captureSource: 'KIOSK_FACE',
     punchTimestamp: '2026-10-14T08:10:00.000+07:00',
+    siteTimezone: 'Asia/Ho_Chi_Minh',
+    workDate: '2026-10-14',
     punchType: 'CHECK_IN',
     verificationMethod: 'VERIFICATION_FACE',
     status: 'ON_TIME',
     lateMinutes: 0,
+    overtimeMinutes: 0,
+    isOfflineSync: false,
     kioskId: 'KSK-HQ-01',
   },
   {
+    id: 202,
     recordId: 202,
+    userId: 2002,
     employeeId: 2002,
     employeeCode: 'NV-2002',
     fullName: 'Vũ Đức Đam',
     department: 'Khối Kinh doanh',
+    captureSource: 'KIOSK_PIN',
     punchTimestamp: '2026-10-14T08:35:00.000+07:00',
+    siteTimezone: 'Asia/Ho_Chi_Minh',
+    workDate: '2026-10-14',
     punchType: 'CHECK_IN',
     verificationMethod: 'VERIFICATION_PIN',
     status: 'LATE',
     lateMinutes: 5,
+    overtimeMinutes: 0,
+    isOfflineSync: false,
     kioskId: 'KSK-HQ-02',
   },
   {
+    id: 203,
     recordId: 203,
+    userId: 2003,
     employeeId: 2003,
     employeeCode: 'NV-2003',
     fullName: 'Đặng Mai Phương',
     department: 'Khối Tài chính',
+    captureSource: 'KIOSK_FACE',
     punchTimestamp: '2026-10-14T08:02:00.000+07:00',
+    siteTimezone: 'Asia/Ho_Chi_Minh',
+    workDate: '2026-10-14',
     punchType: 'CHECK_IN',
     verificationMethod: 'VERIFICATION_FACE',
     status: 'ON_TIME',
     lateMinutes: 0,
+    overtimeMinutes: 0,
+    isOfflineSync: false,
     kioskId: 'KSK-HQ-01',
   },
 ]
@@ -99,8 +132,12 @@ const mockPageResponse: PageResponse<AttendanceRecord> = {
 }
 
 describe('Bảng Chấm Công HR Trực Tiếp (TASK-WEB-019)', () => {
+  let mock: MockAdapter
+
   beforeEach(() => {
     vi.restoreAllMocks()
+    mock = createMockServer(apiClient)
+    setupDefaultMockHandlers(mock)
 
     useAuthStore.setState({
       session: {
@@ -115,7 +152,7 @@ describe('Bảng Chấm Công HR Trực Tiếp (TASK-WEB-019)', () => {
     })
 
     vi.spyOn(attendanceService, 'getAdminAttendance').mockResolvedValue(mockPageResponse)
-    vi.spyOn(attendanceService, 'getAttendanceStats').mockResolvedValue(mockStats)
+    vi.spyOn(attendanceService, 'getDashboardSummary').mockResolvedValue(mockStats)
     vi.spyOn(reportExportService, 'exportTimesheetReport').mockResolvedValue({
       blob: new Blob(['mock content'], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }),
       filename: 'bang-cham-cong-2026-10.xlsx',
@@ -134,6 +171,7 @@ describe('Bảng Chấm Công HR Trực Tiếp (TASK-WEB-019)', () => {
 
   afterEach(() => {
     vi.useRealTimers()
+    restoreMockServer(mock)
   })
 
   it('1. Hiển thị tiêu đề, thẻ KPI, thanh công cụ bộ lọc và dữ liệu ban đầu', async () => {
@@ -183,16 +221,23 @@ describe('Bảng Chấm Công HR Trực Tiếp (TASK-WEB-019)', () => {
     vi.useFakeTimers()
 
     const incomingStompRecord: AttendanceRecord = {
+      id: 999,
       recordId: 999,
+      userId: 9999,
       employeeId: 9999,
       employeeCode: 'NV-9999',
       fullName: 'Phạm Nhật Vượng',
       department: 'Khối Điều hành',
+      captureSource: 'KIOSK_FACE',
       punchTimestamp: '2026-10-14T08:50:00.000+07:00',
+      siteTimezone: 'Asia/Ho_Chi_Minh',
+      workDate: '2026-10-14',
       punchType: 'CHECK_IN',
       verificationMethod: 'VERIFICATION_FACE',
       status: 'ON_TIME',
       lateMinutes: 0,
+      overtimeMinutes: 0,
+      isOfflineSync: false,
       kioskId: 'KSK-HQ-VIP',
     }
 
@@ -251,16 +296,23 @@ describe('Bảng Chấm Công HR Trực Tiếp (TASK-WEB-019)', () => {
 
     // Nhận bản ghi STOMP trong lúc tạm dừng
     const queuedRecord: AttendanceRecord = {
+      id: 777,
       recordId: 777,
+      userId: 7777,
       employeeId: 7777,
       employeeCode: 'NV-7777',
       fullName: 'Bản Ghi Chờ Điểm Danh',
       department: 'Khối Nhân sự',
+      captureSource: 'KIOSK_FACE',
       punchTimestamp: '2026-10-14T08:55:00.000+07:00',
+      siteTimezone: 'Asia/Ho_Chi_Minh',
+      workDate: '2026-10-14',
       punchType: 'CHECK_IN',
       verificationMethod: 'VERIFICATION_FACE',
       status: 'ON_TIME',
       lateMinutes: 0,
+      overtimeMinutes: 0,
+      isOfflineSync: false,
       kioskId: 'KSK-HQ-01',
     }
 
@@ -294,17 +346,25 @@ describe('Bảng Chấm Công HR Trực Tiếp (TASK-WEB-019)', () => {
     const searchInput = screen.getByTestId('filter-keyword-input')
     fireEvent.change(searchInput, { target: { value: 'Hoàng Kim' } })
 
-    // Đã gọi lại API với keyword 'Hoàng Kim'
+    // Bộ lọc từ khóa lọc danh sách hiển thị phía client (giữ Hoàng Kim Chi, ẩn Vũ Đức Đam)
     await waitFor(() => {
-      expect(attendanceService.getAdminAttendance).toHaveBeenCalledWith(
-        expect.objectContaining({
-          keyword: 'Hoàng Kim',
-        })
-      )
+      expect(screen.getByText('Hoàng Kim Chi')).toBeTruthy()
+      expect(screen.queryByText('Vũ Đức Đam')).toBeNull()
     })
   })
 
-  it('5. Lọc dữ liệu theo Trạng thái (ON_TIME, LATE) và Phương thức xác thực (Face / PIN)', async () => {
+  it('5. Lọc dữ liệu theo Trạng thái (ON_TIME, LATE) và Nguồn chấm công (KIOSK_FACE / KIOSK_PIN)', async () => {
+    vi.mocked(attendanceService.getAdminAttendance).mockImplementation(async (params) => {
+      const filtered = params?.captureSource
+        ? mockRecords.filter((r) => r.captureSource === params.captureSource)
+        : mockRecords
+      return {
+        ...mockPageResponse,
+        content: filtered,
+        totalElements: filtered.length,
+      }
+    })
+
     renderAdminAttendance()
 
     await waitFor(() => {
@@ -312,18 +372,28 @@ describe('Bảng Chấm Công HR Trực Tiếp (TASK-WEB-019)', () => {
       expect(screen.getByText('Vũ Đức Đam')).toBeTruthy()
     })
 
-    // Lọc theo phương thức xác thực Khuôn mặt (cục bộ trên displayRecords)
+    // Lọc theo nguồn chấm công KIOSK_FACE
     const methodSelect = screen.getByTestId('filter-method-select')
-    fireEvent.change(methodSelect, { target: { value: 'VERIFICATION_FACE' } })
+    fireEvent.change(methodSelect, { target: { value: 'KIOSK_FACE' } })
 
-    expect(screen.getByText('Hoàng Kim Chi')).toBeTruthy()
-    expect(screen.getByText('Đặng Mai Phương')).toBeTruthy()
-    expect(screen.queryByText('Vũ Đức Đam')).toBeNull()
+    await waitFor(() => {
+      expect(attendanceService.getAdminAttendance).toHaveBeenCalledWith(
+        expect.objectContaining({ captureSource: 'KIOSK_FACE' })
+      )
+      expect(screen.getByText('Hoàng Kim Chi')).toBeTruthy()
+      expect(screen.getByText('Đặng Mai Phương')).toBeTruthy()
+      expect(screen.queryByText('Vũ Đức Đam')).toBeNull()
+    })
 
-    // Đổi sang lọc PIN
-    fireEvent.change(methodSelect, { target: { value: 'VERIFICATION_PIN' } })
-    expect(screen.getByText('Vũ Đức Đam')).toBeTruthy()
-    expect(screen.queryByText('Hoàng Kim Chi')).toBeNull()
+    // Đổi sang lọc KIOSK_PIN
+    fireEvent.change(methodSelect, { target: { value: 'KIOSK_PIN' } })
+    await waitFor(() => {
+      expect(attendanceService.getAdminAttendance).toHaveBeenCalledWith(
+        expect.objectContaining({ captureSource: 'KIOSK_PIN' })
+      )
+      expect(screen.getByText('Vũ Đức Đam')).toBeTruthy()
+      expect(screen.queryByText('Hoàng Kim Chi')).toBeNull()
+    })
   })
 
   it('6. Nút "Xóa bộ lọc" xóa toàn bộ các trường bộ lọc', async () => {
@@ -357,11 +427,7 @@ describe('Bảng Chấm Công HR Trực Tiếp (TASK-WEB-019)', () => {
     fireEvent.click(exportButton)
 
     await waitFor(() => {
-      expect(reportExportService.exportTimesheetReport).toHaveBeenCalledWith(
-        expect.objectContaining({
-          format: 'xlsx',
-        })
-      )
+      expect(reportExportService.exportTimesheetReport).toHaveBeenCalledTimes(1)
     })
   })
 
@@ -377,6 +443,189 @@ describe('Bảng Chấm Công HR Trực Tiếp (TASK-WEB-019)', () => {
 
     await waitFor(() => {
       expect(attendanceService.getAdminAttendance).toHaveBeenCalledTimes(2)
+    })
+  })
+
+  it('9. Mở CreateManualAttendanceModal và gửi bổ sung bản ghi chấm công thủ công thành công', async () => {
+    const createSpy = vi.spyOn(attendanceService, 'createManualAttendance')
+
+    renderAdminAttendance()
+
+    await waitFor(() => {
+      expect(screen.getByText('Hoàng Kim Chi')).toBeTruthy()
+    })
+
+    fireEvent.click(screen.getByTestId('open-create-manual-attendance-btn'))
+
+    await waitFor(() => {
+      expect(screen.getByTestId('create-manual-attendance-modal')).toBeTruthy()
+    })
+
+    const userSelect = screen.getByTestId('manual-user-select')
+    fireEvent.focus(userSelect)
+    await waitFor(() => {
+      expect(screen.getByTestId('manual-user-select-listbox')).toBeTruthy()
+    })
+    fireEvent.keyDown(userSelect, { key: 'ArrowDown' })
+    fireEvent.keyDown(userSelect, { key: 'Enter' })
+    fireEvent.change(screen.getByTestId('manual-punch-type-select'), {
+      target: { value: 'CHECK_IN' },
+    })
+    fireEvent.change(screen.getByTestId('manual-punch-timestamp-input'), {
+      target: { value: '2026-10-14T08:05' },
+    })
+    fireEvent.change(screen.getByTestId('manual-reason-input'), {
+      target: { value: 'Bổ sung lượt quẹt do sự cố mất điện trạm Kiosk' },
+    })
+
+    fireEvent.click(screen.getByTestId('submit-manual-attendance-btn'))
+
+    await waitFor(() => {
+      expect(createSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          userId: 2,
+          punchType: 'CHECK_IN',
+          reason: 'Bổ sung lượt quẹt do sự cố mất điện trạm Kiosk',
+        })
+      )
+    })
+
+    await waitFor(() => {
+      expect(screen.queryByTestId('create-manual-attendance-modal')).toBeNull()
+    })
+  })
+
+  it('10. Nhấp vào một dòng bảng mở AttendanceDetailDrawer và hiển thị chuỗi lịch sử từ GET /admin/attendance/{id}/history', async () => {
+    renderAdminAttendance()
+
+    await waitFor(() => {
+      expect(screen.getByText('Hoàng Kim Chi')).toBeTruthy()
+    })
+
+    fireEvent.click(screen.getByText('Hoàng Kim Chi'))
+
+    await waitFor(() => {
+      expect(screen.getByTestId('attendance-detail-drawer')).toBeTruthy()
+      expect(screen.getByText('Bản ghi #201')).toBeTruthy()
+    })
+
+    await waitFor(() => {
+      expect(screen.getByTestId('attendance-history-timeline')).toBeTruthy()
+    })
+
+    const historyGetCalls = mock.history.get.filter((req) =>
+      req.url?.includes('/admin/attendance/201/history')
+    )
+    expect(historyGetCalls.length).toBeGreaterThanOrEqual(1)
+  })
+
+  it('11. Hiển thị nút Thử lại khi tải danh sách điểm danh thất bại và gọi lại API khi nhấn', async () => {
+    vi.mocked(attendanceService.getAdminAttendance).mockRejectedValue(new Error('503'))
+
+    renderAdminAttendance()
+
+    await waitFor(
+      () => {
+        expect(screen.getByRole('alert')).toBeTruthy()
+        expect(screen.getByRole('button', { name: 'Thử lại' })).toBeTruthy()
+      },
+      { timeout: 3000 }
+    )
+
+    vi.mocked(attendanceService.getAdminAttendance).mockResolvedValueOnce(mockPageResponse)
+    fireEvent.click(screen.getByRole('button', { name: 'Thử lại' }))
+
+    await waitFor(() => {
+      expect(screen.getByText('Hoàng Kim Chi')).toBeTruthy()
+    })
+  })
+
+  it('12. CreateManualAttendanceModal gắn aria-invalid và aria-describedby khi thiếu trường bắt buộc (UXE-05)', async () => {
+    vi.spyOn(attendanceService, 'createManualAttendance').mockRejectedValueOnce({
+      isAxiosError: true,
+      response: {
+        status: 422,
+        data: {
+          message: 'Dữ liệu không hợp lệ',
+          errors: {
+            userId: 'Vui lòng chọn nhân sự.',
+            reason: 'Lý do quá ngắn.',
+          },
+        },
+      },
+    })
+
+    renderAdminAttendance()
+
+    await waitFor(() => {
+      expect(screen.getByText('Hoàng Kim Chi')).toBeTruthy()
+    })
+
+    fireEvent.click(screen.getByTestId('open-create-manual-attendance-btn'))
+
+    await waitFor(() => {
+      expect(screen.getByTestId('create-manual-attendance-modal')).toBeTruthy()
+    })
+
+    const userSelect = screen.getByTestId('manual-user-select')
+    fireEvent.focus(userSelect)
+    await waitFor(() => {
+      expect(screen.getByTestId('manual-user-select-listbox')).toBeTruthy()
+    })
+    fireEvent.keyDown(userSelect, { key: 'ArrowDown' })
+    fireEvent.keyDown(userSelect, { key: 'Enter' })
+    fireEvent.change(screen.getByTestId('manual-reason-input'), {
+      target: { value: 'Lý do hợp lệ đủ mười ký tự để test lỗi 422' },
+    })
+    fireEvent.click(screen.getByTestId('submit-manual-attendance-btn'))
+
+    await waitFor(() => {
+      const selectEl = screen.getByTestId('manual-user-select')
+      const reasonEl = screen.getByTestId('manual-reason-input')
+      expect(selectEl.getAttribute('aria-invalid')).toBe('true')
+      expect(reasonEl.getAttribute('aria-invalid')).toBe('true')
+      const selectDesc = selectEl.getAttribute('aria-describedby')
+      const reasonDesc = reasonEl.getAttribute('aria-describedby')
+      expect(selectDesc).toBeTruthy()
+      expect(reasonDesc).toBeTruthy()
+      expect(document.getElementById(selectDesc!)).toBeTruthy()
+      expect(document.getElementById(reasonDesc!)).toBeTruthy()
+    })
+  })
+
+  it('13. UXE-11 & UXE-10: SearchableCombobox (ArrowDown/Enter/Escape) chọn nhân sự gửi userId tới GET /api/v1/admin/attendance', async () => {
+    const getAdminSpy = vi.spyOn(attendanceService, 'getAdminAttendance')
+    renderAdminAttendance()
+
+    await waitFor(() => {
+      expect(screen.getByText('Hoàng Kim Chi')).toBeTruthy()
+    })
+
+    const combobox = screen.getByTestId('filter-user-combobox') as HTMLInputElement
+    fireEvent.focus(combobox)
+
+    await waitFor(() => {
+      expect(screen.getByTestId('filter-user-combobox-listbox')).toBeTruthy()
+    })
+
+    // Nhấn Escape đóng listbox
+    fireEvent.keyDown(combobox, { key: 'Escape' })
+    expect(screen.queryByTestId('filter-user-combobox-listbox')).toBeNull()
+
+    // Gõ lọc và dùng ArrowDown + Enter để chọn nhân sự
+    fireEvent.change(combobox, { target: { value: 'NV-1042' } })
+    await waitFor(() => {
+      expect(screen.getByTestId('filter-user-combobox-listbox')).toBeTruthy()
+    })
+    fireEvent.keyDown(combobox, { key: 'ArrowDown' })
+    fireEvent.keyDown(combobox, { key: 'Enter' })
+
+    await waitFor(() => {
+      expect(getAdminSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          userId: expect.any(Number),
+        })
+      )
     })
   })
 })

@@ -1,16 +1,9 @@
 /**
- * LiveAttendanceTable: Bảng Dữ Liệu Chấm Công Trực Tiếp Thời Gian Thực
- * (UXD-WEB-004, UI-WEB-003, DD-WEB-014, BLD-WEB-006, TASK-WEB-010).
- *
- * Tối ưu hóa (EXP2-08, EXP3-09, EXP3-10):
- * 1. Dùng useMemo cho departments và filteredRecords để tránh tính toán lại trên mọi render.
- * 2. Tái sử dụng formatTime từ @/utils/date.
- * 3. Chuẩn hóa hiển thị huy hiệu trạng thái qua AttendanceStatusBadge (dùng Badge từ @/components/ui/badge).
- * 4. Tách và memoize AttendanceRowItem để giữ tính ổn định khi render dòng bảng.
+ * LiveAttendanceTable: Bảng Dữ Liệu Chấm Công Trực Tiếp Thời Gian Thực [UI-02, UI-03].
  */
 
 import React, { useState, useMemo } from 'react'
-import { TableSkeleton } from '@/components/ui'
+import { Badge, Button, Checkbox, Input, NativeSelect, TableSkeleton } from '@/components/ui'
 import { AttendanceStatusBadge } from '@/components/attendance'
 import { formatTime } from '@/utils/date'
 import { useDebounce } from '@/hooks'
@@ -23,6 +16,9 @@ import {
   RotateCcw,
   X,
   Edit3,
+  FileCheck2,
+  Wifi,
+  WifiOff,
 } from 'lucide-react'
 import type { AttendanceRecord } from '@/types'
 
@@ -32,6 +28,7 @@ export interface LiveAttendanceTableProps {
   isConnected?: boolean
   highlightedRecordId?: number | null
   showFilters?: boolean
+  onRowClick?: (record: AttendanceRecord) => void
   onEditRecord?: (record: AttendanceRecord) => void
   selectedRecordIds?: number[]
   onToggleSelectRecord?: (recordId: number) => void
@@ -40,6 +37,8 @@ export interface LiveAttendanceTableProps {
 }
 
 export { AttendanceStatusBadge } from '@/components/attendance'
+
+const resolveRecordId = (record: AttendanceRecord): number => record.id ?? record.recordId ?? 0
 
 const formatConfidence = (score?: number | null): string => {
   if (score == null) return ''
@@ -50,6 +49,7 @@ const formatConfidence = (score?: number | null): string => {
 interface AttendanceRowItemProps {
   record: AttendanceRecord
   isHighlighted: boolean
+  onRowClick?: (record: AttendanceRecord) => void
   onEditRecord?: (record: AttendanceRecord) => void
   isSelected?: boolean
   onToggleSelectRecord?: (recordId: number) => void
@@ -60,15 +60,22 @@ const AttendanceRowItem: React.FC<AttendanceRowItemProps> = React.memo(
   ({
     record,
     isHighlighted,
+    onRowClick,
     onEditRecord,
     isSelected,
     onToggleSelectRecord,
     showTelemetryColumns = false,
   }) => {
+    const recId = resolveRecordId(record)
+    const departmentLabel = record.departmentName ?? record.department ?? '—'
+    const source: string | undefined = record.captureSource ?? record.verificationMethod
+    const confidenceScore = (record as { confidenceScore?: number | null }).confidenceScore
+
     return (
       <tr
-        data-testid={`attendance-row-${record.recordId}`}
-        className={`transition-colors duration-500 group ${
+        data-testid={`attendance-row-${recId}`}
+        onClick={() => onRowClick?.(record)}
+        className={`transition-colors duration-500 group ${onRowClick ? 'cursor-pointer' : ''} ${
           isHighlighted
             ? 'bg-emerald-50/90 ring-2 ring-emerald-400 ring-inset animate-pulse'
             : isSelected
@@ -77,43 +84,66 @@ const AttendanceRowItem: React.FC<AttendanceRowItemProps> = React.memo(
         }`}
       >
         {onToggleSelectRecord && (
-          <td className="py-3 px-3 text-center whitespace-nowrap">
-            <input
-              type="checkbox"
-              data-testid={`select-record-checkbox-${record.recordId}`}
-              aria-label={`Chọn bản ghi của ${record.fullName}`}
-              checked={Boolean(isSelected)}
-              onChange={() => onToggleSelectRecord(record.recordId)}
-              className="w-4 h-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 cursor-pointer"
-            />
+          <td
+            className="py-3 px-3 w-10 text-center whitespace-nowrap sticky left-0 z-10 bg-white group-hover:bg-slate-50"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="inline-flex justify-center">
+              <Checkbox
+                data-testid={`select-record-checkbox-${recId}`}
+                aria-label={`Chọn bản ghi của ${record.fullName || record.employeeCode || recId}`}
+                checked={Boolean(isSelected)}
+                onChange={() => onToggleSelectRecord(recId)}
+                className="w-4 h-4"
+              />
+            </div>
           </td>
         )}
 
-        <td className="py-3 px-4 font-mono font-bold text-xs text-slate-900 whitespace-nowrap sticky left-0 z-10 bg-white group-hover:bg-slate-50 shadow-[4px_0_8px_-2px_rgba(0,0,0,0.04)]">
+        <td
+          className={`py-3 px-4 font-mono font-bold text-xs text-slate-900 whitespace-nowrap sticky ${
+            onToggleSelectRecord ? 'left-10' : 'left-0'
+          } z-10 bg-white group-hover:bg-slate-50 shadow-[4px_0_8px_-2px_rgba(0,0,0,0.04)]`}
+        >
           {formatTime(record.punchTimestamp)}
         </td>
 
         <td className="py-3 px-4 font-mono font-bold text-xs text-indigo-600 whitespace-nowrap">
-          <span className="truncate max-w-[200px] block" title={record.employeeCode}>
-            {record.employeeCode}
-          </span>
+          {onRowClick ? (
+            <Button
+              type="button"
+              variant="link"
+              onClick={(e) => {
+                e.stopPropagation()
+                onRowClick(record)
+              }}
+              title={record.employeeCode || 'Xem chi tiết lượt điểm danh'}
+              className="h-auto min-h-0 p-0 font-mono font-bold text-xs text-indigo-600 hover:underline truncate max-w-52 block text-left"
+            >
+              {record.employeeCode || `#${record.userId}`}
+            </Button>
+          ) : (
+            <span className="truncate max-w-52 block" title={record.employeeCode || ''}>
+              {record.employeeCode || `#${record.userId}`}
+            </span>
+          )}
         </td>
 
         <td className="py-3 px-4 text-xs font-semibold text-slate-900 whitespace-nowrap">
-          <span className="truncate max-w-[200px] block" title={record.fullName}>
-            {record.fullName}
+          <span className="truncate max-w-52 block" title={record.fullName || ''}>
+            {record.fullName || '—'}
           </span>
         </td>
 
         <td className="py-3 px-4 text-xs text-slate-600 whitespace-nowrap">
-          <span className="truncate max-w-[200px] block" title={record.department || '—'}>
-            {record.department || '—'}
+          <span className="truncate max-w-52 block" title={departmentLabel}>
+            {departmentLabel}
           </span>
         </td>
 
         <td className="py-3 px-4 text-xs whitespace-nowrap">
           <span
-            className={`inline-block px-2.5 py-0.5 rounded-full text-[11px] font-semibold border shrink-0 ${
+            className={`inline-block px-2.5 py-0.5 rounded-full text-2xs font-semibold border shrink-0 ${
               record.punchType === 'CHECK_IN'
                 ? 'bg-indigo-50 text-indigo-700 border-indigo-200/70'
                 : 'bg-slate-100 text-slate-700 border-slate-200'
@@ -126,18 +156,25 @@ const AttendanceRowItem: React.FC<AttendanceRowItemProps> = React.memo(
         <td className="py-3 px-4 text-xs whitespace-nowrap">
           <div className="flex items-center gap-1.5">
             <span className="inline-flex items-center gap-1.5 font-medium text-slate-600">
-              {record.verificationMethod === 'VERIFICATION_FACE' ||
-              record.verificationMethod === 'FACE_MATCH' ||
-              record.verificationMethod === 'ARCFACE_512D' ? (
+              {source === 'KIOSK_FACE' ||
+              source === 'VERIFICATION_FACE' ||
+              source === 'FACE_MATCH' ||
+              source === 'ARCFACE_512D' ? (
                 <>
                   <ScanFace size={15} className="text-indigo-600 shrink-0" />
                   <span>Khuôn mặt</span>
                 </>
-              ) : record.verificationMethod === 'MANUAL_HR' ||
-                record.verificationMethod === 'HR_OVERRIDE' ? (
+              ) : source === 'HR_MANUAL' ||
+                source === 'MANUAL_HR' ||
+                source === 'HR_OVERRIDE' ? (
                 <>
                   <UserCheck size={15} className="text-blue-600 shrink-0" />
-                  <span>HR Điều chỉnh</span>
+                  <span>HR thủ công</span>
+                </>
+              ) : source === 'EXCUSE_APPROVED' ? (
+                <>
+                  <FileCheck2 size={15} className="text-emerald-600 shrink-0" />
+                  <span>Giải trình duyệt</span>
                 </>
               ) : (
                 <>
@@ -146,17 +183,17 @@ const AttendanceRowItem: React.FC<AttendanceRowItemProps> = React.memo(
                 </>
               )}
             </span>
-            {!showTelemetryColumns && record.confidenceScore != null && (
+            {!showTelemetryColumns && confidenceScore != null && (
               <span
-                data-testid={`confidence-badge-${record.recordId}`}
-                className={`inline-flex items-center px-1.5 py-0.5 rounded text-[11px] font-mono font-semibold border ${
-                  (record.confidenceScore <= 1 ? record.confidenceScore : record.confidenceScore / 100) >= 0.8
+                data-testid={`confidence-badge-${recId}`}
+                className={`inline-flex items-center px-1.5 py-0.5 rounded text-2xs font-mono font-semibold border ${
+                  (confidenceScore <= 1 ? confidenceScore : confidenceScore / 100) >= 0.8
                     ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
                     : 'bg-amber-50 text-amber-700 border-amber-200'
                 }`}
-                title={`Độ tin cậy nhận diện: ${formatConfidence(record.confidenceScore)}`}
+                title={`Độ tin cậy nhận diện: ${formatConfidence(confidenceScore)}`}
               >
-                {formatConfidence(record.confidenceScore)}
+                {formatConfidence(confidenceScore)}
               </span>
             )}
           </div>
@@ -164,20 +201,20 @@ const AttendanceRowItem: React.FC<AttendanceRowItemProps> = React.memo(
 
         {showTelemetryColumns && (
           <td className="py-3 px-4 font-mono text-xs whitespace-nowrap">
-            {record.confidenceScore != null ? (
+            {confidenceScore != null ? (
               <span
-                data-testid={`confidence-badge-${record.recordId}`}
+                data-testid={`confidence-badge-${recId}`}
                 className={`inline-flex items-center px-2 py-0.5 rounded text-xs font-mono font-semibold border ${
-                  (record.confidenceScore <= 1 ? record.confidenceScore : record.confidenceScore / 100) >= 0.8
+                  (confidenceScore <= 1 ? confidenceScore : confidenceScore / 100) >= 0.8
                     ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
                     : 'bg-amber-50 text-amber-700 border-amber-200'
                 }`}
-                title={`Độ tin cậy nhận diện: ${formatConfidence(record.confidenceScore)}`}
+                title={`Độ tin cậy nhận diện: ${formatConfidence(confidenceScore)}`}
               >
-                {formatConfidence(record.confidenceScore)}
+                {formatConfidence(confidenceScore)}
               </span>
             ) : (
-              <span className="text-slate-400 font-mono">—</span>
+              <span className="text-slate-600 font-mono">—</span>
             )}
           </td>
         )}
@@ -185,9 +222,9 @@ const AttendanceRowItem: React.FC<AttendanceRowItemProps> = React.memo(
         <td className="py-3 px-4 whitespace-nowrap">
           <div className="flex items-center gap-1.5 flex-wrap">
             <AttendanceStatusBadge status={record.status} lateMinutes={record.lateMinutes} />
-            {!showTelemetryColumns && record.overtimeMinutes != null && record.overtimeMinutes > 0 && (
+            {!showTelemetryColumns && record.overtimeMinutes > 0 && (
               <span
-                data-testid={`overtime-badge-${record.recordId}`}
+                data-testid={`overtime-badge-${recId}`}
                 className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold bg-blue-50 text-blue-700 border border-blue-200"
                 title={`Tăng ca +${record.overtimeMinutes} phút`}
               >
@@ -199,39 +236,44 @@ const AttendanceRowItem: React.FC<AttendanceRowItemProps> = React.memo(
 
         {showTelemetryColumns && (
           <td className="py-3 px-4 text-xs whitespace-nowrap">
-            {record.overtimeMinutes != null && record.overtimeMinutes > 0 ? (
+            {record.overtimeMinutes > 0 ? (
               <span
-                data-testid={`overtime-badge-${record.recordId}`}
+                data-testid={`overtime-badge-${recId}`}
                 className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold bg-blue-50 text-blue-700 border border-blue-200"
                 title={`Tăng ca +${record.overtimeMinutes} phút`}
               >
                 +{record.overtimeMinutes}m OT
               </span>
             ) : (
-              <span className="text-slate-400 font-mono">—</span>
+              <span className="text-slate-600 font-mono">—</span>
             )}
           </td>
         )}
 
         <td className="py-3 px-4 font-mono text-xs text-slate-500 whitespace-nowrap">
-          <span className="truncate max-w-[200px] block" title={record.kioskId}>
-            {record.kioskId}
+          <span className="truncate max-w-52 block" title={record.kioskId || '—'}>
+            {record.kioskId || '—'}
           </span>
         </td>
 
         {onEditRecord && (
-          <td className="py-3 px-4 text-xs whitespace-nowrap text-right sticky right-0 bg-white group-hover:bg-slate-50 transition-colors shadow-[-4px_0_6px_-2px_rgba(0,0,0,0.05)]">
-            <button
+          <td
+            className="py-3 px-4 text-xs whitespace-nowrap text-right sticky right-0 bg-white group-hover:bg-slate-50 transition-colors shadow-[-4px_0_6px_-2px_rgba(0,0,0,0.05)]"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <Button
               type="button"
-              data-testid={`adjust-record-btn-${record.recordId}`}
-              aria-label={`Điều chỉnh bản ghi điểm danh của ${record.fullName}`}
+              variant="ghost"
+              size="sm"
+              data-testid={`adjust-record-btn-${recId}`}
+              aria-label={`Điều chỉnh bản ghi điểm danh của ${record.fullName || record.employeeCode || recId}`}
               onClick={() => onEditRecord(record)}
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold rounded-lg bg-indigo-50 text-indigo-700 hover:bg-indigo-100 border border-indigo-200 transition-colors cursor-pointer shrink-0"
+              className="gap-1 bg-indigo-50 text-indigo-700 hover:bg-indigo-100 border border-indigo-200 shrink-0"
               title="Điều chỉnh giờ công / trạng thái"
             >
               <Edit3 size={13} className="shrink-0" />
               <span>Sửa</span>
-            </button>
+            </Button>
           </td>
         )}
       </tr>
@@ -244,8 +286,10 @@ AttendanceRowItem.displayName = 'AttendanceRowItem'
 export const LiveAttendanceTable: React.FC<LiveAttendanceTableProps> = ({
   records,
   isLoading = false,
+  isConnected,
   highlightedRecordId = null,
   showFilters = true,
+  onRowClick,
   onEditRecord,
   selectedRecordIds,
   onToggleSelectRecord,
@@ -262,12 +306,12 @@ export const LiveAttendanceTable: React.FC<LiveAttendanceTableProps> = ({
     (onToggleSelectRecord ? 1 : 0) +
     (showTelemetryColumns ? 2 : 0)
 
-  // Danh sách các phòng ban phân biệt (EXP2-08: Memoized)
   const departments = useMemo(() => {
-    return Array.from(new Set(records.map((r) => r.department).filter(Boolean)))
+    return Array.from(
+      new Set(records.map((r) => r.departmentName ?? r.department).filter(Boolean) as string[])
+    )
   }, [records])
 
-  // Lọc dữ liệu hiển thị (EXP2-08: Memoized, DEF-SAFE-01: useDebounce 350ms)
   const filteredRecords = useMemo(() => {
     const q = debouncedKeyword.toLowerCase().trim()
     return records.filter((rec) => {
@@ -276,7 +320,8 @@ export const LiveAttendanceTable: React.FC<LiveAttendanceTableProps> = ({
         const matchName = (rec.fullName || '').toLowerCase().includes(q)
         if (!matchCode && !matchName) return false
       }
-      if (filterDepartment && rec.department !== filterDepartment) {
+      const dept = rec.departmentName ?? rec.department ?? ''
+      if (filterDepartment && dept !== filterDepartment) {
         return false
       }
       if (filterStatus && rec.status !== filterStatus) {
@@ -286,7 +331,6 @@ export const LiveAttendanceTable: React.FC<LiveAttendanceTableProps> = ({
     })
   }, [records, debouncedKeyword, filterDepartment, filterStatus])
 
-  // Giữ slice ổn định (Slice stability)
   const displayRows = useMemo(() => {
     return filteredRecords.slice(0, 100)
   }, [filteredRecords])
@@ -304,6 +348,22 @@ export const LiveAttendanceTable: React.FC<LiveAttendanceTableProps> = ({
           <h2 className="text-base font-bold text-slate-900 tracking-tight">
             Sự Kiện Điểm Danh Trực Tiếp
           </h2>
+          {typeof isConnected === 'boolean' && (
+            <Badge
+              variant={isConnected ? 'success' : 'warning'}
+              dot
+              icon={
+                isConnected ? (
+                  <Wifi size={12} className="shrink-0" />
+                ) : (
+                  <WifiOff size={12} className="shrink-0" />
+                )
+              }
+              data-testid="live-connection-badge"
+            >
+              {isConnected ? 'Trực tuyến' : 'Mất kết nối'}
+            </Badge>
+          )}
           <span className="text-xs text-slate-500 font-medium">
             {isFiltering
               ? `(${filteredRecords.length} / ${records.length} sự kiện)`
@@ -314,40 +374,42 @@ export const LiveAttendanceTable: React.FC<LiveAttendanceTableProps> = ({
         {/* ── Bộ lọc nhanh ── */}
         {showFilters && (
           <div className="flex flex-wrap items-center gap-2.5">
-            <div className="relative flex items-center">
-              <Search
-                size={14}
-                className="absolute left-3 text-slate-400 pointer-events-none shrink-0"
-              />
-              <input
+            <div className="w-48 sm:w-60 focus-within:w-68 transition-all">
+              <Input
                 type="text"
+                inputSize="sm"
                 data-testid="live-search-input"
                 aria-label="Tìm kiếm lượt điểm danh"
                 placeholder="Tìm theo Mã NV, Họ tên..."
                 maxLength={100}
                 value={filterKeyword}
                 onChange={(e) => setFilterKeyword(e.target.value)}
-                className="bg-white border border-slate-200 rounded-lg pl-8.5 pr-7 py-1.5 text-xs text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/15 w-48 sm:w-60 focus:w-68 transition-all"
+                leftIcon={<Search size={14} className="shrink-0" />}
+                rightIcon={
+                  filterKeyword ? (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      onClick={() => setFilterKeyword('')}
+                      aria-label="Xóa từ khóa tìm kiếm"
+                      className="h-5 w-5 p-0 text-slate-600 hover:text-slate-800 rounded-sm"
+                    >
+                      <X size={13} className="shrink-0" />
+                    </Button>
+                  ) : undefined
+                }
+                className="text-xs text-slate-800 placeholder:text-slate-500"
               />
-              {filterKeyword && (
-                <button
-                  type="button"
-                  onClick={() => setFilterKeyword('')}
-                  aria-label="Xóa từ khóa tìm kiếm"
-                  className="absolute right-2 text-slate-400 hover:text-slate-600 p-0.5 rounded-sm shrink-0"
-                >
-                  <X size={13} className="shrink-0" />
-                </button>
-              )}
             </div>
 
             {departments.length > 0 && (
-              <select
+              <NativeSelect
                 data-testid="live-filter-department"
                 aria-label="Lọc theo phòng ban"
                 value={filterDepartment}
                 onChange={(e) => setFilterDepartment(e.target.value)}
-                className="bg-white border border-slate-200 rounded-lg px-3 py-1.5 text-xs text-slate-700 focus:outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/15 transition-all"
+                className="w-auto h-8 min-h-0 sm:h-8 px-3 py-1.5 text-xs text-slate-700 border-slate-200"
               >
                 <option value="">Tất cả phòng ban</option>
                 {departments.map((dept) => (
@@ -355,27 +417,30 @@ export const LiveAttendanceTable: React.FC<LiveAttendanceTableProps> = ({
                     {dept}
                   </option>
                 ))}
-              </select>
+              </NativeSelect>
             )}
 
-            <select
+            <NativeSelect
               data-testid="live-filter-status"
               aria-label="Lọc theo trạng thái điểm danh"
               value={filterStatus}
               onChange={(e) => setFilterStatus(e.target.value)}
-              className="bg-white border border-slate-200 rounded-lg px-3 py-1.5 text-xs text-slate-700 focus:outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/15 transition-all"
+              className="w-auto h-8 min-h-0 sm:h-8 px-3 py-1.5 text-xs text-slate-700 border-slate-200"
             >
               <option value="">Tất cả trạng thái</option>
               <option value="ON_TIME">Đúng giờ</option>
               <option value="LATE">Đi muộn</option>
               <option value="EARLY_LEAVE">Về sớm</option>
               <option value="OVERTIME">Tăng ca</option>
+              <option value="INCOMPLETE">Thiếu lượt ra</option>
               <option value="ANOMALOUS">Bất thường</option>
-            </select>
+            </NativeSelect>
 
-            {(filterKeyword || filterDepartment || filterStatus) && (
-              <button
+              {(filterKeyword || filterDepartment || filterStatus) && (
+              <Button
                 type="button"
+                variant="ghost"
+                size="sm"
                 data-testid="live-clear-filters-btn"
                 onClick={() => {
                   setFilterKeyword('')
@@ -383,11 +448,11 @@ export const LiveAttendanceTable: React.FC<LiveAttendanceTableProps> = ({
                   setFilterStatus('')
                 }}
                 title="Đặt lại tất cả bộ lọc"
-                className="inline-flex items-center gap-1 text-xs text-indigo-600 hover:text-indigo-800 font-semibold px-2.5 py-1.5 rounded-lg border border-indigo-200 bg-indigo-50/70 hover:bg-indigo-100/70 transition-colors shrink-0"
+                className="gap-1 text-indigo-600 hover:text-indigo-800 border border-indigo-200 bg-indigo-50/70 hover:bg-indigo-100/70 shrink-0"
               >
                 <RotateCcw size={12} className="shrink-0" />
                 <span>Đặt lại</span>
-              </button>
+              </Button>
             )}
           </div>
         )}
@@ -395,45 +460,72 @@ export const LiveAttendanceTable: React.FC<LiveAttendanceTableProps> = ({
 
       {/* ── Bảng Dữ liệu Điểm danh ── */}
       <div className="overflow-x-auto max-h-140 overflow-y-auto">
-        <table
-          className="w-full text-left text-sm"
-          data-testid="live-attendance-table"
-        >
+        <table className="w-full text-left text-sm" data-testid="live-attendance-table">
           <thead>
-            <tr className="bg-slate-50/95 sticky top-0 z-10 border-b border-slate-200 text-[11px] font-bold text-slate-500 uppercase tracking-wider">
+            <tr className="bg-slate-50/95 sticky top-0 z-10 border-b border-slate-200 text-2xs font-bold text-slate-500 uppercase tracking-wider">
               {onToggleSelectRecord && (
-                <th scope="col" className="py-3 px-3 w-10 text-center">
-                  <input
-                    type="checkbox"
-                    data-testid="select-all-attendance-checkbox"
-                    aria-label="Chọn tất cả bản ghi"
-                    checked={
-                      displayRows.length > 0 &&
-                      displayRows.every((r) => selectedRecordIds?.includes(r.recordId))
-                    }
-                    onChange={onToggleSelectAll}
-                    className="w-4 h-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 cursor-pointer"
-                  />
+                <th
+                  scope="col"
+                  className="py-3 px-3 w-10 text-center sticky left-0 z-20 bg-slate-50/95"
+                >
+                  <div className="inline-flex justify-center">
+                    <Checkbox
+                      data-testid="select-all-attendance-checkbox"
+                      aria-label="Chọn tất cả bản ghi"
+                      checked={
+                        displayRows.length > 0 &&
+                        displayRows.every((r) => selectedRecordIds?.includes(resolveRecordId(r)))
+                      }
+                      onChange={onToggleSelectAll}
+                      className="w-4 h-4"
+                    />
+                  </div>
                 </th>
               )}
-              <th scope="col" className="py-3 px-4 sticky left-0 z-20 bg-slate-50/95 shadow-[4px_0_8px_-2px_rgba(0,0,0,0.04)]">
+              <th
+                scope="col"
+                className={`py-3 px-4 sticky ${
+                  onToggleSelectRecord ? 'left-10' : 'left-0'
+                } z-20 bg-slate-50/95 shadow-[4px_0_8px_-2px_rgba(0,0,0,0.04)]`}
+              >
                 Giờ Quẹt
               </th>
-              <th scope="col" className="py-3 px-4">Mã NV</th>
-              <th scope="col" className="py-3 px-4">Họ và Tên</th>
-              <th scope="col" className="py-3 px-4">Phòng Ban</th>
-              <th scope="col" className="py-3 px-4">Loại Quẹt</th>
-              <th scope="col" className="py-3 px-4">Phương Thức</th>
+              <th scope="col" className="py-3 px-4">
+                Mã NV
+              </th>
+              <th scope="col" className="py-3 px-4">
+                Họ và Tên
+              </th>
+              <th scope="col" className="py-3 px-4">
+                Phòng Ban
+              </th>
+              <th scope="col" className="py-3 px-4">
+                Loại Quẹt
+              </th>
+              <th scope="col" className="py-3 px-4">
+                Phương Thức
+              </th>
               {showTelemetryColumns && (
-                <th scope="col" className="py-3 px-4">Độ Tin Cậy</th>
+                <th scope="col" className="py-3 px-4">
+                  Độ Tin Cậy
+                </th>
               )}
-              <th scope="col" className="py-3 px-4">Trạng Thái</th>
+              <th scope="col" className="py-3 px-4">
+                Trạng Thái
+              </th>
               {showTelemetryColumns && (
-                <th scope="col" className="py-3 px-4">Tăng Ca</th>
+                <th scope="col" className="py-3 px-4">
+                  Tăng Ca
+                </th>
               )}
-              <th scope="col" className="py-3 px-4">Trạm Kiosk</th>
+              <th scope="col" className="py-3 px-4">
+                Trạm Kiosk
+              </th>
               {onEditRecord && (
-                <th scope="col" className="py-3 px-4 text-right sticky right-0 bg-slate-50/95 shadow-[-4px_0_6px_-2px_rgba(0,0,0,0.05)] z-20">
+                <th
+                  scope="col"
+                  className="py-3 px-4 text-right sticky right-0 bg-slate-50/95 shadow-[-4px_0_6px_-2px_rgba(0,0,0,0.05)] z-20"
+                >
                   Thao Tác
                 </th>
               )}
@@ -449,34 +541,34 @@ export const LiveAttendanceTable: React.FC<LiveAttendanceTableProps> = ({
               />
             ) : displayRows.length === 0 ? (
               <tr>
-                <td
-                  colSpan={totalColumns}
-                  className="py-16 text-center"
-                >
-                  <div className="w-12 h-12 rounded-2xl bg-slate-100 text-slate-400 flex items-center justify-center mx-auto mb-3">
+                <td colSpan={totalColumns} className="py-16 text-center">
+                  <div className="w-12 h-12 rounded-2xl bg-slate-100 text-slate-600 flex items-center justify-center mx-auto mb-3">
                     <CalendarCheck size={24} strokeWidth={1.5} className="shrink-0" />
                   </div>
                   <p className="font-bold text-slate-800 text-sm">
                     Chưa có lượt điểm danh nào phù hợp
                   </p>
                   <p className="text-xs text-slate-500 mt-1 max-w-sm mx-auto">
-                    Dữ liệu sẽ xuất hiện tự động ngay khi có nhân viên quẹt thẻ
-                    tại Kiosk.
+                    Dữ liệu sẽ xuất hiện tự động ngay khi có nhân viên quẹt thẻ tại Kiosk.
                   </p>
                 </td>
               </tr>
             ) : (
-              displayRows.map((record) => (
-                <AttendanceRowItem
-                  key={record.recordId}
-                  record={record}
-                  isHighlighted={highlightedRecordId === record.recordId}
-                  onEditRecord={onEditRecord}
-                  isSelected={selectedRecordIds?.includes(record.recordId)}
-                  onToggleSelectRecord={onToggleSelectRecord}
-                  showTelemetryColumns={showTelemetryColumns}
-                />
-              ))
+              displayRows.map((record) => {
+                const recId = resolveRecordId(record)
+                return (
+                  <AttendanceRowItem
+                    key={recId}
+                    record={record}
+                    isHighlighted={highlightedRecordId === recId}
+                    onRowClick={onRowClick}
+                    onEditRecord={onEditRecord}
+                    isSelected={selectedRecordIds?.includes(recId)}
+                    onToggleSelectRecord={onToggleSelectRecord}
+                    showTelemetryColumns={showTelemetryColumns}
+                  />
+                )
+              })
             )}
           </tbody>
         </table>

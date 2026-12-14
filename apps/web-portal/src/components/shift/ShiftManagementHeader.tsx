@@ -50,7 +50,7 @@ export const ShiftManagementHeader: React.FC<ShiftManagementHeaderProps> = ({
           <Button
             type="button"
             variant="primary"
-            size="sm"
+            size="md"
             onClick={onOpenCreateShift}
             data-testid="open-create-shift-drawer-btn"
             leftIcon={<Plus className="w-4 h-4" />}
@@ -61,7 +61,7 @@ export const ShiftManagementHeader: React.FC<ShiftManagementHeaderProps> = ({
           <Button
             type="button"
             variant="primary"
-            size="sm"
+            size="md"
             onClick={onOpenAssignShift}
             disabled={isAdjustmentLocked}
             data-testid="open-assign-shift-drawer-btn"

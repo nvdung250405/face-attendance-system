@@ -4,6 +4,15 @@
 
 export type PasswordStrength = 'Rất yếu' | 'Yếu' | 'Trung bình' | 'Mạnh' | 'Rất mạnh'
 
+export function meetsFr23PasswordPolicy(pwd: string): boolean {
+  if (pwd.length < 8) return false
+  if (!/[A-Z]/.test(pwd)) return false
+  if (!/[a-z]/.test(pwd)) return false
+  if (!/\d/.test(pwd)) return false
+  if (!/[^a-zA-Z0-9]/.test(pwd)) return false
+  return true
+}
+
 export function calculatePasswordStrength(pwd: string): {
   score: number
   label: PasswordStrength

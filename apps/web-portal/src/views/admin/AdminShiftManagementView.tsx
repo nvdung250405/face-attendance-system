@@ -1,15 +1,11 @@
 /**
- * Màn hình Quản lý Danh mục Ca làm việc & Phân ca Nhân sự
- * (SOL-WEB-007, BLD-WEB-019, UXD-WEB-006, FR-WEB-008, TASK-WEB-025, ARCH-W-01).
- *
- * - Presenter view kết nối useAdminShiftManagement hook (Container/Presenter pattern).
- * - Quản lý CRUD ca làm việc (Shift Catalog): Tạo mới, sửa giờ, ân hạn, đổi trạng thái.
- * - Phân ca nhân sự theo khoảng ngày hiệu lực (Shift Assignment).
+ * Màn hình Quản lý Danh mục Ca làm việc & Phân ca Nhân sự [UI-07, FR-11].
  */
 
-import React from 'react'
+import React, { useEffect, useRef } from 'react'
 import * as Tabs from '@radix-ui/react-tabs'
-import { Calendar, Clock, AlertTriangle } from 'lucide-react'
+import { useUrlFilterState } from '@/hooks'
+import { Calendar, Clock, AlertTriangle, AlertCircle } from 'lucide-react'
 import {
   Button,
   Dialog,
@@ -26,10 +22,16 @@ import {
   ShiftCatalogTable,
   ShiftAssignmentToolbar,
   ShiftAssignmentTable,
+  EditShiftAssignmentModal,
   ShiftPayrollLockedBanner,
   ShiftManagementHeader,
 } from '@/components/shift'
 import { useAdminShiftManagement } from './hooks/useAdminShiftManagement'
+
+const URL_FILTER_DEFAULTS = {
+  tab: 'shifts',
+  page: '0',
+}
 
 export const AdminShiftManagementView: React.FC = () => {
   const {
@@ -39,19 +41,33 @@ export const AdminShiftManagementView: React.FC = () => {
     setAssignmentViewMode,
     isAdjustmentLocked,
     selectedPeriod,
+    sites,
     shifts,
     isLoadingShifts,
+    shiftsError,
     togglingShiftId,
     shiftsMap,
     assignments,
+    assignmentPage,
+    setAssignmentPage,
+    assignmentPageSize,
+    setAssignmentPageSize,
+    assignmentTotalElements,
+    assignmentTotalPages,
     isLoadingAssignments,
+    assignmentsError,
     deletingAssignmentId,
+    editingAssignment,
+    updatingAssignmentId,
+    editAssignmentError,
     employees,
     isLoadingEmployees,
     searchEmployeeKeyword,
     setSearchEmployeeKeyword,
     filterShiftId,
     setFilterShiftId,
+    filterSiteId,
+    setFilterSiteId,
     isShiftDrawerOpen,
     setIsShiftDrawerOpen,
     editingShift,
@@ -80,12 +96,39 @@ export const AdminShiftManagementView: React.FC = () => {
     handleSaveAssign,
     handleBatchAssign,
     handleApplySuggestedSlot,
+    handleOpenEditAssignmentModal,
+    handleCloseEditAssignmentModal,
+    handleUpdateAssignmentEffectiveTo,
     handleRemoveAssignment,
     assignmentToDelete,
     setAssignmentToDelete,
     confirmRemoveAssignment,
     filteredAssignments,
   } = useAdminShiftManagement()
+
+  const { state: urlState, setFilterValues } = useUrlFilterState({
+    defaults: URL_FILTER_DEFAULTS,
+  })
+  const didMountRef = useRef(false)
+
+  useEffect(() => {
+    if (!didMountRef.current) {
+      didMountRef.current = true
+      if ((urlState.tab === 'shifts' || urlState.tab === 'assignments') && urlState.tab !== activeTab) {
+        setActiveTab(urlState.tab)
+      }
+      const parsedPage = Number(urlState.page)
+      if (Number.isInteger(parsedPage) && parsedPage > 0) {
+        setAssignmentPage(parsedPage)
+      }
+      return
+    }
+    setFilterValues({
+      tab: activeTab,
+      page: String(assignmentPage),
+    })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeTab, assignmentPage])
 
   return (
     <div className="space-y-6" data-testid="admin-shift-management-view">
@@ -102,7 +145,6 @@ export const AdminShiftManagementView: React.FC = () => {
 
       {isAdjustmentLocked && <ShiftPayrollLockedBanner selectedPeriod={selectedPeriod} />}
 
-      {/* ── Tabs Chuyển đổi Đồng bộ Radix Accessible Tabs (F-TECH-13) ── */}
       <Tabs.Root
         value={activeTab}
         onValueChange={(val) => setActiveTab(val as 'shifts' | 'assignments')}
@@ -116,7 +158,7 @@ export const AdminShiftManagementView: React.FC = () => {
             value="shifts"
             data-testid="tab-shifts-btn"
             onClick={() => setActiveTab('shifts')}
-            className={`pb-3 text-xs font-bold transition-all relative flex items-center gap-2 border-b-2 cursor-pointer focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-indigo-600 ${
+            className={`pb-3 max-sm:min-h-[44px] max-sm:min-w-[44px] text-xs font-bold transition-all relative flex items-center gap-2 border-b-2 cursor-pointer focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-indigo-600 ${
               activeTab === 'shifts'
                 ? 'text-indigo-600 border-indigo-600'
                 : 'border-transparent text-slate-500 hover:text-slate-800'
@@ -124,9 +166,13 @@ export const AdminShiftManagementView: React.FC = () => {
           >
             <Clock className="w-4 h-4" />
             <span>Danh Mục Ca Làm Việc</span>
-            <span className={`px-2 py-0.5 rounded-full text-2xs font-bold ${
-              activeTab === 'shifts' ? 'bg-indigo-50 text-indigo-600' : 'bg-slate-100 text-slate-500'
-            }`}>
+            <span
+              className={`px-2 py-0.5 rounded-full text-2xs font-bold ${
+                activeTab === 'shifts'
+                  ? 'bg-indigo-50 text-indigo-600'
+                  : 'bg-slate-100 text-slate-500'
+              }`}
+            >
               {shifts.length}
             </span>
           </Tabs.Trigger>
@@ -135,7 +181,7 @@ export const AdminShiftManagementView: React.FC = () => {
             value="assignments"
             data-testid="tab-assignments-btn"
             onClick={() => setActiveTab('assignments')}
-            className={`pb-3 text-xs font-bold transition-all relative flex items-center gap-2 border-b-2 cursor-pointer focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-indigo-600 ${
+            className={`pb-3 max-sm:min-h-[44px] max-sm:min-w-[44px] text-xs font-bold transition-all relative flex items-center gap-2 border-b-2 cursor-pointer focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-indigo-600 ${
               activeTab === 'assignments'
                 ? 'text-indigo-600 border-indigo-600'
                 : 'border-transparent text-slate-500 hover:text-slate-800'
@@ -143,16 +189,41 @@ export const AdminShiftManagementView: React.FC = () => {
           >
             <Calendar className="w-4 h-4" />
             <span>Lịch Phân Ca Nhân Sự</span>
-            <span className={`px-2 py-0.5 rounded-full text-2xs font-bold ${
-              activeTab === 'assignments' ? 'bg-indigo-50 text-indigo-600' : 'bg-slate-100 text-slate-500'
-            }`}>
-              {assignments.length}
+            <span
+              className={`px-2 py-0.5 rounded-full text-2xs font-bold ${
+                activeTab === 'assignments'
+                  ? 'bg-indigo-50 text-indigo-600'
+                  : 'bg-slate-100 text-slate-500'
+              }`}
+            >
+              {assignmentTotalElements}
             </span>
           </Tabs.Trigger>
         </Tabs.List>
 
-        {/* ── Nội dung Tab 1: Danh mục Ca làm việc (ARCH-001 Subcomponent) ── */}
-        <Tabs.Content value="shifts" className="focus-visible:outline-hidden">
+        {/* Tab 1: Danh mục Ca làm việc */}
+        <Tabs.Content value="shifts" className="focus-visible:outline-hidden space-y-4">
+          {shiftsError && (
+            <div
+              role="alert"
+              data-testid="shifts-error-alert"
+              className="p-4 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-sm flex flex-wrap items-center justify-between gap-3"
+            >
+              <span className="flex items-center gap-2">
+                <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+                <span>{shiftsError}</span>
+              </span>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => void loadShifts()}
+                data-testid="shifts-retry-btn"
+              >
+                Thử lại
+              </Button>
+            </div>
+          )}
           <ShiftCatalogTable
             shifts={shifts}
             isLoadingShifts={isLoadingShifts}
@@ -163,7 +234,7 @@ export const AdminShiftManagementView: React.FC = () => {
           />
         </Tabs.Content>
 
-        {/* ── Nội dung Tab 2: Lịch Phân ca Nhân sự (ARCH-001 Subcomponents) ── */}
+        {/* Tab 2: Lịch Phân ca Nhân sự */}
         <Tabs.Content value="assignments" className="focus-visible:outline-hidden">
           <div className="space-y-4">
             <ShiftAssignmentToolbar
@@ -172,15 +243,48 @@ export const AdminShiftManagementView: React.FC = () => {
               searchEmployeeKeyword={searchEmployeeKeyword}
               onChangeSearchKeyword={setSearchEmployeeKeyword}
               filterShiftId={filterShiftId}
-              onChangeFilterShiftId={setFilterShiftId}
+              onChangeFilterShiftId={(val) => {
+                setFilterShiftId(val)
+                setAssignmentPage(0)
+              }}
+              filterSiteId={filterSiteId}
+              onChangeFilterSiteId={(val) => {
+                setFilterSiteId(val)
+                setAssignmentPage(0)
+              }}
+              sites={sites}
               shifts={shifts}
               filteredCount={filteredAssignments.length}
-              totalCount={assignments.length}
+              totalCount={assignmentTotalElements}
               onResetFilters={() => {
                 setSearchEmployeeKeyword('')
                 setFilterShiftId('')
+                setFilterSiteId('')
+                setAssignmentPage(0)
               }}
             />
+
+            {assignmentsError && (
+              <div
+                role="alert"
+                data-testid="assignments-error-alert"
+                className="p-4 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-sm flex flex-wrap items-center justify-between gap-3"
+              >
+                <span className="flex items-center gap-2">
+                  <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+                  <span>{assignmentsError}</span>
+                </span>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => void loadAssignments()}
+                  data-testid="assignments-retry-btn"
+                >
+                  Thử lại
+                </Button>
+              </div>
+            )}
 
             {assignmentViewMode === 'weekly' ? (
               <WeeklyShiftScheduleView
@@ -198,7 +302,18 @@ export const AdminShiftManagementView: React.FC = () => {
                 isLoadingAssignments={isLoadingAssignments}
                 isAdjustmentLocked={isAdjustmentLocked}
                 deletingAssignmentId={deletingAssignmentId}
+                updatingAssignmentId={updatingAssignmentId}
+                onEditAssignment={handleOpenEditAssignmentModal}
                 onRemoveAssignment={handleRemoveAssignment}
+                page={assignmentPage}
+                pageSize={assignmentPageSize}
+                totalElements={assignmentTotalElements}
+                totalPages={assignmentTotalPages}
+                onPageChange={setAssignmentPage}
+                onPageSizeChange={(newSize) => {
+                  setAssignmentPageSize(newSize)
+                  setAssignmentPage(0)
+                }}
               />
             )}
           </div>
@@ -235,7 +350,17 @@ export const AdminShiftManagementView: React.FC = () => {
         progressText={batchProgressText}
       />
 
-      {/* ── Dialog Xác nhận Hủy Phân Ca ── */}
+      <EditShiftAssignmentModal
+        isOpen={Boolean(editingAssignment)}
+        assignment={editingAssignment}
+        isAdjustmentLocked={isAdjustmentLocked}
+        isSubmitting={updatingAssignmentId !== null}
+        errorMessage={editAssignmentError}
+        onClose={handleCloseEditAssignmentModal}
+        onSubmit={handleUpdateAssignmentEffectiveTo}
+      />
+
+      {/* Dialog Xác nhận Hủy Phân Ca */}
       <Dialog
         open={!!assignmentToDelete}
         onOpenChange={(open) => !open && setAssignmentToDelete(null)}
@@ -248,8 +373,10 @@ export const AdminShiftManagementView: React.FC = () => {
             </DialogTitle>
             <DialogDescription className="text-xs text-slate-600 mt-1">
               Bạn có chắc chắn muốn hủy phân ca{' '}
-              <span className="font-semibold text-slate-900">{assignmentToDelete?.shiftName}</span> của nhân viên{' '}
-              <span className="font-semibold text-slate-900">{assignmentToDelete?.fullName}</span>? Thao tác này sẽ gỡ nhân viên khỏi ca làm việc đã chọn.
+              <span className="font-semibold text-slate-900">{assignmentToDelete?.shiftName}</span>{' '}
+              của nhân viên{' '}
+              <span className="font-semibold text-slate-900">{assignmentToDelete?.fullName}</span>?
+              Thao tác này sẽ gỡ nhân viên khỏi ca làm việc đã chọn.
             </DialogDescription>
           </DialogHeader>
           <DialogFooter className="mt-4 flex justify-end gap-2">

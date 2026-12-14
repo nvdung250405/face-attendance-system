@@ -45,6 +45,8 @@ export const ReissuedTokenDialog: React.FC<ReissuedTokenDialogProps> = ({
     >
       <DialogContent
         hideCloseButton
+        onPointerDownOutside={(e) => e.preventDefault()}
+        onInteractOutside={(e) => e.preventDefault()}
         aria-describedby="reissued-token-description"
         className="w-full max-w-md p-6 space-y-4"
       >

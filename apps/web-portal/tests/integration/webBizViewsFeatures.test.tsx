@@ -21,9 +21,10 @@ import type { AttendanceRecord, ShiftItem, AuditLogItem } from '@/types'
 vi.mock('@/services/attendanceService', () => ({
   attendanceService: {
     getAdminAttendance: vi.fn(),
-    getAttendanceStats: vi.fn(),
+    getDashboardSummary: vi.fn(),
     adjustAttendance: vi.fn(),
-    getPersonalAttendance: vi.fn(),
+    getMyAttendanceCalendar: vi.fn(),
+    getMyAttendance: vi.fn(),
     exportPersonalAttendanceCsv: vi.fn(),
   },
   sanitizeFormula: vi.fn((x) => x),
@@ -39,6 +40,9 @@ describe('Web Portal Business Workflows and Responsive Views Suite', () => {
           periodYear: 2026,
           periodMonth: 10,
           status: 'OPEN',
+          pendingExcuses: 0,
+          incompleteLogs: 0,
+          openConflicts: 0,
           createdAt: '2026-10-01T00:00:00Z',
         },
       ],
@@ -65,6 +69,9 @@ describe('Web Portal Business Workflows and Responsive Views Suite', () => {
           startTime: '08:00',
           endTime: '17:00',
           gracePeriodMinutes: 15,
+          maxPairingWindowHours: 14,
+          workingDays: ['MON', 'TUE', 'WED', 'THU', 'FRI'],
+          isOvernight: false,
           isActive: true,
         },
         {
@@ -75,6 +82,9 @@ describe('Web Portal Business Workflows and Responsive Views Suite', () => {
           startTime: '22:00',
           endTime: '06:00',
           gracePeriodMinutes: 15,
+          maxPairingWindowHours: 14,
+          workingDays: ['MON', 'TUE', 'WED', 'THU', 'FRI'],
+          isOvernight: true,
           isActive: true,
         },
       ]
@@ -117,29 +127,43 @@ describe('Web Portal Business Workflows and Responsive Views Suite', () => {
   describe('2. BIZ-01 & RFC-02 (Bulk Adjustments & Field Errors)', () => {
     const mockRecords: AttendanceRecord[] = [
       {
+        id: 101,
         recordId: 101,
+        userId: 1,
         employeeId: 1,
         employeeCode: 'NV-001',
         fullName: 'Nguyễn Văn A',
         department: 'Kỹ thuật',
+        captureSource: 'KIOSK_PIN',
         punchTimestamp: '2026-10-15T08:45:00.000Z',
+        siteTimezone: 'Asia/Ho_Chi_Minh',
+        workDate: '2026-10-15',
         punchType: 'CHECK_IN',
         verificationMethod: 'FALLBACK_PIN',
         status: 'LATE',
         lateMinutes: 15,
+        overtimeMinutes: 0,
+        isOfflineSync: false,
         kioskId: 'KIOSK-01',
       },
       {
+        id: 102,
         recordId: 102,
+        userId: 2,
         employeeId: 2,
         employeeCode: 'NV-002',
         fullName: 'Trần Thị B',
         department: 'Nhân sự',
+        captureSource: 'KIOSK_PIN',
         punchTimestamp: '2026-10-15T08:50:00.000Z',
+        siteTimezone: 'Asia/Ho_Chi_Minh',
+        workDate: '2026-10-15',
         punchType: 'CHECK_IN',
         verificationMethod: 'FALLBACK_PIN',
         status: 'LATE',
         lateMinutes: 20,
+        overtimeMinutes: 0,
+        isOfflineSync: false,
         kioskId: 'KIOSK-01',
       },
     ]
@@ -178,6 +202,7 @@ describe('Web Portal Business Workflows and Responsive Views Suite', () => {
           isOpen={true}
           selectedRecords={mockRecords}
           onClose={mockClose}
+          onSubmitAdjust={attendanceService.adjustAttendance}
           onSuccess={mockSuccess}
         />
       )
@@ -237,6 +262,7 @@ describe('Web Portal Business Workflows and Responsive Views Suite', () => {
           isOpen={true}
           record={mockRecords[0]}
           onClose={vi.fn()}
+          onSubmitAdjust={attendanceService.adjustAttendance}
           onSuccess={vi.fn()}
         />
       )
@@ -264,20 +290,28 @@ describe('Web Portal Business Workflows and Responsive Views Suite', () => {
   // ──────────────────────────────────────────────────────────────────────────
   describe('3. FINDING-A11Y-007 (Mobile Calendar Reflow & Agenda Toggle)', () => {
     it('cho phép chuyển đổi giữa chế độ xem Grid và Agenda', async () => {
-      vi.mocked(attendanceService.getPersonalAttendance).mockResolvedValueOnce({
+      vi.mocked(attendanceService.getMyAttendanceCalendar).mockResolvedValueOnce({
         month: 10,
         year: 2026,
-        totalWorkDays: 1,
-        totalOnTimeDays: 1,
-        totalLateDays: 0,
-        records: [
+        days: [
           {
-            date: '2026-10-15',
-            status: 'ON_TIME',
-            checkIn: '08:30:00',
-            checkOut: '17:30:00',
+            workDate: '2026-10-15',
+            dayStatus: 'ON_TIME',
+            checkInAt: '2026-10-15T08:30:00+07:00',
+            checkOutAt: '2026-10-15T17:30:00+07:00',
+            lateMinutes: 0,
+            overtimeMinutes: 0,
           },
         ],
+      })
+      vi.mocked(attendanceService.getMyAttendance).mockResolvedValueOnce({
+        content: [],
+        page: 0,
+        size: 10,
+        totalElements: 0,
+        totalPages: 1,
+        first: true,
+        last: true,
       })
 
       render(<PersonalAttendanceCalendar initialMonth={10} initialYear={2026} />)
@@ -302,6 +336,8 @@ describe('Web Portal Business Workflows and Responsive Views Suite', () => {
       const mockLog: AuditLogItem = {
         id: 999,
         action: 'UPDATE_SHIFT',
+        entityType: 'SHIFT',
+        isFallbackOverride: false,
         actorEmail: 'admin@fas.vn',
         targetResource: 'Shift #1',
         createdAt: '2026-10-15T10:00:00Z',
@@ -342,6 +378,9 @@ describe('Web Portal Business Workflows and Responsive Views Suite', () => {
           email: 'a@fas.vn',
           department: 'Engineering',
           role: 'EMPLOYEE',
+          siteId: 1,
+          employmentStatus: 'ACTIVE',
+          biometricStatus: 'ENROLLED',
           status: 'ACTIVE',
           hasBiometric: true,
           hasPin: false, // CHƯA CÓ PIN
@@ -352,7 +391,7 @@ describe('Web Portal Business Workflows and Responsive Views Suite', () => {
       render(<ConsentWithdrawalModal isOpen={true} onClose={vi.fn()} />)
 
       expect(screen.getByTestId('missing-pin-warning')).toBeTruthy()
-      expect(screen.getByText(/Bạn chưa thiết lập mã PIN dự phòng/i)).toBeTruthy()
+      expect(screen.getByText(/Bạn chưa thiết lập Mã PIN dự phòng/i)).toBeTruthy()
     })
 
     it('không hiển thị cảnh báo thiếu PIN khi user.hasPin là true', () => {
@@ -364,6 +403,9 @@ describe('Web Portal Business Workflows and Responsive Views Suite', () => {
           email: 'a@fas.vn',
           department: 'Engineering',
           role: 'EMPLOYEE',
+          siteId: 1,
+          employmentStatus: 'ACTIVE',
+          biometricStatus: 'ENROLLED',
           status: 'ACTIVE',
           hasBiometric: true,
           hasPin: true, // ĐÃ CÓ PIN

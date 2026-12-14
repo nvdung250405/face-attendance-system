@@ -64,6 +64,13 @@ describe('Kiểm thử Toàn Diện Hệ Thống UI Toàn Cục Mới (Global UI
         expect(screen.queryByText('Thông báo sẽ được đóng')).toBeNull()
       })
     })
+
+    it('luôn giữ sẵn 2 vùng aria-live (polite và assertive) trong DOM ngay cả khi không có Toast', () => {
+      render(<Toaster />)
+      const toaster = screen.getByTestId('global-toaster')
+      expect(toaster.querySelector('[aria-live="polite"]')).not.toBeNull()
+      expect(toaster.querySelector('[role="alert"][aria-live="assertive"]')).not.toBeNull()
+    })
   })
 
   describe('2. Global Error Boundary (Trang Lỗi 500 Thân Thiện)', () => {
@@ -78,7 +85,7 @@ describe('Kiểm thử Toàn Diện Hệ Thống UI Toàn Cục Mới (Global UI
       )
 
       expect(screen.getByTestId('global-error-boundary-screen')).toBeDefined()
-      expect(screen.getByText(/Lỗi hệ thống 500/i)).toBeDefined()
+      expect(screen.getByText(/Sự cố hệ thống/i)).toBeDefined()
       expect(screen.getByText(/Đã xảy ra sự cố ngoài ý muốn/i)).toBeDefined()
       expect(screen.getByRole('button', { name: /Tải lại trang/i })).toBeDefined()
       expect(screen.getByRole('button', { name: /Về trang chủ/i })).toBeDefined()
@@ -105,7 +112,11 @@ describe('Kiểm thử Toàn Diện Hệ Thống UI Toàn Cục Mới (Global UI
 
       render(
         <MemoryRouter>
-          <LogoutConfirmModal isOpen={true} onClose={onClose} />
+          <LogoutConfirmModal
+            isOpen={true}
+            onClose={onClose}
+            onConfirmLogout={() => logoutService.logout()}
+          />
         </MemoryRouter>
       )
 
@@ -125,7 +136,11 @@ describe('Kiểm thử Toàn Diện Hệ Thống UI Toàn Cục Mới (Global UI
       const onClose = vi.fn()
       render(
         <MemoryRouter>
-          <LogoutConfirmModal isOpen={true} onClose={onClose} />
+          <LogoutConfirmModal
+            isOpen={true}
+            onClose={onClose}
+            onConfirmLogout={() => logoutService.logout()}
+          />
         </MemoryRouter>
       )
 
@@ -153,11 +168,22 @@ describe('Kiểm thử Toàn Diện Hệ Thống UI Toàn Cục Mới (Global UI
       expect(onChange).toHaveBeenCalledTimes(1)
     })
 
+    it('Checkbox hiển thị dấu tick qua peer-checked:[&_svg]:opacity-100 và nối aria-describedby khi có error', () => {
+      render(<Checkbox label="Xác nhận" error="Bắt buộc chọn" />)
+      const checkbox = screen.getByRole('checkbox', { name: /Xác nhận/i })
+      expect(checkbox.getAttribute('aria-invalid')).toBe('true')
+      const errId = checkbox.getAttribute('aria-describedby')
+      expect(errId).toBeTruthy()
+      expect(document.getElementById(errId!)?.textContent).toBe('Bắt buộc chọn')
+      const box = checkbox.parentElement?.querySelector('div')
+      expect(box?.className).toContain('peer-checked:[&_svg]:opacity-100')
+    })
+
     it('Switch render đúng label và phản hồi toggle click', () => {
       const onChange = vi.fn()
       render(<Switch label="Bật thông báo đẩy" onChange={onChange} />)
 
-      const switchInput = screen.getByRole('checkbox', { name: /Bật thông báo đẩy/i })
+      const switchInput = screen.getByRole('switch', { name: /Bật thông báo đẩy/i })
       expect(switchInput).toBeDefined()
       fireEvent.click(switchInput)
       expect(onChange).toHaveBeenCalledTimes(1)

@@ -10,16 +10,17 @@ import {
   DialogFooter,
 } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
-import { logoutService } from '@/services/logoutService'
 
 export interface LogoutConfirmModalProps {
   isOpen: boolean
   onClose: () => void
+  onConfirmLogout?: () => Promise<void>
 }
 
 export const LogoutConfirmModal: React.FC<LogoutConfirmModalProps> = ({
   isOpen,
   onClose,
+  onConfirmLogout,
 }) => {
   const [isLoggingOut, setIsLoggingOut] = useState(false)
   const navigate = useNavigate()
@@ -27,7 +28,7 @@ export const LogoutConfirmModal: React.FC<LogoutConfirmModalProps> = ({
   const handleConfirmLogout = async () => {
     setIsLoggingOut(true)
     try {
-      await logoutService.logout()
+      await onConfirmLogout?.()
       onClose()
       navigate('/login', { replace: true })
     } catch {

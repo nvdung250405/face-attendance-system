@@ -16,6 +16,10 @@ export const UnauthorizedView: React.FC = () => {
         <div>
           <div className="text-4xl font-black text-status-warning tracking-tight">403</div>
           <h1 className="text-xl font-bold text-text-primary mt-1">Truy cập bị từ chối</h1>
+          <p className="text-sm text-text-secondary leading-relaxed mt-2">
+            Tài khoản của bạn hiện không có quyền truy cập trang này. Vui lòng quay về trang chính
+            hoặc liên hệ quản trị viên nếu bạn cần được cấp quyền.
+          </p>
         </div>
         <div className="pt-2">
           <Link

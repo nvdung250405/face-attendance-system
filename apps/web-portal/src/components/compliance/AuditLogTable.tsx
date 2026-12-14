@@ -1,6 +1,6 @@
 import React from 'react'
 import { Search, RotateCcw, Eye } from 'lucide-react'
-import { Button, TableSkeleton, PaginationBar } from '@/components/ui'
+import { Button, EmptyState, Input, TableSkeleton, PaginationBar } from '@/components/ui'
 import { formatDateTime } from '@/utils/date'
 import type { AuditLogItem } from '@/types'
 
@@ -59,15 +59,16 @@ export const AuditLogTable: React.FC<AuditLogTableProps> = ({
           <label htmlFor="filter-action" className="block text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1">
             Hành động
           </label>
-          <input
+          <Input
             type="text"
+            inputSize="sm"
             id="filter-action"
             data-testid="filter-action-input"
             placeholder="VD: KIOSK_REGISTERED..."
             value={filterAction}
             maxLength={100}
             onChange={(e) => onChangeFilterAction(e.target.value)}
-            className="w-full px-3 py-1.5 text-xs rounded-lg border border-slate-200 bg-white placeholder-slate-400 text-slate-800 shadow-2xs focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
+            className="px-3 py-1.5 text-xs border-slate-200 text-slate-800 shadow-2xs"
           />
         </div>
 
@@ -75,15 +76,16 @@ export const AuditLogTable: React.FC<AuditLogTableProps> = ({
           <label htmlFor="filter-email" className="block text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1">
             Người thực hiện
           </label>
-          <input
+          <Input
             type="text"
+            inputSize="sm"
             id="filter-email"
             data-testid="filter-email-input"
             placeholder="VD: admin@company.com"
             value={filterEmail}
             maxLength={100}
             onChange={(e) => onChangeFilterEmail(e.target.value)}
-            className="w-full px-3 py-1.5 text-xs rounded-lg border border-slate-200 bg-white placeholder-slate-400 text-slate-800 shadow-2xs focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
+            className="px-3 py-1.5 text-xs border-slate-200 text-slate-800 shadow-2xs"
           />
         </div>
 
@@ -91,13 +93,14 @@ export const AuditLogTable: React.FC<AuditLogTableProps> = ({
           <label htmlFor="filter-start-date" className="block text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1">
             Từ ngày
           </label>
-          <input
+          <Input
             type="date"
+            inputSize="sm"
             id="filter-start-date"
             data-testid="filter-start-date-input"
             value={filterStartDate}
             onChange={(e) => onChangeFilterStartDate(e.target.value)}
-            className="w-full px-3 py-1.5 text-xs rounded-lg border border-slate-200 bg-white text-slate-800 shadow-2xs focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
+            className="px-3 py-1.5 text-xs border-slate-200 text-slate-800 shadow-2xs"
           />
         </div>
 
@@ -105,13 +108,14 @@ export const AuditLogTable: React.FC<AuditLogTableProps> = ({
           <label htmlFor="filter-end-date" className="block text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1">
             Đến ngày
           </label>
-          <input
+          <Input
             type="date"
+            inputSize="sm"
             id="filter-end-date"
             data-testid="filter-end-date-input"
             value={filterEndDate}
             onChange={(e) => onChangeFilterEndDate(e.target.value)}
-            className="w-full px-3 py-1.5 text-xs rounded-lg border border-slate-200 bg-white text-slate-800 shadow-2xs focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
+            className="px-3 py-1.5 text-xs border-slate-200 text-slate-800 shadow-2xs"
           />
         </div>
 
@@ -159,8 +163,17 @@ export const AuditLogTable: React.FC<AuditLogTableProps> = ({
                 <TableSkeleton columns={7} rows={8} ariaLabel="Đang nạp dữ liệu kiểm toán..." />
               ) : auditLogs.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="py-12 text-center text-text-secondary">
-                    Không tìm thấy sự kiện kiểm toán nào phù hợp điều kiện lọc.
+                  <td colSpan={7} className="py-6">
+                    <EmptyState
+                      dataTestId="audit-logs-empty-state"
+                      title="Không tìm thấy sự kiện kiểm toán nào"
+                      description="Không có sự kiện kiểm toán nào phù hợp điều kiện lọc hiện tại."
+                      action={
+                        <Button type="button" variant="outline" size="sm" onClick={onResetFilter}>
+                          Đặt lại bộ lọc
+                        </Button>
+                      }
+                    />
                   </td>
                 </tr>
               ) : (
@@ -177,9 +190,19 @@ export const AuditLogTable: React.FC<AuditLogTableProps> = ({
                       {formatDateTime(log.createdAt || log.timestamp)}
                     </td>
                     <td className="py-3 px-4 whitespace-nowrap">
-                      <span className="font-mono text-xs font-bold px-2 py-0.5 rounded bg-slate-100 text-slate-800 border border-slate-200">
-                        {log.action}
-                      </span>
+                      <div className="inline-flex items-center gap-1.5">
+                        <span className="font-mono text-xs font-bold px-2 py-0.5 rounded bg-slate-100 text-slate-800 border border-slate-200">
+                          {log.action}
+                        </span>
+                        {log.isFallbackOverride && (
+                          <span
+                            title="Can thiệp dự phòng kỹ thuật bởi ADMIN"
+                            className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 border border-amber-300"
+                          >
+                            OVERRIDE
+                          </span>
+                        )}
+                      </div>
                     </td>
                     <td className="py-3 px-4 text-xs text-text-primary font-medium">
                       <span
@@ -201,15 +224,17 @@ export const AuditLogTable: React.FC<AuditLogTableProps> = ({
                       {log.ipAddress || '—'}
                     </td>
                     <td className="py-3 px-4 text-right">
-                      {(log.oldValues || log.newValues) ? (
-                        <button
+                      {(log.beforeState || log.afterState || log.oldValues || log.newValues) ? (
+                        <Button
                           type="button"
+                          variant="ghost"
+                          size="sm"
                           onClick={() => onSelectLogDetail(log)}
-                          className="inline-flex items-center gap-1 text-xs text-indigo-600 hover:text-indigo-800 font-semibold px-2 py-1 rounded-lg hover:bg-indigo-50 transition-colors"
+                          className="h-auto min-h-0 max-sm:min-h-[44px] max-sm:min-w-[44px] inline-flex items-center gap-1 text-xs text-indigo-600 hover:text-indigo-800 font-semibold px-2 py-1 rounded-lg hover:bg-indigo-50 transition-colors cursor-pointer"
                         >
                           <Eye className="w-3.5 h-3.5 shrink-0" />
                           <span>Xem diff</span>
-                        </button>
+                        </Button>
                       ) : (
                         <span className="text-xs text-text-muted">—</span>
                       )}

@@ -153,6 +153,8 @@ describe('Web Portal Accessibility & Design System Suite', () => {
           selectedLogDetail={{
             id: 99,
             action: 'LOGIN',
+            entityType: 'USER',
+            isFallbackOverride: false,
             targetResource: 'User',
             actorEmail: 'admin@company.com',
             createdAt: '2026-11-24T12:00:00Z',
@@ -219,7 +221,7 @@ describe('Web Portal Accessibility & Design System Suite', () => {
       fireEvent.change(screen.getByLabelText(/Email/i), {
         target: { value: 'wrong@company.com' },
       })
-      fireEvent.change(screen.getByLabelText(/Mật khẩu/i), {
+      fireEvent.change(screen.getByLabelText(/^Mật khẩu$/i), {
         target: { value: 'wrongpass' },
       })
       fireEvent.click(screen.getByRole('button', { name: /Đăng nhập/i }))
@@ -228,7 +230,7 @@ describe('Web Portal Accessibility & Design System Suite', () => {
         const errorAlert = screen.getByRole('alert')
         expect(errorAlert).toBeTruthy()
         expect(errorAlert.getAttribute('aria-live')).toBe('assertive')
-        expect(errorAlert.textContent).toContain('Tài khoản hoặc mật khẩu không chính xác')
+        expect(errorAlert.textContent).toContain('Phiên làm việc đã hết hạn hoặc thông tin xác thực không hợp lệ.')
       })
     })
   })
@@ -245,6 +247,9 @@ describe('Web Portal Accessibility & Design System Suite', () => {
           email: 'test@fas.vn',
           department: 'IT',
           role: 'EMPLOYEE',
+          siteId: 1,
+          employmentStatus: 'ACTIVE',
+          biometricStatus: 'NOT_CONSENTED',
           status: 'ACTIVE',
           hasPin: false,
         },
@@ -268,6 +273,9 @@ describe('Web Portal Accessibility & Design System Suite', () => {
           email: 'test@fas.vn',
           department: 'IT',
           role: 'EMPLOYEE',
+          siteId: 1,
+          employmentStatus: 'ACTIVE',
+          biometricStatus: 'NOT_CONSENTED',
           status: 'ACTIVE',
           hasPin: false,
         },
@@ -292,7 +300,7 @@ describe('Web Portal Accessibility & Design System Suite', () => {
       )
 
       const emailInput = screen.getByLabelText(/Email/i) as HTMLInputElement
-      const passwordInput = screen.getByLabelText(/Mật khẩu/i) as HTMLInputElement
+      const passwordInput = screen.getByLabelText(/^Mật khẩu$/i) as HTMLInputElement
 
       expect(emailInput.getAttribute('autocomplete')).toBe('username')
       expect(passwordInput.getAttribute('autocomplete')).toBe('current-password')
@@ -314,7 +322,7 @@ describe('Web Portal Accessibility & Design System Suite', () => {
       )
 
       const emailInput = screen.getByLabelText(/Email/i)
-      const passwordInput = screen.getByLabelText(/Mật khẩu/i)
+      const passwordInput = screen.getByLabelText(/^Mật khẩu$/i)
 
       expect(emailInput.getAttribute('aria-invalid')).toBe('false')
       expect(passwordInput.getAttribute('aria-invalid')).toBe('false')
@@ -338,6 +346,22 @@ describe('Web Portal Accessibility & Design System Suite', () => {
   // ──────────────────────────────────────────────────────────────────────────
   describe('6. F-TECH-13 (Radix Accessible Tabs & ARIA Semantics)', () => {
     it('AdminAuditLogView sử dụng WAI-ARIA tablist, tab và tabpanel với Radix Tabs', async () => {
+      useAuthStore.setState({
+        user: {
+          id: 1,
+          employeeCode: 'ADM-001',
+          fullName: 'Quản trị viên',
+          email: 'admin@company.com',
+          role: 'ADMIN',
+          siteId: 1,
+          employmentStatus: 'ACTIVE',
+          biometricStatus: 'ENROLLED',
+          status: 'ACTIVE',
+          department: 'IT',
+        },
+        isAuthenticated: true,
+      })
+
       render(
         <MemoryRouter>
           <AdminAuditLogView />
@@ -348,7 +372,7 @@ describe('Web Portal Accessibility & Design System Suite', () => {
       expect(tablist).toBeTruthy()
 
       const tabs = screen.getAllByRole('tab')
-      expect(tabs.length).toBe(5)
+      expect(tabs.length).toBe(6)
 
       // Tab đầu tiên active
       expect(tabs[0].getAttribute('aria-selected')).toBe('true')
@@ -398,6 +422,9 @@ describe('Web Portal Accessibility & Design System Suite', () => {
           fullName: 'Quản trị viên',
           email: 'admin@company.com',
           role: 'ADMIN',
+          siteId: 1,
+          employmentStatus: 'ACTIVE',
+          biometricStatus: 'ENROLLED',
           status: 'ACTIVE',
           department: 'IT',
         },
@@ -427,6 +454,9 @@ describe('Web Portal Accessibility & Design System Suite', () => {
           fullName: 'Quản trị viên',
           email: 'admin@company.com',
           role: 'ADMIN',
+          siteId: 1,
+          employmentStatus: 'ACTIVE',
+          biometricStatus: 'ENROLLED',
           status: 'ACTIVE',
           department: 'IT',
         },

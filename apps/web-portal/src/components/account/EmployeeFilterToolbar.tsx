@@ -1,21 +1,30 @@
 import React from 'react'
 import { FilterToolbar } from '@/components/ui'
+import type {
+  BiometricStatus,
+  DepartmentItem,
+  EmploymentStatus,
+  SiteItem,
+} from '@/types'
 
-export type BiometricFilterOption = 'ALL' | 'ENROLLED' | 'PENDING_ENROLLMENT'
+export type BiometricFilterOption = 'ALL' | BiometricStatus
 
 export interface EmployeeFilterToolbarProps {
   keyword: string
   onChangeKeyword: (value: string) => void
   onClearKeyword?: () => void
+  siteFilter: string
+  onChangeSiteFilter: (value: string) => void
+  sites: SiteItem[]
   departmentFilter: string
   onChangeDepartmentFilter: (value: string) => void
-  availableDepartments: string[]
-  statusFilter: string
-  onChangeStatusFilter: (value: string) => void
+  departments: DepartmentItem[]
+  statusFilter: 'ALL' | EmploymentStatus
+  onChangeStatusFilter: (value: 'ALL' | EmploymentStatus) => void
   roleFilter: string
   onChangeRoleFilter: (value: string) => void
-  biometricFilter?: BiometricFilterOption
-  onChangeBiometricFilter?: (value: BiometricFilterOption) => void
+  biometricFilter: BiometricFilterOption
+  onChangeBiometricFilter: (value: BiometricFilterOption) => void
   hasActiveFilters: boolean
   onResetFilters: () => void
 }
@@ -23,21 +32,23 @@ export interface EmployeeFilterToolbarProps {
 export const EmployeeFilterToolbar: React.FC<EmployeeFilterToolbarProps> = ({
   keyword,
   onChangeKeyword,
+  siteFilter,
+  onChangeSiteFilter,
+  sites,
   departmentFilter,
   onChangeDepartmentFilter,
-  availableDepartments,
+  departments,
   statusFilter,
   onChangeStatusFilter,
   roleFilter,
   onChangeRoleFilter,
-  biometricFilter = 'ALL',
+  biometricFilter,
   onChangeBiometricFilter,
   hasActiveFilters,
   onResetFilters,
 }) => {
   return (
-    <FilterToolbar className="flex flex-col md:flex-row gap-3 items-stretch md:items-center">
-      {/* Tìm kiếm từ khóa */}
+    <FilterToolbar className="flex flex-wrap gap-3 items-stretch md:items-center">
       <FilterToolbar.Search
         id="search-input"
         data-testid="search-input"
@@ -46,48 +57,63 @@ export const EmployeeFilterToolbar: React.FC<EmployeeFilterToolbarProps> = ({
         maxLength={100}
         onChange={onChangeKeyword}
         placeholder="Tìm theo Mã NV, Họ tên, Email..."
-        className="flex-1"
+        className="flex-1 min-w-[220px]"
       />
 
-      {/* Lọc phòng ban */}
+      <FilterToolbar.Select
+        id="filter-site"
+        data-testid="filter-site"
+        aria-label="Lọc theo cơ sở"
+        value={siteFilter}
+        onChange={onChangeSiteFilter}
+        className="w-full sm:w-44"
+        options={[
+          { value: 'ALL', label: 'Mọi cơ sở' },
+          ...sites.map((site) => ({
+            value: String(site.id),
+            label: `${site.siteName} (${site.siteCode})`,
+          })),
+        ]}
+      />
+
       <FilterToolbar.Select
         id="filter-department"
         data-testid="filter-department"
         aria-label="Lọc theo phòng ban"
         value={departmentFilter}
         onChange={onChangeDepartmentFilter}
-        className="w-full md:w-56"
+        className="w-full sm:w-48"
         options={[
           { value: 'ALL', label: 'Mọi phòng ban' },
-          ...availableDepartments.map((dept) => ({ value: dept, label: dept })),
+          ...departments.map((dept) => ({
+            value: String(dept.id),
+            label: dept.departmentName,
+          })),
         ]}
       />
 
-      {/* Lọc trạng thái */}
       <FilterToolbar.Select
         id="filter-status"
         data-testid="filter-status"
-        aria-label="Lọc theo trạng thái tài khoản"
+        aria-label="Lọc theo trạng thái làm việc"
         value={statusFilter}
-        onChange={onChangeStatusFilter}
-        className="w-full md:w-44"
+        onChange={(val) => onChangeStatusFilter(val as 'ALL' | EmploymentStatus)}
+        className="w-full sm:w-44"
         options={[
           { value: 'ALL', label: 'Mọi trạng thái' },
-          { value: 'ACTIVE', label: 'Đang hoạt động' },
-          { value: 'PENDING_CONSENT', label: 'Chờ cam kết' },
-          { value: 'INACTIVE', label: 'Đã vô hiệu hóa' },
+          { value: 'ACTIVE', label: 'Đang làm việc' },
           { value: 'SUSPENDED', label: 'Tạm đình chỉ' },
+          { value: 'TERMINATED', label: 'Đã nghỉ việc' },
         ]}
       />
 
-      {/* Lọc vai trò */}
       <FilterToolbar.Select
         id="filter-role"
         data-testid="filter-role"
         aria-label="Lọc theo vai trò"
         value={roleFilter}
         onChange={onChangeRoleFilter}
-        className="w-full md:w-40"
+        className="w-full sm:w-36"
         options={[
           { value: 'ALL', label: 'Mọi vai trò' },
           { value: 'EMPLOYEE', label: 'EMPLOYEE' },
@@ -97,22 +123,22 @@ export const EmployeeFilterToolbar: React.FC<EmployeeFilterToolbarProps> = ({
         ]}
       />
 
-      {/* Lọc sinh trắc học (F-SPEC-12) */}
       <FilterToolbar.Select
         id="filter-biometric-select"
         data-testid="filter-biometric-select"
-        aria-label="Lọc theo dữ liệu sinh trắc học"
+        aria-label="Lọc theo trạng thái sinh trắc học"
         value={biometricFilter}
-        onChange={(val) => onChangeBiometricFilter?.(val as BiometricFilterOption)}
-        className="w-full md:w-44"
+        onChange={(val) => onChangeBiometricFilter(val as BiometricFilterOption)}
+        className="w-full sm:w-48"
         options={[
           { value: 'ALL', label: 'Mọi sinh trắc' },
-          { value: 'ENROLLED', label: 'Đã đăng ký (Khuôn mặt)' },
-          { value: 'PENDING_ENROLLMENT', label: 'Chưa đăng ký' },
+          { value: 'NOT_CONSENTED', label: 'Chưa cam kết' },
+          { value: 'CONSENTED_PENDING_ENROLL', label: 'Chờ quét mặt' },
+          { value: 'ENROLLED', label: 'Đã đăng ký mặt' },
+          { value: 'WITHDRAWN', label: 'Đã rút cam kết' },
         ]}
       />
 
-      {/* Nút đặt lại bộ lọc */}
       <FilterToolbar.Reset
         visible={hasActiveFilters}
         onClick={onResetFilters}

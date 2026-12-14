@@ -1,6 +1,7 @@
 import React from 'react'
 import { ChevronLeft, ChevronRight } from 'lucide-react'
 import { Button } from './button'
+import { NativeSelect } from './native-select'
 import { cn } from '@/utils/cn'
 
 export interface PaginationBarProps {
@@ -53,19 +54,19 @@ export const PaginationBar: React.FC<PaginationBarProps> = React.memo(
 
         <div className="flex items-center gap-2 flex-wrap">
           {onPageSizeChange && pageSizeOptions.length > 0 && (
-            <select
+            <NativeSelect
               value={pageSize}
               onChange={(e) => onPageSizeChange(Number(e.target.value))}
               data-testid="page-size-select"
               aria-label="Số dòng trên mỗi trang"
-              className="min-h-[44px] px-3 rounded-lg border border-slate-200 bg-white text-xs font-medium text-slate-700 focus:outline-hidden focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-indigo-600 focus-visible:ring-offset-2 shrink-0 cursor-pointer"
+              className="min-h-[44px] w-auto px-3 rounded-lg border-slate-200 text-xs font-medium text-slate-700 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-indigo-600 focus-visible:ring-offset-2 shrink-0 cursor-pointer"
             >
               {pageSizeOptions.map((opt) => (
                 <option key={opt} value={opt}>
                   {opt} dòng / trang
                 </option>
               ))}
-            </select>
+            </NativeSelect>
           )}
 
           <Button

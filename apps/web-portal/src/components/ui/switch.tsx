@@ -37,6 +37,7 @@ const Switch = React.forwardRef<HTMLInputElement, SwitchProps>(
         <div className="relative inline-flex items-center shrink-0">
           <input
             type="checkbox"
+            role="switch"
             id={inputId}
             ref={ref}
             disabled={disabled}

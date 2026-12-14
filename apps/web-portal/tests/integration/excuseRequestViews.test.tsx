@@ -3,13 +3,16 @@
  * (FR-BE-014, FR-BE-015, API-BE-026, API-BE-027, API-BE-028, API-BE-029).
  */
 
-import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
+import type MockAdapter from 'axios-mock-adapter'
 import { EmployeeExcuseHistoryView } from '@/views/employee/EmployeeExcuseHistoryView'
 import { AdminExcuseManagementView } from '@/views/admin/AdminExcuseManagementView'
 import { SubmitExcuseModal } from '@/components/excuse/SubmitExcuseModal'
+import { apiClient } from '@/services/apiClient'
 import { excuseService } from '@/services/excuseService'
+import { createMockServer, restoreMockServer, setupDefaultMockHandlers } from '@tests/mocks'
 import type { ExcuseRequestItem } from '@/types'
 
 const mockExcuseItem: ExcuseRequestItem = {
@@ -17,11 +20,15 @@ const mockExcuseItem: ExcuseRequestItem = {
   userId: 1042,
   employeeCode: 'NV-1042',
   fullName: 'Ngô Văn Dũng',
+  excuseType: 'ADJUST_PUNCH',
+  targetDate: '2026-10-18',
+  punchType: 'CHECK_IN',
   attendanceLogId: 98231,
   originalPunchTimestamp: '2026-10-18T08:35:00Z',
   requestedPunchTimestamp: '2026-10-18T08:00:00Z',
   reason: 'Sự cố tắc đường nghiêm trọng tại nút giao thông',
   status: 'PENDING',
+  decidedBy: null,
   decidedById: null,
   decidedByName: null,
   decidedAt: null,
@@ -31,8 +38,17 @@ const mockExcuseItem: ExcuseRequestItem = {
 }
 
 describe('Phân Hệ Giải Trình Công (UI & Consumer Integration)', () => {
+  let mock: MockAdapter
+
   beforeEach(() => {
     vi.clearAllMocks()
+    mock = createMockServer(apiClient)
+    setupDefaultMockHandlers(mock)
+  })
+
+  afterEach(() => {
+    vi.restoreAllMocks()
+    restoreMockServer(mock)
   })
 
   describe('1. EmployeeExcuseHistoryView (API-BE-027)', () => {
@@ -127,6 +143,48 @@ describe('Phân Hệ Giải Trình Công (UI & Consumer Integration)', () => {
       expect(tableText).not.toContain('<script>')
       expect(tableText).not.toContain('alert(1)')
     })
+
+    it('nhấp nút Chi tiết mở ExcuseDetailDrawer và đóng được bằng drawer-close-btn', async () => {
+      vi.spyOn(excuseService, 'getMyExcuseRequests').mockResolvedValueOnce({
+        content: [
+          {
+            ...mockExcuseItem,
+            excuseType: 'MISSING_PUNCH',
+            attendanceLogId: null,
+            originalPunchTimestamp: null,
+          },
+        ],
+        totalElements: 1,
+        totalPages: 1,
+        size: 10,
+        page: 0,
+        first: true,
+        last: true,
+      })
+
+      render(
+        <MemoryRouter>
+          <EmployeeExcuseHistoryView />
+        </MemoryRouter>
+      )
+
+      const detailBtn = await screen.findByTestId('view-excuse-detail-101')
+      fireEvent.click(detailBtn)
+
+      await waitFor(() => {
+        expect(screen.getByTestId('excuse-detail-drawer')).toBeTruthy()
+        expect(screen.getByText('Bổ sung lượt chấm công thiếu')).toBeTruthy()
+        expect(screen.getByTestId('excuse-reason-text').textContent).toContain(
+          'Sự cố tắc đường nghiêm trọng tại nút giao thông'
+        )
+      })
+
+      fireEvent.click(screen.getByTestId('drawer-close-btn'))
+
+      await waitFor(() => {
+        expect(screen.queryByTestId('excuse-detail-drawer')).toBeNull()
+      })
+    })
   })
 
   describe('2. SubmitExcuseModal (API-BE-026)', () => {
@@ -143,8 +201,9 @@ describe('Phân Hệ Giải Trình Công (UI & Consumer Integration)', () => {
           isOpen={true}
           onClose={onClose}
           attendanceLogId={98231}
-          attendanceDate="2026-10-18"
+          attendanceDate={new Date().toISOString().slice(0, 10)}
           currentPunchTime="08:35:00"
+          onSubmitExcuse={excuseService.submitExcuseRequest}
           onSuccess={onSuccess}
         />
       )
@@ -168,17 +227,19 @@ describe('Phân Hệ Giải Trình Công (UI & Consumer Integration)', () => {
       })
     })
 
-    it('vô hiệu hóa nút gửi và KHÔNG gọi API khi thiếu attendanceLogId', async () => {
+    it('vô hiệu hóa nút gửi và KHÔNG gọi API khi chọn ADJUST_PUNCH nhưng thiếu attendanceLogId', async () => {
       const submitSpy = vi.spyOn(excuseService, 'submitExcuseRequest')
 
       render(
         <SubmitExcuseModal
           isOpen={true}
           onClose={vi.fn()}
-          attendanceDate="2026-10-18"
+          attendanceDate={new Date().toISOString().slice(0, 10)}
           currentPunchTime="08:35:00"
         />
       )
+
+      fireEvent.click(screen.getByTestId('excuse-type-adjust-btn'))
 
       const submitBtn = screen.getByTestId('submit-excuse-btn') as HTMLButtonElement
       expect(submitBtn.disabled).toBe(true)
@@ -190,6 +251,58 @@ describe('Phân Hệ Giải Trình Công (UI & Consumer Integration)', () => {
       fireEvent.click(submitBtn)
 
       expect(submitSpy).not.toHaveBeenCalled()
+    })
+
+    it('gửi đơn bổ sung lượt thiếu (MISSING_PUNCH) với targetDate, punchType và requestedPunchTimestamp', async () => {
+      const today = new Date().toISOString().slice(0, 10)
+      const submitSpy = vi.spyOn(excuseService, 'submitExcuseRequest').mockResolvedValueOnce({
+        ...mockExcuseItem,
+        id: 105,
+        excuseType: 'MISSING_PUNCH',
+        targetDate: today,
+        punchType: 'CHECK_OUT',
+        attendanceLogId: null,
+      })
+
+      render(
+        <SubmitExcuseModal
+          isOpen={true}
+          onClose={vi.fn()}
+          defaultExcuseType="MISSING_PUNCH"
+          onSubmitExcuse={excuseService.submitExcuseRequest}
+        />
+      )
+
+      fireEvent.click(screen.getByTestId('excuse-type-missing-btn'))
+
+      fireEvent.change(screen.getByTestId('excuse-target-date-input'), {
+        target: { value: today },
+      })
+      fireEvent.change(screen.getByTestId('excuse-punch-type-select'), {
+        target: { value: 'CHECK_OUT' },
+      })
+      fireEvent.change(screen.getByTestId('excuse-punch-time-input'), {
+        target: { value: `${today}T17:30` },
+      })
+      fireEvent.change(screen.getByTestId('excuse-reason-input'), {
+        target: { value: 'Quên quẹt thẻ ra về do họp khẩn với khách hàng' },
+      })
+
+      fireEvent.click(screen.getByTestId('submit-excuse-btn'))
+
+      await waitFor(() => {
+        expect(submitSpy).toHaveBeenCalledWith(
+          expect.objectContaining({
+            excuseType: 'MISSING_PUNCH',
+            attendanceLogId: null,
+            targetDate: today,
+            punchType: 'CHECK_OUT',
+            requestedPunchTimestamp: expect.any(String),
+            reason: 'Quên quẹt thẻ ra về do họp khẩn với khách hàng',
+          })
+        )
+        expect(screen.getByText('Nộp đơn thành công!')).toBeTruthy()
+      })
     })
   })
 
@@ -349,6 +462,154 @@ describe('Phân Hệ Giải Trình Công (UI & Consumer Integration)', () => {
       // Nội dung text an toàn được giữ lại
       expect(screen.getByText(/Sự cố khẩn cấp do mưa ngập/)).toBeTruthy()
       expect(screen.getByText(/Từ chối: Minh chứng không đạt yêu cầu/)).toBeTruthy()
+    })
+
+    it('gắn ARIA tablist/tab/aria-selected cho các tab trạng thái và hiển thị nút Thử lại khi lỗi', async () => {
+      vi.spyOn(excuseService, 'getAdminExcuseRequests').mockRejectedValueOnce(
+        new Error('Raw backend error')
+      )
+
+      render(
+        <MemoryRouter>
+          <AdminExcuseManagementView />
+        </MemoryRouter>
+      )
+
+      const tablist = screen.getByRole('tablist')
+      expect(tablist).toBeTruthy()
+      const tabs = screen.getAllByRole('tab')
+      expect(tabs).toHaveLength(4)
+      expect(screen.getByTestId('tab-pending').getAttribute('aria-selected')).toBe('true')
+      expect(screen.getByTestId('tab-approved').getAttribute('aria-selected')).toBe('false')
+
+      await waitFor(() => {
+        expect(screen.getByRole('alert')).toBeTruthy()
+        expect(screen.getByRole('button', { name: 'Thử lại' })).toBeTruthy()
+      })
+    })
+
+    it('UXE-01/08/12: hỗ trợ nút liên kết #id cho bàn phím, ArrowLeft/ArrowRight + aria-controls trên tablist, và giữ pendingCount khi chuyển tab', async () => {
+      vi.spyOn(excuseService, 'getAdminExcuseRequests').mockImplementation(async (params) => {
+        if (params?.status === 'APPROVED') {
+          return {
+            content: [{ ...mockExcuseItem, id: 202, status: 'APPROVED' }],
+            totalElements: 1,
+            totalPages: 1,
+            page: 0,
+            size: 10,
+            first: true,
+            last: true,
+          }
+        }
+        return {
+          content: [mockExcuseItem],
+          totalElements: 3,
+          totalPages: 1,
+          page: 0,
+          size: 10,
+          first: true,
+          last: true,
+        }
+      })
+
+      render(
+        <MemoryRouter>
+          <AdminExcuseManagementView />
+        </MemoryRouter>
+      )
+
+      await waitFor(() => {
+        expect(screen.getByRole('button', { name: '#101' })).toBeTruthy()
+      })
+
+      // UXE-01: nút link #101 mở ExcuseDetailDrawer
+      fireEvent.click(screen.getByRole('button', { name: '#101' }))
+      await waitFor(() => {
+        expect(screen.getByTestId('excuse-detail-drawer')).toBeTruthy()
+      })
+      fireEvent.click(screen.getByTestId('drawer-close-btn'))
+
+      // UXE-08: aria-controls & ArrowRight chuyển sang tab APPROVED
+      const tabPending = screen.getByTestId('tab-pending')
+      expect(tabPending.getAttribute('aria-controls')).toBeTruthy()
+      fireEvent.keyDown(tabPending, { key: 'ArrowRight' })
+
+      await waitFor(() => {
+        expect(screen.getByTestId('tab-approved').getAttribute('aria-selected')).toBe('true')
+      })
+
+      // UXE-12: pendingCount vẫn hiển thị (3) trên tab Chờ xử lý khi đang ở tab Đã phê duyệt
+      await waitFor(() => {
+        expect(tabPending.textContent).toContain('3')
+      })
+    })
+
+    it('UXE-01/14: EmployeeExcuseHistoryView có nút #id mở drawer và SubmitExcuseModal không rò rỉ raw enum', async () => {
+      vi.spyOn(excuseService, 'getMyExcuseRequests').mockResolvedValue({
+        content: [mockExcuseItem],
+        totalElements: 1,
+        totalPages: 1,
+        page: 0,
+        size: 10,
+        first: true,
+        last: true,
+      })
+
+      render(
+        <MemoryRouter>
+          <EmployeeExcuseHistoryView />
+        </MemoryRouter>
+      )
+
+      await waitFor(() => {
+        expect(screen.getByRole('button', { name: '#101' })).toBeTruthy()
+      })
+
+      fireEvent.click(screen.getByRole('button', { name: '#101' }))
+      await waitFor(() => {
+        expect(screen.getByTestId('excuse-detail-drawer')).toBeTruthy()
+      })
+
+      // UXE-14: SubmitExcuseModal không hiển thị raw enum CHECK_IN / CHECK_OUT trong option text
+      render(
+        <SubmitExcuseModal
+          isOpen={true}
+          onClose={vi.fn()}
+          onSubmitExcuse={vi.fn()}
+        />
+      )
+      const select = screen.getByTestId('excuse-punch-type-select')
+      expect(select.textContent).not.toContain('CHECK_IN')
+      expect(select.textContent).not.toContain('CHECK_OUT')
+    })
+
+    it('UXE-10 & UXE-11: EmployeeExcuseHistoryView gắn nhãn lọc trên trang hiện tại và đồng bộ bộ lọc URL', async () => {
+      const getSpy = vi.spyOn(excuseService, 'getMyExcuseRequests').mockResolvedValue({
+        content: [mockExcuseItem],
+        totalElements: 1,
+        totalPages: 1,
+        page: 0,
+        size: 10,
+        first: true,
+        last: true,
+      })
+
+      render(
+        <MemoryRouter initialEntries={['/employee/excuses?status=APPROVED']}>
+          <EmployeeExcuseHistoryView />
+        </MemoryRouter>
+      )
+
+      await waitFor(() => {
+        expect(getSpy).toHaveBeenCalledWith(
+          expect.objectContaining({
+            status: 'APPROVED',
+          })
+        )
+      })
+
+      const searchInput = screen.getByPlaceholderText(/Lọc trên trang hiện tại/i)
+      expect(searchInput).toBeTruthy()
     })
   })
 })

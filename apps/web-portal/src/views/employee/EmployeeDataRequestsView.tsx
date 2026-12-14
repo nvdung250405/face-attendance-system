@@ -1,94 +1,100 @@
 /**
- * EmployeeDataRequestsView: Màn hình Yêu cầu Dữ liệu Cá nhân của Nhân viên
- * (SOL-WEB-009, APD-WEB-008, API-WEB-014, DD-WEB-015, BLD-WEB-020, TASK-WEB-026).
+ * EmployeeDataRequestsView: Màn hình Yêu cầu Chủ thể Dữ liệu Cá nhân DSR (UI-17, FR-09).
  *
- * Thực thi các quyền của chủ thể dữ liệu theo Nghị định 13/2023/NĐ-CP:
- * - 4 Loại yêu cầu: ACCESS, RECTIFICATION, ERASURE, EXPORT.
- * - Form gửi yêu cầu mới tới Nhân viên Bảo vệ Dữ liệu (DPO).
- * - Bảng theo dõi tiến độ xử lý và phản hồi chính thức từ DPO.
+ * - Hỗ trợ đầy đủ 3 loại DSR chuẩn OpenAPI: ACCESS, CORRECTION, ERASURE.
+ * - Tạo yêu cầu mới qua CreateDsrModal (components/consent/CreateDsrModal.tsx).
+ * - Hiển thị hạn SLA 72 giờ (dueAt), huy hiệu cảnh báo quá hạn (isOverdue / <24h),
+ *   phản hồi reviewNote từ DPO và đủ 4 trạng thái UI (Loading, Success, Empty, Error).
  */
 
 import React, { useState, useEffect, useCallback, useMemo } from 'react'
-import { RefreshCw, MessageSquare, AlertCircle, Send } from 'lucide-react'
-import { Button, TableSkeleton, FilterToolbar, toast } from '@/components/ui'
+import { RefreshCw, Plus, AlertCircle, Clock, FileCheck2, CheckCircle2, XCircle, Loader2 } from 'lucide-react'
+import {
+  Button,
+  TableSkeleton,
+  FilterToolbar,
+  PaginationBar,
+  EmptyState,
+} from '@/components/ui'
+import { DsrSlaWarningBadge } from '@/components/compliance'
+import { CreateDsrModal } from '@/components/consent'
+import { getDsrTypeLabel } from '@/constants/domainLabels'
+import { useUrlFilterState } from '@/hooks'
 import { dataSubjectService } from '@/services/dataSubjectService'
 import { normalizeApiError } from '@/services/errorNormalizer'
 import { formatDateTime } from '@/utils/date'
-import type { DataRequestType, DataSubjectRequestItem } from '@/types'
+import { sanitizePlainText } from '@/utils/security'
+import type {
+  DataSubjectRequestStatus,
+  DataSubjectRequestItem,
+} from '@/types'
 
-const REQUEST_TYPE_LABELS: Record<string, { label: string; desc: string }> = {
-  ACCESS: {
-    label: 'Tiếp cận dữ liệu (Access)',
-    desc: 'Yêu cầu trích xuất hồ sơ cá nhân và lịch sử điểm danh đang lưu trữ.',
-  },
-  CORRECTION: {
-    label: 'Đính chính thông tin (Correction)',
-    desc: 'Yêu cầu sửa đổi các trường thông tin cá nhân bị sai lệch hoặc chưa cập nhật.',
-  },
-  RECTIFICATION: {
-    label: 'Đính chính thông tin (Rectification)',
-    desc: 'Yêu cầu sửa đổi các trường thông tin cá nhân bị sai lệch hoặc chưa cập nhật.',
-  },
-  ERASURE: {
-    label: 'Tiêu hủy dữ liệu (Erasure)',
-    desc: 'Yêu cầu xóa dữ liệu sinh trắc học hoặc thông tin điểm danh theo quy định.',
-  },
-  EXPORT: {
-    label: 'Xuất dữ liệu cá nhân (Export)',
-    desc: 'Yêu cầu cung cấp bản sao dữ liệu cá nhân ở định dạng máy đọc được (JSON/CSV).',
-  },
-}
-
-const STATUS_CONFIG: Record<string, { label: string; className: string }> = {
+const STATUS_CONFIG: Record<DataSubjectRequestStatus, { label: string; className: string; icon: React.ReactNode }> = {
   RECEIVED: {
     label: 'Chờ tiếp nhận',
     className: 'badge-warning',
-  },
-  PENDING: {
-    label: 'Chờ tiếp nhận',
-    className: 'badge-warning',
+    icon: <Clock className="w-3 h-3 shrink-0" />,
   },
   IN_PROGRESS: {
     label: 'Đang xử lý',
     className: 'badge-info',
+    icon: <Loader2 className="w-3 h-3 shrink-0" />,
   },
   FULFILLED: {
     label: 'Đã hoàn tất',
     className: 'badge-success',
-  },
-  COMPLETED: {
-    label: 'Đã hoàn tất',
-    className: 'badge-success',
+    icon: <CheckCircle2 className="w-3 h-3 shrink-0" />,
   },
   REJECTED: {
     label: 'Từ chối',
     className: 'badge-danger',
+    icon: <XCircle className="w-3 h-3 shrink-0" />,
   },
 }
 
-const formatDate = formatDateTime
+const DEFAULT_DSR_FILTERS = {
+  keyword: '',
+  status: 'ALL',
+  page: '0',
+}
+
+const REPLACE_DSR_KEYS: Array<keyof typeof DEFAULT_DSR_FILTERS> = ['keyword']
 
 export const EmployeeDataRequestsView: React.FC = () => {
   const [requests, setRequests] = useState<DataSubjectRequestItem[]>([])
   const [isLoading, setIsLoading] = useState(true)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
+  const [isCreateModalOpen, setIsCreateModalOpen] = useState(false)
 
-  // Bộ lọc lịch sử yêu cầu
-  const [keyword, setKeyword] = useState('')
-  const [statusFilter, setStatusFilter] = useState('ALL')
+  // Bộ lọc & phân trang đồng bộ URL (UXE-10)
+  const {
+    state: urlFilters,
+    setFilterValues,
+    resetFilters: resetUrlFilters,
+  } = useUrlFilterState({
+    defaults: DEFAULT_DSR_FILTERS,
+    replaceKeys: REPLACE_DSR_KEYS,
+  })
 
-  // Form State
-  const [selectedType, setSelectedType] = useState<DataRequestType>('ACCESS')
-  const [details, setDetails] = useState('')
-  const [isSubmitting, setIsSubmitting] = useState(false)
-  const [formErrorMessage, setFormErrorMessage] = useState<string | null>(null)
+  const page = Math.max(0, Number(urlFilters.page) || 0)
+  const [totalPages, setTotalPages] = useState(1)
+  const [totalElements, setTotalElements] = useState(0)
 
-  const loadRequests = useCallback(async () => {
+  const keyword = urlFilters.keyword
+  const statusFilter = urlFilters.status || 'ALL'
+
+  const loadRequests = useCallback(async (targetPage = 0) => {
     try {
       setIsLoading(true)
       setErrorMessage(null)
-      const data = await dataSubjectService.getEmployeeDataRequests()
+      const data = await dataSubjectService.getEmployeeDataRequests({
+        page: targetPage,
+        size: 10,
+        sort: 'createdAt,desc',
+      })
       setRequests(data)
+      setTotalPages(data.totalPages ?? 1)
+      setTotalElements(data.totalElements ?? data.length)
     } catch (err) {
       const error = normalizeApiError(err)
       setErrorMessage(error.message || 'Không thể tải danh sách yêu cầu dữ liệu.')
@@ -98,229 +104,165 @@ export const EmployeeDataRequestsView: React.FC = () => {
   }, [])
 
   useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    void loadRequests()
-  }, [loadRequests])
+    const timer = setTimeout(() => {
+      void loadRequests(page)
+    }, 0)
+    return () => clearTimeout(timer)
+  }, [loadRequests, page])
 
   const filteredRequests = useMemo(() => {
     return requests.filter((item) => {
-      const matchesStatus =
-        statusFilter === 'ALL' ||
-        item.status === statusFilter ||
-        (statusFilter === 'RECEIVED' && item.status === 'PENDING') ||
-        (statusFilter === 'FULFILLED' && item.status === 'COMPLETED')
+      const matchesStatus = statusFilter === 'ALL' || item.status === statusFilter
       const kw = keyword.toLowerCase().trim()
+      const desc = item.description ?? item.details ?? ''
+      const note = item.reviewNote ?? item.adminNote ?? ''
+      const typeLabel = getDsrTypeLabel(item.requestType)
       const matchesKeyword =
         !kw ||
-        item.details?.toLowerCase().includes(kw) ||
-        (REQUEST_TYPE_LABELS[item.requestType]?.label || item.requestType).toLowerCase().includes(kw) ||
-        (item.adminNote || '').toLowerCase().includes(kw) ||
+        desc.toLowerCase().includes(kw) ||
+        typeLabel.toLowerCase().includes(kw) ||
+        note.toLowerCase().includes(kw) ||
         String(item.id).includes(kw)
       return matchesStatus && matchesKeyword
     })
   }, [requests, statusFilter, keyword])
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault()
-    if (!details.trim()) {
-      setFormErrorMessage('Vui lòng nhập nội dung chi tiết của yêu cầu.')
-      return
-    }
-
-    try {
-      setIsSubmitting(true)
-      setFormErrorMessage(null)
-
-      const created = await dataSubjectService.createEmployeeDataRequest({
-        requestType: selectedType,
-        details: details.trim(),
-      })
-
-      toast.success('Yêu cầu dữ liệu cá nhân của bạn đã được gửi tới DPO thành công!')
-      setDetails('')
-      // Chèn yêu cầu mới lên đầu danh sách
-      setRequests((prev) => [created, ...prev])
-    } catch (err) {
-      const error = normalizeApiError(err)
-      setFormErrorMessage(error.message || 'Không thể gửi yêu cầu. Vui lòng thử lại.')
-    } finally {
-      setIsSubmitting(false)
-    }
-  }
-
   return (
-    <div className="space-y-6">
+    <div data-testid="employee-data-requests-view" className="space-y-6">
       {/* ── Tiêu đề trang & Tác vụ hàng đầu ── */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="page-title">Yêu cầu dữ liệu cá nhân (Quyền chủ thể)</h1>
+          <h1 className="page-title">Yêu cầu Dữ liệu Cá nhân (DSR)</h1>
           <p className="page-subtitle">
-            Thực thi các quyền của chủ thể dữ liệu đối với thông tin cá nhân và dữ liệu sinh trắc học theo Nghị định 13/2023/NĐ-CP
+            Thực thi quyền truy cập, đính chính và xóa dữ liệu cá nhân theo Luật Bảo vệ Dữ liệu Cá
+            nhân số 91/2025/QH15 &amp; Nghị định 356/2025/NĐ-CP (hạn xử lý SLA 72 giờ)
           </p>
         </div>
-        <Button
-          type="button"
-          variant="secondary"
-          size="sm"
-          onClick={loadRequests}
-          disabled={isLoading}
-          className="self-start sm:self-auto flex items-center gap-2 shrink-0"
-          title="Làm mới danh sách"
-        >
-          <RefreshCw size={16} className={`shrink-0 ${isLoading ? 'animate-spin' : ''}`} />
-          <span>Làm mới</span>
-        </Button>
-      </div>
 
-      {/* ── Khung Gửi Yêu Cầu Mới ── */}
-      <div className="card-surface p-6 space-y-4">
-        <div className="flex items-center gap-2.5">
-          <div className="w-8 h-8 rounded-lg bg-indigo-100 text-brand-primary flex items-center justify-center shrink-0">
-            <MessageSquare size={18} strokeWidth={2} className="shrink-0" />
-          </div>
-          <div>
-            <h2 className="text-base font-bold text-text-primary">Gửi Yêu Cầu Mới tới DPO</h2>
-            <p className="text-xs text-text-secondary">Nhân viên Bảo vệ Dữ liệu (DPO) sẽ xử lý trong thời hạn luật định</p>
-          </div>
-        </div>
-
-        {formErrorMessage && (
-          <div
-            role="alert"
-            aria-live="assertive"
-            className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-sm flex items-center gap-2"
+        <div className="flex items-center gap-2">
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            onClick={() => void loadRequests(page)}
+            disabled={isLoading}
+            className="flex items-center gap-2 shrink-0"
           >
-            <AlertCircle size={18} strokeWidth={2} className="shrink-0" />
-            <span>{formErrorMessage}</span>
-          </div>
-        )}
-
-        <form onSubmit={handleSubmit} className="space-y-4">
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div>
-              <label htmlFor="request-type" className="block text-xs font-semibold text-text-secondary uppercase tracking-wider mb-1.5">
-                Loại quyền chủ thể dữ liệu *
-              </label>
-              <select
-                id="request-type"
-                data-testid="request-type-select"
-                value={selectedType}
-                onChange={(e) => setSelectedType(e.target.value as DataRequestType)}
-                className="input-base text-sm"
-              >
-                <option value="ACCESS">{REQUEST_TYPE_LABELS.ACCESS.label}</option>
-                <option value="CORRECTION">{REQUEST_TYPE_LABELS.CORRECTION.label}</option>
-                <option value="RECTIFICATION">{REQUEST_TYPE_LABELS.RECTIFICATION.label}</option>
-                <option value="ERASURE">{REQUEST_TYPE_LABELS.ERASURE.label}</option>
-                <option value="EXPORT">{REQUEST_TYPE_LABELS.EXPORT.label}</option>
-              </select>
-              <p className="text-xs text-text-secondary mt-1">
-                {REQUEST_TYPE_LABELS[selectedType].desc}
-              </p>
-            </div>
-
-            <div>
-              <label htmlFor="request-details" className="block text-xs font-semibold text-text-secondary uppercase tracking-wider mb-1.5">
-                Nội dung chi tiết yêu cầu *
-              </label>
-              <textarea
-                id="request-details"
-                data-testid="request-details-input"
-                rows={3}
-                value={details}
-                maxLength={500}
-                onChange={(e) => setDetails(e.target.value)}
-                placeholder="Mô tả cụ thể thông tin bạn muốn tiếp cận, đính chính hoặc yêu cầu xử lý..."
-                className="input-base text-sm resize-none"
-              />
-            </div>
-          </div>
-
-          <div className="flex justify-end pt-2">
-            <Button
-              type="submit"
-              variant="primary"
-              data-testid="submit-data-request-btn"
-              disabled={isSubmitting || !details.trim()}
-              isLoading={isSubmitting}
-              leftIcon={<Send size={16} strokeWidth={2} className="shrink-0" />}
-              className="shrink-0"
-            >
-              Gửi yêu cầu đến DPO
-            </Button>
-          </div>
-        </form>
+            <RefreshCw size={15} className={`shrink-0 ${isLoading ? 'animate-spin' : ''}`} />
+            <span>Làm mới</span>
+          </Button>
+          <Button
+            type="button"
+            variant="primary"
+            size="sm"
+            data-testid="open-create-dsr-modal-btn"
+            onClick={() => setIsCreateModalOpen(true)}
+            className="flex items-center gap-1.5 shrink-0"
+          >
+            <Plus size={16} className="shrink-0" />
+            <span>Tạo yêu cầu DSR</span>
+          </Button>
+        </div>
       </div>
 
-      {/* ── Bộ lọc tìm kiếm & trạng thái yêu cầu ── */}
+      {/* ── Bộ lọc tìm kiếm & trạng thái ── */}
       <FilterToolbar>
         <FilterToolbar.Search
           value={keyword}
-          onChange={setKeyword}
-          placeholder="Tìm theo nội dung, loại yêu cầu, phản hồi..."
+          onChange={(val) => setFilterValues({ keyword: val }, { replace: true })}
+          placeholder="Lọc trên trang hiện tại (nội dung, loại yêu cầu, ghi chú DPO)..."
+          aria-label="Lọc trên trang hiện tại theo nội dung, loại yêu cầu, ghi chú DPO"
           maxLength={100}
         />
         <FilterToolbar.Select
           value={statusFilter}
-          onChange={setStatusFilter}
+          onChange={(val) => setFilterValues({ status: val, page: '0' })}
           options={[
             { value: 'ALL', label: 'Tất cả trạng thái' },
-            { value: 'RECEIVED', label: 'Yêu cầu chờ tiếp nhận' },
-            { value: 'IN_PROGRESS', label: 'Yêu cầu đang xử lý' },
-            { value: 'FULFILLED', label: 'Yêu cầu đã hoàn tất' },
-            { value: 'REJECTED', label: 'Yêu cầu bị từ chối' },
+            { value: 'RECEIVED', label: 'Chờ tiếp nhận' },
+            { value: 'IN_PROGRESS', label: 'Đang xử lý' },
+            { value: 'FULFILLED', label: 'Đã hoàn tất' },
+            { value: 'REJECTED', label: 'Bị từ chối' },
           ]}
         />
         <FilterToolbar.ActiveCount
           count={(keyword.trim() ? 1 : 0) + (statusFilter !== 'ALL' ? 1 : 0)}
         />
         <FilterToolbar.Reset
-          onClick={() => {
-            setKeyword('')
-            setStatusFilter('ALL')
-          }}
+          onClick={() => resetUrlFilters()}
           visible={Boolean(keyword.trim() || statusFilter !== 'ALL')}
         />
       </FilterToolbar>
 
-      {/* ── Bảng Lịch Sử Yêu Cầu ── */}
+      {/* ── Bảng Lịch Sử Yêu Cầu (4 trạng thái: Loading / Error / Empty / Success) ── */}
       <div className="card-surface overflow-hidden">
         {errorMessage && (
           <div
             role="alert"
             aria-live="assertive"
-            className="p-4 bg-rose-50 text-rose-700 text-sm border-b border-rose-200"
+            data-testid="dsr-error-banner"
+            className="p-4 bg-rose-50 text-rose-700 text-xs border-b border-rose-200 flex items-center justify-between gap-2"
           >
-            {errorMessage}
+            <div className="flex items-center gap-2">
+              <AlertCircle className="w-4 h-4 shrink-0" />
+              <span>{errorMessage}</span>
+            </div>
+            <Button type="button" size="sm" variant="outline" onClick={() => void loadRequests(page)}>
+              Thử lại
+            </Button>
           </div>
         )}
 
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse text-sm" data-testid="data-requests-table">
             <thead className="bg-slate-50/95 sticky top-0 z-10 border-b border-slate-200 text-[11px] font-bold text-slate-500 uppercase tracking-wider">
-              <tr className="bg-slate-50/95 sticky top-0 z-10 border-b border-slate-200 text-[11px] font-bold text-slate-500 uppercase tracking-wider">
-                <th scope="col" className="py-3 px-4 font-semibold">Mã YC</th>
+              <tr>
+                <th
+                  scope="col"
+                  className="py-3 px-4 font-semibold sticky left-0 z-20 bg-slate-50/95 shadow-[4px_0_8px_-2px_rgba(0,0,0,0.04)]"
+                >
+                  Mã YC
+                </th>
                 <th scope="col" className="py-3 px-4 font-semibold">Loại Yêu Cầu</th>
                 <th scope="col" className="py-3 px-4 font-semibold">Nội Dung Chi Tiết</th>
                 <th scope="col" className="py-3 px-4 font-semibold">Thời Điểm Gửi</th>
+                <th scope="col" className="py-3 px-4 font-semibold">Hạn SLA 72h</th>
                 <th scope="col" className="py-3 px-4 font-semibold">Trạng Thái</th>
                 <th scope="col" className="py-3 px-4 font-semibold">Phản Hồi DPO</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-border-subtle">
               {isLoading ? (
-                <TableSkeleton columns={6} rows={5} ariaLabel="Đang nạp dữ liệu yêu cầu..." />
+                <TableSkeleton columns={7} rows={5} ariaLabel="Đang nạp dữ liệu yêu cầu..." />
               ) : requests.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="py-12 text-center text-text-secondary">
-                    <p className="font-semibold text-text-secondary">Bạn chưa gửi yêu cầu dữ liệu cá nhân nào</p>
-                    <p className="text-xs mt-1">Các yêu cầu tiếp cận, chỉnh sửa, xóa hoặc xuất dữ liệu sẽ hiển thị tại đây.</p>
+                  <td colSpan={7}>
+                    <EmptyState
+                      dataTestId="dsr-empty-state"
+                      icon={<FileCheck2 className="w-6 h-6" />}
+                      title="Bạn chưa gửi yêu cầu dữ liệu cá nhân nào"
+                      description="Bạn có thể gửi yêu cầu tiếp cận (ACCESS), đính chính (CORRECTION) hoặc xóa dữ liệu (ERASURE) để DPO xử lý trong vòng 72 giờ."
+                      action={
+                        <Button
+                          type="button"
+                          variant="primary"
+                          size="sm"
+                          onClick={() => setIsCreateModalOpen(true)}
+                          className="gap-1.5"
+                        >
+                          <Plus className="w-4 h-4" />
+                          <span>Tạo yêu cầu DSR đầu tiên</span>
+                        </Button>
+                      }
+                    />
                   </td>
                 </tr>
               ) : filteredRequests.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="py-12 text-center text-text-secondary">
-                    <p className="font-semibold text-text-secondary">Không tìm thấy yêu cầu dữ liệu cá nhân nào phù hợp</p>
+                  <td colSpan={7} className="py-12 text-center text-text-secondary">
+                    <p className="font-semibold text-text-secondary">
+                      Không tìm thấy yêu cầu dữ liệu cá nhân nào phù hợp
+                    </p>
                     <p className="text-xs mt-1">Thử thay đổi bộ lọc tìm kiếm hoặc trạng thái.</p>
                   </td>
                 </tr>
@@ -329,40 +271,65 @@ export const EmployeeDataRequestsView: React.FC = () => {
                   const statusInfo = STATUS_CONFIG[item.status] || {
                     label: item.status,
                     className: 'badge-info',
+                    icon: <Clock className="w-3 h-3 shrink-0" />,
                   }
-                  const adminNoteText = item.adminNote || item.responseSummary
+                  const descriptionText = sanitizePlainText(
+                    item.description || item.details || item.reason || ''
+                  )
+                  const reviewNoteText = sanitizePlainText(
+                    item.reviewNote || item.adminNote || item.responseSummary || ''
+                  )
+                  const respondedAt = item.respondedAt || item.handledAt || item.completedAt
+
                   return (
                     <tr
                       key={item.id}
                       data-testid={`data-request-row-${item.id}`}
-                      className="table-row-hover transition-colors"
+                      className="table-row-hover group transition-colors"
                     >
-                      <td className="py-3 px-4 font-mono font-semibold text-xs text-text-secondary whitespace-nowrap tabular-nums">
+                      <td className="py-3 px-4 font-mono font-semibold text-xs text-text-secondary whitespace-nowrap tabular-nums sticky left-0 z-10 bg-white group-hover:bg-slate-50 shadow-[4px_0_8px_-2px_rgba(0,0,0,0.04)]">
                         #{item.id}
                       </td>
                       <td className="py-3 px-4 whitespace-nowrap">
                         <span className="font-semibold text-text-primary text-xs">
-                          {REQUEST_TYPE_LABELS[item.requestType]?.label || item.requestType}
+                          {getDsrTypeLabel(item.requestType)}
                         </span>
                       </td>
-                      <td className="py-3 px-4 max-w-xs truncate text-text-secondary text-xs" title={item.details || item.reason}>
-                        {item.details || item.reason || '—'}
+                      <td
+                        className="py-3 px-4 max-w-xs truncate text-text-secondary text-xs"
+                        title={descriptionText}
+                      >
+                        {descriptionText || '—'}
                       </td>
                       <td className="py-3 px-4 text-xs text-text-secondary whitespace-nowrap tabular-nums">
-                        {formatDate(item.submittedAt || item.createdAt || item.requestedAt)}
+                        {formatDateTime(item.createdAt || item.submittedAt)}
                       </td>
                       <td className="py-3 px-4 whitespace-nowrap">
-                        <span className={`${statusInfo.className} shrink-0`}>{statusInfo.label}</span>
+                        <DsrSlaWarningBadge
+                          dueAt={item.dueAt}
+                          isOverdue={item.isOverdue}
+                          status={item.status}
+                          dataTestId={`dsr-sla-badge-${item.id}`}
+                        />
+                      </td>
+                      <td className="py-3 px-4 whitespace-nowrap">
+                        <span className={`${statusInfo.className} inline-flex items-center gap-1 shrink-0`}>
+                          {statusInfo.icon}
+                          <span>{statusInfo.label}</span>
+                        </span>
                       </td>
                       <td className="py-3 px-4 text-xs max-w-sm">
-                        {adminNoteText ? (
+                        {reviewNoteText ? (
                           <div className="space-y-0.5">
-                            <p className="text-text-primary font-medium truncate max-w-sm" title={adminNoteText}>
-                              {adminNoteText}
+                            <p
+                              className="text-text-primary font-medium truncate max-w-sm"
+                              title={reviewNoteText}
+                            >
+                              {reviewNoteText}
                             </p>
-                            {(item.handledAt || item.completedAt) && (
+                            {respondedAt && (
                               <p className="text-[11px] text-text-secondary whitespace-nowrap tabular-nums">
-                                Xử lý ngày: {formatDate(item.handledAt || item.completedAt)} {item.handledBy ? `bởi ${item.handledBy}` : ''}
+                                Xử lý lúc: {formatDateTime(respondedAt)}
                               </p>
                             )}
                           </div>
@@ -377,7 +344,26 @@ export const EmployeeDataRequestsView: React.FC = () => {
             </tbody>
           </table>
         </div>
+
+        <PaginationBar
+          page={page}
+          pageSize={10}
+          totalElements={totalElements}
+          totalPages={totalPages}
+          onPageChange={(nextPage) => setFilterValues({ page: String(nextPage) })}
+          itemLabel="yêu cầu"
+        />
       </div>
+
+      {/* Modal tạo yêu cầu DSR mới */}
+      <CreateDsrModal
+        isOpen={isCreateModalOpen}
+        onClose={() => setIsCreateModalOpen(false)}
+        onCreated={(created) => {
+          setRequests((prev) => [created, ...prev])
+          setTotalElements((prev) => prev + 1)
+        }}
+      />
     </div>
   )
 }

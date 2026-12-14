@@ -176,7 +176,7 @@ export const DesignSystemShowcaseView: React.FC = () => {
               onChange={(e) => setCheckboxChecked(e.target.checked)}
             />
             <label htmlFor="showcase-checkbox" className="text-xs sm:text-sm text-slate-200 font-medium cursor-pointer">
-              Đồng ý điều khoản NĐ 13/2023
+              Đồng ý điều khoản Luật 91/2025/QH15 &amp; NĐ 356/2025/NĐ-CP
             </label>
           </div>
 

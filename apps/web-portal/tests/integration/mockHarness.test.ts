@@ -8,6 +8,7 @@ import {
   mockTimeout,
   mockServerError,
   mockConflictError,
+  resetMockServer,
   restoreMockServer,
   stompMockHarness,
 } from '@tests/mocks'
@@ -127,11 +128,12 @@ describe('Bộ Khung Kiểm thử Hợp đồng Giao diện & Mock Client (TASK-
       } catch (error) {
         const normalized = normalizeApiError(error)
         expect(normalized.statusCode).toBe(500)
-        expect(normalized.message).toBe('Lỗi cơ sở dữ liệu')
+        expect(normalized.message).toBe('Máy chủ gặp sự cố trong quá trình xử lý. Vui lòng thử lại sau.')
       }
     })
 
     it('Kiểm thử nhánh lỗi xung đột dữ liệu 409 Conflict kèm gợi ý khoảng trống', async () => {
+      resetMockServer(mock)
       mockConflictError(mock, '/api/v1/admin/employee-shifts', 'post', {
         code: 'SHIFT_OVERLAP_CONFLICT',
         message: 'Lịch phân ca bị chồng lấn',
@@ -158,19 +160,19 @@ describe('Bộ Khung Kiểm thử Hợp đồng Giao diện & Mock Client (TASK-
         agreed: true,
       })
 
-      expect(response.status).toBe(200)
+      expect(response.status).toBe(201)
       expect(response.data.data.otp).toBe('839201')
       expect(response.data.data.qrCodeData).toContain('fas-otp:839201')
-      expect(response.data.data.kioskLocations.length).toBeGreaterThan(0)
+      expect(response.data.data.kioskLocations?.length).toBeGreaterThan(0)
     })
 
-    it('Rút cam kết điện tử trả mốc thời gian tiêu hủy 7 ngày', async () => {
+    it('Rút cam kết điện tử trả mốc thời gian tiêu hủy sinh trắc học', async () => {
       const response = await apiClient.post('/api/v1/employee/consent/withdraw', {
         reason: 'Không còn nhu cầu',
       })
 
       expect(response.status).toBe(200)
-      expect(response.data.data.retentionDeadline).toBeDefined()
+      expect(response.data.data.biometricDisposalDueAt).toBeDefined()
     })
 
     it('Tra cứu điểm danh Admin trả danh sách có phân trang', async () => {
@@ -181,41 +183,52 @@ describe('Bộ Khung Kiểm thử Hợp đồng Giao diện & Mock Client (TASK-
       expect(response.data.data.totalElements).toBe(3)
     })
 
-    it('Tra cứu bảng công cá nhân Employee trả thống kê chi tiết tháng', async () => {
-      const response = await apiClient.get('/api/v1/employee/attendance')
+    it('Tra cứu bảng công và lịch công cá nhân Employee theo chuẩn OpenAPI', async () => {
+      const attendanceResponse = await apiClient.get('/api/v1/employee/attendance')
+      expect(attendanceResponse.status).toBe(200)
+      expect(attendanceResponse.data.data.content.length).toBeGreaterThan(0)
 
-      expect(response.status).toBe(200)
-      expect(response.data.data.period).toBe('2026-10')
-      expect(response.data.data.dailyRecords.length).toBe(2)
+      const calendarResponse = await apiClient.get('/api/v1/employee/attendance/calendar', {
+        params: { year: 2026, month: 10 },
+      })
+      expect(calendarResponse.status).toBe(200)
+      expect(calendarResponse.data.data.year).toBe(2026)
+      expect(calendarResponse.data.data.month).toBe(10)
+      expect(calendarResponse.data.data.days.length).toBeGreaterThan(0)
     })
   })
 
   // 4. Kiểm thử Bộ Khung Giả Lập STOMP WebSocket
   describe('4. Kiểm thử StompMockHarness cho sự kiện thời gian thực', () => {
     it('Bắn sự kiện điểm danh trực tiếp qua /topic/live-attendance', () => {
-      let receivedRecordId = 0
+      let receivedId = 0
       const sub = stompMockHarness.subscribe('/topic/live-attendance', (message) => {
         const data = JSON.parse(message.body)
-        receivedRecordId = data.recordId
+        receivedId = data.id
       })
 
-      stompMockHarness.emitLiveAttendance({ recordId: 99999 })
-      expect(receivedRecordId).toBe(99999)
+      stompMockHarness.emitLiveAttendance({ id: 99999 })
+      expect(receivedId).toBe(99999)
 
       sub.unsubscribe()
-      stompMockHarness.emitLiveAttendance({ recordId: 88888 })
-      expect(receivedRecordId).toBe(99999) // Không thay đổi sau khi unsubscribe
+      stompMockHarness.emitLiveAttendance({ id: 88888 })
+      expect(receivedId).toBe(99999) // Không thay đổi sau khi unsubscribe
     })
 
-    it('Bắn sự kiện kích hoạt hoàn tất qua /topic/enrollment/{otp}', () => {
+    it('Bắn sự kiện kích hoạt hoàn tất qua /user/queue/enrollment (không phát tới kênh OTP cũ)', () => {
       let enrollmentStatus = ''
-      stompMockHarness.subscribe('/topic/enrollment/839201', (message) => {
+      let legacyTopicCalled = false
+      stompMockHarness.subscribe('/user/queue/enrollment', (message) => {
         const data = JSON.parse(message.body)
         enrollmentStatus = data.status
       })
+      stompMockHarness.subscribe('/topic/enrollment/839201', () => {
+        legacyTopicCalled = true
+      })
 
-      stompMockHarness.emitEnrollmentSuccess('839201')
+      stompMockHarness.emitEnrollmentSuccess()
       expect(enrollmentStatus).toBe('ENROLLMENT_SUCCESS')
+      expect(legacyTopicCalled).toBe(false)
     })
   })
 })

@@ -1,9 +1,12 @@
 /**
- * AdminExcuseManagementView: Màn hình Phê Duyệt & Quản Trị Đơn Giải Trình Công Dành Cho HR / Admin
- * (FR-BE-015, API-BE-028, API-BE-029, APD-BE-016, UI-WEB-003, TASK-WEB-019).
+ * AdminExcuseManagementView: Màn hình Phê Duyệt & Quản Trị Đơn Giải Trình Công [UI-09, FR-15].
+ * - Gắn ExcuseDetailDrawer khi nhấp vào dòng hoặc nút Chi tiết.
+ * - Thực thi rào chắn ADR-0007 No Self-Approval: ẩn/vô hiệu hóa Duyệt & Từ chối khi excuse.userId === currentUser.id.
+ * - Gửi { note } khi phê duyệt và { rejectionReason } khi từ chối.
  */
 
-import React, { useState, useEffect, useCallback, useMemo } from 'react'
+import React, { useEffect, useRef } from 'react'
+import { useUrlFilterState } from '@/hooks'
 import {
   FileQuestion,
   RotateCw,
@@ -16,14 +19,34 @@ import {
   Calendar,
   User,
   MessageSquare,
+  Lock,
+  Eye,
+  ShieldAlert,
 } from 'lucide-react'
-import { Button, TableSkeleton, PaginationBar, Badge, toast } from '@/components/ui'
-import { ApproveExcuseModal, RejectExcuseModal } from '@/components/excuse'
-import { excuseService } from '@/services/excuseService'
-import { normalizeApiError } from '@/services/errorNormalizer'
+import {
+  Button,
+  EmptyState,
+  TableSkeleton,
+  PaginationBar,
+  Badge,
+  FilterToolbar,
+} from '@/components/ui'
+import {
+  ApproveExcuseModal,
+  ExcuseDetailDrawer,
+  RejectExcuseModal,
+} from '@/components/excuse'
+import { isDateInLockedPeriod } from '@/store/payrollPeriodStore'
 import { formatDateTime } from '@/utils/date'
 import { sanitizePlainText } from '@/utils/security'
-import type { ExcuseRequestItem, ExcuseRequestStatus } from '@/types'
+import { useAdminExcuseManagement } from './hooks/useAdminExcuseManagement'
+
+const URL_FILTER_DEFAULTS = {
+  status: 'PENDING',
+  page: '0',
+}
+
+const VALID_EXCUSE_STATUSES = ['ALL', 'PENDING', 'APPROVED', 'REJECTED'] as const
 
 const STATUS_LABELS: Record<string, string> = {
   ALL: 'toàn bộ',
@@ -33,108 +56,80 @@ const STATUS_LABELS: Record<string, string> = {
 }
 
 export const AdminExcuseManagementView: React.FC = () => {
-  const [requests, setRequests] = useState<ExcuseRequestItem[]>([])
-  const [isLoading, setIsLoading] = useState(true)
-  const [errorMessage, setErrorMessage] = useState<string | null>(null)
+  const {
+    currentUser,
+    periods,
+    requests,
+    isLoading,
+    errorMessage,
+    sites,
+    filteredDepartments,
+    siteId,
+    setSiteId,
+    departmentId,
+    setDepartmentId,
+    selectedStatus,
+    setSelectedStatus,
+    page,
+    setPage,
+    pageSize,
+    setPageSize,
+    totalPages,
+    totalElements,
+    detailTarget,
+    setDetailTarget,
+    approveTarget,
+    setApproveTarget,
+    approveError,
+    setApproveError,
+    isProcessingApprove,
+    rejectTarget,
+    setRejectTarget,
+    rejectError,
+    setRejectError,
+    isProcessingReject,
+    pendingCount,
+    hasLockedPeriodNotice,
+    isDetailSelf,
+    isDetailLocked,
+    fetchExcuseRequests,
+    handleConfirmApprove,
+    handleConfirmReject,
+  } = useAdminExcuseManagement()
 
-  // Bộ lọc trạng thái
-  const [selectedStatus, setSelectedStatus] = useState<ExcuseRequestStatus | 'ALL'>('PENDING')
-
-  // Phân trang
-  const [page, setPage] = useState(0)
-  const [pageSize, setPageSize] = useState(15)
-  const [totalPages, setTotalPages] = useState(1)
-  const [totalElements, setTotalElements] = useState(0)
-
-  // State Modal Duyệt đơn
-  const [approveTarget, setApproveTarget] = useState<ExcuseRequestItem | null>(null)
-  const [isProcessingApprove, setIsProcessingApprove] = useState(false)
-
-  // State Modal Từ chối đơn
-  const [rejectTarget, setRejectTarget] = useState<ExcuseRequestItem | null>(null)
-  const [rejectError, setRejectError] = useState<string | null>(null)
-  const [isProcessingReject, setIsProcessingReject] = useState(false)
-
-  const fetchExcuseRequests = useCallback(
-    async (targetPage = 0, statusFilter = selectedStatus, targetPageSize = pageSize) => {
-      setIsLoading(true)
-      setErrorMessage(null)
-      try {
-        const queryStatus = statusFilter === 'ALL' ? undefined : statusFilter
-        const res = await excuseService.getAdminExcuseRequests({
-          status: queryStatus,
-          page: targetPage,
-          size: targetPageSize,
-        })
-        setRequests(res.content || [])
-        setTotalPages(res.totalPages || 1)
-        setTotalElements(res.totalElements || 0)
-        setPage(targetPage)
-      } catch (err: unknown) {
-        const errorObj = normalizeApiError(err)
-        setErrorMessage(errorObj.message || 'Không thể tải danh sách đơn giải trình.')
-      } finally {
-        setIsLoading(false)
-      }
-    },
-    [selectedStatus, pageSize]
-  )
+  const { state: urlState, setFilterValues } = useUrlFilterState({
+    defaults: URL_FILTER_DEFAULTS,
+  })
+  const didMountRef = useRef(false)
 
   useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    void fetchExcuseRequests(0, selectedStatus)
-  }, [fetchExcuseRequests, selectedStatus])
-
-  // Xử lý Phê duyệt đơn
-  const handleConfirmApprove = async (note?: string) => {
-    if (!approveTarget) return
-    setIsProcessingApprove(true)
-    setErrorMessage(null)
-
-    try {
-      await excuseService.approveExcuseRequest(approveTarget.id, note)
-      toast.success(`Đã phê duyệt đơn giải trình #${approveTarget.id} thành công!`)
-      setApproveTarget(null)
-      fetchExcuseRequests(page, selectedStatus)
-    } catch (err: unknown) {
-      const errorObj = normalizeApiError(err)
-      setErrorMessage(errorObj.message || 'Phê duyệt thất bại. Vui lòng kiểm tra lại.')
-    } finally {
-      setIsProcessingApprove(false)
+    if (!didMountRef.current) {
+      didMountRef.current = true
+      if (
+        (VALID_EXCUSE_STATUSES as readonly string[]).includes(urlState.status) &&
+        urlState.status !== selectedStatus
+      ) {
+        setSelectedStatus(urlState.status as 'ALL' | 'PENDING' | 'APPROVED' | 'REJECTED')
+      }
+      const parsedPage = Number(urlState.page)
+      if (Number.isInteger(parsedPage) && parsedPage > 0) {
+        setPage(parsedPage)
+      }
+      return
     }
-  }
-
-  // Xử lý Từ chối đơn
-  const handleConfirmReject = async (reason: string) => {
-    if (!rejectTarget) return
-
-    setIsProcessingReject(true)
-    setRejectError(null)
-
-    try {
-      await excuseService.rejectExcuseRequest(rejectTarget.id, reason)
-      toast.success(`Đã từ chối đơn giải trình #${rejectTarget.id}.`)
-      setRejectTarget(null)
-      fetchExcuseRequests(page, selectedStatus)
-    } catch (err: unknown) {
-      const errorObj = normalizeApiError(err)
-      setRejectError(errorObj.message || 'Từ chối thất bại. Vui lòng kiểm tra lại.')
-      throw err
-    } finally {
-      setIsProcessingReject(false)
-    }
-  }
-
-  const pendingCount = useMemo(() => {
-    return requests.filter((r) => r.status === 'PENDING').length
-  }, [requests])
+    setFilterValues({
+      status: selectedStatus,
+      page: String(page),
+    })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedStatus, page])
 
   return (
     <div data-testid="admin-excuse-management-view" className="space-y-6">
       {/* ── Tiêu đề trang & Tác vụ ── */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="page-title">Quản Lý & Duyệt Đơn Giải Trình Công</h1>
+          <h1 className="page-title">Quản Lý &amp; Duyệt Đơn Giải Trình Công</h1>
           <p className="page-subtitle">
             Tiếp nhận, kiểm tra và ra quyết định phê duyệt hoặc từ chối giải trình chấm công của nhân sự
             (Tổng cộng: <span className="font-semibold text-text-primary">{totalElements}</span> đơn)
@@ -145,8 +140,8 @@ export const AdminExcuseManagementView: React.FC = () => {
           <Button
             type="button"
             variant="secondary"
-            size="sm"
-            onClick={() => fetchExcuseRequests(page, selectedStatus)}
+            size="md"
+            onClick={() => void fetchExcuseRequests(page, selectedStatus)}
             disabled={isLoading}
             className="gap-1.5"
           >
@@ -156,25 +151,81 @@ export const AdminExcuseManagementView: React.FC = () => {
         </div>
       </div>
 
-      {/* Thông báo Lỗi */}
       {errorMessage && (
         <div
           role="alert"
           aria-live="assertive"
-          className="p-4 rounded-xl bg-rose-50 border border-rose-200 text-status-danger text-xs flex items-center gap-2"
+          className="p-4 rounded-xl bg-rose-50 border border-rose-200 text-status-danger text-xs flex items-center justify-between gap-2"
         >
-          <AlertCircle className="w-4 h-4 shrink-0" />
-          <span>{errorMessage}</span>
+          <span className="flex items-center gap-2">
+            <AlertCircle className="w-4 h-4 shrink-0" />
+            <span>{errorMessage}</span>
+          </span>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={() => void fetchExcuseRequests(page, selectedStatus)}
+            className="text-xs underline font-semibold text-rose-700 hover:text-rose-900 shrink-0"
+          >
+            Thử lại
+          </Button>
+        </div>
+      )}
+
+      {hasLockedPeriodNotice && (
+        <div
+          data-testid="excuse-payroll-locked-banner"
+          role="status"
+          className="p-4 rounded-xl bg-amber-50/90 border border-amber-200 text-amber-900 flex items-start gap-3 text-xs"
+        >
+          <Lock className="w-4 h-4 shrink-0 text-amber-700 mt-0.5" />
+          <div>
+            <p className="font-bold">Có kỳ công đang ở trạng thái ĐÃ CHỐT</p>
+            <p className="text-amber-800 mt-0.5">
+              Các đơn giải trình thuộc kỳ lương đã chốt sẽ bị vô hiệu hóa nút Duyệt và Từ chối để bảo toàn dữ liệu bảng công.
+            </p>
+          </div>
         </div>
       )}
 
       {/* ── Tabs Lọc Trạng Thái ── */}
-      <div className="flex border-b border-border-subtle gap-2 text-xs font-semibold">
-        <button
+      <div
+        role="tablist"
+        aria-label="Lọc đơn giải trình theo trạng thái"
+        onKeyDown={(e) => {
+          if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return
+          const tabs: Array<'PENDING' | 'APPROVED' | 'REJECTED' | 'ALL'> = [
+            'PENDING',
+            'APPROVED',
+            'REJECTED',
+            'ALL',
+          ]
+          const currentIndex = tabs.indexOf(selectedStatus)
+          if (currentIndex === -1) return
+          e.preventDefault()
+          const nextIndex =
+            e.key === 'ArrowRight'
+              ? (currentIndex + 1) % tabs.length
+              : (currentIndex - 1 + tabs.length) % tabs.length
+          const nextStatus = tabs[nextIndex]
+          setSelectedStatus(nextStatus)
+          const nextTabId = `tab-${nextStatus.toLowerCase()}`
+          document.getElementById(nextTabId)?.focus()
+        }}
+        className="flex border-b border-border-subtle gap-2 text-xs font-semibold"
+      >
+        <Button
+          id="tab-pending"
           type="button"
+          variant="ghost"
+          role="tab"
+          aria-selected={selectedStatus === 'PENDING'}
+          aria-controls="excuse-requests-panel"
+          tabIndex={selectedStatus === 'PENDING' ? 0 : -1}
           onClick={() => setSelectedStatus('PENDING')}
           data-testid="tab-pending"
-          className={`pb-3 px-4 flex items-center gap-2 border-b-2 transition-colors cursor-pointer ${
+          className={`h-auto min-h-0 rounded-none pb-3 px-4 flex items-center gap-2 border-b-2 transition-colors hover:bg-transparent ${
             selectedStatus === 'PENDING'
               ? 'border-brand-primary text-brand-primary'
               : 'border-transparent text-text-secondary hover:text-text-primary'
@@ -187,13 +238,19 @@ export const AdminExcuseManagementView: React.FC = () => {
               {pendingCount}
             </span>
           )}
-        </button>
+        </Button>
 
-        <button
+        <Button
+          id="tab-approved"
           type="button"
+          variant="ghost"
+          role="tab"
+          aria-selected={selectedStatus === 'APPROVED'}
+          aria-controls="excuse-requests-panel"
+          tabIndex={selectedStatus === 'APPROVED' ? 0 : -1}
           onClick={() => setSelectedStatus('APPROVED')}
           data-testid="tab-approved"
-          className={`pb-3 px-4 flex items-center gap-2 border-b-2 transition-colors cursor-pointer ${
+          className={`h-auto min-h-0 rounded-none pb-3 px-4 flex items-center gap-2 border-b-2 transition-colors hover:bg-transparent ${
             selectedStatus === 'APPROVED'
               ? 'border-brand-primary text-brand-primary'
               : 'border-transparent text-text-secondary hover:text-text-primary'
@@ -201,13 +258,19 @@ export const AdminExcuseManagementView: React.FC = () => {
         >
           <CheckCircle2 className="w-4 h-4 shrink-0" />
           <span>Đã phê duyệt</span>
-        </button>
+        </Button>
 
-        <button
+        <Button
+          id="tab-rejected"
           type="button"
+          variant="ghost"
+          role="tab"
+          aria-selected={selectedStatus === 'REJECTED'}
+          aria-controls="excuse-requests-panel"
+          tabIndex={selectedStatus === 'REJECTED' ? 0 : -1}
           onClick={() => setSelectedStatus('REJECTED')}
           data-testid="tab-rejected"
-          className={`pb-3 px-4 flex items-center gap-2 border-b-2 transition-colors cursor-pointer ${
+          className={`h-auto min-h-0 rounded-none pb-3 px-4 flex items-center gap-2 border-b-2 transition-colors hover:bg-transparent ${
             selectedStatus === 'REJECTED'
               ? 'border-brand-primary text-brand-primary'
               : 'border-transparent text-text-secondary hover:text-text-primary'
@@ -215,179 +278,376 @@ export const AdminExcuseManagementView: React.FC = () => {
         >
           <XCircle className="w-4 h-4 shrink-0" />
           <span>Đã từ chối</span>
-        </button>
+        </Button>
 
-        <button
+        <Button
+          id="tab-all"
           type="button"
+          variant="ghost"
+          role="tab"
+          aria-selected={selectedStatus === 'ALL'}
+          aria-controls="excuse-requests-panel"
+          tabIndex={selectedStatus === 'ALL' ? 0 : -1}
           onClick={() => setSelectedStatus('ALL')}
           data-testid="tab-all"
-          className={`pb-3 px-4 flex items-center gap-2 border-b-2 transition-colors cursor-pointer ${
+          className={`h-auto min-h-0 rounded-none pb-3 px-4 flex items-center gap-2 border-b-2 transition-colors hover:bg-transparent ${
             selectedStatus === 'ALL'
               ? 'border-brand-primary text-brand-primary'
               : 'border-transparent text-text-secondary hover:text-text-primary'
           }`}
         >
           <span>Tất cả đơn</span>
-        </button>
+        </Button>
       </div>
 
-      {/* ── Bảng Dữ Liệu Đơn Giải Trình (Permanent Table Structure - CLS Free) ── */}
-      <div className="card-surface overflow-hidden">
+      {/* Bộ lọc Cơ sở & Phòng ban */}
+      <FilterToolbar className="flex-wrap gap-3">
+        <FilterToolbar.Select
+          value={siteId}
+          onChange={(val) => {
+            setSiteId(val)
+            setDepartmentId('')
+            setPage(0)
+          }}
+          placeholder="Tất cả cơ sở"
+          data-testid="excuse-site-filter"
+          aria-label="Lọc theo cơ sở"
+          options={sites.map((s) => ({
+            value: String(s.id),
+            label: `${s.siteName} (${s.siteCode})`,
+          }))}
+        />
+        <FilterToolbar.Select
+          value={departmentId}
+          onChange={(val) => {
+            setDepartmentId(val)
+            setPage(0)
+          }}
+          placeholder="Tất cả phòng ban"
+          data-testid="excuse-department-filter"
+          aria-label="Lọc theo phòng ban"
+          options={filteredDepartments.map((d) => ({
+            value: String(d.id),
+            label: d.departmentName,
+          }))}
+        />
+        <FilterToolbar.Reset
+          visible={Boolean(siteId || departmentId)}
+          onClick={() => {
+            setSiteId('')
+            setDepartmentId('')
+            setPage(0)
+          }}
+          label="Đặt lại"
+        />
+      </FilterToolbar>
+
+      {/* ── Bảng Dữ Liệu Đơn Giải Trình ── */}
+      <div
+        id="excuse-requests-panel"
+        role="tabpanel"
+        aria-labelledby={`tab-${selectedStatus.toLowerCase()}`}
+        className="card-surface overflow-hidden"
+      >
         <div className="overflow-x-auto">
           <table className="w-full text-left text-sm" data-testid="admin-excuses-table">
-            <thead className="bg-slate-50/95 sticky top-0 z-10 border-b border-slate-200 text-[11px] font-bold text-slate-500 uppercase tracking-wider">
-              <tr className="bg-slate-50/95 sticky top-0 z-10 border-b border-slate-200 text-[11px] font-bold text-slate-500 uppercase tracking-wider">
-                <th scope="col" className="py-3 px-4 sticky left-0 z-20 bg-slate-50/95">Mã đơn</th>
-                <th scope="col" className="py-3 px-4">Nhân sự</th>
-                <th scope="col" className="py-3 px-4">Ngày nộp</th>
-                <th scope="col" className="py-3 px-4">Giờ quẹt ban đầu</th>
-                <th scope="col" className="py-3 px-4">Giờ đề xuất</th>
-                <th scope="col" className="py-3 px-4 max-w-xs">Lý do giải trình</th>
-                <th scope="col" className="py-3 px-4">Trạng thái</th>
-                <th scope="col" className="py-3 px-4 text-right sticky right-0 z-20 bg-slate-50/95">Thao tác</th>
+            <thead className="bg-slate-50/95 sticky top-0 z-10 border-b border-slate-200 text-2xs font-bold text-slate-500 uppercase tracking-wider">
+              <tr>
+                <th scope="col" className="py-3 px-4 sticky left-0 z-20 bg-slate-50/95">
+                  Mã đơn
+                </th>
+                <th scope="col" className="py-3 px-4">
+                  Nhân sự
+                </th>
+                <th scope="col" className="py-3 px-4">
+                  Loại / Ngày công
+                </th>
+                <th scope="col" className="py-3 px-4">
+                  Giờ gốc / Đề xuất
+                </th>
+                <th scope="col" className="py-3 px-4 max-w-xs">
+                  Lý do giải trình
+                </th>
+                <th scope="col" className="py-3 px-4">
+                  Trạng thái
+                </th>
+                <th scope="col" className="py-3 px-4 text-right md:sticky md:right-0 z-20 bg-slate-50/95">
+                  Thao tác
+                </th>
               </tr>
             </thead>
             <tbody className="divide-y divide-border-subtle text-text-primary">
               {isLoading ? (
-                <TableSkeleton columns={8} rows={5} hasActionColumn ariaLabel="Đang tải danh sách đơn giải trình..." />
+                <TableSkeleton
+                  columns={7}
+                  rows={5}
+                  hasActionColumn
+                  ariaLabel="Đang tải danh sách đơn giải trình..."
+                />
               ) : requests.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="py-16 text-center">
-                    <div className="space-y-2">
-                      <div className="w-12 h-12 rounded-full bg-slate-100 text-slate-400 mx-auto flex items-center justify-center">
-                        <FileQuestion className="w-6 h-6 shrink-0" />
-                      </div>
-                      <h3 className="text-sm font-bold text-text-primary">Không có đơn giải trình nào</h3>
-                      <p className="text-xs text-text-secondary">
-                        Không có đơn nào thuộc trạng thái{' '}
-                        {STATUS_LABELS[selectedStatus] || selectedStatus}.
-                      </p>
-                    </div>
+                  <td colSpan={7} className="py-10">
+                    <EmptyState
+                      icon={<FileQuestion className="w-6 h-6 shrink-0" />}
+                      title="Không có đơn giải trình nào"
+                      description={`Không có đơn nào thuộc trạng thái ${STATUS_LABELS[selectedStatus] || 'đã chọn'}.`}
+                    />
                   </td>
                 </tr>
               ) : (
-                requests.map((item) => (
-                  <tr key={item.id} className="group hover:bg-slate-50/80 transition-colors">
-                    <td className="py-3 px-4 font-mono font-bold text-brand-primary sticky left-0 z-10 bg-white group-hover:bg-slate-50 whitespace-nowrap tabular-nums">#{item.id}</td>
-                    <td className="py-3 px-4">
-                      <div className="font-semibold text-text-primary truncate max-w-[200px]" title={item.fullName}>{item.fullName}</div>
-                      <div className="text-2xs text-text-secondary flex items-center gap-1">
-                        <User className="w-3 h-3 text-text-muted shrink-0" />
-                        <span className="font-mono tabular-nums">{item.employeeCode}</span>
-                      </div>
-                    </td>
-                    <td className="py-3 px-4 text-text-secondary whitespace-nowrap tabular-nums">
-                      <div className="flex items-center gap-1.5">
-                        <Calendar className="w-3.5 h-3.5 text-text-muted shrink-0" />
-                        <span>{formatDateTime(item.createdAt)}</span>
-                      </div>
-                    </td>
-                    <td className="py-3 px-4 font-mono whitespace-nowrap tabular-nums">
-                      {formatDateTime(item.originalPunchTimestamp)}
-                    </td>
-                    <td className="py-3 px-4 font-mono text-emerald-700 font-semibold whitespace-nowrap tabular-nums">
-                      {item.requestedPunchTimestamp
-                        ? formatDateTime(item.requestedPunchTimestamp)
-                        : '--'}
-                    </td>
-                    <td className="py-3 px-4 max-w-xs">
-                      <div className="flex items-start gap-1.5">
-                        <MessageSquare className="w-3.5 h-3.5 text-text-muted shrink-0 mt-0.5" />
-                        <span className="line-clamp-2" title={sanitizePlainText(item.reason)}>
-                          {sanitizePlainText(item.reason)}
-                        </span>
-                      </div>
-                      {item.rejectionReason && (
-                        <div className="text-2xs text-status-danger italic mt-1 line-clamp-1" title={sanitizePlainText(item.rejectionReason)}>
-                          Từ chối: {sanitizePlainText(item.rejectionReason)}
+                requests.map((item) => {
+                  const isSelf = currentUser?.id !== undefined && item.userId === currentUser.id
+                  const isRowLocked = isDateInLockedPeriod(
+                    item.targetDate || item.originalPunchTimestamp || item.createdAt,
+                    periods
+                  )
+
+                  return (
+                    <tr
+                      key={item.id}
+                      onClick={() => setDetailTarget(item)}
+                      data-testid={`excuse-row-${item.id}`}
+                      className="group hover:bg-slate-50/80 transition-colors cursor-pointer"
+                    >
+                      <td className="py-3 px-4 font-mono font-bold text-brand-primary sticky left-0 z-10 bg-white group-hover:bg-slate-50 whitespace-nowrap tabular-nums">
+                        <Button
+                          type="button"
+                          variant="link"
+                          onClick={(e) => {
+                            e.stopPropagation()
+                            setDetailTarget(item)
+                          }}
+                          className="p-0 h-auto min-h-0 font-mono font-bold text-brand-primary"
+                        >
+                          #{item.id}
+                        </Button>
+                      </td>
+                      <td className="py-3 px-4">
+                        <div className="font-semibold text-text-primary truncate max-w-52" title={item.fullName || ''}>
+                          {item.fullName || `Nhân sự #${item.userId}`}
                         </div>
-                      )}
-                    </td>
-                    <td className="py-3 px-4 whitespace-nowrap">
-                      {item.status === 'PENDING' && (
-                        <Badge variant="warning" dot className="shrink-0">
-                          Chờ duyệt
-                        </Badge>
-                      )}
-                      {item.status === 'APPROVED' && (
-                        <Badge variant="success" dot className="shrink-0">
-                          Đã duyệt
-                        </Badge>
-                      )}
-                      {item.status === 'REJECTED' && (
-                        <Badge variant="danger" dot className="shrink-0">
-                          Từ chối
-                        </Badge>
-                      )}
-                    </td>
-                    <td className="py-3 px-4 text-right sticky right-0 z-10 bg-white group-hover:bg-slate-50 whitespace-nowrap">
-                      {item.status === 'PENDING' ? (
+                        <div className="text-2xs text-text-secondary flex items-center gap-1">
+                          <User className="w-3 h-3 text-text-muted shrink-0" />
+                          <span className="font-mono tabular-nums">
+                            {item.employeeCode || `ID: ${item.userId}`}
+                          </span>
+                        </div>
+                      </td>
+                      <td className="py-3 px-4 text-xs whitespace-nowrap">
+                        <div className="flex items-center gap-1.5 font-medium text-slate-800">
+                          <Badge variant={item.excuseType === 'MISSING_PUNCH' ? 'info' : 'neutral'} className="text-2xs">
+                            {item.excuseType === 'MISSING_PUNCH' ? 'Bổ sung công' : 'Sửa giờ công'}
+                          </Badge>
+                          <span className="text-2xs text-slate-500 font-mono">
+                            {item.punchType === 'CHECK_OUT' ? 'RA' : 'VÀO'}
+                          </span>
+                        </div>
+                        <div className="text-2xs text-slate-500 flex items-center gap-1 mt-1 font-mono">
+                          <Calendar className="w-3 h-3 text-text-muted shrink-0" />
+                          <span>{item.targetDate || formatDateTime(item.createdAt)}</span>
+                        </div>
+                      </td>
+                      <td className="py-3 px-4 font-mono text-xs whitespace-nowrap tabular-nums">
+                        <div className="text-slate-500 text-2xs">
+                          Gốc: {item.originalPunchTimestamp ? formatDateTime(item.originalPunchTimestamp) : '—'}
+                        </div>
+                        <div className="text-emerald-700 font-semibold">
+                          Đề xuất:{' '}
+                          {item.requestedPunchTimestamp
+                            ? formatDateTime(item.requestedPunchTimestamp)
+                            : '--'}
+                        </div>
+                      </td>
+                      <td className="py-3 px-4 max-w-xs">
+                        <div className="flex items-start gap-1.5">
+                          <MessageSquare className="w-3.5 h-3.5 text-text-muted shrink-0 mt-0.5" />
+                          <span className="line-clamp-2 text-xs" title={sanitizePlainText(item.reason)}>
+                            {sanitizePlainText(item.reason)}
+                          </span>
+                        </div>
+                        {item.rejectionReason && (
+                          <div
+                            className="text-2xs text-status-danger italic mt-1 line-clamp-1"
+                            title={sanitizePlainText(item.rejectionReason)}
+                          >
+                            Từ chối: {sanitizePlainText(item.rejectionReason)}
+                          </div>
+                        )}
+                      </td>
+                      <td className="py-3 px-4 whitespace-nowrap">
+                        {item.status === 'PENDING' && (
+                          <Badge
+                            variant="warning"
+                            icon={<Clock className="w-3 h-3 shrink-0" />}
+                            className="shrink-0"
+                          >
+                            Chờ duyệt
+                          </Badge>
+                        )}
+                        {item.status === 'APPROVED' && (
+                          <Badge
+                            variant="success"
+                            icon={<CheckCircle2 className="w-3 h-3 shrink-0" />}
+                            className="shrink-0"
+                          >
+                            Đã duyệt
+                          </Badge>
+                        )}
+                        {item.status === 'REJECTED' && (
+                          <Badge
+                            variant="danger"
+                            icon={<XCircle className="w-3 h-3 shrink-0" />}
+                            className="shrink-0"
+                          >
+                            Từ chối
+                          </Badge>
+                        )}
+                      </td>
+                      <td
+                        className="py-3 px-4 text-right md:sticky md:right-0 z-10 bg-white group-hover:bg-slate-50 whitespace-nowrap"
+                        onClick={(e) => e.stopPropagation()}
+                      >
                         <div className="inline-flex items-center gap-1.5 justify-end">
                           <Button
                             type="button"
-                            variant="primary"
+                            variant="ghost"
                             size="sm"
-                            aria-label={`Phê duyệt đơn giải trình của ${item.fullName}`}
-                            onClick={() => {
-                              setApproveTarget(item)
-                            }}
-                            data-testid={`approve-btn-${item.id}`}
-                            className="bg-emerald-600 hover:bg-emerald-700 text-white gap-1 py-1 px-2.5 text-xs shrink-0"
+                            aria-label={`Xem chi tiết đơn #${item.id}`}
+                            data-testid={`view-excuse-btn-${item.id}`}
+                            onClick={() => setDetailTarget(item)}
+                            className="px-2 py-1 text-xs"
                           >
-                            <Check className="w-3.5 h-3.5 shrink-0" />
-                            <span>Duyệt</span>
+                            <Eye className="w-3.5 h-3.5" />
                           </Button>
-                          <Button
-                            type="button"
-                            variant="secondary"
-                            size="sm"
-                            aria-label={`Từ chối đơn giải trình của ${item.fullName}`}
-                            onClick={() => {
-                              setRejectTarget(item)
-                              setRejectError(null)
-                            }}
-                            data-testid={`reject-btn-${item.id}`}
-                            className="text-status-danger hover:bg-rose-50 border-rose-200 gap-1 py-1 px-2.5 text-xs shrink-0"
-                          >
-                            <X className="w-3.5 h-3.5 shrink-0" />
-                            <span>Từ chối</span>
-                          </Button>
+
+                          {item.status === 'PENDING' ? (
+                            isSelf ? (
+                              <span
+                                data-testid={`self-approval-badge-${item.id}`}
+                                title="Bạn không thể tự duyệt đơn giải trình của chính mình"
+                                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-amber-50 border border-amber-200 text-amber-800 text-2xs font-semibold"
+                              >
+                                <ShieldAlert className="w-3 h-3 shrink-0" />
+                                <span>Đơn của bạn</span>
+                              </span>
+                            ) : (
+                              <>
+                                <Button
+                                  type="button"
+                                  variant="primary"
+                                  size="sm"
+                                  aria-label={`Phê duyệt đơn giải trình của ${item.fullName}`}
+                                  disabled={isRowLocked}
+                                  title={
+                                    isRowLocked
+                                      ? 'Kỳ công của ngày này đã bị chốt'
+                                      : undefined
+                                  }
+                                  onClick={() => {
+                                    setApproveError(null)
+                                    setApproveTarget(item)
+                                  }}
+                                  data-testid={`approve-btn-${item.id}`}
+                                  className="bg-emerald-600 hover:bg-emerald-700 text-white gap-1 py-1 px-2.5 text-xs shrink-0"
+                                >
+                                  <Check className="w-3.5 h-3.5 shrink-0" />
+                                  <span>Duyệt</span>
+                                </Button>
+                                <Button
+                                  type="button"
+                                  variant="secondary"
+                                  size="sm"
+                                  aria-label={`Từ chối đơn giải trình của ${item.fullName}`}
+                                  disabled={isRowLocked}
+                                  title={
+                                    isRowLocked
+                                      ? 'Kỳ công của ngày này đã bị chốt'
+                                      : undefined
+                                  }
+                                  onClick={() => {
+                                    setRejectTarget(item)
+                                    setRejectError(null)
+                                  }}
+                                  data-testid={`reject-btn-${item.id}`}
+                                  className="text-status-danger hover:bg-rose-50 border-rose-200 gap-1 py-1 px-2.5 text-xs shrink-0"
+                                >
+                                  <X className="w-3.5 h-3.5 shrink-0" />
+                                  <span>Từ chối</span>
+                                </Button>
+                              </>
+                            )
+                          ) : (
+                            <span className="text-2xs text-text-muted">
+                              {item.decidedByName ? `Bởi ${item.decidedByName}` : 'Đã xử lý'}
+                            </span>
+                          )}
                         </div>
-                      ) : (
-                        <div className="text-2xs text-text-muted">
-                          {item.decidedByName ? `Bởi ${item.decidedByName}` : 'Đã xử lý'}
-                        </div>
-                      )}
-                    </td>
-                  </tr>
-                ))
+                      </td>
+                    </tr>
+                  )
+                })
               )}
             </tbody>
           </table>
         </div>
 
-        {/* Phân trang */}
         <PaginationBar
           page={page}
           pageSize={pageSize}
           totalElements={totalElements}
           totalPages={totalPages}
-          onPageChange={(newPage) => fetchExcuseRequests(newPage, selectedStatus, pageSize)}
+          onPageChange={(newPage) => void fetchExcuseRequests(newPage, selectedStatus, pageSize)}
           onPageSizeChange={(newPageSize) => {
             setPageSize(newPageSize)
-            fetchExcuseRequests(0, selectedStatus, newPageSize)
+            void fetchExcuseRequests(0, selectedStatus, newPageSize)
           }}
           pageSizeOptions={[10, 20, 50, 100]}
           itemLabel="đơn"
         />
       </div>
 
+      {/* ── Drawer Chi Tiết Đơn Giải Trình (của web-ui-employee) ── */}
+      <ExcuseDetailDrawer
+        isOpen={Boolean(detailTarget)}
+        onClose={() => setDetailTarget(null)}
+        request={detailTarget}
+        isProcessing={isProcessingApprove || isProcessingReject}
+        onApprove={
+          detailTarget &&
+          detailTarget.status === 'PENDING' &&
+          !isDetailSelf &&
+          !isDetailLocked
+            ? (req) => {
+                setDetailTarget(null)
+                setApproveError(null)
+                setApproveTarget(req)
+              }
+            : undefined
+        }
+        onReject={
+          detailTarget &&
+          detailTarget.status === 'PENDING' &&
+          !isDetailSelf &&
+          !isDetailLocked
+            ? (req) => {
+                setDetailTarget(null)
+                setRejectError(null)
+                setRejectTarget(req)
+              }
+            : undefined
+        }
+      />
+
       {/* ── Modal Phê Duyệt Đơn ── */}
       <ApproveExcuseModal
         target={approveTarget}
         isProcessing={isProcessingApprove}
+        error={approveError}
         onConfirm={handleConfirmApprove}
-        onCancel={() => setApproveTarget(null)}
+        onCancel={() => {
+          setApproveTarget(null)
+          setApproveError(null)
+        }}
       />
 
       {/* ── Modal Từ Chối Đơn ── */}

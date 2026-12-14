@@ -1,4 +1,4 @@
-import React from 'react'
+import React, { useLayoutEffect, useRef } from 'react'
 import {
   Dialog,
   DialogContent,
@@ -8,6 +8,7 @@ import {
   DialogFooter,
 } from './dialog'
 import { cn } from '@/utils/cn'
+import { useDirtyFormGuard } from '@/hooks/useDirtyFormGuard'
 
 export type ModalSize = 'sm' | 'md' | 'lg' | 'xl' | 'full'
 
@@ -22,6 +23,8 @@ export interface ModalProps {
   size?: ModalSize
   closeOnOverlayClick?: boolean
   showCloseButton?: boolean
+  isDirty?: boolean
+  dirtyConfirmMessage?: string
   dataTestId?: string
   className?: string
 }
@@ -49,15 +52,33 @@ export const Modal: React.FC<ModalProps> = ({
   size = 'md',
   closeOnOverlayClick = true,
   showCloseButton = true,
+  isDirty = false,
+  dirtyConfirmMessage,
   dataTestId,
   className,
 }) => {
+  const previouslyFocusedRef = useRef<HTMLElement | null>(null)
+  const wasOpenRef = useRef(false)
+  const { confirmClose } = useDirtyFormGuard({
+    isDirty,
+    isOpen,
+    confirmMessage: dirtyConfirmMessage,
+  })
+
+  useLayoutEffect(() => {
+    if (isOpen && !wasOpenRef.current) {
+      const active = document.activeElement
+      previouslyFocusedRef.current = active instanceof HTMLElement ? active : null
+    }
+    wasOpenRef.current = isOpen
+  }, [isOpen])
+
   return (
     <Dialog
       open={isOpen}
       onOpenChange={(open) => {
         if (!open) {
-          onClose()
+          confirmClose(onClose)
         }
       }}
     >
@@ -65,18 +86,35 @@ export const Modal: React.FC<ModalProps> = ({
         data-testid={dataTestId}
         hideCloseButton={!showCloseButton}
         className={cn(sizeStyles[size], className)}
+        onOpenAutoFocus={() => {
+          if (!previouslyFocusedRef.current && document.activeElement instanceof HTMLElement) {
+            previouslyFocusedRef.current = document.activeElement
+          }
+        }}
+        onCloseAutoFocus={(event) => {
+          const prev = previouslyFocusedRef.current
+          previouslyFocusedRef.current = null
+          if (prev && prev.isConnected) {
+            event.preventDefault()
+            prev.focus()
+          }
+        }}
         onPointerDownOutside={(e) => {
           if (!closeOnOverlayClick) {
             e.preventDefault()
           }
         }}
       >
-        {(title || icon || description) && (
+        {(title || icon || description) ? (
           <DialogHeader>
             <div className="flex items-center gap-3">
               {icon && <div className="shrink-0">{icon}</div>}
               <div>
-                {title && <DialogTitle>{title}</DialogTitle>}
+                {title ? (
+                  <DialogTitle>{title}</DialogTitle>
+                ) : (
+                  <DialogTitle className="sr-only">Hộp thoại</DialogTitle>
+                )}
                 {description && (
                   <DialogDescription className="mt-1">
                     {description}
@@ -85,6 +123,8 @@ export const Modal: React.FC<ModalProps> = ({
               </div>
             </div>
           </DialogHeader>
+        ) : (
+          <DialogTitle className="sr-only">Hộp thoại</DialogTitle>
         )}
 
         <div className="py-1 text-slate-700">{children}</div>

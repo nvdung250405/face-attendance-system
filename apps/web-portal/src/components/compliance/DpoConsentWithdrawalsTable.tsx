@@ -1,5 +1,6 @@
 import React from 'react'
-import { TableSkeleton, PaginationBar } from '@/components/ui'
+import { CheckCircle2, Clock, XCircle } from 'lucide-react'
+import { Badge, Button, EmptyState, TableSkeleton, PaginationBar } from '@/components/ui'
 import { formatDateTime } from '@/utils/date'
 import type { DpoConsentWithdrawalItem } from '@/types'
 
@@ -12,6 +13,7 @@ interface DpoConsentWithdrawalsTableProps {
   totalPages?: number
   onPageChange?: (page: number) => void
   onPageSizeChange?: (size: number) => void
+  onRefresh?: () => void
 }
 
 export const DpoConsentWithdrawalsTable: React.FC<DpoConsentWithdrawalsTableProps> = ({
@@ -23,24 +25,25 @@ export const DpoConsentWithdrawalsTable: React.FC<DpoConsentWithdrawalsTableProp
   totalPages,
   onPageChange,
   onPageSizeChange,
+  onRefresh,
 }) => {
   const effectiveTotal = totalElements ?? dpoWithdrawals.length
   const effectiveTotalPages = totalPages ?? Math.max(1, Math.ceil(effectiveTotal / pageSize))
   return (
     <div className="space-y-4">
-      {/* ── Banner Quy định 20 Ngày Tiêu Hủy Khi Rút Consent ── */}
+      {/* ── Banner Quy định 7 Ngày Tiêu Hủy Khi Rút Consent ── */}
       <div className="p-4 rounded-xl bg-amber-50/90 border border-amber-200 text-amber-950 text-xs sm:text-sm leading-relaxed shadow-xs">
-        <strong className="font-bold">Quy định Tiêu hủy khi Rút Đồng thuận (Decree 13/2023 &amp; Decree 356/2025):</strong>{' '}
-        Khi nhân sự thực hiện quyền rút lại cam kết Informed Consent, toàn bộ bản mã vector đặc trưng khuôn mặt (ArcFace 512D) phải được cách ly và tiêu hủy vĩnh viễn khỏi hệ thống trong thời hạn tối đa 20 ngày theo luật định.
+        <strong className="font-bold">Quy định Tiêu hủy khi Rút Đồng thuận (Luật Bảo vệ Dữ liệu Cá nhân số 91/2025/QH15 &amp; Nghị định 356/2025/NĐ-CP):</strong>{' '}
+        Khi nhân sự thực hiện quyền rút lại cam kết Informed Consent, toàn bộ bản mã vector đặc trưng khuôn mặt (ArcFace 512D) phải được cách ly và tiêu hủy vĩnh viễn khỏi hệ thống trong thời hạn tối đa 7 ngày theo quy định.
       </div>
 
       <div className="card-surface overflow-hidden">
         <div className="px-6 py-4 border-b border-border-subtle bg-slate-50/70">
-          <h3 className="text-sm font-bold text-slate-900">
+          <h2 className="text-sm font-bold text-slate-900">
             Danh Sách Rút Cam Kết Informed Consent
-          </h3>
+          </h2>
           <p className="text-xs text-slate-500">
-            Theo dõi yêu cầu rút đồng thuận sinh trắc và hạn chót tiêu hủy 20 ngày theo Nghị định 356/2025/NĐ-CP
+            Theo dõi yêu cầu rút đồng thuận sinh trắc và hạn chót tiêu hủy 7 ngày theo Nghị định 356/2025/NĐ-CP
           </p>
         </div>
         <div className="overflow-x-auto">
@@ -52,7 +55,7 @@ export const DpoConsentWithdrawalsTable: React.FC<DpoConsentWithdrawalsTableProp
                 </th>
                 <th scope="col" className="py-3 px-4">Họ và Tên</th>
                 <th scope="col" className="py-3 px-4">Thời Điểm Rút</th>
-                <th scope="col" className="py-3 px-4">Hạn Tiêu Hủy Sinh Trắc (20 ngày)</th>
+                <th scope="col" className="py-3 px-4">Hạn Tiêu Hủy Sinh Trắc (7 ngày)</th>
                 <th scope="col" className="py-3 px-4">Lý Do Rút Cam Kết</th>
                 <th scope="col" className="py-3 px-4">Trạng Thái</th>
               </tr>
@@ -62,8 +65,17 @@ export const DpoConsentWithdrawalsTable: React.FC<DpoConsentWithdrawalsTableProp
                 <TableSkeleton columns={6} rows={5} ariaLabel="Đang nạp danh sách rút cam kết..." />
               ) : dpoWithdrawals.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="py-12 text-center text-text-secondary">
-                    Chưa có yêu cầu rút cam kết Informed Consent nào.
+                  <td colSpan={6} className="py-6">
+                    <EmptyState
+                      dataTestId="withdrawals-empty-state"
+                      title="Chưa có yêu cầu rút cam kết Informed Consent nào"
+                      description="Các yêu cầu rút đồng thuận và hạn tiêu hủy 7 ngày sẽ hiển thị tại đây."
+                      action={
+                        <Button type="button" variant="outline" size="sm" onClick={onRefresh}>
+                          Tải lại dữ liệu
+                        </Button>
+                      }
+                    />
                   </td>
                 </tr>
               ) : (
@@ -95,13 +107,16 @@ export const DpoConsentWithdrawalsTable: React.FC<DpoConsentWithdrawalsTableProp
                         {item.reason || <span className="text-text-muted italic">Không nêu lý do</span>}
                       </td>
                       <td className="py-3 px-4 whitespace-nowrap">
-                        <span
-                          className={
-                            isCompleted
-                              ? 'badge-success'
-                              : isCancelled
-                                ? 'badge-slate'
-                                : 'badge-warning'
+                        <Badge
+                          variant={isCompleted ? 'success' : isCancelled ? 'neutral' : 'warning'}
+                          icon={
+                            isCompleted ? (
+                              <CheckCircle2 className="w-3 h-3 shrink-0" />
+                            ) : isCancelled ? (
+                              <XCircle className="w-3 h-3 shrink-0" />
+                            ) : (
+                              <Clock className="w-3 h-3 shrink-0" />
+                            )
                           }
                         >
                           {isCompleted
@@ -109,7 +124,7 @@ export const DpoConsentWithdrawalsTable: React.FC<DpoConsentWithdrawalsTableProp
                             : isCancelled
                               ? 'ĐÃ HỦY'
                               : 'CHỜ TIÊU HỦY'}
-                        </span>
+                        </Badge>
                       </td>
                     </tr>
                   )
