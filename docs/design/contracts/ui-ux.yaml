@@ -4,13 +4,14 @@
 meta:
   overview: |
     Hợp đồng Giao diện và Trải nghiệm Người dùng (UI/UX Contract) chuẩn hóa kiến trúc
-    điều hướng, danh mục màn hình, trạng thái hiển thị (bao gồm mã lỗi RFC 9457 và trạng
-    thái cục bộ Kiosk), phân quyền truy cập RBAC/SoD và hệ thống thành phần tái sử dụng
-    cho cả hai bề mặt tương tác của Hệ thống Điểm danh Khuôn mặt Doanh nghiệp (FAS):
-    Cổng thông tin Web (Web Portal SPA với không gian Tự phục vụ chung cho cả 4 vai trò
-    xác thực và không gian Quản trị/Tuân thủ phân tách nhiệm vụ) và Trạm Kiosk Biên
-    (Edge Kiosk màn hình dọc 9:16 hỗ trợ chấm công khuôn mặt, PIN trực tuyến/ngoại tuyến
-    gắn thiết bị, đăng ký/đăng ký lại qua OTP 48h và đối soát hàng đợi ngoại tuyến/DLQ).
+    điều hướng, ngôn ngữ hiển thị người dùng cuối (Display Glossary), quy chuẩn biên tập
+    và tương tác (Editorial & UX Standards), khung mẫu trang (Page Templates), danh mục
+    24 màn hình, trạng thái hiển thị, phân quyền truy cập và hệ thống thành phần tái sử dụng
+    cho cả hai bề mặt tương tác của Hệ thống Chấm công Khuôn mặt Doanh nghiệp (FAS):
+    Cổng thông tin Web (không gian Tự phục vụ chung cho cả 4 vai trò xác thực và không gian
+    Quản trị/Tuân thủ phân tách nhiệm vụ) và Trạm Kiosk Biên (màn hình dọc 9:16 hỗ trợ chấm
+    công khuôn mặt, mã PIN trực tuyến/ngoại tuyến, đăng ký/đăng ký lại qua OTP 48 giờ và
+    đối soát hàng đợi ngoại tuyến).
     Lược đồ trường dữ liệu chi tiết (field-level schemas), kiểu dữ liệu và ràng buộc xác
     thực được kế thừa 1:1 từ openapi.yaml.
   inputs:
@@ -19,7 +20,7 @@ meta:
     - architecture
     - openapi
     - stomp-websocket
-  accessibility: "WCAG 2.1 Mức AA (điều hướng bàn phím, bẫy tiêu điểm hộp thoại, nhãn ARIA ngữ nghĩa, độ tương phản >= 4.5:1) [NFR-12]"
+  accessibility: "WCAG 2.1/2.2 Mức AA (điều hướng bàn phím toàn phần, bẫy tiêu điểm hộp thoại, nhãn ngữ nghĩa trình đọc màn hình, độ tương phản >= 4.5:1, vùng chạm >= 44x44px trên Web di động và >= 64x64px trên Kiosk) [NFR-12]"
   traces:
     - "[FR-01]"
     - "[FR-02]"
@@ -45,17 +46,292 @@ meta:
     - "[FR-22]"
     - "[FR-23]"
 
+# ==============================================================================
+# 1. NGÔN NGỮ HIỂN THỊ NGƯỜI DÙNG CUỐI (DISPLAY GLOSSARY — SINGLE SOURCE OF TRUTH)
+# ==============================================================================
+display_glossary:
+  note: "Nguồn chân lý duy nhất ánh xạ 100% mã định danh từ OpenAPI và STOMP sang nhãn tiếng Việt tự nhiên cho giao diện người dùng cuối. Tuyệt đối không hiển thị mã tiếng Anh trong ngoặc đơn bên cạnh nhãn."
+
+  user_roles:
+    EMPLOYEE: { label: "Nhân viên", tone: "neutral", icon_intent: "user" }
+    HR_MANAGER: { label: "Quản lý nhân sự", tone: "info", icon_intent: "users" }
+    DPO: { label: "Cán bộ bảo vệ dữ liệu", tone: "warning", icon_intent: "shield_check" }
+    ADMIN: { label: "Quản trị hệ thống", tone: "danger", icon_intent: "key_shield" }
+
+  employment_statuses:
+    ACTIVE: { label: "Đang làm việc", tone: "success", icon_intent: "check_circle" }
+    SUSPENDED: { label: "Tạm khóa", tone: "warning", icon_intent: "pause_circle" }
+    TERMINATED: { label: "Đã nghỉ việc", tone: "neutral", icon_intent: "user_off" }
+
+  biometric_statuses:
+    NOT_CONSENTED: { label: "Chưa đồng thuận", tone: "neutral", icon_intent: "document_pending" }
+    CONSENTED_PENDING_ENROLL: { label: "Chờ đăng ký khuôn mặt", tone: "info", icon_intent: "camera_pending" }
+    ENROLLED: { label: "Đã đăng ký khuôn mặt", tone: "success", icon_intent: "face_verified" }
+    WITHDRAWN: { label: "Đã rút đồng thuận", tone: "warning", icon_intent: "shield_off" }
+
+  attendance_statuses:
+    ON_TIME: { label: "Đúng giờ", tone: "success", icon_intent: "check_circle" }
+    LATE: { label: "Đi muộn", tone: "warning", icon_intent: "clock_late" }
+    EARLY_LEAVE: { label: "Về sớm", tone: "warning", icon_intent: "exit_early" }
+    OVERTIME: { label: "Tăng ca", tone: "info", icon_intent: "clock_plus" }
+    INCOMPLETE: { label: "Thiếu lượt chấm công", tone: "danger", icon_intent: "alert_circle" }
+    ANOMALOUS: { label: "Bất thường cần rà soát", tone: "warning", icon_intent: "flag" }
+    ABSENT: { label: "Vắng mặt", tone: "danger", icon_intent: "x_circle" }
+    REST_DAY: { label: "Ngày nghỉ theo lịch", tone: "neutral", icon_intent: "calendar_off" }
+    HOLIDAY: { label: "Ngày lễ", tone: "info", icon_intent: "calendar_star" }
+    ON_LEAVE: { label: "Nghỉ phép", tone: "info", icon_intent: "calendar_check" }
+
+  punch_types:
+    CHECK_IN: { label: "Vào ca", tone: "info", icon_intent: "arrow_in" }
+    CHECK_OUT: { label: "Tan ca", tone: "neutral", icon_intent: "arrow_out" }
+
+  capture_sources:
+    KIOSK_FACE: { label: "Khuôn mặt tại trạm", tone: "success", icon_intent: "face_scan" }
+    KIOSK_PIN: { label: "Mã PIN tại trạm", tone: "info", icon_intent: "keypad" }
+    EXCUSE_APPROVED: { label: "Từ đơn giải trình", tone: "info", icon_intent: "file_check" }
+    HR_MANUAL: { label: "Điều chỉnh bởi nhân sự", tone: "warning", icon_intent: "edit_manual" }
+
+  pose_types:
+    FRONTAL: { label: "Nhìn thẳng", tone: "info", icon_intent: "face_front" }
+    LEFT_TILT: { label: "Nghiêng nhẹ sang trái", tone: "info", icon_intent: "face_left" }
+    RIGHT_TILT: { label: "Nghiêng nhẹ sang phải", tone: "info", icon_intent: "face_right" }
+
+  excuse_types:
+    ADJUST_PUNCH: { label: "Điều chỉnh giờ chấm công", tone: "info", icon_intent: "clock_edit" }
+    MISSING_PUNCH: { label: "Bổ sung lượt chấm công thiếu", tone: "warning", icon_intent: "clock_add" }
+
+  excuse_statuses:
+    PENDING: { label: "Chờ duyệt", tone: "warning", icon_intent: "hourglass" }
+    APPROVED: { label: "Đã duyệt", tone: "success", icon_intent: "check_circle" }
+    REJECTED: { label: "Từ chối", tone: "danger", icon_intent: "x_circle" }
+
+  leave_types:
+    ANNUAL_LEAVE: { label: "Nghỉ phép năm", tone: "info", icon_intent: "calendar_check" }
+    SICK_LEAVE: { label: "Nghỉ ốm", tone: "warning", icon_intent: "medical" }
+    UNPAID_LEAVE: { label: "Nghỉ không lương", tone: "neutral", icon_intent: "calendar_minus" }
+    MATERNITY_LEAVE: { label: "Nghỉ thai sản", tone: "info", icon_intent: "heart" }
+    SPECIAL_LEAVE: { label: "Nghỉ việc riêng hưởng lương", tone: "info", icon_intent: "calendar_star" }
+    OTHER: { label: "Khác", tone: "neutral", icon_intent: "tag" }
+
+  leave_statuses:
+    ACTIVE: { label: "Đang hiệu lực", tone: "success", icon_intent: "check_circle" }
+    CANCELLED: { label: "Đã hủy", tone: "neutral", icon_intent: "x_circle" }
+
+  weekdays:
+    MON: { label: "Thứ 2", tone: "neutral", icon_intent: "calendar_day" }
+    TUE: { label: "Thứ 3", tone: "neutral", icon_intent: "calendar_day" }
+    WED: { label: "Thứ 4", tone: "neutral", icon_intent: "calendar_day" }
+    THU: { label: "Thứ 5", tone: "neutral", icon_intent: "calendar_day" }
+    FRI: { label: "Thứ 6", tone: "neutral", icon_intent: "calendar_day" }
+    SAT: { label: "Thứ 7", tone: "neutral", icon_intent: "calendar_day" }
+    SUN: { label: "Chủ nhật", tone: "neutral", icon_intent: "calendar_day" }
+
+  conflict_statuses:
+    OPEN: { label: "Chờ xử lý", tone: "danger", icon_intent: "alert_triangle" }
+    RESOLVED_MANUAL: { label: "Đã ghi nhận thủ công", tone: "success", icon_intent: "check_circle" }
+    DISMISSED: { label: "Đã bỏ qua", tone: "neutral", icon_intent: "minus_circle" }
+
+  conflict_resolutions:
+    RESOLVED_MANUAL: { label: "Ghi nhận vào bảng công", tone: "success", icon_intent: "check_circle" }
+    DISMISSED: { label: "Bỏ qua bản ghi lỗi", tone: "neutral", icon_intent: "minus_circle" }
+
+  dlq_failure_codes:
+    PERIOD_LOCKED: { label: "Kỳ công đã chốt", tone: "warning", icon_intent: "lock" }
+    ACCOUNT_TERMINATED: { label: "Nhân viên đã nghỉ việc", tone: "neutral", icon_intent: "user_off" }
+    ACCOUNT_SUSPENDED: { label: "Tài khoản đang tạm khóa", tone: "warning", icon_intent: "pause_circle" }
+    CLOCK_SKEW_EXCEEDED: { label: "Lệch đồng hồ trạm chấm công", tone: "danger", icon_intent: "clock_alert" }
+    PIN_VERIFIER_STALE: { label: "Mã PIN đã thay đổi khi ngoại tuyến", tone: "warning", icon_intent: "key_alert" }
+    PIN_LOCKED_WINDOW: { label: "Lượt chấm rơi vào thời gian khóa mã PIN", tone: "danger", icon_intent: "lock" }
+    COOLDOWN_ACTIVE: { label: "Trùng lượt chấm trong 2 phút", tone: "warning", icon_intent: "clock_cooldown" }
+    VALIDATION_FAILED: { label: "Dữ liệu bản ghi không hợp lệ", tone: "danger", icon_intent: "alert_circle" }
+    DEFAULT_FALLBACK: { label: "Lỗi đồng bộ ngoại tuyến", tone: "danger", icon_intent: "alert_circle" }
+
+  payroll_period_statuses:
+    OPEN: { label: "Đang mở", tone: "success", icon_intent: "unlock" }
+    LOCKED: { label: "Đã chốt", tone: "neutral", icon_intent: "lock" }
+
+  kiosk_statuses:
+    ACTIVE_ONLINE: { label: "Đang hoạt động", tone: "success", icon_intent: "wifi_on" }
+    ACTIVE_OFFLINE: { label: "Mất tín hiệu", tone: "danger", icon_intent: "wifi_off" }
+    INACTIVE: { label: "Ngừng hoạt động", tone: "neutral", icon_intent: "power_off" }
+
+  dsr_types:
+    ACCESS: { label: "Trích xuất dữ liệu cá nhân", tone: "info", icon_intent: "download" }
+    CORRECTION: { label: "Chỉnh sửa thông tin cá nhân", tone: "info", icon_intent: "edit" }
+    ERASURE: { label: "Xóa dữ liệu sinh trắc học", tone: "danger", icon_intent: "trash" }
+
+  dsr_statuses:
+    RECEIVED: { label: "Đã tiếp nhận", tone: "info", icon_intent: "inbox" }
+    IN_PROGRESS: { label: "Đang xử lý", tone: "warning", icon_intent: "loader" }
+    FULFILLED: { label: "Đã hoàn tất", tone: "success", icon_intent: "check_circle" }
+    REJECTED: { label: "Từ chối", tone: "danger", icon_intent: "x_circle" }
+
+  consent_purposes:
+    INITIAL_ENROLL: { label: "Đăng ký khuôn mặt lần đầu", tone: "info", icon_intent: "camera_add" }
+    RE_ENROLL: { label: "Cập nhật lại khuôn mặt", tone: "info", icon_intent: "camera_refresh" }
+
+  withdrawal_statuses:
+    derivation_note: "Trạng thái dẫn xuất từ mốc hoàn tất tiêu hủy (chưa có mốc xử lý -> PENDING_DISPOSAL; đã có mốc xử lý -> DISPOSED), không phải trường trạng thái cố định từ phản hồi máy chủ."
+    PENDING_DISPOSAL: { label: "Đang chờ xóa dữ liệu trong 7 ngày", tone: "warning", icon_intent: "hourglass" }
+    DISPOSED: { label: "Đã xóa vĩnh viễn dữ liệu sinh trắc học", tone: "neutral", icon_intent: "check_circle" }
+
+  credential_reset_types:
+    PASSWORD: { label: "Đặt lại mật khẩu đăng nhập", tone: "info", icon_intent: "mail_key" }
+    PIN: { label: "Đặt lại mã PIN chấm công", tone: "info", icon_intent: "keypad" }
+    BOTH: { label: "Đặt lại mật khẩu và mã PIN", tone: "warning", icon_intent: "shield_refresh" }
+
+  notification_event_types:
+    ACCOUNT_CREATED: { label: "Tài khoản mới được tạo", tone: "info", icon_intent: "user_plus" }
+    SESSION_REVOKED: { label: "Phiên đăng nhập đã bị thu hồi", tone: "warning", icon_intent: "logout" }
+    PIN_LOCKED: { label: "Mã PIN chấm công tạm khóa", tone: "danger", icon_intent: "lock" }
+    EXCUSE_REQUEST_DECIDED: { label: "Kết quả duyệt đơn giải trình", tone: "info", icon_intent: "file_check" }
+    CONSENT_WITHDRAWN: { label: "Đã ghi nhận rút đồng thuận", tone: "warning", icon_intent: "shield_off" }
+    PAYROLL_PERIOD_LOCKED: { label: "Kỳ công tháng đã được chốt", tone: "neutral", icon_intent: "lock" }
+    DATA_REQUEST_UPDATED: { label: "Cập nhật yêu cầu dữ liệu cá nhân", tone: "info", icon_intent: "shield_check" }
+    DSR_SLA_WARNING: { label: "Yêu cầu dữ liệu cá nhân sắp quá hạn", tone: "danger", icon_intent: "clock_alert" }
+    OFFLINE_SYNC_CONFLICT_RESOLVED: { label: "Bản ghi ngoại tuyến đã được xử lý", tone: "success", icon_intent: "check_circle" }
+
+  error_code_messages:
+    COOLDOWN_ACTIVE: { label: "Bạn vừa chấm công gần đây. Vui lòng đợi đủ 2 phút trước khi chấm lại.", tone: "warning", icon_intent: "clock_cooldown" }
+    PERIOD_LOCKED: { label: "Kỳ công tháng này đã chốt nên không thể thay đổi dữ liệu. Liên hệ quản trị hệ thống nếu cần mở khóa.", tone: "warning", icon_intent: "lock" }
+    PAYROLL_PERIOD_UNRESOLVED_ITEMS: { label: "Chưa thể chốt kỳ công vì vẫn còn mục tồn đọng cần xử lý hết trước khi khóa.", tone: "warning", icon_intent: "alert_triangle" }
+    SELF_APPROVAL_FORBIDDEN: { label: "Bạn không thể tự phê duyệt hoặc tự điều chỉnh dữ liệu của chính mình. Vui lòng chuyển người có thẩm quyền khác xử lý.", tone: "danger", icon_intent: "shield_alert" }
+    SOD_VIOLATION: { label: "Tài khoản của bạn không có thẩm quyền thực hiện thao tác này theo quy định tách biệt nhiệm vụ.", tone: "danger", icon_intent: "shield_off" }
+    PIN_LOCKED: { label: "Mã PIN đã tạm khóa 15 phút do nhập sai nhiều lần. Vui lòng chờ hết thời gian khóa hoặc đặt lại mã PIN trên cổng cá nhân.", tone: "danger", icon_intent: "lock" }
+    PIN_INVALID: { label: "Mã nhân viên hoặc mã PIN chưa đúng. Vui lòng kiểm tra và nhập lại.", tone: "danger", icon_intent: "x_circle" }
+    OTP_LOCKED: { label: "Trạm tạm khóa nhập mã xác nhận 15 phút do thử sai quá nhiều lần. Vui lòng thử lại sau.", tone: "danger", icon_intent: "lock" }
+    OTP_ALREADY_USED: { label: "Mã xác nhận này đã được sử dụng. Vui lòng tạo mã mới trên cổng cá nhân.", tone: "warning", icon_intent: "alert_circle" }
+    OTP_EXPIRED: { label: "Mã xác nhận đã hết hạn 48 giờ. Vui lòng tạo mã mới trên cổng cá nhân.", tone: "warning", icon_intent: "clock_alert" }
+    OTP_INVALID: { label: "Mã xác nhận 6 chữ số không đúng. Vui lòng kiểm tra lại trên cổng cá nhân.", tone: "danger", icon_intent: "x_circle" }
+    KIOSK_UNAUTHORIZED: { label: "Trạm chấm công chưa được xác thực hợp lệ. Vui lòng liên hệ bộ phận kỹ thuật kiểm tra khóa trạm.", tone: "danger", icon_intent: "shield_alert" }
+    SHIFT_IN_USE: { label: "Ca làm việc này đang được phân cho nhân sự nên không thể ngừng sử dụng. Hãy kết thúc phân ca trước.", tone: "warning", icon_intent: "alert_circle" }
+    SHIFT_OVERLAPPING: { label: "Khoảng thời gian phân ca bị trùng với ca hiện có của nhân viên. Vui lòng chọn ngày hiệu lực nối tiếp.", tone: "warning", icon_intent: "calendar_alert" }
+    EXCUSE_WINDOW_EXPIRED: { label: "Đã quá thời hạn gửi đơn giải trình cho ngày công này. Vui lòng liên hệ bộ phận nhân sự để được hỗ trợ.", tone: "warning", icon_intent: "clock_alert" }
+    EXCUSE_ALREADY_PENDING: { label: "Đã có một đơn giải trình đang chờ duyệt cho lượt chấm công này.", tone: "warning", icon_intent: "hourglass" }
+    LAST_ADMIN_CANNOT_BE_DEMOTED: { label: "Không thể hạ quyền hoặc khóa quản trị viên hoạt động cuối cùng của hệ thống.", tone: "danger", icon_intent: "shield_alert" }
+    RATE_LIMITED: { label: "Bạn gửi yêu cầu quá nhiều lần trong thời gian ngắn. Vui lòng thử lại sau ít phút.", tone: "warning", icon_intent: "clock_alert" }
+    RESET_TOKEN_INVALID_OR_EXPIRED: { label: "Liên kết đặt lại mật khẩu không hợp lệ hoặc đã hết hạn. Vui lòng yêu cầu gửi liên kết mới.", tone: "danger", icon_intent: "link_off" }
+    VALIDATION_FAILED: { label: "Một số thông tin chưa hợp lệ. Vui lòng kiểm tra các trường được đánh dấu lỗi và thử lại.", tone: "danger", icon_intent: "alert_circle" }
+    UNAUTHORIZED: { label: "Phiên đăng nhập đã hết hạn hoặc không hợp lệ. Vui lòng đăng nhập lại.", tone: "warning", icon_intent: "logout" }
+    ACCESS_DENIED: { label: "Bạn không có quyền truy cập trang hoặc thao tác này.", tone: "danger", icon_intent: "shield_off" }
+    RESOURCE_NOT_FOUND: { label: "Không tìm thấy thông tin bạn yêu cầu hoặc mục này đã bị gỡ bỏ.", tone: "neutral", icon_intent: "search_off" }
+    CONFLICT: { label: "Dữ liệu bị trùng hoặc đã thay đổi trước đó. Vui lòng tải lại trang và thử lại.", tone: "warning", icon_intent: "alert_triangle" }
+    INTERNAL_SERVER_ERROR: { label: "Hệ thống đang gặp sự cố tạm thời. Vui lòng thử lại sau hoặc liên hệ quản trị viên kèm mã yêu cầu.", tone: "danger", icon_intent: "server_error" }
+    OFFLINE_CACHE_EXPIRED: { label: "Trạm mất kết nối máy chủ quá thời gian cho phép nên tạm ngưng chấm công ngoại tuyến. Vui lòng liên hệ bộ phận kỹ thuật.", tone: "danger", icon_intent: "wifi_off" }
+    CLOCK_ROLLBACK_DETECTED: { label: "Đồng hồ thiết bị có dấu hiệu sai lệch. Trạm tạm ngưng chấm công cho tới khi đồng bộ lại thời gian với máy chủ.", tone: "danger", icon_intent: "clock_alert" }
+    SESSION_REVOKED: { label: "Phiên đăng nhập của bạn đã kết thúc do thay đổi bảo mật. Vui lòng đăng nhập lại để tiếp tục.", tone: "warning", icon_intent: "logout" }
+    ROLE_CHANGED: { label: "Quyền tài khoản của bạn vừa được cập nhật. Vui lòng đăng nhập lại để áp dụng quyền mới.", tone: "info", icon_intent: "shield_refresh" }
+    KIOSK_DEACTIVATED: { label: "Trạm chấm công này đã bị ngừng kích hoạt từ hệ thống quản trị.", tone: "danger", icon_intent: "power_off" }
+    KIOSK_SECRET_ROTATED: { label: "Khóa kết nối của trạm vừa được xoay vòng. Vui lòng cập nhật cấu hình trạm mới.", tone: "warning", icon_intent: "key_alert" }
+    UNAUTHORIZED_TOPIC: { label: "Tài khoản không có quyền nhận cập nhật thời gian thực cho mục này.", tone: "danger", icon_intent: "shield_off" }
+    FORBIDDEN_SITE_SCOPE: { label: "Tài khoản hoặc thiết bị không thuộc phạm vi cơ sở được phép truy cập dữ liệu này.", tone: "danger", icon_intent: "shield_off" }
+
+# ==============================================================================
+# 2. QUY CHUẨN BIÊN TẬP & TƯƠNG TÁC (EDITORIAL & UX STANDARDS)
+# ==============================================================================
+editorial_and_ux_standards:
+  plain_language_and_concealment:
+    forbidden_on_end_user_ui:
+      - "Mã enum nội bộ (ví dụ: MISSING_PUNCH, ACTIVE_ONLINE, ON_LEAVE, RE_ENROLL, SOD_VIOLATION)"
+      - "Tên trường dữ liệu kỹ thuật (ví dụ: terminatedDate, purgeDueDate, reviewNote, effectiveTo, isOvernight, dlqCount)"
+      - "Mã tài liệu và ký hiệu quy trình nội bộ (FR-xx, NFR-xx, PR-xx, ADR-xxxx, UI-xx, SPRUCE)"
+      - "Mã trạng thái HTTP, phương thức và đường dẫn giao tiếp (409, 500, PUT, PATCH, đường dẫn API hoặc kênh thời gian thực)"
+      - "Văn bản pháp lý đã hết hiệu lực (Nghị định 13/2023/NĐ-CP)"
+    mandatory_legal_citation: "Luật Bảo vệ Dữ liệu Cá nhân số 91/2025/QH15 và Nghị định 356/2025/NĐ-CP"
+    glossary_enforcement: "Mọi trạng thái, vai trò, loại đơn, loại nghỉ phép và thông báo lỗi trên giao diện bắt buộc lấy nhãn và mức ngữ nghĩa từ display_glossary."
+
+  anti_clutter_and_copy_budget:
+    static_explanatory_banners: "Cấm tạo banner tĩnh giải thích chức năng trên các trang thường. Banner đầu trang chỉ hiển thị khi có trạng thái cần chú ý hoặc hành động (kỳ công đã chốt, mất kết nối thời gian thực, lỗi tải dữ liệu, cảnh báo trạm mất tín hiệu, hoặc thông tin quyền tự nguyện theo luật trên màn hình Đồng thuận sinh trắc học)."
+    page_title_budget: "Tiêu đề trang dài 2-6 từ, khớp 1:1 với nhãn điều hướng (navigation.web_portal.routes[*].label) và breadcrumb. Với màn hình phục vụ nhiều tuyến đường dẫn (như nhóm đăng nhập/khôi phục mật khẩu hoặc trang thông báo lỗi), tiêu đề từng tuyến khớp 1:1 với nhãn riêng của tuyến đó trong navigation."
+    page_subtitle_budget: "Phụ đề trang tối đa 1 câu ngắn (<= 120 ký tự), lược bỏ hoàn toàn khi tiêu đề trang đã tự rõ nghĩa."
+    action_button_grammar: "Dùng cấu trúc [Động từ] + [Đối tượng] ngắn 2-4 từ (ví dụ: Thêm ca, Chốt kỳ công, Gửi đơn), không kẹp mã giải thích trong ngoặc đơn."
+    feedback_deduplication: "Thông báo kết quả ngắn gọn 1 câu; không hiển thị lặp cùng một lỗi ở cả Toast lẫn InlineErrorBanner tại cùng một thời điểm."
+    form_hint_and_error_coexistence: "Chú thích nhập liệu (hint) chỉ xuất hiện khi định dạng không tự hiển nhiên và luôn giữ hiển thị song song với thông báo lỗi (error) khi dữ liệu chưa hợp lệ."
+
+  interaction_and_navigation_rules:
+    single_entry_point: "Không nhân bản nút điều hướng toàn cục (Thông báo, Đổi mật khẩu, Đăng xuất) vào bên trong nội dung trang con khi thanh tiêu đề hoặc thanh điều hướng đã có sẵn."
+    dialog_button_order: "Luôn đặt [Hủy / Đóng] ở bên trái và [Hành động chính] ở bên phải; mọi hành động phá hủy hoặc rủi ro cao dùng hộp thoại xác nhận 2 bước kèm tóm tắt tác động tối đa 3 gạch đầu dòng."
+    unsaved_changes_guard: "Mọi biểu mẫu tạo hoặc chỉnh sửa phải mở InAppConfirmDialog khi người dùng đóng khi còn dữ liệu chưa lưu; cấm dùng hộp thoại chặn luồng gốc của trình duyệt."
+    web_url_state_persistence: "Đồng bộ tab đang mở, bộ lọc chính và số trang hiện tại vào tham số URL để nút Quay lại và Tải lại giữ nguyên ngữ cảnh; cập nhật tiêu đề tab trình duyệt khớp tiêu đề màn hình."
+    large_list_selection: "Mọi bộ chọn có tiềm năng lớn hơn 20 mục (nhân sự, cơ sở) bắt buộc dùng SearchableCombobox; cấm yêu cầu người dùng nhớ và gõ mã số nội bộ."
+
+  accessibility_criteria:
+    keyboard_table_navigation: "Mọi dòng bảng mở ngăn chi tiết phải có nút hoặc liên kết kích hoạt bằng phím Enter/Space, không chỉ gắn sự kiện nhấn chuột trên thẻ dòng."
+    dialog_and_drawer_focus: "Mọi hộp thoại và ngăn trượt phải gắn tiêu đề ngữ nghĩa cho trình đọc màn hình, bẫy tiêu điểm bàn phím, đóng bằng phím Esc và khôi phục tiêu điểm về nút kích hoạt."
+    live_regions_and_structure: "Vùng thông báo động (live region) tồn tại bền vững trước khi có thông báo; cung cấp SkipLink bỏ qua điều hướng tới nội dung chính; thứ bậc tiêu đề tuần tự không nhảy cấp (H1 -> H2 -> H3)."
+    contrast_and_touch_targets: "Độ tương phản chữ thường >= 4.5:1; mọi trạng thái hiển thị đồng thời Biểu tượng + Nhãn chữ + Màu sắc; vùng chạm tối thiểu 44x44px trên Web di động và 64x64px trên Trạm Kiosk."
+
+# ==============================================================================
+# 3. KHUNG MẪU TRANG (PAGE TEMPLATES)
+# ==============================================================================
+page_templates:
+  WEB_CRUD_LIST_TEMPLATE:
+    surface: "web-portal"
+    regions:
+      - "PageHeader (Tiêu đề chuẩn + tối đa 1 nút Hành động chính)"
+      - "ConditionalBannerSlot (Chỉ hiển thị InlineErrorBanner có nút Thử lại hoặc cảnh báo trạng thái cần hành động)"
+      - "FilterToolbar (Các bộ lọc khớp tham số API hoặc đánh dấu phạm vi lọc cục bộ)"
+      - "DataTableRegion (DataTable hỗ trợ bàn phím + TableSkeleton khi tải + EmptyState có nút hành động + PaginationBar)"
+      - "OverlayRegion (DetailDrawer / FormModal / InAppConfirmDialog / DestructiveConfirmDialog)"
+  WEB_TABBED_WORKSPACE_TEMPLATE:
+    surface: "web-portal"
+    regions:
+      - "PageHeader (Tiêu đề chuẩn + Hành động chính theo tab đang mở)"
+      - "TabListBar (Điều hướng phím mũi tên, đồng bộ tham số tab trên URL, tải lười dữ liệu theo tab đang chọn)"
+      - "ConditionalBannerSlot (InlineErrorBanner có nút Thử lại hoặc cảnh báo kỳ công đã chốt)"
+      - "ActiveTabContent (FilterToolbar + DataTable / Lịch tuần + EmptyState + PaginationBar)"
+      - "OverlayRegion (DetailDrawer / FormModal / DestructiveConfirmDialog)"
+  WEB_DASHBOARD_TEMPLATE:
+    surface: "web-portal"
+    regions:
+      - "PageHeader (Tiêu đề chuẩn + Bộ lọc phạm vi ngày/cơ sở/phòng ban)"
+      - "ConditionalBannerSlot (Chỉ hiển thị khi mất kết nối thời gian thực hoặc lỗi tải dữ liệu)"
+      - "SummaryCardsGrid (Thẻ số liệu tổng hợp)"
+      - "PrimaryVisualizationRegion (Bảng sự kiện thời gian thực hoặc Lịch chấm công tháng)"
+      - "OverlayRegion (DetailDrawer / FormModal)"
+  WEB_SELF_SERVICE_TEMPLATE:
+    surface: "web-portal"
+    regions:
+      - "PageHeader (Tiêu đề chuẩn, không lặp nút Thông báo/Đăng xuất của khung chung)"
+      - "ConditionalBannerSlot (Thông tin quyền tự nguyện theo luật khi cần hoặc InlineErrorBanner)"
+      - "SelfServiceContentCards (Bố cục thẻ rõ ràng, cân bằng bình đẳng giữa Sinh trắc học và Mã PIN)"
+      - "OverlayRegion (FormModal / DestructiveConfirmDialog)"
+  WEB_AUTH_OR_STATUS_TEMPLATE:
+    surface: "web-portal"
+    regions:
+      - "CenteredCardContainer (Thẻ nội dung căn giữa, không dùng thanh điều hướng quản trị)"
+      - "InlineStatusOrFormRegion (Thông báo rõ lỗi từng trường hoặc hướng dẫn lối thoát khôi phục)"
+  WEB_AUTHENTICATED_SHELL_TEMPLATE:
+    surface: "web-portal"
+    regions:
+      - "SkipLink (Liên kết bỏ qua điều hướng tới nội dung chính)"
+      - "Sidebar (260px/72px phân nhóm Quản trị/Tuân thủ và Tự phục vụ Cá nhân)"
+      - "TopHeader (64px dính: breadcrumb, trạng thái kết nối thời gian thực, chuông thông báo, menu tài khoản)"
+      - "MainViewport (Khung hiển thị trang con đang hoạt động)"
+      - "GlobalFooter (Chân trang dùng chung)"
+      - "GlobalOverlays (NotificationDrawer, ChangePasswordModal, InAppConfirmDialog, Toast)"
+  KIOSK_LOCKDOWN_SHELL_TEMPLATE:
+    surface: "kiosk-desktop"
+    regions:
+      - "KioskHeaderBar (120px — Nhận diện tổ chức, tên trạm, đồng hồ, trạng thái mạng, số lượt chờ đồng bộ và huy hiệu bản ghi cần xử lý)"
+      - "MainViewport (1656px — Màn hình chờ hoặc khung camera trực tiếp kèm thẻ kết quả)"
+      - "ActionDock (144px — 3 nút chạm lớn >= 64x64px: Mã PIN dự phòng, Đăng ký khuôn mặt, Hướng dẫn)"
+      - "ModalOverlays (Hộp thoại Mã PIN, Đăng ký khuôn mặt, Hướng dẫn kèm tự động đóng khi không tương tác)"
+
+# ==============================================================================
+# 4. KIẾN TRÚC ĐIỀU HƯỚNG (NAVIGATION)
+# ==============================================================================
 navigation:
   web_portal:
-    layout: "AdminShellLayout (Sidebar 260px/72px phân nhóm Quản trị và Tự phục vụ Cá nhân + TopHeader 64px sticky kèm chuông thông báo & trạng thái STOMP + MainViewport + GlobalFooter)"
+    layout: "AdminShellLayout (SkipLink + Sidebar 260px/72px phân nhóm Quản trị và Tự phục vụ Cá nhân + TopHeader 64px dính kèm chuông thông báo, trạng thái kết nối thời gian thực và menu tài khoản + MainViewport + GlobalFooter)"
     shell_screen_id: "UI-24"
     default_redirects:
       - path: "/"
-        behavior: "Chuyển hướng theo vai trò đã xác thực (HR_MANAGER/ADMIN -> /admin/dashboard, DPO -> /admin/compliance, EMPLOYEE -> /employee/dashboard); nếu chưa đăng nhập chuyển tới /login"
+        behavior: "Chuyển hướng theo vai trò đã xác thực (Quản lý nhân sự/Quản trị hệ thống -> /admin/dashboard, Cán bộ bảo vệ dữ liệu -> /admin/compliance, Nhân viên -> /employee/dashboard); nếu chưa đăng nhập chuyển tới /login"
       - path: "/admin"
-        behavior: "Chuyển hướng tới trang mặc định theo vai trò quản trị (HR_MANAGER/ADMIN -> /admin/dashboard, DPO -> /admin/compliance)"
+        behavior: "Chuyển hướng tới trang mặc định theo vai trò quản trị (Quản lý nhân sự/Quản trị hệ thống -> /admin/dashboard, Cán bộ bảo vệ dữ liệu -> /admin/compliance)"
       - path: "/employee"
-        behavior: "Chuyển hướng tới /employee/dashboard (khả dụng cho mọi vai trò đã xác thực theo phạm vi self-scoped)"
+        behavior: "Chuyển hướng tới /employee/dashboard (khả dụng cho mọi vai trò đã xác thực theo phạm vi tài khoản cá nhân)"
       - path: "/admin/reports"
         behavior: "Chuyển hướng hợp nhất tới /admin/attendance"
       - path: "/admin/audit-logs"
@@ -64,19 +340,22 @@ navigation:
       - path: "/login"
         access: "PUBLIC_ONLY"
         roles: []
+        label: "Đăng nhập"
         screen_id: "UI-01"
       - path: "/forgot-password"
         access: "PUBLIC_ONLY"
         roles: []
+        label: "Quên mật khẩu"
         screen_id: "UI-01"
       - path: "/reset-password"
         access: "PUBLIC_ONLY"
         roles: []
+        label: "Đặt lại mật khẩu"
         screen_id: "UI-01"
       - path: "/admin/dashboard"
         access: "PROTECTED"
         roles: ["HR_MANAGER", "ADMIN"]
-        label: "Bảng điều khiển Live"
+        label: "Chấm công trực tiếp"
         screen_id: "UI-02"
       - path: "/admin/attendance"
         access: "PROTECTED"
@@ -91,7 +370,7 @@ navigation:
       - path: "/admin/sites"
         access: "PROTECTED"
         roles: ["ADMIN"]
-        label: "Quản lý cơ sở (Sites)"
+        label: "Quản lý cơ sở"
         screen_id: "UI-05"
       - path: "/admin/departments"
         access: "PROTECTED"
@@ -116,7 +395,7 @@ navigation:
       - path: "/admin/offline-sync-conflicts"
         access: "PROTECTED"
         roles: ["HR_MANAGER", "ADMIN"]
-        label: "Lỗi đồng bộ ngoại tuyến (DLQ)"
+        label: "Lỗi đồng bộ ngoại tuyến"
         screen_id: "UI-10"
       - path: "/admin/payroll-periods"
         access: "PROTECTED"
@@ -126,12 +405,12 @@ navigation:
       - path: "/admin/kiosks"
         access: "PROTECTED"
         roles: ["ADMIN"]
-        label: "Quản lý Kiosk"
+        label: "Quản lý trạm chấm công"
         screen_id: "UI-12"
       - path: "/admin/compliance"
         access: "PROTECTED"
         roles: ["ADMIN", "DPO"]
-        label: "Kiểm toán & Tuân thủ DPO"
+        label: "Kiểm toán & Tuân thủ"
         screen_id: "UI-13"
       - path: "/employee/dashboard"
         access: "PROTECTED_SELF_SCOPED"
@@ -141,7 +420,7 @@ navigation:
       - path: "/employee/consent"
         access: "PROTECTED_SELF_SCOPED"
         roles: ["EMPLOYEE", "HR_MANAGER", "DPO", "ADMIN"]
-        label: "Sinh trắc học, OTP & Mã PIN"
+        label: "Sinh trắc học & Mã PIN"
         screen_id: "UI-15"
       - path: "/employee/excuse-requests"
         access: "PROTECTED_SELF_SCOPED"
@@ -151,28 +430,30 @@ navigation:
       - path: "/employee/data-requests"
         access: "PROTECTED_SELF_SCOPED"
         roles: ["EMPLOYEE", "HR_MANAGER", "DPO", "ADMIN"]
-        label: "Yêu cầu dữ liệu cá nhân (DSR)"
+        label: "Yêu cầu dữ liệu cá nhân"
         screen_id: "UI-17"
       - path: "/unauthorized"
         access: "PUBLIC_OR_AUTH"
         roles: ["ADMIN", "HR_MANAGER", "DPO", "EMPLOYEE"]
+        label: "Không có quyền truy cập"
         screen_id: "UI-18"
       - path: "*"
         access: "PUBLIC_OR_AUTH"
         roles: ["ADMIN", "HR_MANAGER", "DPO", "EMPLOYEE"]
+        label: "Không tìm thấy trang"
         screen_id: "UI-18"
 
   kiosk_desktop:
     aspect_ratio: "9:16 Portrait (1080x1920 logical canvas, fullscreen lockdown in production)"
-    layout: "HeaderBar (120px, gồm bộ đếm hàng đợi ngoại tuyến & dlqCount, cảnh báo OFFLINE_CACHE_EXPIRED) + MainViewport (1656px) + ActionDock (144px) + ModalOverlays"
+    layout: "HeaderBar (120px, gồm bộ đếm hàng đợi ngoại tuyến và huy hiệu bản ghi lỗi cần xử lý, biểu ngữ cảnh báo khi quá hạn ngoại tuyến) + MainViewport (1656px) + ActionDock (144px) + ModalOverlays"
     state_machine:
       - state: "STANDBY"
         surface: "kiosk://standby"
         screen_id: "UI-19"
         transitions:
-          - trigger: "Phát hiện chuyển động / khuôn mặt trong vùng quan sát (nếu chưa bị khóa OFFLINE_CACHE_EXPIRED)"
+          - trigger: "Phát hiện chuyển động hoặc khuôn mặt trong vùng quan sát khi trạm không bị khóa"
             target: "ACTIVE"
-          - trigger: "Vượt quá Offline Cache TTL (OFFLINE_CACHE_EXPIRED), phát hiện lùi đồng hồ hệ thống (CLOCK_ROLLBACK_DETECTED), Kiosk bị vô hiệu hóa (KIOSK_DEACTIVATED) hoặc xoay vòng bí mật (KIOSK_SECRET_ROTATED)"
+          - trigger: "Vượt quá thời hạn bộ đệm ngoại tuyến, phát hiện lùi đồng hồ thiết bị, trạm bị ngừng kích hoạt hoặc khóa kết nối vừa xoay vòng"
             target: "LOCKED_OUT"
       - state: "ACTIVE"
         surface: "kiosk://active"
@@ -183,11 +464,11 @@ navigation:
             target: "STANDBY"
           - trigger: "Nhấn nút Mã PIN trên ActionDock"
             target: "MODAL_PIN"
-          - trigger: "Nhấn nút Đăng ký / Đăng ký lại trên ActionDock"
+          - trigger: "Nhấn nút Đăng ký khuôn mặt trên ActionDock"
             target: "MODAL_ENROLLMENT"
           - trigger: "Nhấn nút Hướng dẫn trên ActionDock"
             target: "MODAL_HELP"
-          - trigger: "Vượt quá Offline Cache TTL (OFFLINE_CACHE_EXPIRED), phát hiện lùi đồng hồ hệ thống (CLOCK_ROLLBACK_DETECTED), Kiosk bị vô hiệu hóa (KIOSK_DEACTIVATED) hoặc xoay vòng bí mật (KIOSK_SECRET_ROTATED)"
+          - trigger: "Vượt quá thời hạn bộ đệm ngoại tuyến, phát hiện lùi đồng hồ thiết bị, trạm bị ngừng kích hoạt hoặc khóa kết nối vừa xoay vòng"
             target: "LOCKED_OUT"
       - state: "LOCKED_OUT"
         surface: "kiosk://locked-out"
@@ -198,7 +479,7 @@ navigation:
           - "KIOSK_DEACTIVATED"
           - "KIOSK_SECRET_ROTATED"
         transitions:
-          - trigger: "Kết nối lại Central Backend, đồng bộ đồng hồ hợp lệ, Kiosk đang ACTIVE và đối soát thành công gallery cùng Offline PIN Vault"
+          - trigger: "Kết nối lại máy chủ trung tâm, đồng bộ đồng hồ hợp lệ, trạm đang hoạt động và đối soát xong dữ liệu cục bộ"
             target: "STANDBY"
       - state: "MODAL_PIN"
         surface: "kiosk://modal/pin"
@@ -235,16 +516,27 @@ navigation:
           - trigger: "Nhận sự kiện khóa cứng toàn cục (OFFLINE_CACHE_EXPIRED, CLOCK_ROLLBACK_DETECTED, KIOSK_DEACTIVATED, KIOSK_SECRET_ROTATED)"
             target: "LOCKED_OUT"
 
+# ==============================================================================
+# 5. DANH MỤC 24 MÀN HÌNH (SCREENS UI-01..UI-24)
+# ==============================================================================
 screens:
   - id: "UI-01"
-    name: "Đăng nhập, Quên mật khẩu & Đặt lại mật khẩu Cổng Web"
+    name: "Đăng nhập"
     surface: "web-portal"
     route: "/login | /forgot-password | /reset-password"
+    template: "WEB_AUTH_OR_STATUS_TEMPLATE"
     roles: ["PUBLIC"]
     traces: ["[FR-19]", "[FR-23]"]
-    description: "Hỗ trợ đăng nhập JWT, yêu cầu gửi liên kết tự đặt lại mật khẩu / kích hoạt tài khoản qua email nội bộ (phản hồi trung tính, giới hạn 5 yêu cầu/giờ) và đặt mật khẩu mới bằng token một lần TTL 15 phút."
+    description: "Cho phép nhân sự đăng nhập vào cổng thông tin, yêu cầu gửi liên kết đặt lại mật khẩu hoặc kích hoạt tài khoản mới qua email nội bộ và thiết lập mật khẩu mới."
+    behavioral_rules:
+      - "Phản hồi trung tính khi gửi yêu cầu quên mật khẩu để không lộ trạng thái tồn tại email; giới hạn 5 yêu cầu/giờ theo email và địa chỉ mạng."
+      - "Liên kết đặt lại mật khẩu có hiệu lực 15 phút và chỉ dùng một lần; sau khi đổi thành công thu hồi toàn bộ phiên hiện có."
+      - "Lưu phiên làm mới bằng cookie bảo mật trên trình duyệt; không lưu mã làm mới dạng văn bản rõ phía khách."
+    interaction_spec:
+      primary_cta: "Đăng nhập"
+      banners_allowed: ["Lỗi xác thực", "Phiên bị thu hồi hoặc đổi quyền"]
     states: ["idle", "submitting", "forgot_password_form", "reset_email_sent", "reset_password_form", "VALIDATION_FAILED", "UNAUTHORIZED", "RATE_LIMITED", "RESET_TOKEN_INVALID_OR_EXPIRED", "account_locked", "redirecting", "error"]
-    components: ["Card", "Input", "Button", "Toast", "ForgotPasswordForm", "ResetPasswordForm"]
+    components: ["Card", "Input", "Button", "Toast", "InlineErrorBanner", "ForgotPasswordForm", "ResetPasswordForm"]
     api_operations:
       - "POST /api/v1/auth/login"
       - "POST /api/v1/auth/refresh"
@@ -252,13 +544,25 @@ screens:
       - "POST /api/v1/auth/reset-password"
 
   - id: "UI-02"
-    name: "Bảng điều khiển Chấm công Trực tiếp"
+    name: "Chấm công trực tiếp"
     surface: "web-portal"
     route: "/admin/dashboard"
+    template: "WEB_DASHBOARD_TEMPLATE"
     roles: ["HR_MANAGER", "ADMIN"]
     traces: ["[FR-14]"]
+    description: "Theo dõi tổng quan tình hình đi làm trong ngày và dòng sự kiện chấm công cập nhật theo thời gian thực theo từng cơ sở và phòng ban."
+    behavioral_rules:
+      - "Tự động cập nhật dòng chấm công mới qua kết nối thời gian thực; hiển thị cảnh báo gọn khi đang kết nối lại."
+      - "Mọi trạng thái lượt chấm và nguồn ghi nhận dùng nhãn chuẩn từ display_glossary."
+    interaction_spec:
+      filters:
+        - { name: "date", scope: "server", label: "Ngày" }
+        - { name: "siteId", scope: "server", label: "Cơ sở", control: "SearchableCombobox" }
+        - { name: "departmentId", scope: "server", label: "Phòng ban", control: "Select" }
+      row_action: "Mở ngăn chi tiết lượt chấm công bằng nút kích hoạt bàn phím"
+      banners_allowed: ["Mất kết nối thời gian thực", "Lỗi tải dữ liệu có nút Thử lại"]
     states: ["loading", "live_connected", "stomp_reconnecting", "empty", "error"]
-    components: ["AdminShellLayout", "KpiCardsGrid", "LiveAttendanceTable", "AttendanceDetailDrawer", "NotificationDrawer"]
+    components: ["AdminShellLayout", "SkipLink", "InlineErrorBanner", "SearchableCombobox", "Select", "KpiCardsGrid", "LiveAttendanceTable", "AttendanceDetailDrawer", "NotificationDrawer"]
     api_operations:
       - "GET /api/v1/admin/dashboard/summary"
       - "GET /api/v1/admin/attendance"
@@ -268,13 +572,33 @@ screens:
       - "POST /api/v1/notifications/read-all"
 
   - id: "UI-03"
-    name: "Quản lý Chấm công, Điều chỉnh Thủ công & Xuất Báo cáo"
+    name: "Chấm công & Báo cáo"
     surface: "web-portal"
     route: "/admin/attendance"
+    template: "WEB_CRUD_LIST_TEMPLATE"
     roles: ["HR_MANAGER", "ADMIN"]
     traces: ["[FR-13]", "[FR-16]", "[FR-18]"]
+    description: "Tra cứu danh sách lượt chấm công toàn công ty, bổ sung hoặc điều chỉnh công thủ công kèm lịch sử chỉnh sửa và xuất bảng công dạng bảng tính."
+    behavioral_rules:
+      - "Chặn tự tạo hoặc tự chỉnh sửa lượt công của chính mình và chặn chỉnh sửa trên kỳ công đã chốt."
+      - "Xuất báo cáo tối đa 5,000 dòng mỗi lần và vô hiệu hóa ký tự công thức bảng tính."
+      - "Không dùng ô gõ tự do tên nhân viên nếu API không có tham số search; dùng SearchableCombobox gắn với userId."
+    interaction_spec:
+      primary_cta: "Ghi nhận công"
+      secondary_cta: "Xuất báo cáo"
+      filters:
+        - { name: "siteId", scope: "server", label: "Cơ sở", control: "SearchableCombobox" }
+        - { name: "departmentId", scope: "server", label: "Phòng ban", control: "Select" }
+        - { name: "userId", scope: "server", label: "Nhân sự", control: "SearchableCombobox" }
+        - { name: "status", scope: "server", label: "Trạng thái công", control: "Select" }
+        - { name: "captureSource", scope: "server", label: "Nguồn chấm công", control: "Select" }
+        - { name: "fromDate", scope: "server", label: "Từ ngày" }
+        - { name: "toDate", scope: "server", label: "Đến ngày" }
+      row_action: "Mở ngăn chi tiết lượt chấm công kèm dòng thời gian chỉnh sửa"
+      empty_cta: "Xóa bộ lọc"
+      banners_allowed: ["Lỗi tải dữ liệu có nút Thử lại"]
     states: ["loading", "ready", "empty", "filtering", "creating_manual", "adjusting", "viewing_history", "exporting", "SELF_APPROVAL_FORBIDDEN", "PERIOD_LOCKED", "VALIDATION_FAILED", "error"]
-    components: ["AdminShellLayout", "AttendanceFilterToolbar", "DataTable", "AttendanceStatusBadge", "PaginationBar", "AttendanceDetailDrawer", "AttendanceHistoryTimeline", "CreateManualAttendanceModal", "AdjustAttendanceModal", "ExportReportModal"]
+    components: ["AdminShellLayout", "SkipLink", "InlineErrorBanner", "SearchableCombobox", "AttendanceFilterToolbar", "DataTable", "AttendanceStatusBadge", "PaginationBar", "AttendanceDetailDrawer", "AttendanceHistoryTimeline", "CreateManualAttendanceModal", "AdjustAttendanceModal", "ExportReportModal", "InAppConfirmDialog"]
     api_operations:
       - "GET /api/v1/admin/attendance"
       - "POST /api/v1/admin/attendance"
@@ -283,14 +607,33 @@ screens:
       - "GET /api/v1/admin/reports/export"
 
   - id: "UI-04"
-    name: "Quản lý Hồ sơ Nhân sự, Nhập Hàng loạt, Phân quyền RBAC & Cơ sở"
+    name: "Hồ sơ nhân sự"
     surface: "web-portal"
     route: "/admin/employees"
+    template: "WEB_CRUD_LIST_TEMPLATE"
     roles: ["HR_MANAGER", "ADMIN"]
     traces: ["[FR-05]", "[FR-08]", "[FR-19]", "[FR-22]"]
-    description: "Tách bạch trạng thái employment_status và biometric_status; quản lý site_id chính và allowed_site_ids; hỗ trợ nhập hàng loạt từ tệp .xlsx/.csv (<= 1,000 dòng, all-or-nothing, hiển thị bảng lỗi từng dòng, tài khoản mới kích hoạt mật khẩu qua FR-23); khi đặt lại mật khẩu (PASSWORD/BOTH) không hiển thị mật khẩu tạm mà hiển thị Toast xác nhận đã gửi liên kết đặt lại mật khẩu qua email nội bộ (FR-23); HR_MANAGER chỉ được tạo mới/nhập hàng loạt, đặt lại thông tin đăng nhập/PIN và đổi trạng thái cho tài khoản role=EMPLOYEE (vi phạm trả SOD_VIOLATION); chặn tự hạ cấp hoặc hạ cấp ADMIN ACTIVE cuối cùng (LAST_ADMIN_CANNOT_BE_DEMOTED)."
+    description: "Quản lý danh bạ nhân sự, cơ sở làm việc, trạng thái công việc và sinh trắc học, nhập hàng loạt từ tệp bảng tính và hỗ trợ đặt lại thông tin đăng nhập."
+    behavioral_rules:
+      - "Tách bạch trạng thái việc làm và trạng thái sinh trắc học; hiển thị theo display_glossary."
+      - "Nhập hàng loạt tối đa 1,000 dòng theo nguyên tắc toàn bộ hợp lệ mới lưu, hiển thị bảng lỗi chi tiết từng dòng nếu có sai sót."
+      - "Không sinh hay hiển thị mật khẩu tạm; tạo mới và đặt lại mật khẩu đều gửi liên kết kích hoạt/đặt lại qua email nội bộ và báo kết quả bằng Toast."
+      - "Quản lý nhân sự chỉ thao tác tạo mới, nhập hàng loạt, đổi trạng thái và đặt lại thông tin cho tài khoản Nhân viên; quản trị hệ thống quản lý phân quyền và bị chặn tự hạ quyền hoặc khóa quản trị viên hoạt động cuối cùng."
+    interaction_spec:
+      primary_cta: "Thêm nhân sự"
+      secondary_cta: "Nhập từ tệp"
+      filters:
+        - { name: "search", scope: "server", label: "Tìm theo tên, mã nhân viên, email" }
+        - { name: "siteId", scope: "server", label: "Cơ sở", control: "SearchableCombobox" }
+        - { name: "departmentId", scope: "server", label: "Phòng ban", control: "Select" }
+        - { name: "employmentStatus", scope: "server", label: "Trạng thái làm việc", control: "Select" }
+        - { name: "biometricStatus", scope: "server", label: "Sinh trắc học", control: "Select" }
+        - { name: "role", scope: "server", label: "Vai trò", control: "Select" }
+      row_action: "Mở ngăn chi tiết hồ sơ nhân sự"
+      empty_cta: "Thêm nhân sự"
+      banners_allowed: ["Lỗi tải dữ liệu có nút Thử lại"]
     states: ["loading", "ready", "empty", "creating", "importing_bulk", "import_row_errors", "import_success", "updating", "resetting_credentials", "changing_role", "SELF_APPROVAL_FORBIDDEN", "SOD_VIOLATION", "LAST_ADMIN_CANNOT_BE_DEMOTED", "VALIDATION_FAILED", "CONFLICT", "error"]
-    components: ["AdminShellLayout", "EmployeeFilterToolbar", "EmployeeTable", "EmploymentAndBiometricStatusBadges", "SiteAssignmentMultiSelect", "PaginationBar", "EmployeeDetailDrawer", "EmployeeActionModal", "BulkImportEmployeesModal", "ChangeRoleModal", "Toast"]
+    components: ["AdminShellLayout", "SkipLink", "InlineErrorBanner", "SearchableCombobox", "EmployeeFilterToolbar", "EmployeeTable", "EmploymentAndBiometricStatusBadges", "SiteAssignmentMultiSelect", "PaginationBar", "EmployeeDrawer", "EmployeeDetailDrawer", "EmployeeActionModal", "BulkImportEmployeesModal", "ChangeRoleModal", "InAppConfirmDialog", "Toast"]
     api_operations:
       - "GET /api/v1/admin/employees"
       - "POST /api/v1/admin/employees"
@@ -305,13 +648,25 @@ screens:
       - "GET /api/v1/admin/departments"
 
   - id: "UI-05"
-    name: "Quản lý Cơ sở (Sites)"
+    name: "Quản lý cơ sở"
     surface: "web-portal"
     route: "/admin/sites"
+    template: "WEB_CRUD_LIST_TEMPLATE"
     roles: ["ADMIN"]
     traces: ["[FR-11]"]
+    description: "Thiết lập danh mục cơ sở làm việc, múi giờ chuẩn theo từng địa điểm và bật hoặc tạm ngừng hoạt động cơ sở."
+    behavioral_rules:
+      - "Múi giờ cơ sở dùng làm mốc xác định ngày công cho toàn bộ trạm gắn với cơ sở đó."
+    interaction_spec:
+      primary_cta: "Thêm cơ sở"
+      filters:
+        - { name: "activeOnly", scope: "server", label: "Chỉ cơ sở đang hoạt động" }
+        - { name: "keyword", scope: "client_current_page", label: "Lọc nhanh theo mã hoặc tên cơ sở" }
+      row_action: "Mở ngăn chỉnh sửa cơ sở"
+      empty_cta: "Thêm cơ sở"
+      banners_allowed: ["Lỗi tải dữ liệu có nút Thử lại"]
     states: ["loading", "ready", "empty", "creating", "updating", "toggling_status", "VALIDATION_FAILED", "CONFLICT", "error"]
-    components: ["AdminShellLayout", "FilterToolbar", "DataTable", "SiteFormDrawer", "Badge", "Switch", "Toast"]
+    components: ["AdminShellLayout", "SkipLink", "InlineErrorBanner", "FilterToolbar", "DataTable", "SiteFormDrawer", "Badge", "Switch", "InAppConfirmDialog", "Toast"]
     api_operations:
       - "GET /api/v1/admin/sites"
       - "POST /api/v1/admin/sites"
@@ -319,13 +674,26 @@ screens:
       - "PATCH /api/v1/admin/sites/{id}"
 
   - id: "UI-06"
-    name: "Quản lý Phòng ban"
+    name: "Phòng ban"
     surface: "web-portal"
     route: "/admin/departments"
+    template: "WEB_CRUD_LIST_TEMPLATE"
     roles: ["HR_MANAGER", "ADMIN"]
     traces: ["[FR-11]"]
+    description: "Quản lý cơ cấu phòng ban theo từng cơ sở làm việc để phân loại nhân sự, theo dõi bảng công và xuất báo cáo."
+    behavioral_rules:
+      - "Cho phép lọc danh sách theo cơ sở và trạng thái hoạt động; mã phòng ban là duy nhất."
+    interaction_spec:
+      primary_cta: "Thêm phòng ban"
+      filters:
+        - { name: "siteId", scope: "server", label: "Cơ sở", control: "SearchableCombobox" }
+        - { name: "activeOnly", scope: "server", label: "Chỉ phòng ban đang hoạt động" }
+        - { name: "keyword", scope: "client_current_page", label: "Lọc nhanh theo tên phòng ban" }
+      row_action: "Mở ngăn chỉnh sửa phòng ban"
+      empty_cta: "Thêm phòng ban"
+      banners_allowed: ["Lỗi tải dữ liệu có nút Thử lại"]
     states: ["loading", "ready", "empty", "creating", "updating", "toggling_status", "VALIDATION_FAILED", "CONFLICT", "error"]
-    components: ["AdminShellLayout", "FilterToolbar", "DataTable", "DepartmentFormDrawer", "Badge", "Switch", "Toast"]
+    components: ["AdminShellLayout", "SkipLink", "InlineErrorBanner", "SearchableCombobox", "FilterToolbar", "DataTable", "DepartmentFormDrawer", "Badge", "Switch", "InAppConfirmDialog", "Toast"]
     api_operations:
       - "GET /api/v1/admin/departments"
       - "POST /api/v1/admin/departments"
@@ -333,13 +701,29 @@ screens:
       - "PATCH /api/v1/admin/departments/{id}"
 
   - id: "UI-07"
-    name: "Cấu hình Ca làm việc & Phân ca Không chồng chéo"
+    name: "Ca & Phân ca"
     surface: "web-portal"
     route: "/admin/shifts"
+    template: "WEB_TABBED_WORKSPACE_TEMPLATE"
     roles: ["HR_MANAGER", "ADMIN"]
     traces: ["[FR-11]"]
-    states: ["loading", "ready", "empty", "payroll_locked_banner", "assigning", "SHIFT_IN_USE", "SHIFT_OVERLAPPING", "PERIOD_LOCKED", "VALIDATION_FAILED", "error"]
-    components: ["AdminShellLayout", "ShiftManagementHeader", "ShiftPayrollLockedBanner", "ShiftNotificationBanner", "ShiftCatalogTable", "ShiftAssignmentTable", "WeeklyShiftScheduleView", "ShiftFormDrawer", "AssignShiftDrawer"]
+    description: "Cấu hình khung giờ ca làm việc, phân ca cá nhân hoặc theo nhóm và theo dõi lịch phân ca hằng tuần."
+    behavioral_rules:
+      - "Các khoảng hiệu lực phân ca của cùng một nhân sự không được chồng chéo ngày; hỗ trợ cập nhật ngày kết thúc hiệu lực trước khi gán ca nối tiếp."
+      - "Chặn ngừng kích hoạt ca đang được phân công và chặn thay đổi phân ca chồng lấn kỳ công đã chốt."
+      - "Gồm 2 tab chính: Danh mục ca (shifts) và Phân ca nhân sự (assignments, hỗ trợ chuyển đổi chế độ xem Bảng và Lịch tuần); đồng bộ tab vào URL và tải lười theo tab đang chọn."
+    interaction_spec:
+      primary_cta: "Thêm ca / Phân ca"
+      filters:
+        - { name: "activeOnly", tab: "shifts", scope: "server", label: "Chỉ ca đang áp dụng" }
+        - { name: "siteId", tab: "assignments", scope: "server", label: "Cơ sở", control: "SearchableCombobox" }
+        - { name: "userId", tab: "assignments", scope: "server", label: "Nhân sự", control: "SearchableCombobox" }
+        - { name: "shiftId", tab: "assignments", scope: "server", label: "Ca làm việc", control: "Select" }
+      row_action: "Mở ngăn chỉnh sửa ca hoặc hộp thoại cập nhật ngày kết thúc hiệu lực phân ca"
+      empty_cta: "Thêm ca mới"
+      banners_allowed: ["Kỳ công đã chốt", "Lỗi tải dữ liệu có nút Thử lại"]
+    states: ["loading", "shifts_tab", "assignments_tab", "weekly_schedule_view", "ready", "empty", "payroll_locked_banner", "assigning", "SHIFT_IN_USE", "SHIFT_OVERLAPPING", "PERIOD_LOCKED", "VALIDATION_FAILED", "error"]
+    components: ["AdminShellLayout", "SkipLink", "InlineErrorBanner", "SearchableCombobox", "ShiftManagementHeader", "ShiftPayrollLockedBanner", "ShiftNotificationBanner", "ShiftCatalogTable", "ShiftAssignmentTable", "WeeklyShiftScheduleView", "ShiftFormDrawer", "AssignShiftDrawer", "EditShiftAssignmentModal", "InAppConfirmDialog"]
     api_operations:
       - "GET /api/v1/admin/shifts"
       - "POST /api/v1/admin/shifts"
@@ -352,14 +736,31 @@ screens:
       - "DELETE /api/v1/admin/employee-shifts/{id}"
 
   - id: "UI-08"
-    name: "Quản lý Lịch Ngày lễ & Bản ghi Nghỉ phép"
+    name: "Ngày lễ & Nghỉ phép"
     surface: "web-portal"
     route: "/admin/holidays-leave"
+    template: "WEB_TABBED_WORKSPACE_TEMPLATE"
     roles: ["HR_MANAGER", "ADMIN"]
     traces: ["[FR-12]"]
-    description: "Quản lý ngày nghỉ lễ toàn công ty/theo cơ sở và ghi nhận/hủy nghỉ phép cho nhân viên khác (kèm tóm tắt tác động trong CancelLeaveModal); áp dụng nghiêm ngặt quy tắc No Self-Approval (SELF_APPROVAL_FORBIDDEN) và khóa kỳ công (PERIOD_LOCKED). Ánh xạ 6 giá trị LeaveType sang nhãn tiếng Việt chuẩn trên giao diện (không hiển thị raw enum): ANNUAL_LEAVE = Nghỉ phép năm, SICK_LEAVE = Nghỉ ốm, UNPAID_LEAVE = Nghỉ không lương, MATERNITY_LEAVE = Nghỉ thai sản, SPECIAL_LEAVE = Nghỉ việc riêng hưởng lương, OTHER = Khác."
+    description: "Quản lý lịch nghỉ lễ toàn công ty hoặc theo từng cơ sở và ghi nhận, hủy bản ghi nghỉ phép của nhân sự."
+    behavioral_rules:
+      - "Chặn tự ghi nhận hoặc tự hủy nghỉ phép cho chính mình và chặn thao tác rơi vào kỳ công đã chốt."
+      - "Hiển thị 6 loại nghỉ phép và trạng thái nghỉ phép theo nhãn chuẩn từ display_glossary.leave_types và display_glossary.leave_statuses."
+      - "Gồm 2 tab: Ngày lễ và Nghỉ phép; hủy nghỉ phép yêu cầu xác nhận 2 bước kèm tóm tắt tác động trong CancelLeaveModal."
+    interaction_spec:
+      primary_cta: "Thêm ngày lễ / Ghi nhận nghỉ phép"
+      filters:
+        - { name: "year", tab: "holidays", scope: "server", label: "Năm" }
+        - { name: "siteId", tab: "holidays", scope: "server", label: "Cơ sở", control: "SearchableCombobox" }
+        - { name: "siteId", tab: "leave_records", scope: "server", label: "Cơ sở", control: "SearchableCombobox" }
+        - { name: "userId", tab: "leave_records", scope: "server", label: "Nhân sự", control: "SearchableCombobox" }
+        - { name: "fromDate", tab: "leave_records", scope: "server", label: "Từ ngày" }
+        - { name: "toDate", tab: "leave_records", scope: "server", label: "Đến ngày" }
+      row_action: "Mở hộp thoại chỉnh sửa ngày lễ hoặc hủy bản ghi nghỉ phép"
+      empty_cta: "Thêm mới"
+      banners_allowed: ["Lỗi tải dữ liệu có nút Thử lại"]
     states: ["loading", "holidays_tab", "leave_records_tab", "empty", "creating", "updating", "cancelling", "SELF_APPROVAL_FORBIDDEN", "PERIOD_LOCKED", "VALIDATION_FAILED", "CONFLICT", "error"]
-    components: ["AdminShellLayout", "FilterToolbar", "HolidayTable", "HolidayFormModal", "LeaveRecordTable", "LeaveRecordFormModal", "CancelLeaveModal", "PaginationBar", "Toast"]
+    components: ["AdminShellLayout", "SkipLink", "InlineErrorBanner", "SearchableCombobox", "FilterToolbar", "HolidayTable", "HolidayFormModal", "LeaveRecordTable", "LeaveRecordFormModal", "CancelLeaveModal", "PaginationBar", "InAppConfirmDialog", "Toast"]
     api_operations:
       - "GET /api/v1/admin/holidays"
       - "POST /api/v1/admin/holidays"
@@ -371,40 +772,77 @@ screens:
       - "GET /api/v1/admin/sites"
 
   - id: "UI-09"
-    name: "Duyệt Đơn Giải trình Chấm công"
+    name: "Duyệt giải trình"
     surface: "web-portal"
     route: "/admin/excuse-requests"
+    template: "WEB_CRUD_LIST_TEMPLATE"
     roles: ["HR_MANAGER", "ADMIN"]
     traces: ["[FR-15]"]
+    description: "Xem xét, phê duyệt hoặc từ chối đơn giải trình điều chỉnh giờ và bổ sung lượt chấm công thiếu của nhân sự."
+    behavioral_rules:
+      - "Chặn tự duyệt đơn giải trình của chính mình và chặn duyệt hoặc từ chối đơn thuộc kỳ công đã chốt."
+      - "Từ chối đơn bắt buộc nhập lý do rõ ràng; khi duyệt thành công hệ thống tự tính lại trạng thái ngày công."
+    interaction_spec:
+      filters:
+        - { name: "status", scope: "server", label: "Trạng thái đơn", control: "Select" }
+        - { name: "siteId", scope: "server", label: "Cơ sở", control: "SearchableCombobox" }
+        - { name: "departmentId", scope: "server", label: "Phòng ban", control: "Select" }
+      row_action: "Mở ngăn xem chi tiết đơn và chọn Duyệt hoặc Từ chối"
+      empty_cta: "Xóa bộ lọc"
+      banners_allowed: ["Lỗi tải dữ liệu có nút Thử lại"]
     states: ["loading", "ready", "empty", "reviewing", "SELF_APPROVAL_FORBIDDEN", "PERIOD_LOCKED", "VALIDATION_FAILED", "CONFLICT", "error"]
-    components: ["AdminShellLayout", "FilterToolbar", "DataTable", "PaginationBar", "ExcuseDetailDrawer", "ApproveExcuseModal", "RejectExcuseModal"]
+    components: ["AdminShellLayout", "SkipLink", "InlineErrorBanner", "SearchableCombobox", "FilterToolbar", "DataTable", "PaginationBar", "ExcuseDetailDrawer", "ApproveExcuseModal", "RejectExcuseModal", "InAppConfirmDialog"]
     api_operations:
       - "GET /api/v1/admin/excuse-requests"
       - "POST /api/v1/admin/excuse-requests/{id}/approve"
       - "POST /api/v1/admin/excuse-requests/{id}/reject"
 
   - id: "UI-10"
-    name: "Xử lý Lỗi Đồng bộ Ngoại tuyến (DLQ)"
+    name: "Lỗi đồng bộ ngoại tuyến"
     surface: "web-portal"
     route: "/admin/offline-sync-conflicts"
+    template: "WEB_CRUD_LIST_TEMPLATE"
     roles: ["HR_MANAGER", "ADMIN"]
     traces: ["[FR-04]"]
-    description: "HR_MANAGER giải tỏa nghiệp vụ (RESOLVED_MANUAL hoặc DISMISSED) với rào chắn No Self-Approval (SELF_APPROVAL_FORBIDDEN); ADMIN đóng vai trò kỹ thuật/dự phòng có gắn cờ kiểm toán."
+    description: "Rà soát và giải quyết các lượt chấm công ngoại tuyến không thể tự động đồng bộ bằng cách ghi nhận thủ công vào bảng công hoặc bỏ qua."
+    behavioral_rules:
+      - "Chặn tự xử lý bản ghi xung đột của chính mình và chặn ghi nhận vào kỳ công đã chốt."
+      - "Quản lý nhân sự giữ vai trò quyết định nghiệp vụ chính; quản trị hệ thống chỉ xử lý trong tình huống dự phòng và mọi quyết định đều yêu cầu ghi chú lý do."
+      - "Hiển thị nguyên nhân lỗi và trạng thái xử lý theo display_glossary.dlq_failure_codes và display_glossary.conflict_statuses."
+    interaction_spec:
+      filters:
+        - { name: "status", scope: "server", label: "Trạng thái xử lý", control: "Select" }
+        - { name: "siteId", scope: "server", label: "Cơ sở", control: "SearchableCombobox" }
+        - { name: "kioskId", scope: "server", label: "Trạm chấm công", control: "SearchableCombobox" }
+      row_action: "Mở ngăn chi tiết bản ghi lỗi và chọn phương án xử lý"
+      empty_cta: "Xóa bộ lọc"
+      banners_allowed: ["Lỗi tải dữ liệu có nút Thử lại"]
     states: ["loading", "ready", "empty", "resolving_manual", "dismissing", "SELF_APPROVAL_FORBIDDEN", "PERIOD_LOCKED", "VALIDATION_FAILED", "CONFLICT", "error"]
-    components: ["AdminShellLayout", "FilterToolbar", "DlqConflictTable", "DlqConflictDetailDrawer", "ResolveDlqConflictModal", "PaginationBar", "Badge", "Toast"]
+    components: ["AdminShellLayout", "SkipLink", "InlineErrorBanner", "SearchableCombobox", "FilterToolbar", "DlqConflictTable", "DlqConflictDetailDrawer", "ResolveDlqConflictModal", "PaginationBar", "Badge", "InAppConfirmDialog", "Toast"]
     api_operations:
       - "GET /api/v1/admin/offline-sync-conflicts"
       - "POST /api/v1/admin/offline-sync-conflicts/{id}/resolve"
 
   - id: "UI-11"
-    name: "Chốt Kỳ Tính lương Hàng tháng"
+    name: "Chốt kỳ công"
     surface: "web-portal"
     route: "/admin/payroll-periods"
+    template: "WEB_CRUD_LIST_TEMPLATE"
     roles: ["HR_MANAGER", "ADMIN"]
     traces: ["[FR-17]"]
-    description: "Chặn khóa kỳ tính lương khi còn bất kỳ đơn giải trình PENDING, bản ghi công INCOMPLETE hoặc xung đột đồng bộ ngoại tuyến OPEN; hiển thị bảng đếm chi tiết {pendingExcuses, incompleteLogs, openConflicts} từ lỗi 409 PAYROLL_PERIOD_UNRESOLVED_ITEMS kèm lối tắt điều hướng tới từng màn hình xử lý; áp dụng xác nhận SPRUCE 2 bước kèm tóm tắt tác động qua DestructiveConfirmDialog khi khóa/mở khóa kỳ lương."
+    description: "Theo dõi trạng thái mở hoặc đã chốt của từng kỳ công tháng, kiểm tra số lượng mục tồn đọng trước khi khóa và thực hiện chốt hoặc mở khóa kỳ công."
+    behavioral_rules:
+      - "Chặn chốt kỳ công khi vẫn còn đơn giải trình chờ duyệt, lượt chấm công thiếu hoặc bản ghi lỗi ngoại tuyến chưa xử lý; hiển thị rõ số lượng từng nhóm kèm lối tắt đi tới màn hình xử lý tương ứng."
+      - "Chỉ Quản trị hệ thống mới có quyền mở khóa kỳ công đã chốt và bắt buộc nhập lý do."
+      - "Khóa và mở khóa kỳ công áp dụng hộp thoại xác nhận 2 bước kèm tóm tắt tác động qua DestructiveConfirmDialog."
+    interaction_spec:
+      filters:
+        - { name: "year", scope: "server", label: "Năm" }
+      row_action: "Xem chi tiết kỳ công và thực hiện Chốt kỳ công hoặc Mở khóa kỳ công"
+      empty_cta: "Xem năm hiện tại"
+      banners_allowed: ["Lỗi tải dữ liệu có nút Thử lại"]
     states: ["loading", "open_period", "locked_period", "empty", "confirming_lock", "locking", "confirming_unlock", "unlocking", "SOD_VIOLATION", "PERIOD_LOCKED", "PAYROLL_PERIOD_UNRESOLVED_ITEMS", "VALIDATION_FAILED", "error"]
-    components: ["AdminShellLayout", "DataTable", "Badge", "LockPayrollModal", "UnlockPayrollModal", "DestructiveConfirmDialog"]
+    components: ["AdminShellLayout", "SkipLink", "InlineErrorBanner", "Select", "DataTable", "PaginationBar", "Badge", "LockPayrollModal", "UnlockPayrollModal", "DestructiveConfirmDialog"]
     api_operations:
       - "GET /api/v1/admin/payroll-periods"
       - "GET /api/v1/admin/payroll-periods/{period}"
@@ -412,14 +850,27 @@ screens:
       - "POST /api/v1/admin/payroll-periods/{period}/unlock"
 
   - id: "UI-12"
-    name: "Quản trị Thiết bị Kiosk theo Cơ sở"
+    name: "Quản lý trạm chấm công"
     surface: "web-portal"
     route: "/admin/kiosks"
+    template: "WEB_CRUD_LIST_TEMPLATE"
     roles: ["ADMIN"]
     traces: ["[FR-20]"]
-    description: "Quản trị danh sách Kiosk theo cơ sở, cấp/xoay vòng khóa bí mật trạm và theo dõi trạng thái trực tuyến thời gian thực qua STOMP /topic/kiosk-status."
+    description: "Đăng ký trạm chấm công mới theo cơ sở, cấu hình thời hạn ngoại tuyến, xoay vòng khóa kết nối và theo dõi tình trạng trực tuyến của toàn bộ thiết bị."
+    behavioral_rules:
+      - "Cập nhật trạng thái trực tuyến và số bản ghi lỗi chờ xử lý của từng trạm theo thời gian thực; hiển thị cảnh báo gọn khi mất kết nối kênh cập nhật."
+      - "Mã trạm do quản trị viên chỉ định là duy nhất; khi xoay vòng khóa chỉ hiển thị khóa mới một lần duy nhất trong ReissuedTokenDialog."
+    interaction_spec:
+      primary_cta: "Đăng ký trạm"
+      filters:
+        - { name: "siteId", scope: "server", label: "Cơ sở", control: "SearchableCombobox" }
+        - { name: "status", scope: "server", label: "Trạng thái trạm", control: "Select" }
+        - { name: "keyword", scope: "client_current_page", label: "Lọc nhanh theo mã hoặc vị trí trạm" }
+      row_action: "Mở ngăn chi tiết trạm chấm công"
+      empty_cta: "Đăng ký trạm"
+      banners_allowed: ["Mất kết nối thời gian thực", "Cảnh báo trạm mất tín hiệu", "Lỗi tải dữ liệu có nút Thử lại"]
     states: ["loading", "ready", "empty", "kiosk_status_realtime", "stomp_reconnecting", "registering", "updating", "reissuing_token", "VALIDATION_FAILED", "CONFLICT", "error"]
-    components: ["AdminShellLayout", "KioskKpiCards", "DataTable", "KioskDetailDrawer", "KioskRegistrationModal", "KioskConfigModal", "ReissuedTokenDialog"]
+    components: ["AdminShellLayout", "SkipLink", "InlineErrorBanner", "SearchableCombobox", "KioskKpiCards", "DataTable", "KioskDetailDrawer", "KioskRegistrationModal", "KioskConfigModal", "ReissuedTokenDialog", "InAppConfirmDialog"]
     api_operations:
       - "GET /api/v1/admin/kiosks"
       - "POST /api/v1/admin/kiosks"
@@ -428,14 +879,39 @@ screens:
       - "GET /api/v1/admin/sites"
 
   - id: "UI-13"
-    name: "Kiểm toán Bất biến & Tuân thủ DPO"
+    name: "Kiểm toán & Tuân thủ"
     surface: "web-portal"
     route: "/admin/compliance"
+    template: "WEB_TABBED_WORKSPACE_TEMPLATE"
     roles: ["ADMIN", "DPO"]
     traces: ["[FR-08]", "[FR-09]", "[FR-10]", "[FR-21]"]
-    description: "DPO có quyền ghi độc quyền trên Yêu cầu Chủ thể Dữ liệu DSR (ACCESS/CORRECTION/ERASURE kèm huy hiệu cảnh báo SLA 72 giờ và xác nhận SPRUCE 2 bước qua DestructiveConfirmDialog cho tác vụ xóa/tiêu hủy dữ liệu) và tab AuditLogs tuân thủ chỉ đọc (/api/v1/dpo/audit-logs); ADMIN chỉ đọc các tab tuân thủ/DSR (trả SOD_VIOLATION nếu cố ghi DSR) và xem toàn bộ AuditLogs hệ thống (/api/v1/admin/audit-logs)."
+    description: "Giám sát nhật ký kiểm toán bất biến, hồ sơ đồng thuận, lịch rút đồng thuận 7 ngày, lịch tiêu hủy 20 ngày và xử lý yêu cầu dữ liệu cá nhân theo Luật Bảo vệ Dữ liệu Cá nhân số 91/2025/QH15 và Nghị định 356/2025/NĐ-CP."
+    behavioral_rules:
+      - "Cán bộ bảo vệ dữ liệu độc quyền cập nhật trạng thái Yêu cầu dữ liệu cá nhân (kèm cảnh báo hạn xử lý 72 giờ làm việc và xác nhận 2 bước khi hoàn tất yêu cầu xóa dữ liệu) và xem nhật ký kiểm toán thuộc phạm vi tuân thủ."
+      - "Quản trị hệ thống xem toàn bộ nhật ký kiểm toán hệ thống và xem ở chế độ chỉ đọc đối với các tab tuân thủ và yêu cầu dữ liệu cá nhân."
+      - "Đồng bộ tab đang mở vào URL và tải lười dữ liệu cho từng tab."
+    interaction_spec:
+      filters:
+        - { name: "actorId", tab: "admin_audit_logs", scope: "server", label: "Người thực hiện", control: "SearchableCombobox" }
+        - { name: "action", tab: "admin_audit_logs", scope: "server", label: "Hành động" }
+        - { name: "entityType", tab: "admin_audit_logs", scope: "server", label: "Loại đối tượng" }
+        - { name: "entityId", tab: "admin_audit_logs", scope: "server", label: "Mã đối tượng" }
+        - { name: "from", tab: "admin_audit_logs", scope: "server", label: "Từ thời điểm" }
+        - { name: "to", tab: "admin_audit_logs", scope: "server", label: "Đến thời điểm" }
+        - { name: "action", tab: "dpo_audit_logs", scope: "server", label: "Hành động" }
+        - { name: "from", tab: "dpo_audit_logs", scope: "server", label: "Từ thời điểm" }
+        - { name: "to", tab: "dpo_audit_logs", scope: "server", label: "Đến thời điểm" }
+        - { name: "userId", tab: "consents", scope: "server", label: "Nhân sự", control: "SearchableCombobox" }
+        - { name: "consentVersion", tab: "consents", scope: "server", label: "Phiên bản điều khoản" }
+        - { name: "pendingOnly", tab: "withdrawals", scope: "server", label: "Chỉ mục đang chờ xóa" }
+        - { name: "status", tab: "dsr", scope: "server", label: "Trạng thái yêu cầu", control: "Select" }
+        - { name: "requestType", tab: "dsr", scope: "server", label: "Loại yêu cầu", control: "Select" }
+        - { name: "overdueOnly", tab: "dsr", scope: "server", label: "Chỉ mục sắp quá hạn hoặc quá hạn" }
+      row_action: "Mở chi tiết thay đổi kiểm toán hoặc cập nhật xử lý yêu cầu dữ liệu cá nhân"
+      empty_cta: "Xóa bộ lọc"
+      banners_allowed: ["Cảnh báo yêu cầu sắp quá hạn 72 giờ", "Lỗi tải dữ liệu có nút Thử lại"]
     states: ["loading", "empty", "admin_audit_logs_tab", "dpo_audit_logs_tab", "consents_tab", "withdrawals_tab", "dsr_tab", "dsr_sla_72h_warning", "updating_dsr", "retention_tab", "SOD_VIOLATION", "VALIDATION_FAILED", "error"]
-    components: ["AdminShellLayout", "AuditLogTable", "DpoComplianceAuditLogTable", "AuditDiffModal", "DpoConsentsTable", "DpoConsentWithdrawalsTable", "DpoDataRequestsReviewTable", "DsrSlaWarningBadge", "RetentionScheduleTable", "DestructiveConfirmDialog"]
+    components: ["AdminShellLayout", "SkipLink", "InlineErrorBanner", "SearchableCombobox", "AuditLogTable", "DpoComplianceAuditLogTable", "AuditDiffModal", "DpoConsentsTable", "DpoConsentWithdrawalsTable", "DpoDataRequestsReviewTable", "DsrSlaWarningBadge", "RetentionScheduleTable", "DestructiveConfirmDialog"]
     api_operations:
       - "GET /api/v1/admin/audit-logs"
       - "GET /api/v1/dpo/audit-logs"
@@ -446,14 +922,28 @@ screens:
       - "GET /api/v1/dpo/retention-schedule"
 
   - id: "UI-14"
-    name: "Bảng công Cá nhân, Lịch Chấm công & Thông báo"
+    name: "Bảng công của tôi"
     surface: "web-portal"
     route: "/employee/dashboard"
+    template: "WEB_DASHBOARD_TEMPLATE"
     roles: ["EMPLOYEE", "HR_MANAGER", "DPO", "ADMIN"]
     traces: ["[FR-14]", "[FR-15]"]
-    description: "Không gian tự phục vụ (self-scoped) cho mọi vai trò đã xác thực; hiển thị đầy đủ 10 trạng thái ngày công (ON_TIME, LATE, EARLY_LEAVE, OVERTIME, INCOMPLETE, ANOMALOUS, ABSENT, REST_DAY, HOLIDAY, ON_LEAVE), thông báo cá nhân và nút gửi đơn giải trình ADJUST_PUNCH / MISSING_PUNCH. Khi ngày công có trạng thái ON_LEAVE, ánh xạ 6 mã LeaveType sang nhãn tiếng Việt chuẩn (không hiển thị raw enum): ANNUAL_LEAVE = Nghỉ phép năm, SICK_LEAVE = Nghỉ ốm, UNPAID_LEAVE = Nghỉ không lương, MATERNITY_LEAVE = Nghỉ thai sản, SPECIAL_LEAVE = Nghỉ việc riêng hưởng lương, OTHER = Khác."
+    description: "Xem lịch chấm công cá nhân theo tháng, chi tiết lượt vào ra từng ngày và gửi nhanh đơn giải trình khi có sai lệch hoặc thiếu lượt chấm."
+    behavioral_rules:
+      - "Hiển thị đủ 10 trạng thái ngày công và 6 loại nghỉ phép hoàn toàn theo nhãn chuẩn từ display_glossary (không lặp bảng ánh xạ trong giao diện)."
+      - "Không nhân bản nút Thông báo bên trong trang vì thanh tiêu đề chung đã có chuông thông báo."
+    interaction_spec:
+      primary_cta: "Gửi đơn giải trình"
+      filters:
+        - { name: "year", scope: "server", label: "Năm" }
+        - { name: "month", scope: "server", label: "Tháng" }
+        - { name: "fromDate", scope: "server", label: "Từ ngày" }
+        - { name: "toDate", scope: "server", label: "Đến ngày" }
+      row_action: "Chọn ngày trên lịch bằng chuột hoặc bàn phím để mở ngăn chi tiết ngày công"
+      empty_cta: "Về tháng hiện tại"
+      banners_allowed: ["Lỗi tải dữ liệu có nút Thử lại"]
     states: ["loading", "ready", "empty", "day_detail_open", "submitting_excuse", "EXCUSE_WINDOW_EXPIRED", "EXCUSE_ALREADY_PENDING", "PERIOD_LOCKED", "VALIDATION_FAILED", "error"]
-    components: ["AdminShellLayout", "PersonalAttendanceCalendar", "AttendanceStatusBadge", "AttendanceDayDetailDrawer", "SubmitExcuseModal", "NotificationDrawer"]
+    components: ["AdminShellLayout", "SkipLink", "InlineErrorBanner", "PersonalAttendanceCalendar", "AttendanceStatusBadge", "DataTable", "PaginationBar", "AttendanceDayDetailDrawer", "SubmitExcuseModal", "NotificationDrawer", "InAppConfirmDialog"]
     api_operations:
       - "GET /api/v1/employee/attendance"
       - "GET /api/v1/employee/attendance/calendar"
@@ -464,14 +954,22 @@ screens:
       - "POST /api/v1/notifications/read-all"
 
   - id: "UI-15"
-    name: "Chấp thuận Sinh trắc học, OTP & Mã PIN Cá nhân"
+    name: "Sinh trắc học & Mã PIN"
     surface: "web-portal"
     route: "/employee/consent"
+    template: "WEB_SELF_SERVICE_TEMPLATE"
     roles: ["EMPLOYEE", "HR_MANAGER", "DPO", "ADMIN"]
     traces: ["[FR-05]", "[FR-06]", "[FR-08]"]
-    description: "Quản lý ký Informed Consent cho INITIAL_ENROLL và RE_ENROLL kèm mã OTP 48 giờ, nhận cập nhật hoàn tất đăng ký thời gian thực qua STOMP /user/queue/enrollment, rút chấp thuận sinh trắc học (lịch tiêu hủy 7 ngày), và thiết lập/đổi/tự đặt lại mã PIN 6 chữ số cá nhân. Áp dụng quy tắc đồng thuận phi ép buộc (anti-dark-pattern): checkbox đồng thuận mặc định không tích sẵn, rút chấp thuận ngang hàng 1 chạm kèm xác nhận 2 bước SPRUCE, và tùy chọn chấm công Mã PIN dự phòng hiển thị bình đẳng."
+    description: "Quản lý sự đồng thuận sử dụng dữ liệu khuôn mặt, nhận mã xác nhận 6 chữ số để đăng ký tại trạm, rút đồng thuận bất kỳ lúc nào và thiết lập mã PIN chấm công cá nhân."
+    behavioral_rules:
+      - "Tuân thủ Luật Bảo vệ Dữ liệu Cá nhân số 91/2025/QH15 và Nghị định 356/2025/NĐ-CP: ô xác nhận đồng thuận mặc định không tích sẵn, yêu cầu cuộn đọc hết nội dung trước khi xác nhận, tùy chọn chấm công bằng mã PIN hiển thị bình đẳng, và nút rút đồng thuận ngang hàng kèm xác nhận 2 bước."
+      - "Mã xác nhận đăng ký có hiệu lực 48 giờ; cập nhật hoàn tất đăng ký tự động qua kết nối thời gian thực."
+      - "Theo dõi tiến độ xóa vĩnh viễn dữ liệu sinh trắc học trong 7 ngày sau khi rút đồng thuận."
+    interaction_spec:
+      primary_cta: "Đăng ký khuôn mặt / Thiết lập mã PIN"
+      banners_allowed: ["Thông tin quyền tự nguyện theo luật định", "Mất kết nối thời gian thực", "Lỗi tải dữ liệu có nút Thử lại"]
     states: ["loading", "pending_consent", "active_consented", "otp_generated_initial_enroll", "otp_generated_re_enroll", "enrollment_completed_realtime", "stomp_reconnecting", "withdrawing_consent", "withdrawal_cooldown_7d", "pin_configured", "pin_not_configured", "updating_pin", "PIN_LOCKED", "VALIDATION_FAILED", "CONFLICT", "error"]
-    components: ["AdminShellLayout", "ConsentModal", "OtpDisplayCard", "ConsentWithdrawalModal", "ConsentWithdrawalTimeline", "PersonalPinCard", "PinSetupOrChangeModal", "PinSelfResetModal", "Badge", "Button", "DestructiveConfirmDialog"]
+    components: ["AdminShellLayout", "SkipLink", "InlineErrorBanner", "ConsentModal", "OtpDisplayCard", "ConsentWithdrawalModal", "ConsentWithdrawalTimeline", "PersonalPinCard", "PinManagementModal", "Badge", "Button", "DestructiveConfirmDialog", "InAppConfirmDialog"]
     api_operations:
       - "POST /api/v1/employee/consent"
       - "POST /api/v1/employee/consent/withdraw"
@@ -481,47 +979,79 @@ screens:
       - "POST /api/v1/employee/pin/reset"
 
   - id: "UI-16"
-    name: "Lịch sử Đơn Giải trình Cá nhân"
+    name: "Đơn giải trình của tôi"
     surface: "web-portal"
     route: "/employee/excuse-requests"
+    template: "WEB_SELF_SERVICE_TEMPLATE"
     roles: ["EMPLOYEE", "HR_MANAGER", "DPO", "ADMIN"]
     traces: ["[FR-15]"]
-    description: "Tra cứu và tạo mới đơn giải trình cá nhân hỗ trợ cả ADJUST_PUNCH (điều chỉnh lượt công) và MISSING_PUNCH (bổ sung lượt thiếu)."
+    description: "Gửi đơn giải trình điều chỉnh giờ hoặc bổ sung lượt chấm công thiếu và theo dõi kết quả xét duyệt của bộ phận nhân sự."
+    behavioral_rules:
+      - "Chặn gửi đơn vượt quá thời hạn giải trình, gửi trùng khi đã có đơn chờ duyệt hoặc gửi vào kỳ công đã chốt."
+    interaction_spec:
+      primary_cta: "Gửi đơn giải trình"
+      filters:
+        - { name: "status", scope: "server", label: "Trạng thái đơn", control: "Select" }
+        - { name: "keyword", scope: "client_current_page", label: "Lọc nhanh trên trang hiện tại theo lý do hoặc mã đơn" }
+      row_action: "Mở ngăn xem chi tiết đơn giải trình và lý do xét duyệt"
+      empty_cta: "Gửi đơn giải trình"
+      banners_allowed: ["Lỗi tải dữ liệu có nút Thử lại"]
     states: ["loading", "ready", "empty", "submitting", "EXCUSE_WINDOW_EXPIRED", "EXCUSE_ALREADY_PENDING", "PERIOD_LOCKED", "VALIDATION_FAILED", "error"]
-    components: ["AdminShellLayout", "DataTable", "PaginationBar", "ExcuseDetailDrawer", "SubmitExcuseModal"]
+    components: ["AdminShellLayout", "SkipLink", "InlineErrorBanner", "FilterToolbar", "Select", "DataTable", "PaginationBar", "ExcuseDetailDrawer", "SubmitExcuseModal", "InAppConfirmDialog"]
     api_operations:
       - "GET /api/v1/employee/excuse-requests"
       - "POST /api/v1/employee/excuse-requests"
 
   - id: "UI-17"
-    name: "Yêu cầu Chủ thể Dữ liệu Cá nhân (DSR)"
+    name: "Yêu cầu dữ liệu cá nhân"
     surface: "web-portal"
     route: "/employee/data-requests"
+    template: "WEB_SELF_SERVICE_TEMPLATE"
     roles: ["EMPLOYEE", "HR_MANAGER", "DPO", "ADMIN"]
     traces: ["[FR-09]"]
-    description: "Tạo và theo dõi Yêu cầu Chủ thể Dữ liệu cá nhân cho các loại ACCESS, CORRECTION, ERASURE kèm mốc SLA 72 giờ."
+    description: "Gửi và theo dõi các yêu cầu trích xuất, chỉnh sửa hoặc xóa dữ liệu sinh trắc học cá nhân theo Luật Bảo vệ Dữ liệu Cá nhân số 91/2025/QH15 và Nghị định 356/2025/NĐ-CP."
+    behavioral_rules:
+      - "Hiển thị rõ hạn phản hồi 72 giờ làm việc và trạng thái xử lý từ Cán bộ bảo vệ dữ liệu theo display_glossary.dsr_types và display_glossary.dsr_statuses."
+    interaction_spec:
+      primary_cta: "Tạo yêu cầu mới"
+      filters:
+        - { name: "keyword", scope: "client_current_page", label: "Lọc nhanh trên trang hiện tại theo nội dung yêu cầu" }
+        - { name: "status", scope: "client_current_page", label: "Lọc trên trang hiện tại theo trạng thái", control: "Select" }
+      row_action: "Xem chi tiết tiến độ và phản hồi yêu cầu"
+      empty_cta: "Tạo yêu cầu mới"
+      banners_allowed: ["Lỗi tải dữ liệu có nút Thử lại"]
     states: ["loading", "ready", "empty", "submitting_request", "VALIDATION_FAILED", "CONFLICT", "error"]
-    components: ["AdminShellLayout", "DataTable", "CreateDsrModal", "DsrSlaWarningBadge", "Badge", "Button"]
+    components: ["AdminShellLayout", "SkipLink", "InlineErrorBanner", "FilterToolbar", "Select", "DataTable", "PaginationBar", "CreateDsrModal", "DsrSlaWarningBadge", "Badge", "Button", "InAppConfirmDialog"]
     api_operations:
       - "GET /api/v1/employee/data-requests"
       - "POST /api/v1/employee/data-requests"
 
   - id: "UI-18"
-    name: "Trang Lỗi Quyền Truy cập / Không tìm thấy"
+    name: "Thông báo truy cập"
     surface: "web-portal"
     route: "/unauthorized | *"
+    template: "WEB_AUTH_OR_STATUS_TEMPLATE"
     roles: ["ADMIN", "HR_MANAGER", "DPO", "EMPLOYEE", "PUBLIC"]
     traces: ["[FR-19]"]
+    description: "Hiển thị thông báo rõ ràng khi người dùng không đủ quyền truy cập hoặc mở liên kết không tồn tại kèm nút quay về trang chính phù hợp."
+    behavioral_rules:
+      - "Cung cấp lối thoát 1 chạm quay về trang mặc định theo vai trò hiện tại hoặc trang đăng nhập."
+    interaction_spec:
+      primary_cta: "Về trang chính"
     states: ["ACCESS_DENIED", "RESOURCE_NOT_FOUND"]
     components: ["Card", "Button", "EmptyState"]
     api_operations: []
 
   - id: "UI-19"
-    name: "Màn hình Chờ Chào mừng Kiosk"
+    name: "Màn hình chờ trạm chấm công"
     surface: "kiosk://standby"
+    template: "KIOSK_LOCKDOWN_SHELL_TEMPLATE"
     roles: ["KIOSK_DEVICE"]
     traces: ["[FR-01]", "[FR-04]", "[FR-05]", "[FR-07]", "[FR-20]"]
-    description: "Đồng bộ nền tập mẫu theo Site, Device-Bound Offline PIN Vault, heartbeat và đối soát xóa huy hiệu dlqCount qua ping/dlq-resolutions; hiển thị biểu ngữ khóa cục bộ OFFLINE_CACHE_EXPIRED khi vượt quá Offline Cache TTL; xử lý ngắt kết nối cưỡng bức STOMP khi nhận KIOSK_DEACTIVATED hoặc KIOSK_SECRET_ROTATED."
+    description: "Hiển thị màn hình chào mừng khi trạm đang rảnh, đồng bộ ngầm dữ liệu cơ sở và thông báo ngay khi trạm tạm khóa do quá hạn ngoại tuyến hoặc thay đổi trạng thái thiết bị."
+    behavioral_rules:
+      - "Tự động đồng bộ tập mẫu cơ sở, kho mã PIN gắn thiết bị, tín hiệu trực tuyến định kỳ và đối soát xóa huy hiệu bản ghi lỗi."
+      - "Chuyển ngay sang trạng thái khóa cứng khi vượt quá thời hạn ngoại tuyến, phát hiện lùi đồng hồ thiết bị, trạm bị ngừng kích hoạt hoặc xoay vòng khóa."
     states: ["syncing_gallery", "standby_idle", "offline_queued_badge", "dlq_pending_badge", "OFFLINE_CACHE_EXPIRED", "CLOCK_ROLLBACK_DETECTED", "KIOSK_UNAUTHORIZED", "KIOSK_DEACTIVATED", "KIOSK_SECRET_ROTATED", "error"]
     components: ["KioskHeaderBar", "OfflineCacheExpiredBanner", "WelcomeCanvas"]
     api_operations:
@@ -532,11 +1062,15 @@ screens:
       - "GET /api/v1/kiosk/dlq-resolutions"
 
   - id: "UI-20"
-    name: "Màn hình Quét Khuôn mặt Trực tiếp Kiosk"
+    name: "Màn hình quét khuôn mặt"
     surface: "kiosk://active"
+    template: "KIOSK_LOCKDOWN_SHELL_TEMPLATE"
     roles: ["KIOSK_DEVICE"]
     traces: ["[FR-01]", "[FR-02]", "[FR-03]", "[FR-04]", "[FR-13]"]
-    description: "Quét khuôn mặt trực tiếp theo nguyên tắc Zero-Photo-Upload (không lưu và không gửi ảnh khuôn mặt); hiển thị gợi ý căn chỉnh/chống giả mạo nội tuyến (nhắc sử dụng nút Mã PIN dự phòng sẵn có trên ActionDock khi cần) và xử lý ngắt kết nối cưỡng bức KIOSK_DEACTIVATED / KIOSK_SECRET_ROTATED."
+    description: "Hỗ trợ nhân sự chấm công không chạm qua khung căn chỉnh khuôn mặt với hướng dẫn trực quan, hiển thị thẻ kết quả không lộ ảnh chụp và nút chuyển nhanh sang chấm bằng mã PIN."
+    behavioral_rules:
+      - "Không lưu và không gửi ảnh khuôn mặt thô; thẻ kết quả chỉ hiển thị chữ cái đầu hoặc biểu tượng cùng họ tên, mã nhân viên, phòng ban, giờ chấm và trạng thái."
+      - "Tự quay về màn hình chờ sau 8 giây không có khuôn mặt; tự ẩn thẻ kết quả sau 3 giây khi thành công/xếp hàng ngoại tuyến và sau 2.5 giây khi lỗi hoặc trùng lượt 2 phút."
     states: ["camera_initializing", "camera_unavailable", "IDLE", "ALIGNING", "SUCCESS", "OFFLINE_QUEUED", "ERROR", "COOLDOWN_ACTIVE", "PERIOD_LOCKED", "OFFLINE_CACHE_EXPIRED", "KIOSK_UNAUTHORIZED", "KIOSK_DEACTIVATED", "KIOSK_SECRET_ROTATED"]
     components: ["KioskHeaderBar", "OfflineCacheExpiredBanner", "CameraPanel", "OvalCameraOverlay", "ResultCard", "StatusBadge", "ActionDock"]
     api_operations:
@@ -544,22 +1078,30 @@ screens:
       - "POST /api/v1/kiosk/sync-batch"
 
   - id: "UI-21"
-    name: "Hộp thoại Mã PIN Dự phòng 6 Chữ số (Trực tuyến & Ngoại tuyến)"
+    name: "Chấm công bằng mã PIN"
     surface: "kiosk://modal/pin"
+    template: "KIOSK_LOCKDOWN_SHELL_TEMPLATE"
     roles: ["KIOSK_DEVICE"]
     traces: ["[FR-03]", "[FR-05]", "[FR-13]"]
-    description: "Hỗ trợ xác thực PIN trực tuyến xuyên cơ sở qua API và xác thực ngoại tuyến qua Device-Bound Offline PIN Vault; hiển thị đếm ngược khóa 15 phút khi PIN_LOCKED và chặn xác thực ngoại tuyến khi OFFLINE_CACHE_EXPIRED."
+    description: "Cho phép nhân sự nhập mã nhân viên và mã PIN 6 chữ số trên bàn phím chạm lớn để chấm công thay thế trong cả chế độ trực tuyến và ngoại tuyến."
+    behavioral_rules:
+      - "Hiển thị đếm ngược 15 phút khi mã PIN tạm khóa do nhập sai 5 lần; chặn xác thực ngoại tuyến khi quá thời hạn bộ đệm."
+      - "Tự đóng về màn hình chờ sau 30 giây không tương tác; mọi thao tác chạm đều đặt lại bộ đếm."
     states: ["entering_employee_code", "entering_pin", "verifying_online", "verifying_offline_vault", "success", "offline_queued", "PIN_INVALID", "PIN_LOCKED", "COOLDOWN_ACTIVE", "PERIOD_LOCKED", "OFFLINE_CACHE_EXPIRED", "KIOSK_UNAUTHORIZED", "error"]
     components: ["PinDialog", "VirtualKeypad", "OfflineCacheExpiredBanner", "StatusBadge"]
     api_operations:
       - "POST /api/v1/kiosk/verify-pin"
 
   - id: "UI-22"
-    name: "Hộp thoại Đăng ký / Đăng ký lại Khuôn mặt Đa góc qua OTP"
+    name: "Đăng ký khuôn mặt tại trạm"
     surface: "kiosk://modal/enrollment"
+    template: "KIOSK_LOCKDOWN_SHELL_TEMPLATE"
     roles: ["KIOSK_DEVICE"]
     traces: ["[FR-06]", "[FR-07]"]
-    description: "Hỗ trợ cả luồng INITIAL_ENROLL và RE_ENROLL bằng xác thực mã OTP 6 chữ số do hệ thống cấp, mở phiên thu thập 15 phút cho 3 góc mặt (FRONTAL, LEFT_TILT, RIGHT_TILT) kèm hướng dẫn căn chỉnh từng góc mặt nội tuyến; đóng hộp thoại quay về ACTIVE nơi ActionDock cung cấp sẵn nút Mã PIN dự phòng."
+    description: "Hướng dẫn nhân sự nhập mã xác nhận 6 chữ số từ cổng cá nhân và thực hiện thu thập 3 góc mặt nhìn thẳng, nghiêng trái, nghiêng phải để đăng ký hoặc cập nhật khuôn mặt."
+    behavioral_rules:
+      - "Phiên thu thập kéo dài 15 phút sau khi xác minh mã xác nhận hợp lệ; tự đóng về màn hình chờ sau 45 giây không tương tác."
+      - "Chỉ gửi đặc trưng toán học sau khi đạt chất lượng và kiểm tra người thật; không lưu hay gửi ảnh chụp."
     states: ["entering_otp", "otp_verifying", "OTP_INVALID", "OTP_EXPIRED", "OTP_ALREADY_USED", "OTP_LOCKED", "capturing_frontal", "capturing_left_tilt", "capturing_right_tilt", "uploading_embeddings", "completed", "KIOSK_UNAUTHORIZED", "VALIDATION_FAILED", "failed"]
     components: ["EnrollmentDialog", "VirtualKeypad", "OvalCameraOverlay", "StatusBadge"]
     api_operations:
@@ -567,82 +1109,105 @@ screens:
       - "POST /api/v1/kiosk/enroll-face"
 
   - id: "UI-23"
-    name: "Hộp thoại Hướng dẫn Sử dụng Kiosk"
+    name: "Hướng dẫn sử dụng trạm"
     surface: "kiosk://modal/help"
+    template: "KIOSK_LOCKDOWN_SHELL_TEMPLATE"
     roles: ["KIOSK_DEVICE"]
     traces: ["[FR-01]", "[FR-05]", "[FR-06]"]
+    description: "Hiển thị hướng dẫn ngắn gọn từng bước chấm công khuôn mặt, chấm công bằng mã PIN dự phòng và cách lấy mã xác nhận đăng ký khuôn mặt."
+    behavioral_rules:
+      - "Chế độ đọc tĩnh với nút đóng vùng chạm >= 64x64px; tự đóng về màn hình chờ sau 30 giây không tương tác."
     states: ["open", "closed"]
     components: ["HelpDialog", "Button"]
     api_operations: []
 
   - id: "UI-24"
-    name: "Khung Phiên Đã Xác thực & Tài khoản Cá nhân (AuthenticatedShellAccount)"
+    name: "Khung tài khoản & Phiên làm việc"
     surface: "web-portal"
     route: "authenticated-shell"
+    template: "WEB_AUTHENTICATED_SHELL_TEMPLATE"
     roles: ["EMPLOYEE", "HR_MANAGER", "DPO", "ADMIN"]
     traces: ["[FR-19]"]
-    description: "Lớp khung xác thực chung (TopHeader & menu tài khoản) quản lý tải hồ sơ phiên hiện tại, đăng xuất và hộp thoại đổi mật khẩu cho mọi vai trò đã đăng nhập; xử lý ngắt kết nối cưỡng bức STOMP (SESSION_REVOKED, ROLE_CHANGED) trong SLA <= 1 giây kèm biểu ngữ giải thích và điều hướng đăng nhập lại."
+    description: "Khung điều hướng dùng chung cho mọi vai trò đã đăng nhập, quản lý thông tin tài khoản hiện tại, đổi mật khẩu cá nhân, thông báo và đăng xuất."
+    behavioral_rules:
+      - "Đây là điểm vào duy nhất cho nút Thông báo, Đổi mật khẩu và Đăng xuất trên toàn Cổng Web."
+      - "Tự động ngắt phiên trong vòng 1 giây khi nhận tín hiệu thu hồi phiên hoặc thay đổi quyền kèm thông báo rõ và chuyển về màn hình đăng nhập."
     states: ["authenticated", "loading_profile", "changing_password", "logging_out", "SESSION_REVOKED", "ROLE_CHANGED", "UNAUTHORIZED", "VALIDATION_FAILED", "error"]
-    components: ["AdminShellLayout", "ChangePasswordModal", "Toast"]
+    components: ["AdminShellLayout", "SkipLink", "ChangePasswordModal", "Toast"]
     api_operations:
       - "GET /api/v1/auth/me"
       - "POST /api/v1/auth/logout"
       - "POST /api/v1/auth/change-password"
 
+# ==============================================================================
+# 6. HỆ THỐNG THÀNH PHẦN GIAO DIỆN (COMPONENT REGISTRY)
+# ==============================================================================
 components:
   web_primitives:
+    - name: "SkipLink"
+      members: ["SkipLink"]
+      description: "Liên kết ẩn hiện khi nhấn Tab ở đầu trang giúp người dùng bàn phím và trình đọc màn hình nhảy thẳng tới vùng nội dung chính"
+    - name: "InlineErrorBanner"
+      members: ["InlineErrorBanner"]
+      description: "Biểu ngữ trạng thái hoặc lỗi đặt tại vùng điều kiện đầu trang, hiển thị thông điệp tiếng Việt dễ hiểu từ display_glossary kèm nút Thử lại khi lỗi tải dữ liệu"
+    - name: "SearchableCombobox"
+      members: ["SearchableCombobox"]
+      description: "Hộp chọn có ô tìm kiếm trực tiếp và hỗ trợ bàn phím cho các danh sách có tiềm năng trên 20 mục như nhân sự và cơ sở, loại bỏ việc gõ mã số nội bộ"
+    - name: "InAppConfirmDialog"
+      members: ["InAppConfirmDialog"]
+      description: "Hộp thoại xác nhận trong ứng dụng dùng khi đóng biểu mẫu còn dữ liệu chưa lưu hoặc thao tác cần xác nhận nhanh, đặt nút Hủy bên trái và Hành động chính bên phải"
     - name: "DataTable"
       members: ["DataTable", "EmptyState"]
-      description: "Bảng dữ liệu chuẩn hỗ trợ sắp xếp, chọn hàng loạt, trạng thái khung xương tải (TableSkeleton) và trạng thái trống (EmptyState)"
+      description: "Bảng dữ liệu chuẩn hỗ trợ sắp xếp, chọn hàng loạt, dòng mở chi tiết kích hoạt được bằng bàn phím, khung xương tải và trạng thái trống có hành động gợi ý"
     - name: "DetailDrawer"
-      members: ["AttendanceDetailDrawer", "AttendanceDayDetailDrawer", "EmployeeDetailDrawer", "SiteFormDrawer", "DepartmentFormDrawer", "ShiftFormDrawer", "AssignShiftDrawer", "ExcuseDetailDrawer", "DlqConflictDetailDrawer", "KioskDetailDrawer", "NotificationDrawer"]
-      description: "Ngăn kéo trượt bên phải hiển thị chi tiết bản ghi (nhân viên, lượt chấm công kèm chuỗi lịch sử, đơn giải trình, xung đột DLQ, Kiosk, thông báo) và biểu mẫu cấu hình; bắt buộc bẫy tiêu điểm bàn phím (focus trap), đóng bằng phím Esc và khôi phục tiêu điểm về phần tử kích hoạt khi đóng"
+      members: ["AttendanceDetailDrawer", "AttendanceDayDetailDrawer", "EmployeeDrawer", "EmployeeDetailDrawer", "SiteFormDrawer", "DepartmentFormDrawer", "ShiftFormDrawer", "AssignShiftDrawer", "ExcuseDetailDrawer", "DlqConflictDetailDrawer", "KioskDetailDrawer", "NotificationDrawer"]
+      description: "Ngăn trượt bên phải hiển thị chi tiết bản ghi và biểu mẫu cấu hình; bẫy tiêu điểm bàn phím, đóng bằng phím Esc và khôi phục tiêu điểm về nút kích hoạt"
     - name: "Modal / Dialog & DestructiveConfirmDialog"
-      members: ["DestructiveConfirmDialog", "CreateManualAttendanceModal", "AdjustAttendanceModal", "ExportReportModal", "EmployeeActionModal", "BulkImportEmployeesModal", "ChangeRoleModal", "HolidayFormModal", "LeaveRecordFormModal", "CancelLeaveModal", "ApproveExcuseModal", "RejectExcuseModal", "LockPayrollModal", "UnlockPayrollModal", "KioskRegistrationModal", "KioskConfigModal", "ReissuedTokenDialog", "AuditDiffModal", "SubmitExcuseModal", "ConsentModal", "ConsentWithdrawalModal", "PinSetupOrChangeModal", "PinSelfResetModal", "CreateDsrModal", "ChangePasswordModal"]
-      description: "Hộp thoại xác nhận và biểu mẫu tác vụ trọng yếu (khóa/mở khóa kỳ lương, điều chỉnh/bổ sung công, giải tỏa DLQ, duyệt giải trình, chấp thuận sinh trắc học, thiết lập/đặt lại PIN); hỗ trợ DestructiveConfirmDialog theo chuẩn SPRUCE (tóm tắt tác động + xác nhận 2 bước cho thao tác rủi ro cao), bẫy tiêu điểm bàn phím, đóng bằng Esc và khôi phục tiêu điểm khi đóng"
+      members: ["DestructiveConfirmDialog", "CreateManualAttendanceModal", "AdjustAttendanceModal", "ExportReportModal", "EmployeeActionModal", "BulkImportEmployeesModal", "ChangeRoleModal", "EditShiftAssignmentModal", "HolidayFormModal", "LeaveRecordFormModal", "CancelLeaveModal", "ApproveExcuseModal", "RejectExcuseModal", "LockPayrollModal", "UnlockPayrollModal", "KioskRegistrationModal", "KioskConfigModal", "ReissuedTokenDialog", "AuditDiffModal", "SubmitExcuseModal", "ConsentModal", "ConsentWithdrawalModal", "PinManagementModal", "CreateDsrModal", "ChangePasswordModal"]
+      description: "Hộp thoại biểu mẫu và hộp thoại xác nhận 2 bước kèm tóm tắt tác động tối đa 3 gạch đầu dòng cho tác vụ rủi ro cao; đặt nút Hủy bên trái, Hành động chính bên phải, bẫy tiêu điểm và hỗ trợ phím Esc"
     - name: "FilterToolbar & PaginationBar"
       members: ["FilterToolbar", "AttendanceFilterToolbar", "EmployeeFilterToolbar", "PaginationBar"]
-      description: "Thanh lọc đa tiêu chí (ngày, cơ sở Site, phòng ban, trạng thái, từ khóa) kết hợp phân trang chuẩn hóa"
+      description: "Thanh lọc đa tiêu chí đồng bộ tham số URL kết hợp thanh phân trang chuẩn hóa"
     - name: "Badge / Button / Card / Input / Select / Switch / Toast"
       members: ["Badge", "Button", "Card", "Input", "Select", "Switch", "Toast"]
-      description: "Bộ thành phần giao diện nguyên tử nhất quán theo hệ thống thiết kế Web Portal, hiển thị phản hồi lỗi RFC 9457 (ProblemDetails); Toast và thông báo bất đồng bộ sử dụng vùng aria-live (polite/assertive), Badge kết hợp ký hiệu phi màu sắc"
+      description: "Bộ thành phần nguyên tử nhất quán toàn Cổng Web; Toast dùng vùng thông báo động bền vững, Badge kết hợp biểu tượng và nhãn chữ theo display_glossary"
 
   web_domain:
     - name: "AdminShellLayout"
       members: ["AdminShellLayout"]
-      description: "Khung bố cục chính gồm Sidebar thu gọn đáp ứng (260px/72px phân tách nhóm Quản trị/Tuân thủ và nhóm Tự phục vụ Cá nhân cho mọi vai trò), TopHeader sticky 64px (breadcrumb, trạng thái STOMP, chuông thông báo, menu tài khoản) và GlobalFooter"
+      description: "Khung bố cục chung gồm thanh điều hướng trái thu gọn đáp ứng (phân tách nhóm Quản trị/Tuân thủ và Tự phục vụ Cá nhân), thanh tiêu đề trên dính 64px (breadcrumb, trạng thái kết nối, chuông thông báo, menu tài khoản) và chân trang"
     - name: "AuthForms"
       members: ["ForgotPasswordForm", "ResetPasswordForm"]
-      description: "Biểu mẫu yêu cầu đặt lại mật khẩu và đặt mật khẩu mới qua token một lần TTL 15 phút (FR-23)"
+      description: "Biểu mẫu gửi yêu cầu đặt lại mật khẩu qua email nội bộ và thiết lập mật khẩu mới bằng liên kết hiệu lực 15 phút"
     - name: "LiveAttendanceTable & KpiCardsGrid"
       members: ["LiveAttendanceTable", "KpiCardsGrid", "AttendanceHistoryTimeline"]
-      description: "Cụm thẻ KPI tổng hợp từ /admin/dashboard/summary, bảng luồng sự kiện chấm công trực tiếp cập nhật qua STOMP WebSocket và dòng thời gian lịch sử chỉnh sửa công"
+      description: "Cụm thẻ tổng hợp số liệu chấm công trong ngày, bảng sự kiện cập nhật thời gian thực và dòng thời gian lịch sử chỉnh sửa công"
     - name: "EmployeeDirectoryViews"
       members: ["EmployeeTable", "EmploymentAndBiometricStatusBadges", "SiteAssignmentMultiSelect"]
-      description: "Bảng hồ sơ nhân sự tách bạch trạng thái việc làm và sinh trắc học, kèm bộ chọn đa cơ sở (primary site và allowed sites)"
+      description: "Bảng hồ sơ nhân sự hiển thị tách bạch trạng thái làm việc và sinh trắc học theo display_glossary kèm bộ chọn cơ sở chính và cơ sở phụ"
     - name: "PersonalAttendanceCalendar & AttendanceStatusBadge"
       members: ["PersonalAttendanceCalendar", "AttendanceStatusBadge"]
-      description: "Lịch chấm công cá nhân theo tháng hiển thị đầy đủ 10 trạng thái ngày công (ON_TIME, LATE, EARLY_LEAVE, OVERTIME, INCOMPLETE, ANOMALOUS, ABSENT, REST_DAY, HOLIDAY, ON_LEAVE); mỗi trạng thái bắt buộc đi kèm biểu tượng, nhãn chữ và kiểu viền/họa tiết phân biệt (không chỉ dựa vào màu sắc theo WCAG 2.1 AA SC 1.4.1 & 1.3.3)"
+      description: "Lịch chấm công cá nhân theo tháng hiển thị đủ 10 trạng thái ngày công từ display_glossary kèm biểu tượng, nhãn chữ và kiểu viền phân biệt"
     - name: "Compliance & DPO Tables"
       members: ["AuditLogTable", "DpoComplianceAuditLogTable", "DpoConsentsTable", "DpoConsentWithdrawalsTable", "DpoDataRequestsReviewTable", "DsrSlaWarningBadge", "RetentionScheduleTable"]
-      description: "Bộ bảng kiểm toán bất biến (AuditLog toàn hệ thống cho ADMIN và lát cắt tuân thủ /dpo/audit-logs cho DPO kèm AuditDiffModal), quản lý chấp thuận, rút chấp thuận 7 ngày, yêu cầu DSR kèm DsrSlaWarningBadge 72 giờ và lịch tiêu hủy 20 ngày"
+      description: "Bộ bảng kiểm toán bất biến, hồ sơ đồng thuận, danh sách rút đồng thuận 7 ngày, xử lý yêu cầu dữ liệu cá nhân kèm cảnh báo hạn 72 giờ làm việc và lịch tiêu hủy 20 ngày"
     - name: "Organization, Shift, Holiday & Leave Views"
       members: ["ShiftManagementHeader", "ShiftPayrollLockedBanner", "ShiftNotificationBanner", "ShiftCatalogTable", "ShiftAssignmentTable", "WeeklyShiftScheduleView", "HolidayTable", "LeaveRecordTable", "KioskKpiCards"]
-      description: "Bộ giao diện quản lý Cơ sở (Sites), Phòng ban, lịch phân ca theo tuần không chồng chéo, ngày nghỉ lễ theo cơ sở, quản lý nghỉ phép kèm rào chắn No Self-Approval và thẻ KPI giám sát đội thiết bị Kiosk"
+      description: "Bộ giao diện quản lý cơ sở, phòng ban, ca làm việc, lịch phân ca theo tuần, ngày lễ, nghỉ phép và thẻ giám sát thiết bị trạm chấm công"
     - name: "DlqConflictTable & ResolveDlqConflictModal"
       members: ["DlqConflictTable", "ResolveDlqConflictModal"]
-      description: "Giao diện theo dõi và giải tỏa lỗi đồng bộ ngoại tuyến (DLQ) theo hai quyết định RESOLVED_MANUAL và DISMISSED kèm tóm tắt tác động xác nhận, lý do bắt buộc và bảo vệ No Self-Approval"
+      description: "Giao diện rà soát và xử lý bản ghi lỗi đồng bộ ngoại tuyến kèm tóm tắt tác động xác nhận và lý do bắt buộc"
     - name: "PersonalPinCard & OtpDisplayCard"
       members: ["PersonalPinCard", "OtpDisplayCard", "ConsentWithdrawalTimeline"]
-      description: "Thẻ quản lý trạng thái PIN cá nhân (thiết lập, đổi, tự đặt lại bằng mật khẩu, hiển thị trạng thái PIN_LOCKED), thẻ hiển thị OTP 48 giờ cho INITIAL_ENROLL / RE_ENROLL và dòng thời gian chờ tiêu hủy sinh trắc 7 ngày"
+      description: "Thẻ quản lý mã PIN chấm công cá nhân (thiết lập, đổi, tự đặt lại bằng mật khẩu), thẻ hiển thị mã xác nhận 48 giờ và dòng thời gian chờ xóa dữ liệu sinh trắc học 7 ngày"
 
   kiosk_domain:
     - name: "KioskHeaderBar & OfflineCacheExpiredBanner"
       members: ["KioskHeaderBar", "OfflineCacheExpiredBanner", "WelcomeCanvas", "StatusBadge"]
-      description: "Thanh tiêu đề trạm Kiosk 120px hiển thị nhận diện tổ chức, tên trạm/cơ sở, đồng hồ thời gian thực, trạng thái mạng, bộ đếm hàng đợi ngoại tuyến và huy hiệu dlqCount (tự xóa khi đối soát qua ping/dlq-resolutions), kèm biểu ngữ khóa cục bộ OFFLINE_CACHE_EXPIRED khi quá hạn bộ đệm ngoại tuyến, khung chờ WelcomeCanvas và huy hiệu trạng thái StatusBadge"
+      description: "Thanh tiêu đề trạm 120px hiển thị nhận diện tổ chức, tên trạm/cơ sở, đồng hồ, trạng thái mạng, số lượt chờ đồng bộ và huy hiệu bản ghi cần xử lý, kèm biểu ngữ khóa ngoại tuyến, màn hình chờ và huy hiệu trạng thái"
     - name: "OvalCameraOverlay"
       members: ["OvalCameraOverlay", "CameraPanel"]
-      description: "Khung hiển thị camera (CameraPanel) và lớp phủ Canvas khoét lỗ hình bầu dục (Oval) căn chỉnh khuôn mặt với viền màu, biểu tượng trạng thái, văn bản hướng dẫn nội tuyến (căn chỉnh/liveness/camera) và nhãn Accessibility cho mọi trạng thái (IDLE, ALIGNING, SUCCESS, ERROR) kèm 4 vạch định vị góc (tuân thủ WCAG SC 1.4.1 & 1.3.3)"
+      description: "Khung hiển thị camera và lớp phủ hình bầu dục căn chỉnh khuôn mặt với viền trạng thái, biểu tượng, hướng dẫn ngắn gọn nội tuyến và 4 vạch định vị góc"
     - name: "ResultCard"
       members: ["ResultCard"]
       auto_hide_ms:
@@ -650,16 +1215,16 @@ components:
         offline_queued_ms: 3000
         error_ms: 2500
         cooldown_ms: 2500
-      description: "Thẻ kết quả nhận diện nổi tự ẩn theo trạng thái (SUCCESS/OFFLINE_QUEUED: 3000 ms, ERROR/COOLDOWN_ACTIVE: 2500 ms khớp PR-01/PR-02/FR-01/FR-03), hiển thị huy hiệu monogram chữ cái đầu / biểu tượng vector tối giản (tuyệt đối không hiển thị ảnh khuôn mặt hay khung hình camera theo nguyên tắc Zero-Photo-Upload), họ tên, mã nhân viên, phòng ban, thời gian chấm công và nhãn trạng thái"
+      description: "Thẻ kết quả nhận diện nổi tự ẩn theo trạng thái (thành công/xếp hàng ngoại tuyến: 3 giây; lỗi/trùng lượt 2 phút: 2.5 giây), hiển thị chữ cái đầu hoặc biểu tượng vector tối giản cùng họ tên, mã nhân viên, phòng ban, giờ chấm công và trạng thái (tuyệt đối không hiển thị ảnh chụp khuôn mặt)"
     - name: "ActionDock"
       members: ["ActionDock"]
-      description: "Thanh tác vụ đáy 144px cung cấp 3 nút chạm lớn (kích thước vùng chạm tối thiểu >= 44x44px, khuyến nghị >= 64x64px cho Kiosk): Mã PIN dự phòng, Đăng ký / Đăng ký lại khuôn mặt và Hướng dẫn"
+      description: "Thanh tác vụ đáy 144px gồm 3 nút chạm lớn tối thiểu 64x64px: Mã PIN dự phòng, Đăng ký khuôn mặt và Hướng dẫn"
     - name: "PinDialog"
       members: ["PinDialog", "VirtualKeypad"]
-      description: "Hộp thoại xác thực mã PIN 6 chữ số (hỗ trợ trực tuyến xuyên cơ sở và ngoại tuyến qua Device-Bound Offline PIN Vault) kèm bàn phím ảo VirtualKeypad (vùng chạm >= 44x44px, khuyến nghị >= 64x64px), tự đóng sau 30 giây không tương tác (mọi thao tác chạm/phím tự đặt lại bộ đếm) và đếm ngược khóa 15 phút khi PIN_LOCKED"
+      description: "Hộp thoại chấm công bằng mã PIN 6 chữ số kèm bàn phím ảo vùng chạm tối thiểu 64x64px, tự đóng sau 30 giây không tương tác và hiển thị đếm ngược 15 phút khi tạm khóa"
     - name: "EnrollmentDialog"
       members: ["EnrollmentDialog"]
-      description: "Quy trình đăng ký và đăng ký lại sinh trắc học 3 bước: nhập mã OTP 6 chữ số (otp), thu thập 3 góc mặt (FRONTAL, LEFT_TILT, RIGHT_TILT) trên CameraPanel với vùng chạm >= 44x44px (khuyến nghị >= 64x64px), hướng dẫn căn chỉnh nội tuyến và tự đóng sau 45 giây không tương tác (mọi thao tác chạm/phím tự đặt lại bộ đếm)"
+      description: "Quy trình đăng ký và cập nhật khuôn mặt 3 bước: nhập mã xác nhận 6 chữ số, thu thập 3 góc mặt với hướng dẫn nội tuyến và xác nhận hoàn tất; tự đóng sau 45 giây không tương tác"
     - name: "HelpDialog"
       members: ["HelpDialog"]
-      description: "Hộp thoại hướng dẫn sử dụng Kiosk (chế độ đọc tĩnh) với nút đóng kích thước vùng chạm >= 44x44px (khuyến nghị >= 64x64px) và tự đóng về STANDBY sau 30 giây không tương tác"
+      description: "Hộp thoại hướng dẫn sử dụng trạm chấm công với nút đóng tối thiểu 64x64px, tự đóng về màn hình chờ sau 30 giây không tương tác"
