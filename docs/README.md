@@ -9,7 +9,7 @@ inputs: []
 ## Overview
 
 - **Phạm vi:** Quản trị hệ thống tài liệu SDLC của Hệ thống Chấm công Khuôn mặt Doanh nghiệp (FAS): yêu cầu sản phẩm, đặc tả yêu cầu phần mềm, kiến trúc, bản ghi quyết định kiến trúc (ADR) và hợp đồng giao tiếp.
-- **Độc lập triển khai:** Mọi tài liệu trong `docs/` không tham chiếu đường dẫn mã nguồn, tệp mã nguồn hay tên lớp/ký hiệu nội bộ. Mọi đồng bộ giữa các phân hệ đi qua thư mục hợp đồng `design/contracts/`.
+- **Độc lập triển khai:** Áp dụng tuyệt đối cho `prd`/`srs` và nghiêm cấm mọi đường dẫn thư mục mã nguồn, tệp mã nguồn (Java, Python, TypeScript/React, QML) hay tên lớp/ký hiệu triển khai nội bộ trên toàn bộ `docs/`. Riêng `architecture` và `ADR` được phép nêu tên thành phần logic và phiên bản stack công nghệ chuẩn (không khóa cứng bản vá cụ thể). Mọi đồng bộ giữa các phân hệ đi qua thư mục hợp đồng `design/contracts/`.
 - **Sơ đồ dạng mã:** Mọi sơ đồ dùng khối mã `mermaid` trong Markdown; không lưu tệp ảnh nhị phân.
 - **Phạm vi liên kết:** Tài liệu trong `docs/` chỉ liên kết tới tài liệu khác trong `docs/`.
 
@@ -39,7 +39,7 @@ inputs: []
 
 ## ID
 
-Mã định danh ổn định, duy nhất toàn hệ thống. Chỉ bốn họ mã sau được phép tồn tại trong `docs/`; không được tạo họ mã khác.
+Mã định danh ổn định, duy nhất toàn hệ thống. Chỉ năm họ mã sau được phép tồn tại trong `docs/`; không được tạo họ mã khác.
 
 | Tiền tố | Ý nghĩa | Ví dụ | Định nghĩa tại |
 | :--- | :--- | :--- | :--- |
@@ -47,6 +47,7 @@ Mã định danh ổn định, duy nhất toàn hệ thống. Chỉ bốn họ m
 | `FR` | Yêu cầu chức năng | `FR-01` | `analysis/srs.md` |
 | `NFR` | Yêu cầu phi chức năng | `NFR-01` | `analysis/srs.md` |
 | `ADR` | Bản ghi quyết định kiến trúc | `ADR-0001` | `design/adr/ADR-0001..0008` |
+| `UI` | Màn hình giao diện | `UI-01` | `design/contracts/ui-ux.yaml` |
 
 ### Traceability Key Convention
 

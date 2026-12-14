@@ -10,7 +10,6 @@
 protocol: "STOMP"
 version: "1.2"
 transport: "WebSocket"
-endpoint: "/ws-attendance"
 endpoints:
   - path: "/ws"
     transport: "WebSocket / SockJS"
@@ -32,7 +31,7 @@ info:
     cưỡng bức ngắt phiên khi thu hồi quyền truy cập.
     inputs: [srs, architecture]
     Traces: [FR-05][FR-07][FR-08][FR-09][FR-14][FR-19][FR-20]
-  version: "2.0.0"
+  version: "1.0.0"
 
 connection:
   heartbeat:
@@ -102,7 +101,7 @@ destinations:
           nhằm bảo đảm vector đặc trưng 512D bản rõ không bao giờ bị phát tán ra Web Portal.
           TUYỆT ĐỐI KHÔNG truyền hash/verifier PIN qua kênh STOMP dùng chung này; khi nhận
           PIN_VERIFIER_SYNC_REQUIRED, từng Kiosk tự kéo bộ xác thực PIN gắn khóa thiết bị
-          qua HTTPS unicast GET /api/v1/kiosk/pin-verifiers.
+          qua kênh HTTPS unicast đồng bộ bộ xác thực PIN của Kiosk theo kiến trúc hệ thống.
       message_payload:
         $ref: "#/components/schemas/GalleryUpdateEvent"
 
@@ -162,12 +161,12 @@ components:
         id:
           type: "integer"
           format: "int64"
-          description: "Mã định danh bản ghi AttendanceLog (đồng nhất với AttendanceLog.id trong OpenAPI)"
+          description: "Mã định danh bản ghi AttendanceLog (đồng nhất với thực thể AttendanceLog trong SRS)"
           example: 98232
         userId:
           type: "integer"
           format: "int64"
-          description: "Mã định danh nhân sự (đồng nhất với User.id / userId trong SRS và OpenAPI)"
+          description: "Mã định danh nhân sự (đồng nhất với thực thể User trong SRS)"
           example: 1048
         employeeCode:
           type: "string"
@@ -257,7 +256,7 @@ components:
         userId:
           type: "integer"
           format: "int64"
-          description: "Mã định danh nhân sự (đồng nhất với userId trong SRS và OpenAPI)"
+          description: "Mã định danh nhân sự (đồng nhất với thực thể User trong SRS)"
           example: 1048
         employeeCode:
           type: "string"
@@ -286,7 +285,7 @@ components:
       description: >
         Sự kiện đồng bộ tập mẫu sinh trắc học và tín hiệu vòng đời PIN phân vùng theo Site.
         KHÔNG BAO GIỜ chứa bản băm PIN (PIN verifier hash); đối với PIN_VERIFIER_SYNC_REQUIRED,
-        Kiosk kéo bộ xác thực gắn khóa thiết bị qua HTTPS unicast GET /api/v1/kiosk/pin-verifiers.
+        Kiosk kéo bộ xác thực gắn khóa thiết bị qua kênh HTTPS unicast đồng bộ bộ xác thực PIN của Kiosk.
       required:
         - "action"
         - "siteId"
@@ -310,7 +309,7 @@ components:
         userId:
           type: "integer"
           format: "int64"
-          description: "Mã định danh nhân sự (đồng nhất với userId trong SRS và OpenAPI)"
+          description: "Mã định danh nhân sự (đồng nhất với thực thể User trong SRS)"
           example: 1048
         watermark:
           type: "integer"
@@ -325,6 +324,11 @@ components:
           type: "string"
           description: "Họ tên nhân viên (có mặt khi action là UPSERT_VECTOR)"
           example: "Nguyen Van A"
+        departmentName:
+          type: "string"
+          nullable: true
+          description: "Tên phòng ban nhân viên hiển thị trên ResultCard của Kiosk (có mặt khi action là UPSERT_VECTOR)"
+          example: "Ky thuat & R&D"
         templates:
           type: "array"
           description: "Danh sách 3 mẫu khuôn mặt đa tư thế kèm vector 512 chiều chuẩn hóa L2 (chỉ có khi action là UPSERT_VECTOR)"
@@ -340,7 +344,7 @@ components:
                 example: "FRONTAL"
               vector:
                 type: "array"
-                description: "Vector đặc trưng 512 chiều chuẩn hóa L2 (đồng nhất với KioskGalleryTemplate.vector trong OpenAPI)"
+                description: "Vector đặc trưng 512 chiều chuẩn hóa L2 theo chuẩn trích xuất ArcFace trong kiến trúc hệ thống"
                 items:
                   type: "number"
                   format: "float"
@@ -383,7 +387,7 @@ components:
           type: "integer"
           format: "int32"
           nullable: true
-          description: "Số bản ghi lỗi đồng bộ cục bộ (FAILED_DLQ) đang mở do Kiosk báo cáo gần nhất"
+          description: "Số xung đột đồng bộ ngoại tuyến có thẩm quyền tại Backend, tính động từ offline_sync_conflicts (status = 'OPEN') của trạm Kiosk này; phân biệt với số đếm telemetry cục bộ do Kiosk tự báo cáo."
           example: 0
 
     StompErrorPayload:

@@ -164,7 +164,7 @@ navigation:
 
   kiosk_desktop:
     aspect_ratio: "9:16 Portrait (1080x1920 logical canvas, fullscreen lockdown in production)"
-    layout: "HeaderBar (120px, gồm bộ đếm hàng đợi ngoại tuyến & dlqCount, cảnh báo OFFLINE_CACHE_EXPIRED) + MainViewport (1496px) + ActionDock (144px) + ModalOverlays"
+    layout: "HeaderBar (120px, gồm bộ đếm hàng đợi ngoại tuyến & dlqCount, cảnh báo OFFLINE_CACHE_EXPIRED) + MainViewport (1656px) + ActionDock (144px) + ModalOverlays"
     state_machine:
       - state: "STANDBY"
         surface: "kiosk://standby"
@@ -172,11 +172,14 @@ navigation:
         transitions:
           - trigger: "Phát hiện chuyển động / khuôn mặt trong vùng quan sát (nếu chưa bị khóa OFFLINE_CACHE_EXPIRED)"
             target: "ACTIVE"
+          - trigger: "Vượt quá Offline Cache TTL (OFFLINE_CACHE_EXPIRED), phát hiện lùi đồng hồ hệ thống (CLOCK_ROLLBACK_DETECTED), Kiosk bị vô hiệu hóa (KIOSK_DEACTIVATED) hoặc xoay vòng bí mật (KIOSK_SECRET_ROTATED)"
+            target: "LOCKED_OUT"
       - state: "ACTIVE"
         surface: "kiosk://active"
         screen_id: "UI-20"
+        inactivity_timeout_ms: 8000
         transitions:
-          - trigger: "Hết thời gian chờ không có khuôn mặt"
+          - trigger: "Hết 8 giây (8000 ms) chờ không có khuôn mặt"
             target: "STANDBY"
           - trigger: "Nhấn nút Mã PIN trên ActionDock"
             target: "MODAL_PIN"
@@ -184,6 +187,19 @@ navigation:
             target: "MODAL_ENROLLMENT"
           - trigger: "Nhấn nút Hướng dẫn trên ActionDock"
             target: "MODAL_HELP"
+          - trigger: "Vượt quá Offline Cache TTL (OFFLINE_CACHE_EXPIRED), phát hiện lùi đồng hồ hệ thống (CLOCK_ROLLBACK_DETECTED), Kiosk bị vô hiệu hóa (KIOSK_DEACTIVATED) hoặc xoay vòng bí mật (KIOSK_SECRET_ROTATED)"
+            target: "LOCKED_OUT"
+      - state: "LOCKED_OUT"
+        surface: "kiosk://locked-out"
+        screen_id: "UI-19"
+        entry_triggers:
+          - "OFFLINE_CACHE_EXPIRED"
+          - "CLOCK_ROLLBACK_DETECTED"
+          - "KIOSK_DEACTIVATED"
+          - "KIOSK_SECRET_ROTATED"
+        transitions:
+          - trigger: "Kết nối lại Central Backend, đồng bộ đồng hồ hợp lệ, Kiosk đang ACTIVE và đối soát thành công gallery cùng Offline PIN Vault"
+            target: "STANDBY"
       - state: "MODAL_PIN"
         surface: "kiosk://modal/pin"
         screen_id: "UI-21"
@@ -193,6 +209,8 @@ navigation:
             target: "ACTIVE"
           - trigger: "Hết 30 giây không tương tác (mọi thao tác chạm/phím tự đặt lại bộ đếm)"
             target: "STANDBY"
+          - trigger: "Nhận sự kiện khóa cứng toàn cục (OFFLINE_CACHE_EXPIRED, CLOCK_ROLLBACK_DETECTED, KIOSK_DEACTIVATED, KIOSK_SECRET_ROTATED)"
+            target: "LOCKED_OUT"
       - state: "MODAL_ENROLLMENT"
         surface: "kiosk://modal/enrollment"
         screen_id: "UI-22"
@@ -203,6 +221,8 @@ navigation:
             target: "ACTIVE"
           - trigger: "Hết 45 giây không tương tác (mọi thao tác chạm/phím tự đặt lại bộ đếm)"
             target: "STANDBY"
+          - trigger: "Nhận sự kiện khóa cứng toàn cục (OFFLINE_CACHE_EXPIRED, CLOCK_ROLLBACK_DETECTED, KIOSK_DEACTIVATED, KIOSK_SECRET_ROTATED)"
+            target: "LOCKED_OUT"
       - state: "MODAL_HELP"
         surface: "kiosk://modal/help"
         screen_id: "UI-23"
@@ -212,6 +232,8 @@ navigation:
             target: "ACTIVE"
           - trigger: "Hết thời gian chờ không tương tác"
             target: "STANDBY"
+          - trigger: "Nhận sự kiện khóa cứng toàn cục (OFFLINE_CACHE_EXPIRED, CLOCK_ROLLBACK_DETECTED, KIOSK_DEACTIVATED, KIOSK_SECRET_ROTATED)"
+            target: "LOCKED_OUT"
 
 screens:
   - id: "UI-01"
@@ -266,9 +288,9 @@ screens:
     route: "/admin/employees"
     roles: ["HR_MANAGER", "ADMIN"]
     traces: ["[FR-05]", "[FR-08]", "[FR-19]", "[FR-22]"]
-    description: "Tách bạch trạng thái employment_status và biometric_status; quản lý site_id chính và allowed_site_ids; hỗ trợ nhập hàng loạt từ tệp .xlsx/.csv (<= 1,000 dòng, all-or-nothing, hiển thị bảng lỗi từng dòng, tài khoản mới kích hoạt mật khẩu qua FR-23); HR_MANAGER chỉ được tạo mới/nhập hàng loạt, đặt lại thông tin đăng nhập/PIN và đổi trạng thái cho tài khoản role=EMPLOYEE (vi phạm trả SOD_VIOLATION); chặn tự hạ cấp hoặc hạ cấp ADMIN ACTIVE cuối cùng (LAST_ADMIN_CANNOT_BE_DEMOTED)."
+    description: "Tách bạch trạng thái employment_status và biometric_status; quản lý site_id chính và allowed_site_ids; hỗ trợ nhập hàng loạt từ tệp .xlsx/.csv (<= 1,000 dòng, all-or-nothing, hiển thị bảng lỗi từng dòng, tài khoản mới kích hoạt mật khẩu qua FR-23); khi đặt lại mật khẩu (PASSWORD/BOTH) không hiển thị mật khẩu tạm mà hiển thị Toast xác nhận đã gửi liên kết đặt lại mật khẩu qua email nội bộ (FR-23); HR_MANAGER chỉ được tạo mới/nhập hàng loạt, đặt lại thông tin đăng nhập/PIN và đổi trạng thái cho tài khoản role=EMPLOYEE (vi phạm trả SOD_VIOLATION); chặn tự hạ cấp hoặc hạ cấp ADMIN ACTIVE cuối cùng (LAST_ADMIN_CANNOT_BE_DEMOTED)."
     states: ["loading", "ready", "empty", "creating", "importing_bulk", "import_row_errors", "import_success", "updating", "resetting_credentials", "changing_role", "SELF_APPROVAL_FORBIDDEN", "SOD_VIOLATION", "LAST_ADMIN_CANNOT_BE_DEMOTED", "VALIDATION_FAILED", "CONFLICT", "error"]
-    components: ["AdminShellLayout", "EmployeeFilterToolbar", "EmployeeTable", "EmploymentAndBiometricStatusBadges", "SiteAssignmentMultiSelect", "PaginationBar", "EmployeeDetailDrawer", "EmployeeActionModal", "BulkImportEmployeesModal", "ChangeRoleModal", "TemporaryPasswordModal"]
+    components: ["AdminShellLayout", "EmployeeFilterToolbar", "EmployeeTable", "EmploymentAndBiometricStatusBadges", "SiteAssignmentMultiSelect", "PaginationBar", "EmployeeDetailDrawer", "EmployeeActionModal", "BulkImportEmployeesModal", "ChangeRoleModal", "Toast"]
     api_operations:
       - "GET /api/v1/admin/employees"
       - "POST /api/v1/admin/employees"
@@ -326,6 +348,7 @@ screens:
       - "GET /api/v1/admin/employee-shifts"
       - "POST /api/v1/admin/employee-shifts"
       - "POST /api/v1/admin/employee-shifts/batch"
+      - "PATCH /api/v1/admin/employee-shifts/{id}"
       - "DELETE /api/v1/admin/employee-shifts/{id}"
 
   - id: "UI-08"
@@ -334,7 +357,7 @@ screens:
     route: "/admin/holidays-leave"
     roles: ["HR_MANAGER", "ADMIN"]
     traces: ["[FR-12]"]
-    description: "Quản lý ngày nghỉ lễ toàn công ty/theo cơ sở và ghi nhận/hủy nghỉ phép cho nhân viên khác (kèm tóm tắt tác động trong CancelLeaveModal); áp dụng nghiêm ngặt quy tắc No Self-Approval (SELF_APPROVAL_FORBIDDEN) và khóa kỳ công (PERIOD_LOCKED)."
+    description: "Quản lý ngày nghỉ lễ toàn công ty/theo cơ sở và ghi nhận/hủy nghỉ phép cho nhân viên khác (kèm tóm tắt tác động trong CancelLeaveModal); áp dụng nghiêm ngặt quy tắc No Self-Approval (SELF_APPROVAL_FORBIDDEN) và khóa kỳ công (PERIOD_LOCKED). Ánh xạ 6 giá trị LeaveType sang nhãn tiếng Việt chuẩn trên giao diện (không hiển thị raw enum): ANNUAL_LEAVE = Nghỉ phép năm, SICK_LEAVE = Nghỉ ốm, UNPAID_LEAVE = Nghỉ không lương, MATERNITY_LEAVE = Nghỉ thai sản, SPECIAL_LEAVE = Nghỉ việc riêng hưởng lương, OTHER = Khác."
     states: ["loading", "holidays_tab", "leave_records_tab", "empty", "creating", "updating", "cancelling", "SELF_APPROVAL_FORBIDDEN", "PERIOD_LOCKED", "VALIDATION_FAILED", "CONFLICT", "error"]
     components: ["AdminShellLayout", "FilterToolbar", "HolidayTable", "HolidayFormModal", "LeaveRecordTable", "LeaveRecordFormModal", "CancelLeaveModal", "PaginationBar", "Toast"]
     api_operations:
@@ -428,7 +451,7 @@ screens:
     route: "/employee/dashboard"
     roles: ["EMPLOYEE", "HR_MANAGER", "DPO", "ADMIN"]
     traces: ["[FR-14]", "[FR-15]"]
-    description: "Không gian tự phục vụ (self-scoped) cho mọi vai trò đã xác thực; hiển thị đầy đủ 10 trạng thái ngày công (ON_TIME, LATE, EARLY_LEAVE, OVERTIME, INCOMPLETE, ANOMALOUS, ABSENT, REST_DAY, HOLIDAY, ON_LEAVE), thông báo cá nhân và nút gửi đơn giải trình ADJUST_PUNCH / MISSING_PUNCH."
+    description: "Không gian tự phục vụ (self-scoped) cho mọi vai trò đã xác thực; hiển thị đầy đủ 10 trạng thái ngày công (ON_TIME, LATE, EARLY_LEAVE, OVERTIME, INCOMPLETE, ANOMALOUS, ABSENT, REST_DAY, HOLIDAY, ON_LEAVE), thông báo cá nhân và nút gửi đơn giải trình ADJUST_PUNCH / MISSING_PUNCH. Khi ngày công có trạng thái ON_LEAVE, ánh xạ 6 mã LeaveType sang nhãn tiếng Việt chuẩn (không hiển thị raw enum): ANNUAL_LEAVE = Nghỉ phép năm, SICK_LEAVE = Nghỉ ốm, UNPAID_LEAVE = Nghỉ không lương, MATERNITY_LEAVE = Nghỉ thai sản, SPECIAL_LEAVE = Nghỉ việc riêng hưởng lương, OTHER = Khác."
     states: ["loading", "ready", "empty", "day_detail_open", "submitting_excuse", "EXCUSE_WINDOW_EXPIRED", "EXCUSE_ALREADY_PENDING", "PERIOD_LOCKED", "VALIDATION_FAILED", "error"]
     components: ["AdminShellLayout", "PersonalAttendanceCalendar", "AttendanceStatusBadge", "AttendanceDayDetailDrawer", "SubmitExcuseModal", "NotificationDrawer"]
     api_operations:
@@ -499,7 +522,7 @@ screens:
     roles: ["KIOSK_DEVICE"]
     traces: ["[FR-01]", "[FR-04]", "[FR-05]", "[FR-07]", "[FR-20]"]
     description: "Đồng bộ nền tập mẫu theo Site, Device-Bound Offline PIN Vault, heartbeat và đối soát xóa huy hiệu dlqCount qua ping/dlq-resolutions; hiển thị biểu ngữ khóa cục bộ OFFLINE_CACHE_EXPIRED khi vượt quá Offline Cache TTL; xử lý ngắt kết nối cưỡng bức STOMP khi nhận KIOSK_DEACTIVATED hoặc KIOSK_SECRET_ROTATED."
-    states: ["syncing_gallery", "standby_idle", "offline_queued_badge", "dlq_pending_badge", "OFFLINE_CACHE_EXPIRED", "KIOSK_UNAUTHORIZED", "KIOSK_DEACTIVATED", "KIOSK_SECRET_ROTATED", "error"]
+    states: ["syncing_gallery", "standby_idle", "offline_queued_badge", "dlq_pending_badge", "OFFLINE_CACHE_EXPIRED", "CLOCK_ROLLBACK_DETECTED", "KIOSK_UNAUTHORIZED", "KIOSK_DEACTIVATED", "KIOSK_SECRET_ROTATED", "error"]
     components: ["KioskHeaderBar", "OfflineCacheExpiredBanner", "WelcomeCanvas"]
     api_operations:
       - "GET /api/v1/kiosk/health"
@@ -513,8 +536,8 @@ screens:
     surface: "kiosk://active"
     roles: ["KIOSK_DEVICE"]
     traces: ["[FR-01]", "[FR-02]", "[FR-03]", "[FR-04]", "[FR-13]"]
-    description: "Quét khuôn mặt trực tiếp theo nguyên tắc Zero-Photo-Upload (ADR-0001: không lưu và không gửi ảnh khuôn mặt); hiển thị gợi ý căn chỉnh/chống giả mạo nội tuyến (nhắc sử dụng nút Mã PIN dự phòng sẵn có trên ActionDock khi cần) và xử lý ngắt kết nối cưỡng bức KIOSK_DEACTIVATED / KIOSK_SECRET_ROTATED."
-    states: ["camera_initializing", "camera_unavailable", "IDLE", "ALIGNING", "SUCCESS", "OFFLINE_QUEUED", "ERROR", "COOLDOWN_ACTIVE", "PERIOD_LOCKED", "OFFLINE_CACHE_EXPIRED", "KIOSK_UNAUTHORIZED", "KIOSK_DEACTIVATED", "KIOSK_SECRET_ROTATED", "ENROLLMENT_CAPTURE"]
+    description: "Quét khuôn mặt trực tiếp theo nguyên tắc Zero-Photo-Upload (không lưu và không gửi ảnh khuôn mặt); hiển thị gợi ý căn chỉnh/chống giả mạo nội tuyến (nhắc sử dụng nút Mã PIN dự phòng sẵn có trên ActionDock khi cần) và xử lý ngắt kết nối cưỡng bức KIOSK_DEACTIVATED / KIOSK_SECRET_ROTATED."
+    states: ["camera_initializing", "camera_unavailable", "IDLE", "ALIGNING", "SUCCESS", "OFFLINE_QUEUED", "ERROR", "COOLDOWN_ACTIVE", "PERIOD_LOCKED", "OFFLINE_CACHE_EXPIRED", "KIOSK_UNAUTHORIZED", "KIOSK_DEACTIVATED", "KIOSK_SECRET_ROTATED"]
     components: ["KioskHeaderBar", "OfflineCacheExpiredBanner", "CameraPanel", "OvalCameraOverlay", "ResultCard", "StatusBadge", "ActionDock"]
     api_operations:
       - "POST /api/v1/kiosk/punch"
@@ -569,44 +592,74 @@ screens:
 components:
   web_primitives:
     - name: "DataTable"
+      members: ["DataTable", "EmptyState"]
       description: "Bảng dữ liệu chuẩn hỗ trợ sắp xếp, chọn hàng loạt, trạng thái khung xương tải (TableSkeleton) và trạng thái trống (EmptyState)"
     - name: "DetailDrawer"
-      description: "Ngăn kéo trượt bên phải hiển thị chi tiết bản ghi (nhân viên, lượt chấm công kèm chuỗi lịch sử, đơn giải trình, xung đột DLQ, Kiosk, thông báo); bắt buộc bẫy tiêu điểm bàn phím (focus trap), đóng bằng phím Esc và khôi phục tiêu điểm về phần tử kích hoạt khi đóng"
+      members: ["AttendanceDetailDrawer", "AttendanceDayDetailDrawer", "EmployeeDetailDrawer", "SiteFormDrawer", "DepartmentFormDrawer", "ShiftFormDrawer", "AssignShiftDrawer", "ExcuseDetailDrawer", "DlqConflictDetailDrawer", "KioskDetailDrawer", "NotificationDrawer"]
+      description: "Ngăn kéo trượt bên phải hiển thị chi tiết bản ghi (nhân viên, lượt chấm công kèm chuỗi lịch sử, đơn giải trình, xung đột DLQ, Kiosk, thông báo) và biểu mẫu cấu hình; bắt buộc bẫy tiêu điểm bàn phím (focus trap), đóng bằng phím Esc và khôi phục tiêu điểm về phần tử kích hoạt khi đóng"
     - name: "Modal / Dialog & DestructiveConfirmDialog"
+      members: ["DestructiveConfirmDialog", "CreateManualAttendanceModal", "AdjustAttendanceModal", "ExportReportModal", "EmployeeActionModal", "BulkImportEmployeesModal", "ChangeRoleModal", "HolidayFormModal", "LeaveRecordFormModal", "CancelLeaveModal", "ApproveExcuseModal", "RejectExcuseModal", "LockPayrollModal", "UnlockPayrollModal", "KioskRegistrationModal", "KioskConfigModal", "ReissuedTokenDialog", "AuditDiffModal", "SubmitExcuseModal", "ConsentModal", "ConsentWithdrawalModal", "PinSetupOrChangeModal", "PinSelfResetModal", "CreateDsrModal", "ChangePasswordModal"]
       description: "Hộp thoại xác nhận và biểu mẫu tác vụ trọng yếu (khóa/mở khóa kỳ lương, điều chỉnh/bổ sung công, giải tỏa DLQ, duyệt giải trình, chấp thuận sinh trắc học, thiết lập/đặt lại PIN); hỗ trợ DestructiveConfirmDialog theo chuẩn SPRUCE (tóm tắt tác động + xác nhận 2 bước cho thao tác rủi ro cao), bẫy tiêu điểm bàn phím, đóng bằng Esc và khôi phục tiêu điểm khi đóng"
     - name: "FilterToolbar & PaginationBar"
+      members: ["FilterToolbar", "AttendanceFilterToolbar", "EmployeeFilterToolbar", "PaginationBar"]
       description: "Thanh lọc đa tiêu chí (ngày, cơ sở Site, phòng ban, trạng thái, từ khóa) kết hợp phân trang chuẩn hóa"
-    - name: "Badge / Button / Input / Select / Switch / Toast"
+    - name: "Badge / Button / Card / Input / Select / Switch / Toast"
+      members: ["Badge", "Button", "Card", "Input", "Select", "Switch", "Toast"]
       description: "Bộ thành phần giao diện nguyên tử nhất quán theo hệ thống thiết kế Web Portal, hiển thị phản hồi lỗi RFC 9457 (ProblemDetails); Toast và thông báo bất đồng bộ sử dụng vùng aria-live (polite/assertive), Badge kết hợp ký hiệu phi màu sắc"
 
   web_domain:
     - name: "AdminShellLayout"
+      members: ["AdminShellLayout"]
       description: "Khung bố cục chính gồm Sidebar thu gọn đáp ứng (260px/72px phân tách nhóm Quản trị/Tuân thủ và nhóm Tự phục vụ Cá nhân cho mọi vai trò), TopHeader sticky 64px (breadcrumb, trạng thái STOMP, chuông thông báo, menu tài khoản) và GlobalFooter"
+    - name: "AuthForms"
+      members: ["ForgotPasswordForm", "ResetPasswordForm"]
+      description: "Biểu mẫu yêu cầu đặt lại mật khẩu và đặt mật khẩu mới qua token một lần TTL 15 phút (FR-23)"
     - name: "LiveAttendanceTable & KpiCardsGrid"
-      description: "Cụm thẻ KPI tổng hợp từ /admin/dashboard/summary và bảng luồng sự kiện chấm công trực tiếp cập nhật qua STOMP WebSocket"
+      members: ["LiveAttendanceTable", "KpiCardsGrid", "AttendanceHistoryTimeline"]
+      description: "Cụm thẻ KPI tổng hợp từ /admin/dashboard/summary, bảng luồng sự kiện chấm công trực tiếp cập nhật qua STOMP WebSocket và dòng thời gian lịch sử chỉnh sửa công"
+    - name: "EmployeeDirectoryViews"
+      members: ["EmployeeTable", "EmploymentAndBiometricStatusBadges", "SiteAssignmentMultiSelect"]
+      description: "Bảng hồ sơ nhân sự tách bạch trạng thái việc làm và sinh trắc học, kèm bộ chọn đa cơ sở (primary site và allowed sites)"
     - name: "PersonalAttendanceCalendar & AttendanceStatusBadge"
+      members: ["PersonalAttendanceCalendar", "AttendanceStatusBadge"]
       description: "Lịch chấm công cá nhân theo tháng hiển thị đầy đủ 10 trạng thái ngày công (ON_TIME, LATE, EARLY_LEAVE, OVERTIME, INCOMPLETE, ANOMALOUS, ABSENT, REST_DAY, HOLIDAY, ON_LEAVE); mỗi trạng thái bắt buộc đi kèm biểu tượng, nhãn chữ và kiểu viền/họa tiết phân biệt (không chỉ dựa vào màu sắc theo WCAG 2.1 AA SC 1.4.1 & 1.3.3)"
     - name: "Compliance & DPO Tables"
+      members: ["AuditLogTable", "DpoComplianceAuditLogTable", "DpoConsentsTable", "DpoConsentWithdrawalsTable", "DpoDataRequestsReviewTable", "DsrSlaWarningBadge", "RetentionScheduleTable"]
       description: "Bộ bảng kiểm toán bất biến (AuditLog toàn hệ thống cho ADMIN và lát cắt tuân thủ /dpo/audit-logs cho DPO kèm AuditDiffModal), quản lý chấp thuận, rút chấp thuận 7 ngày, yêu cầu DSR kèm DsrSlaWarningBadge 72 giờ và lịch tiêu hủy 20 ngày"
     - name: "Organization, Shift, Holiday & Leave Views"
-      description: "Bộ giao diện quản lý Cơ sở (Sites), Phòng ban, lịch phân ca theo tuần không chồng chéo, ngày nghỉ lễ theo cơ sở và quản lý nghỉ phép kèm rào chắn No Self-Approval"
+      members: ["ShiftManagementHeader", "ShiftPayrollLockedBanner", "ShiftNotificationBanner", "ShiftCatalogTable", "ShiftAssignmentTable", "WeeklyShiftScheduleView", "HolidayTable", "LeaveRecordTable", "KioskKpiCards"]
+      description: "Bộ giao diện quản lý Cơ sở (Sites), Phòng ban, lịch phân ca theo tuần không chồng chéo, ngày nghỉ lễ theo cơ sở, quản lý nghỉ phép kèm rào chắn No Self-Approval và thẻ KPI giám sát đội thiết bị Kiosk"
     - name: "DlqConflictTable & ResolveDlqConflictModal"
+      members: ["DlqConflictTable", "ResolveDlqConflictModal"]
       description: "Giao diện theo dõi và giải tỏa lỗi đồng bộ ngoại tuyến (DLQ) theo hai quyết định RESOLVED_MANUAL và DISMISSED kèm tóm tắt tác động xác nhận, lý do bắt buộc và bảo vệ No Self-Approval"
     - name: "PersonalPinCard & OtpDisplayCard"
-      description: "Thẻ quản lý trạng thái PIN cá nhân (thiết lập, đổi, tự đặt lại bằng mật khẩu, hiển thị trạng thái PIN_LOCKED) và thẻ hiển thị OTP 48 giờ cho INITIAL_ENROLL / RE_ENROLL"
+      members: ["PersonalPinCard", "OtpDisplayCard", "ConsentWithdrawalTimeline"]
+      description: "Thẻ quản lý trạng thái PIN cá nhân (thiết lập, đổi, tự đặt lại bằng mật khẩu, hiển thị trạng thái PIN_LOCKED), thẻ hiển thị OTP 48 giờ cho INITIAL_ENROLL / RE_ENROLL và dòng thời gian chờ tiêu hủy sinh trắc 7 ngày"
 
   kiosk_domain:
     - name: "KioskHeaderBar & OfflineCacheExpiredBanner"
-      description: "Thanh tiêu đề trạm Kiosk 120px hiển thị nhận diện tổ chức, tên trạm/cơ sở, đồng hồ thời gian thực, trạng thái mạng, bộ đếm hàng đợi ngoại tuyến và huy hiệu dlqCount (tự xóa khi đối soát qua ping/dlq-resolutions), kèm biểu ngữ khóa cục bộ OFFLINE_CACHE_EXPIRED khi quá hạn bộ đệm ngoại tuyến"
+      members: ["KioskHeaderBar", "OfflineCacheExpiredBanner", "WelcomeCanvas", "StatusBadge"]
+      description: "Thanh tiêu đề trạm Kiosk 120px hiển thị nhận diện tổ chức, tên trạm/cơ sở, đồng hồ thời gian thực, trạng thái mạng, bộ đếm hàng đợi ngoại tuyến và huy hiệu dlqCount (tự xóa khi đối soát qua ping/dlq-resolutions), kèm biểu ngữ khóa cục bộ OFFLINE_CACHE_EXPIRED khi quá hạn bộ đệm ngoại tuyến, khung chờ WelcomeCanvas và huy hiệu trạng thái StatusBadge"
     - name: "OvalCameraOverlay"
-      description: "Lớp phủ Canvas khoét lỗ hình bầu dục (Oval) căn chỉnh khuôn mặt với viền màu, biểu tượng trạng thái, văn bản hướng dẫn nội tuyến (căn chỉnh/liveness/camera) và nhãn Accessibility cho mọi trạng thái (IDLE, ALIGNING, SUCCESS, ERROR) kèm 4 vạch định vị góc (tuân thủ WCAG SC 1.4.1 & 1.3.3)"
+      members: ["OvalCameraOverlay", "CameraPanel"]
+      description: "Khung hiển thị camera (CameraPanel) và lớp phủ Canvas khoét lỗ hình bầu dục (Oval) căn chỉnh khuôn mặt với viền màu, biểu tượng trạng thái, văn bản hướng dẫn nội tuyến (căn chỉnh/liveness/camera) và nhãn Accessibility cho mọi trạng thái (IDLE, ALIGNING, SUCCESS, ERROR) kèm 4 vạch định vị góc (tuân thủ WCAG SC 1.4.1 & 1.3.3)"
     - name: "ResultCard"
-      description: "Thẻ kết quả nhận diện nổi hiển thị huy hiệu monogram chữ cái đầu / biểu tượng vector tối giản (tuyệt đối không hiển thị ảnh khuôn mặt hay khung hình camera theo nguyên tắc Zero-Photo-Upload ADR-0001), họ tên, mã nhân viên, phòng ban, thời gian chấm công và nhãn trạng thái (bao gồm xác nhận hàng đợi ngoại tuyến và COOLDOWN_ACTIVE)"
+      members: ["ResultCard"]
+      auto_hide_ms:
+        success_ms: 3000
+        offline_queued_ms: 3000
+        error_ms: 2500
+        cooldown_ms: 2500
+      description: "Thẻ kết quả nhận diện nổi tự ẩn theo trạng thái (SUCCESS/OFFLINE_QUEUED: 3000 ms, ERROR/COOLDOWN_ACTIVE: 2500 ms khớp PR-01/PR-02/FR-01/FR-03), hiển thị huy hiệu monogram chữ cái đầu / biểu tượng vector tối giản (tuyệt đối không hiển thị ảnh khuôn mặt hay khung hình camera theo nguyên tắc Zero-Photo-Upload), họ tên, mã nhân viên, phòng ban, thời gian chấm công và nhãn trạng thái"
     - name: "ActionDock"
+      members: ["ActionDock"]
       description: "Thanh tác vụ đáy 144px cung cấp 3 nút chạm lớn (kích thước vùng chạm tối thiểu >= 44x44px, khuyến nghị >= 64x64px cho Kiosk): Mã PIN dự phòng, Đăng ký / Đăng ký lại khuôn mặt và Hướng dẫn"
     - name: "PinDialog"
+      members: ["PinDialog", "VirtualKeypad"]
       description: "Hộp thoại xác thực mã PIN 6 chữ số (hỗ trợ trực tuyến xuyên cơ sở và ngoại tuyến qua Device-Bound Offline PIN Vault) kèm bàn phím ảo VirtualKeypad (vùng chạm >= 44x44px, khuyến nghị >= 64x64px), tự đóng sau 30 giây không tương tác (mọi thao tác chạm/phím tự đặt lại bộ đếm) và đếm ngược khóa 15 phút khi PIN_LOCKED"
     - name: "EnrollmentDialog"
+      members: ["EnrollmentDialog"]
       description: "Quy trình đăng ký và đăng ký lại sinh trắc học 3 bước: nhập mã OTP 6 chữ số (otp), thu thập 3 góc mặt (FRONTAL, LEFT_TILT, RIGHT_TILT) trên CameraPanel với vùng chạm >= 44x44px (khuyến nghị >= 64x64px), hướng dẫn căn chỉnh nội tuyến và tự đóng sau 45 giây không tương tác (mọi thao tác chạm/phím tự đặt lại bộ đếm)"
     - name: "HelpDialog"
+      members: ["HelpDialog"]
       description: "Hộp thoại hướng dẫn sử dụng Kiosk (chế độ đọc tĩnh) với nút đóng kích thước vùng chạm >= 44x44px (khuyến nghị >= 64x64px) và tự đóng về STANDBY sau 30 giây không tương tác"

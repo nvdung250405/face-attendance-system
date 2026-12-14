@@ -544,9 +544,16 @@ paths:
       security:
         - kioskIdAuth: []
           kioskSecretAuth: []
+      parameters:
+        - { $ref: '#/components/parameters/XRequestIdHeader' }
+        - { $ref: '#/components/parameters/XCorrelationIdHeader' }
       responses:
         '200':
           description: Máy chủ sẵn sàng
+          headers:
+            Date: { $ref: '#/components/headers/Date' }
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+            X-Correlation-Id: { $ref: '#/components/headers/X-Correlation-Id' }
           content:
             application/json:
               schema:
@@ -565,6 +572,9 @@ paths:
       security:
         - kioskIdAuth: []
           kioskSecretAuth: []
+      parameters:
+        - { $ref: '#/components/parameters/XRequestIdHeader' }
+        - { $ref: '#/components/parameters/XCorrelationIdHeader' }
       requestBody:
         required: true
         content:
@@ -573,6 +583,10 @@ paths:
       responses:
         '200':
           description: Ghi nhận heartbeat thành công và trả cấu hình/danh sách DLQ đã giải tỏa
+          headers:
+            Date: { $ref: '#/components/headers/Date' }
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+            X-Correlation-Id: { $ref: '#/components/headers/X-Correlation-Id' }
           content:
             application/json:
               schema: { $ref: '#/components/schemas/KioskPingResponse' }
@@ -1128,6 +1142,32 @@ paths:
               schema: { $ref: '#/components/schemas/ProblemDetails' }
 
   /api/v1/admin/employee-shifts/{id}:
+    patch:
+      tags: [Org & Calendar]
+      summary: Cập nhật ngày kết thúc phân ca (effectiveTo, chặn chồng lấn kỳ lương LOCKED và chồng chéo phân ca) [FR-11]
+      operationId: updateEmployeeShift
+      parameters:
+        - { $ref: '#/components/parameters/IdParam' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UpdateEmployeeShiftRequest' }
+      responses:
+        '200':
+          description: Cập nhật phân ca thành công
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/EmployeeShift' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: Kỳ lương tương ứng đã khóa (PERIOD_LOCKED) hoặc khoảng thời gian mới chồng chéo phân ca khác (SHIFT_OVERLAPPING)
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
     delete:
       tags: [Org & Calendar]
       summary: Xóa/kết thúc phân ca (chặn nếu chồng lấn kỳ lương LOCKED) [FR-11]
@@ -1667,7 +1707,7 @@ paths:
           content:
             application/problem+json:
               schema:
-                oneOf:
+                anyOf:
                   - $ref: '#/components/schemas/PayrollPeriodUnresolvedItemsProblem'
                   - $ref: '#/components/schemas/ProblemDetails'
 
@@ -2370,45 +2410,92 @@ components:
       required: true
       description: Khóa lũy đẳng UUIDv4 (đơn) hoặc UUIDv5 (lô)
       schema: { type: string, format: uuid }
+    XRequestIdHeader:
+      name: X-Request-Id
+      in: header
+      required: false
+      description: Định danh yêu cầu duy nhất (UUID) phục vụ truy vết nhật ký phân tán (observability).
+      schema: { type: string, maxLength: 128 }
+    XCorrelationIdHeader:
+      name: X-Correlation-Id
+      in: header
+      required: false
+      description: Định danh tương quan chuỗi gọi liên dịch vụ giữa Web Portal, Edge Kiosk và Backend.
+      schema: { type: string, maxLength: 128 }
+
+  headers:
+    X-Request-Id:
+      description: Định danh yêu cầu duy nhất do Backend phản hồi lại (hoặc tự sinh nếu client không gửi) để đối chiếu nhật ký và ProblemDetails.requestId.
+      schema: { type: string, maxLength: 128 }
+    X-Correlation-Id:
+      description: Định danh tương quan được truyền xuyên suốt để truy vết luồng nghiệp vụ đầu cuối.
+      schema: { type: string, maxLength: 128 }
+    Date:
+      description: Thời gian máy chủ chuẩn HTTP RFC 9110 (GMT) phục vụ Edge Kiosk giám sát độ lệch đồng hồ (clock-drift monitoring).
+      schema: { type: string }
 
   responses:
     BadRequest:
       description: Dữ liệu đầu vào không hợp lệ (RFC 9457 ProblemDetails / VALIDATION_FAILED)
+      headers:
+        X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+        X-Correlation-Id: { $ref: '#/components/headers/X-Correlation-Id' }
       content:
         application/problem+json:
           schema: { $ref: '#/components/schemas/ProblemDetails' }
     Unauthorized:
       description: Chưa xác thực, token hết hạn hoặc phiên đã bị thu hồi (UNAUTHORIZED)
+      headers:
+        X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+        X-Correlation-Id: { $ref: '#/components/headers/X-Correlation-Id' }
       content:
         application/problem+json:
           schema: { $ref: '#/components/schemas/ProblemDetails' }
     KioskUnauthorized:
       description: X-Kiosk-Id/X-Kiosk-Secret không hợp lệ hoặc Kiosk đã bị vô hiệu hóa (KIOSK_UNAUTHORIZED)
+      headers:
+        X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+        X-Correlation-Id: { $ref: '#/components/headers/X-Correlation-Id' }
       content:
         application/problem+json:
           schema: { $ref: '#/components/schemas/ProblemDetails' }
     Forbidden:
       description: Không đủ quyền truy cập, vi phạm SoD hoặc No Self-Approval (ACCESS_DENIED, SOD_VIOLATION, SELF_APPROVAL_FORBIDDEN)
+      headers:
+        X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+        X-Correlation-Id: { $ref: '#/components/headers/X-Correlation-Id' }
       content:
         application/problem+json:
           schema: { $ref: '#/components/schemas/ProblemDetails' }
     NotFound:
       description: Không tìm thấy tài nguyên yêu cầu (RESOURCE_NOT_FOUND)
+      headers:
+        X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+        X-Correlation-Id: { $ref: '#/components/headers/X-Correlation-Id' }
       content:
         application/problem+json:
           schema: { $ref: '#/components/schemas/ProblemDetails' }
     Conflict:
       description: Xung đột trạng thái nghiệp vụ (CONFLICT, PERIOD_LOCKED, PAYROLL_PERIOD_UNRESOLVED_ITEMS, COOLDOWN_ACTIVE, SHIFT_IN_USE, SHIFT_OVERLAPPING, EXCUSE_ALREADY_PENDING, LAST_ADMIN_CANNOT_BE_DEMOTED)
+      headers:
+        X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+        X-Correlation-Id: { $ref: '#/components/headers/X-Correlation-Id' }
       content:
         application/problem+json:
           schema: { $ref: '#/components/schemas/ProblemDetails' }
     Locked:
       description: Tài nguyên xác thực bị khóa tạm thời 15 phút (PIN_LOCKED hoặc OTP_LOCKED)
+      headers:
+        X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+        X-Correlation-Id: { $ref: '#/components/headers/X-Correlation-Id' }
       content:
         application/problem+json:
           schema: { $ref: '#/components/schemas/ProblemDetails' }
     TooManyRequests:
       description: Vượt quá giới hạn tần suất yêu cầu (RATE_LIMITED, ví dụ 5 yêu cầu/giờ theo email/IP)
+      headers:
+        X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+        X-Correlation-Id: { $ref: '#/components/headers/X-Correlation-Id' }
       content:
         application/problem+json:
           schema: { $ref: '#/components/schemas/ProblemDetails' }
@@ -2456,6 +2543,10 @@ components:
             - CONFLICT
             - INTERNAL_SERVER_ERROR
         timestamp: { type: string, format: date-time }
+        requestId:
+          type: string
+          nullable: true
+          description: Định danh yêu cầu X-Request-Id tương ứng phục vụ tra cứu nhật ký lỗi.
         invalidParams:
           type: array
           items: { $ref: '#/components/schemas/InvalidParam' }
@@ -2532,6 +2623,9 @@ components:
     LeaveStatus:
       type: string
       enum: [ACTIVE, CANCELLED]
+    LeaveType:
+      type: string
+      enum: [ANNUAL_LEAVE, SICK_LEAVE, UNPAID_LEAVE, MATERNITY_LEAVE, SPECIAL_LEAVE, OTHER]
     Weekday:
       type: string
       enum: [MON, TUE, WED, THU, FRI, SAT, SUN]
@@ -2572,10 +2666,13 @@ components:
 
     AuthTokenResponse:
       type: object
-      required: [accessToken, refreshToken, tokenType, expiresInSeconds, user]
+      required: [accessToken, tokenType, expiresInSeconds, user]
       properties:
         accessToken: { type: string }
-        refreshToken: { type: string }
+        refreshToken:
+          type: string
+          nullable: true
+          description: Chỉ trả về trong JSON body cho non-browser API clients; Web Portal nhận và xoay vòng refreshToken qua cookie HttpOnly; Secure; SameSite=Strict.
         tokenType: { type: string, example: Bearer }
         expiresInSeconds: { type: integer, example: 900 }
         user: { $ref: '#/components/schemas/UserProfile' }
@@ -2714,7 +2811,10 @@ components:
       type: object
       properties:
         appVersion: { type: string }
-        dlqCount: { type: integer, minimum: 0 }
+        dlqCount:
+          type: integer
+          minimum: 0
+          description: Số bản ghi hàng đợi xung đột cục bộ (telemetry) tại Kiosk, phân biệt với Kiosk.dlqCount có thẩm quyền tại Backend.
         clockSkewMs: { type: integer, format: int64 }
         dlqResolutionCursor: { type: string, nullable: true }
 
@@ -2745,6 +2845,7 @@ components:
         userId: { type: integer, format: int64 }
         employeeCode: { type: string }
         fullName: { type: string }
+        departmentName: { type: string, nullable: true }
         poseType: { $ref: '#/components/schemas/PoseType' }
         vector:
           type: array
@@ -2770,6 +2871,7 @@ components:
         userId: { type: integer, format: int64 }
         employeeCode: { type: string }
         fullName: { type: string }
+        departmentName: { type: string, nullable: true }
         userPinSalt: { type: string, description: Salt Base64 của người dùng cho Argon2id }
         kioskVerifier: { type: string, description: "HMAC-SHA256(kiosk_device_key, base_kdf) dạng hex/base64" }
         verifierPinUpdatedAt: { type: string, format: date-time }
@@ -2814,6 +2916,7 @@ components:
         userId: { type: integer, format: int64 }
         employeeCode: { type: string }
         fullName: { type: string }
+        departmentName: { type: string, nullable: true }
         punchType: { $ref: '#/components/schemas/PunchType' }
         status: { $ref: '#/components/schemas/AttendanceStatus' }
         punchTimestamp: { type: string, format: date-time }
@@ -3029,6 +3132,17 @@ components:
         effectiveFrom: { type: string, format: date }
         effectiveTo: { type: string, format: date, nullable: true }
 
+    UpdateEmployeeShiftRequest:
+      type: object
+      description: Cập nhật ngày kết thúc hiệu lực (effectiveTo) của bản ghi phân ca hiện có [FR-11].
+      required: [effectiveTo]
+      properties:
+        effectiveTo:
+          type: string
+          format: date
+          nullable: true
+          description: Ngày kết thúc hiệu lực mới (hoặc null để mở lại vô thời hạn); phải lớn hơn hoặc bằng effectiveFrom.
+
     BatchEmployeeShiftRequest:
       type: object
       required: [userIds, shiftId, effectiveFrom]
@@ -3066,7 +3180,7 @@ components:
       properties:
         id: { type: integer, format: int64 }
         userId: { type: integer, format: int64 }
-        leaveType: { type: string, example: ANNUAL_LEAVE }
+        leaveType: { $ref: '#/components/schemas/LeaveType' }
         startDate: { type: string, format: date }
         endDate: { type: string, format: date }
         note: { type: string, nullable: true }
@@ -3078,7 +3192,7 @@ components:
       required: [userId, leaveType, startDate, endDate]
       properties:
         userId: { type: integer, format: int64 }
-        leaveType: { type: string, maxLength: 32 }
+        leaveType: { $ref: '#/components/schemas/LeaveType' }
         startDate: { type: string, format: date }
         endDate: { type: string, format: date }
         note: { type: string, maxLength: 500 }
@@ -3132,7 +3246,10 @@ components:
         lateMinutes: { type: integer }
         overtimeMinutes: { type: integer }
         holidayName: { type: string, nullable: true }
-        leaveType: { type: string, nullable: true }
+        leaveType:
+          allOf:
+            - $ref: '#/components/schemas/LeaveType'
+          nullable: true
 
     AttendanceCalendarResponse:
       type: object
@@ -3263,7 +3380,9 @@ components:
       description: >
         Cố ý không nhận trường role theo nguyên tắc Phân tách Nhiệm vụ (SoD): tài khoản tạo mới
         luôn mặc định role = EMPLOYEE; chỉ ADMIN mới có thể nâng/đổi vai trò qua PATCH /api/v1/admin/users/{id}/role.
-      required: [employeeCode, fullName, email, siteId, initialPassword]
+        Không nhận mật khẩu tạm: mặc định password_hash = NULL (đồng bộ FR-22) và Backend tự động xếp hàng
+        gửi email kích hoạt tài khoản qua luồng FR-23.
+      required: [employeeCode, fullName, email, siteId]
       properties:
         employeeCode: { type: string, maxLength: 32 }
         fullName: { type: string, maxLength: 128 }
@@ -3273,7 +3392,6 @@ components:
           type: array
           items: { type: integer, format: int64 }
         departmentId: { type: integer, format: int64, nullable: true }
-        initialPassword: { type: string, format: password, minLength: 8 }
 
     UpdateEmployeeRequest:
       type: object
@@ -3297,25 +3415,31 @@ components:
 
     ResetCredentialsRequest:
       type: object
+      description: >
+        Khi resetType là PASSWORD hoặc BOTH, Backend không nhận mật khẩu tạm mà thu hồi toàn bộ phiên hiện tại
+        và xếp hàng gửi email chứa liên kết đặt lại mật khẩu một lần theo luồng FR-23. Trường newPin chỉ áp dụng
+        khi resetType là PIN hoặc BOTH (nếu bỏ trống sẽ xóa PIN để nhân viên tự đặt lại trong không gian tự phục vụ cá nhân [FR-05]).
       required: [resetType]
       properties:
         resetType:
           type: string
           enum: [PASSWORD, PIN, BOTH]
-        newPassword: { type: string, format: password, minLength: 8 }
         newPin: { type: string, pattern: '^\d{6}$' }
 
     ResetCredentialsResponse:
       type: object
-      required: [userId, resetType, sessionsRevoked]
+      required: [userId, resetType, sessionsRevoked, passwordResetEmailQueued]
       properties:
         userId: { type: integer, format: int64 }
         resetType: { type: string }
         sessionsRevoked: { type: boolean }
+        passwordResetEmailQueued:
+          type: boolean
+          description: true khi resetType là PASSWORD hoặc BOTH (Backend đã xếp hàng email đặt lại mật khẩu FR-23); false khi resetType là PIN.
 
     Kiosk:
       type: object
-      required: [id, siteId, locationName, isActive, status, offlineCacheTtlHours]
+      required: [id, siteId, locationName, isActive, status, offlineCacheTtlHours, dlqCount]
       properties:
         id: { type: string, maxLength: 64 }
         siteId: { type: integer, format: int64 }
@@ -3324,11 +3448,21 @@ components:
         status: { $ref: '#/components/schemas/KioskStatus' }
         lastPingAt: { type: string, format: date-time, nullable: true }
         offlineCacheTtlHours: { type: integer, minimum: 1, maximum: 168 }
+        dlqCount:
+          type: integer
+          minimum: 0
+          description: Số xung đột đồng bộ ngoại tuyến đang OPEN được tính động tại Backend từ offline_sync_conflicts (status = 'OPEN'), phân biệt với KioskPingRequest.dlqCount (telemetry cục bộ tại Kiosk).
 
     KioskRequest:
       type: object
-      required: [siteId, locationName]
+      required: [id, siteId, locationName]
       properties:
+        id:
+          type: string
+          maxLength: 64
+          pattern: '^[A-Z0-9][A-Z0-9_-]{2,63}$'
+          example: KSK-HCM-01
+          description: Mã định danh Kiosk duy nhất khớp 1:1 với kiosks.id; trả 409 CONFLICT khi trùng (tuyệt đối không âm thầm sinh mã thay thế).
         siteId: { type: integer, format: int64 }
         locationName: { type: string, maxLength: 128 }
         offlineCacheTtlHours: { type: integer, minimum: 1, maximum: 168, default: 24 }
@@ -3380,14 +3514,17 @@ components:
 
     RetentionScheduleItem:
       type: object
-      required: [userId, employeeCode, fullName, terminatedDate, purgeDueDate, activeTemplatesCount]
+      required: [userId, employeeCode, fullName, terminatedDate, purgeDueDate, pendingPurgeTemplatesCount]
       properties:
         userId: { type: integer, format: int64 }
         employeeCode: { type: string }
         fullName: { type: string }
         terminatedDate: { type: string, format: date }
         purgeDueDate: { type: string, format: date }
-        activeTemplatesCount: { type: integer }
+        pendingPurgeTemplatesCount:
+          type: integer
+          minimum: 0
+          description: Tổng số bản ghi biometric_templates còn tồn tại của user_id đang chờ xóa cứng bất kể trạng thái is_active.
 
     ForgotPasswordRequest:
       type: object
