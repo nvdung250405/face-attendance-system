@@ -65,7 +65,7 @@ export const KpiCard: React.FC<KpiCardProps> = ({
   return (
     <div
       className={cn(
-        'card-surface p-5 space-y-3 relative overflow-hidden transition-all duration-200 hover:shadow-md hover:border-slate-300 border border-slate-200/80 bg-white rounded-2xl group',
+        'card-surface p-5 space-y-3 relative overflow-hidden transition-all duration-200 hover:shadow-md hover:border-slate-300 group',
         className
       )}
     >
@@ -79,6 +79,7 @@ export const KpiCard: React.FC<KpiCardProps> = ({
           {label}
         </span>
         <div
+          aria-hidden="true"
           className={cn(
             'w-10 h-10 rounded-xl shadow-xs flex items-center justify-center shrink-0',
             styles.iconBox

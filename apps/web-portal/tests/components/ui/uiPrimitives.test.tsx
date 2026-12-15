@@ -4,6 +4,7 @@ import {
   Button,
   Badge,
   Input,
+  NativeSelect,
   Modal,
   Card,
   CardHeader,
@@ -547,7 +548,7 @@ describe('UI Primitives (Generic Subdomain UI Library)', () => {
       expect(sm.className).toContain('h-9')
       expect(sm.className).toContain('rounded-lg')
       expect(md.className).toContain('h-10')
-      expect(md.className).toContain('rounded-xl')
+      expect(md.className).toContain('rounded-lg')
     })
 
     it('PageHeader, KpiCardGrid/KpiCard (kể cả loading skeleton h-9) và TabBar render đúng ngữ nghĩa', () => {
@@ -632,13 +633,74 @@ describe('UI Primitives (Generic Subdomain UI Library)', () => {
       expect(screen.getByTestId('card-loading-overlay').className).not.toContain('backdrop-blur')
       expect(screen.getByTestId('toast-info').className).not.toContain('backdrop-blur')
 
-      const closeSheetBtn = screen.getByRole('button', { name: 'Đóng Sheet', hidden: true })
+      const closeSheetBtn = screen.getByRole('button', { name: 'Đóng ngăn kéo', hidden: true })
       expect(closeSheetBtn.className).toContain('min-w-[44px]')
       expect(closeSheetBtn.className).toContain('min-h-[44px]')
 
       document.querySelectorAll('[class*="backdrop-blur"]').forEach((el) => {
         expect(el.className).not.toContain('backdrop-blur')
       })
+    })
+
+    it('UI-MAJ-01..06 & UI-MIN-02/04/05: Button asChild/isError, Badge span, NativeSelect selectSize, FilterToolbarSearch focus, SearchableCombobox Home/End & a11y', () => {
+      render(
+        <div>
+          <Button asChild data-testid="btn-as-child">
+            <a href="#test-link">Liên kết nút</a>
+          </Button>
+          <Button isError data-testid="btn-err">
+            Lỗi nút
+          </Button>
+          <Badge data-testid="badge-span">Nhãn</Badge>
+          <NativeSelect selectSize="sm" data-testid="native-select-sm" aria-label="Chọn nhỏ">
+            <option value="a">A</option>
+          </NativeSelect>
+          <FilterToolbar.Search value="abc" onChange={() => {}} />
+          <SearchableCombobox
+            value="1"
+            onChange={() => {}}
+            options={[
+              { value: '1', label: 'Mục một' },
+              { value: '2', label: 'Mục hai' },
+              { value: '3', label: 'Mục ba' },
+            ]}
+            data-testid="combo-kbd"
+          />
+          <EmptyState title="Trống" headingLevel="h2" dataTestId="empty-h2" />
+        </div>
+      )
+
+      const linkBtn = screen.getByTestId('btn-as-child')
+      expect(linkBtn.tagName).toBe('A')
+      expect(linkBtn.getAttribute('href')).toBe('#test-link')
+
+      const errBtn = screen.getByTestId('btn-err')
+      expect(errBtn.className).toContain('border ')
+      expect(errBtn.className).toContain('border-status-danger')
+
+      const badge = screen.getByTestId('badge-span')
+      expect(badge.tagName).toBe('SPAN')
+      expect(badge.className).toContain('focus-visible:ring-brand-primary')
+
+      const selectSm = screen.getByTestId('native-select-sm')
+      expect(selectSm.className).toContain('h-9')
+      expect(selectSm.className).toContain('text-xs')
+
+      const searchClear = screen.getByTestId('filter-toolbar-search-clear')
+      expect(searchClear.className).toContain('focus-visible:ring-2')
+
+      const comboClear = screen.getByTestId('combo-kbd-clear')
+      expect(comboClear.className).toContain('min-w-[24px]')
+      expect(comboClear.className).toContain('min-h-[24px]')
+
+      const comboInput = screen.getByTestId('combo-kbd')
+      expect(comboInput.getAttribute('aria-haspopup')).toBe('listbox')
+      fireEvent.keyDown(comboInput, { key: 'End' })
+      expect(comboInput.getAttribute('aria-activedescendant')).toContain('opt-2')
+      fireEvent.keyDown(comboInput, { key: 'Home' })
+      expect(comboInput.getAttribute('aria-activedescendant')).toContain('opt-0')
+
+      expect(screen.getByRole('heading', { level: 2, name: 'Trống' })).toBeDefined()
     })
   })
 })

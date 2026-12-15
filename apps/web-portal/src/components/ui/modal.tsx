@@ -85,6 +85,7 @@ export const Modal: React.FC<ModalProps> = ({
       <DialogContent
         data-testid={dataTestId}
         hideCloseButton={!showCloseButton}
+        aria-describedby={description ? undefined : undefined}
         className={cn(sizeStyles[size], className)}
         onOpenAutoFocus={() => {
           if (!previouslyFocusedRef.current && document.activeElement instanceof HTMLElement) {

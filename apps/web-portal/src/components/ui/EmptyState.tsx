@@ -3,9 +3,10 @@ import { cn } from '@/utils/cn'
 
 export interface EmptyStateProps {
   icon?: React.ReactNode
-  title: string
-  description?: string
+  title: React.ReactNode
+  description?: React.ReactNode
   action?: React.ReactNode
+  headingLevel?: 'h2' | 'h3' | 'h4'
   className?: string
   dataTestId?: string
 }
@@ -15,9 +16,11 @@ export const EmptyState: React.FC<EmptyStateProps> = ({
   title,
   description,
   action,
+  headingLevel = 'h3',
   className,
   dataTestId = 'empty-state',
 }) => {
+  const Heading = headingLevel
   return (
     <div
       data-testid={dataTestId}
@@ -31,7 +34,7 @@ export const EmptyState: React.FC<EmptyStateProps> = ({
           {icon}
         </div>
       )}
-      <h3 className="text-sm font-bold text-slate-800 leading-snug">{title}</h3>
+      <Heading className="text-sm font-bold text-slate-800 leading-snug">{title}</Heading>
       {description && (
         <p className="text-xs text-slate-500 mt-1.5 leading-relaxed max-w-sm">
           {description}

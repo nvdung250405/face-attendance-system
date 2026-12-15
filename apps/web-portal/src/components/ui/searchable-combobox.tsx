@@ -54,6 +54,7 @@ export const SearchableCombobox: React.FC<SearchableComboboxProps> = ({
   const [query, setQuery] = useState('')
   const [activeIndex, setActiveIndex] = useState(0)
   const containerRef = useRef<HTMLDivElement>(null)
+  const listboxRef = useRef<HTMLUListElement>(null)
 
   const filteredOptions = useMemo(() => {
     const q = query.trim().toLowerCase()
@@ -75,6 +76,14 @@ export const SearchableCombobox: React.FC<SearchableComboboxProps> = ({
     document.addEventListener('mousedown', handleOutsideClick)
     return () => document.removeEventListener('mousedown', handleOutsideClick)
   }, [])
+
+  useEffect(() => {
+    if (!isOpen) return
+    const activeEl = listboxRef.current?.querySelector<HTMLElement>(
+      `[data-option-index="${activeIndex}"]`
+    )
+    activeEl?.scrollIntoView?.({ block: 'nearest' })
+  }, [isOpen, activeIndex])
 
   const displayValue = isOpen ? query : selectedOption?.label ?? ''
 
@@ -102,6 +111,14 @@ export const SearchableCombobox: React.FC<SearchableComboboxProps> = ({
       } else if (filteredOptions.length > 0) {
         setActiveIndex((prev) => (prev - 1 + filteredOptions.length) % filteredOptions.length)
       }
+    } else if (e.key === 'Home') {
+      e.preventDefault()
+      if (!isOpen) setIsOpen(true)
+      setActiveIndex(0)
+    } else if (e.key === 'End') {
+      e.preventDefault()
+      if (!isOpen) setIsOpen(true)
+      setActiveIndex(Math.max(0, filteredOptions.length - 1))
     } else if (e.key === 'Enter' && isOpen) {
       e.preventDefault()
       const picked = filteredOptions[activeIndex]
@@ -127,6 +144,7 @@ export const SearchableCombobox: React.FC<SearchableComboboxProps> = ({
           id={inputId}
           type="text"
           role="combobox"
+          aria-haspopup="listbox"
           aria-expanded={isOpen}
           aria-controls={listboxId}
           aria-autocomplete="list"
@@ -151,10 +169,10 @@ export const SearchableCombobox: React.FC<SearchableComboboxProps> = ({
           }}
           onKeyDown={handleKeyDown}
           className={cn(
-            'flex w-full border border-slate-200 bg-white transition-colors placeholder:text-slate-500 focus:outline-hidden focus:border-brand-primary focus:ring-2 focus:ring-brand-primary/20 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-400',
+            'flex w-full border border-border-subtle bg-white transition-colors placeholder:text-slate-500 focus:outline-hidden focus:border-brand-primary focus:ring-2 focus:ring-brand-primary/20 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-400',
             size === 'sm'
               ? 'h-9 min-h-0 max-sm:min-h-[44px] rounded-lg pl-3 pr-12 py-1.5 text-xs font-medium text-slate-800 shadow-2xs'
-              : 'h-10 min-h-[44px] rounded-xl pl-3.5 pr-14 py-2 text-sm text-slate-900',
+              : 'h-10 min-h-[44px] rounded-lg pl-3.5 pr-14 py-2 text-sm text-slate-900',
             hasError && 'border-status-danger focus:border-status-danger focus:ring-status-danger/20'
           )}
         />
@@ -169,7 +187,7 @@ export const SearchableCombobox: React.FC<SearchableComboboxProps> = ({
               }}
               aria-label="Xóa lựa chọn"
               data-testid={`${dataTestId}-clear`}
-              className="p-1 text-slate-500 hover:text-slate-700 rounded-md focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-brand-primary cursor-pointer"
+              className="min-w-[24px] min-h-[24px] max-sm:min-w-[44px] max-sm:min-h-[44px] flex items-center justify-center text-slate-500 hover:text-slate-800 rounded-md focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-brand-primary cursor-pointer"
             >
               <X className="w-3.5 h-3.5" aria-hidden="true" />
             </button>
@@ -183,10 +201,11 @@ export const SearchableCombobox: React.FC<SearchableComboboxProps> = ({
 
       {isOpen && !disabled && (
         <ul
+          ref={listboxRef}
           id={listboxId}
           role="listbox"
           data-testid={`${dataTestId}-listbox`}
-          className="absolute z-50 mt-1 max-h-60 w-full overflow-auto rounded-xl border border-slate-200 bg-white p-1 shadow-lg text-sm"
+          className="absolute z-50 mt-1 max-h-60 w-full overflow-auto rounded-lg border border-border-subtle bg-white p-1 shadow-lg text-sm"
         >
           {filteredOptions.length === 0 ? (
             <li className="px-3 py-2 text-xs text-slate-500">{emptyText}</li>
@@ -198,6 +217,7 @@ export const SearchableCombobox: React.FC<SearchableComboboxProps> = ({
                 <li
                   key={opt.value}
                   id={`${listboxId}-opt-${idx}`}
+                  data-option-index={idx}
                   role="option"
                   aria-selected={isSelected}
                   onMouseDown={(e) => {
@@ -206,7 +226,7 @@ export const SearchableCombobox: React.FC<SearchableComboboxProps> = ({
                   }}
                   className={cn(
                     'flex flex-col px-3 py-2 rounded-lg cursor-pointer transition-colors',
-                    isActive ? 'bg-indigo-50 text-indigo-900' : 'text-slate-800 hover:bg-slate-50',
+                    isActive ? 'bg-brand-light text-brand-dark' : 'text-slate-800 hover:bg-slate-50',
                     isSelected && 'font-semibold'
                   )}
                 >

@@ -20,7 +20,7 @@ const Checkbox = React.forwardRef<HTMLInputElement, CheckboxProps>(
         <label
           htmlFor={inputId}
           className={cn(
-            'inline-flex items-start gap-2.5 min-h-[40px] py-1 cursor-pointer group',
+            'inline-flex items-start gap-2.5 min-h-[44px] py-1 cursor-pointer group',
             disabled && 'cursor-not-allowed opacity-60'
           )}
         >

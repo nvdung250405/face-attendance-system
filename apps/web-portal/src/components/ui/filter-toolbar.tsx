@@ -101,6 +101,7 @@ export function FilterToolbarSearch({
       <Input
         id={id}
         type="text"
+        inputSize="sm"
         value={activeValue}
         onChange={handleInputChange}
         placeholder={placeholder}
@@ -109,7 +110,7 @@ export function FilterToolbarSearch({
         data-testid={dataTestId}
         aria-label={ariaLabel ?? placeholder}
         className={cn(
-          'h-9 min-h-0 max-sm:min-h-[44px] w-full rounded-lg border-slate-200 pl-9 pr-8 text-xs font-medium text-slate-800 shadow-2xs',
+          'w-full border-border-subtle pl-9 pr-8 text-xs font-medium text-slate-800 shadow-2xs',
           inputClassName
         )}
       />
@@ -119,7 +120,7 @@ export function FilterToolbarSearch({
           onClick={handleClear}
           aria-label="Xóa nội dung tìm kiếm"
           data-testid="filter-toolbar-search-clear"
-          className="absolute inset-y-0 right-0 pr-2.5 flex items-center text-slate-400 hover:text-slate-600 focus:outline-hidden cursor-pointer"
+          className="absolute inset-y-0 right-1 my-auto h-7 w-7 flex items-center justify-center rounded-md text-slate-500 hover:text-slate-800 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-brand-primary cursor-pointer"
         >
           <X className="w-4 h-4 shrink-0" aria-hidden="true" />
         </button>
@@ -162,12 +163,13 @@ export function FilterToolbarSelect({
     <div className={cn('w-full sm:w-auto min-w-[140px]', className)}>
       <NativeSelect
         id={id}
+        selectSize="sm"
         value={value}
         onChange={(e) => onChange(e.target.value)}
         disabled={disabled}
         aria-label={ariaLabel ?? label ?? placeholder}
         data-testid={dataTestId}
-        className="h-9 min-h-0 max-sm:min-h-[44px] w-full rounded-lg border-slate-200 px-3 text-xs font-medium text-slate-700 shadow-2xs"
+        className="w-full border-border-subtle px-3 text-xs font-medium text-slate-700 shadow-2xs"
       >
         {placeholder && <option value="">{placeholder}</option>}
         {options.map((opt) => {

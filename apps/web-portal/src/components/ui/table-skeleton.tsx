@@ -42,7 +42,7 @@ export const TableSkeleton: React.FC<TableSkeletonProps> = ({
         <tr
           key={`skeleton-row-${rIdx}`}
           data-testid="table-skeleton-row"
-          className="border-b border-border-subtle animate-pulse bg-white/60"
+          className="border-b border-border-subtle animate-pulse bg-white"
         >
           {colList.map((_, cIdx) => {
             // Biến thiên độ rộng ngẫu nhiên nhẹ giữa các ô để tạo cảm giác nội dung chân thực

@@ -40,7 +40,7 @@ const buttonVariants = cva(
         icon: "size-9 max-sm:min-h-[44px] max-sm:min-w-[44px] max-sm:size-11 p-0 flex items-center justify-center shrink-0",
       },
       isError: {
-        true: "border-status-danger bg-status-danger-bg text-status-danger hover:bg-rose-100 focus-visible:ring-status-danger",
+        true: "border border-status-danger bg-status-danger-bg text-status-danger hover:bg-rose-100 active:bg-rose-200 focus-visible:ring-status-danger",
         false: "",
       },
     },
@@ -108,7 +108,9 @@ const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
         aria-invalid={isErr ? "true" : undefined}
         {...props}
       >
-        {isLoading ? (
+        {asChild ? (
+          children
+        ) : isLoading ? (
           <>
             <svg
               className="animate-spin -ml-1 mr-2 size-4 text-current"

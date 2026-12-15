@@ -77,7 +77,7 @@ export const DetailDrawer: React.FC<DetailDrawerProps> = ({
         hideCloseButton
         data-testid={testId}
         className={cn(
-          'w-full p-0 flex flex-col bg-white text-slate-900 border-l border-slate-200 shadow-2xl',
+          'w-full p-0 flex flex-col bg-white text-slate-900 border-l border-border-subtle shadow-2xl',
           SIZE_CLASSES[size] || SIZE_CLASSES.default,
           className
         )}
@@ -105,7 +105,7 @@ export const DetailDrawer: React.FC<DetailDrawerProps> = ({
               onClick={handleRequestClose}
               aria-label={closeButtonAriaLabel}
               data-testid="detail-drawer-close-btn"
-              className="p-2.5 rounded-xl min-w-[44px] min-h-[44px] flex items-center justify-center text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors focus:outline-hidden focus-visible:ring-2 focus-visible:ring-indigo-600 cursor-pointer shrink-0"
+              className="p-2.5 rounded-xl min-w-[44px] min-h-[44px] flex items-center justify-center text-slate-500 hover:text-slate-800 hover:bg-slate-100 transition-colors focus:outline-hidden focus-visible:ring-2 focus-visible:ring-brand-primary cursor-pointer shrink-0"
             >
               <X className="w-5 h-5 shrink-0" strokeWidth={2} />
             </button>

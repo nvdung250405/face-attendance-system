@@ -63,8 +63,8 @@ const SheetContent = React.forwardRef<
       {children}
       {!hideCloseButton && (
         <SheetPrimitive.Close
-          aria-label="Đóng Sheet"
-          className="absolute right-3.5 top-3.5 rounded-xl p-2 min-w-[44px] min-h-[44px] flex items-center justify-center text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-indigo-600 focus-visible:ring-offset-2"
+          aria-label="Đóng ngăn kéo"
+          className="absolute right-3.5 top-3.5 rounded-xl p-2 min-w-[44px] min-h-[44px] flex items-center justify-center text-slate-500 hover:text-slate-800 hover:bg-slate-100 transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-brand-primary focus-visible:ring-offset-2"
         >
           <X size={18} strokeWidth={2} />
         </SheetPrimitive.Close>

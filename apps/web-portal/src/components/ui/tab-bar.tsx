@@ -59,9 +59,9 @@ export const TabBarTrigger: React.FC<TabBarTriggerProps> = ({
       data-testid={testId}
       onClick={onClick}
       className={cn(
-        'pb-3 max-sm:min-h-[44px] text-xs font-bold transition-all relative flex items-center gap-2 border-b-2 shrink-0 cursor-pointer focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-indigo-600',
+        'pb-3 max-sm:min-h-[44px] text-xs font-bold transition-all relative flex items-center gap-2 border-b-2 shrink-0 cursor-pointer focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-brand-primary',
         isActive
-          ? 'text-indigo-600 border-indigo-600'
+          ? 'text-brand-primary border-brand-primary'
           : 'border-transparent text-slate-500 hover:text-slate-800',
         className
       )}
@@ -72,7 +72,7 @@ export const TabBarTrigger: React.FC<TabBarTriggerProps> = ({
         <span
           className={cn(
             'px-2 py-0.5 rounded-full text-2xs font-bold',
-            isActive ? 'bg-indigo-50 text-indigo-600' : 'bg-slate-100 text-slate-600'
+            isActive ? 'bg-brand-light text-brand-primary' : 'bg-slate-100 text-slate-600'
           )}
         >
           {count}
