@@ -104,7 +104,7 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
     <>
       <header
         data-testid="top-header"
-        className={`fixed top-0 right-0 z-30 h-16 bg-white/80 backdrop-blur-xl border-b border-slate-200/80 flex items-center px-4 md:px-6 gap-2.5 sm:gap-4 transition-all duration-200 ease-in-out ${
+        className={`fixed top-0 right-0 z-30 h-16 bg-white border-b border-slate-200 flex items-center px-4 md:px-6 gap-2.5 sm:gap-4 transition-all duration-200 ease-in-out ${
           collapsed ? 'md:left-sidebar-collapsed' : 'md:left-sidebar'
         } left-0`}
       >
@@ -230,7 +230,7 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
             <DropdownMenu.Content
               align="end"
               sideOffset={8}
-              className="w-56 max-w-[calc(100vw-2rem)] bg-white/95 backdrop-blur-xl border border-slate-200/90 rounded-2xl shadow-lg p-1.5 z-50 animate-in fade-in zoom-in-95 duration-100"
+              className="w-56 max-w-[calc(100vw-2rem)] bg-white border border-slate-200 rounded-2xl shadow-lg p-1.5 z-50 animate-in fade-in zoom-in-95 duration-100"
             >
               <div className="px-3.5 py-2.5 border-b border-slate-100">
                 <div className="text-sm font-bold text-slate-900 truncate">{user?.fullName}</div>

@@ -137,7 +137,7 @@ export const AdminShellLayout: React.FC = () => {
       {!collapsed && (
         <div
           data-testid="mobile-overlay"
-          className="fixed inset-0 z-35 bg-slate-950/60 backdrop-blur-xs md:hidden transition-opacity"
+          className="fixed inset-0 z-35 bg-slate-950/50 md:hidden transition-opacity"
           onClick={() => setCollapsed(true)}
           aria-hidden="true"
         />
@@ -147,7 +147,7 @@ export const AdminShellLayout: React.FC = () => {
         <aside
           data-testid="dev-badge"
           aria-label="Bảng điều khiển chế độ phát triển"
-          className="fixed bottom-4 right-4 z-50 flex items-center gap-2 rounded-lg bg-slate-900/90 px-3 py-1.5 text-xs font-mono text-slate-200 shadow-lg backdrop-blur-md border border-slate-700/80"
+          className="fixed bottom-4 right-4 z-50 flex items-center gap-2 rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-mono text-slate-200 shadow-lg border border-slate-700/80"
         >
           <span className="font-semibold text-amber-400">
             {import.meta.env.VITE_ENABLE_MOCK === 'true' ? '[DEV MOCK]' : '[DEV MODE]'}

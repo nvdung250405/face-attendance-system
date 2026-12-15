@@ -17,7 +17,7 @@ export const GlobalFooter: React.FC = () => {
   return (
     <footer
       data-testid="global-footer"
-      className="mt-auto border-t border-slate-200/80 bg-white/60 backdrop-blur-xs py-4 px-4 sm:px-6"
+      className="mt-auto border-t border-slate-200 bg-white py-4 px-4 sm:px-6"
     >
       <div className="flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-slate-500">
         {/* Bản quyền */}

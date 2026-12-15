@@ -12,10 +12,16 @@ export interface InAppConfirmDialogProps {
   confirmLabel?: string
   cancelLabel?: string
   confirmVariant?: ButtonProps['variant']
+  cancelVariant?: ButtonProps['variant']
   isLoading?: boolean
+  loadingText?: string
+  error?: React.ReactNode
+  errorTestId?: string
   size?: ModalSize
   icon?: React.ReactNode
   closeOnOverlayClick?: boolean
+  cancelId?: string
+  confirmId?: string
   dataTestId?: string
   messageTestId?: string
   cancelTestId?: string
@@ -34,10 +40,16 @@ export const InAppConfirmDialog: React.FC<InAppConfirmDialogProps> = ({
   confirmLabel = 'Xác nhận',
   cancelLabel = 'Hủy',
   confirmVariant = 'destructive',
+  cancelVariant = 'outline',
   isLoading = false,
+  loadingText,
+  error,
+  errorTestId,
   size = 'sm',
   icon,
   closeOnOverlayClick = false,
+  cancelId,
+  confirmId,
   dataTestId = 'in-app-confirm-dialog',
   messageTestId = 'in-app-confirm-message',
   cancelTestId = 'in-app-confirm-cancel-btn',
@@ -64,7 +76,8 @@ export const InAppConfirmDialog: React.FC<InAppConfirmDialogProps> = ({
         <>
           <Button
             type="button"
-            variant="outline"
+            id={cancelId}
+            variant={cancelVariant}
             onClick={onClose}
             disabled={isLoading}
             data-testid={cancelTestId}
@@ -73,9 +86,11 @@ export const InAppConfirmDialog: React.FC<InAppConfirmDialogProps> = ({
           </Button>
           <Button
             type="button"
+            id={confirmId}
             variant={confirmVariant}
             onClick={() => void onConfirm()}
             isLoading={isLoading}
+            loadingText={loadingText}
             disabled={isLoading}
             data-testid={confirmTestId}
           >
@@ -87,6 +102,15 @@ export const InAppConfirmDialog: React.FC<InAppConfirmDialogProps> = ({
       <p className="text-sm text-slate-600" data-testid={messageTestId}>
         {message}
       </p>
+      {error && (
+        <div
+          role="alert"
+          data-testid={errorTestId}
+          className="mt-3 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700"
+        >
+          {error}
+        </div>
+      )}
     </Modal>
   )
 }

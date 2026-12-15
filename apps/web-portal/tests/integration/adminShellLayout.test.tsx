@@ -367,5 +367,16 @@ describe('Khung Bố cục Admin Shell Responsive (TST-WEB-005, TASK-WEB-009, UX
       })
       expect(ROUTE_NAVIGATION_META).toHaveLength(21)
     })
+
+    it('UXE-MAJ-02: TopHeader và GlobalFooter dùng nền phẳng bg-white không có backdrop-blur', () => {
+      renderShell('HR_MANAGER', '/admin/dashboard')
+
+      const header = screen.getByTestId('top-header')
+      const footer = screen.getByTestId('global-footer')
+      expect(header.className).toContain('bg-white')
+      expect(header.className).not.toContain('backdrop-blur')
+      expect(footer.className).toContain('bg-white')
+      expect(footer.className).not.toContain('backdrop-blur')
+    })
   })
 })

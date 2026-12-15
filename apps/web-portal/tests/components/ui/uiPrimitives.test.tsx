@@ -23,6 +23,13 @@ import {
   KpiCardGrid,
   TabBarList,
   TabBarTrigger,
+  Dialog,
+  DialogContent,
+  DialogTitle,
+  Sheet,
+  SheetContent,
+  SheetTitle,
+  ToastCard,
 } from '@/components/ui'
 import * as Tabs from '@radix-ui/react-tabs'
 import { AttendanceStatusBadge } from '@/components/attendance'
@@ -573,6 +580,65 @@ describe('UI Primitives (Generic Subdomain UI Library)', () => {
       expect(skeleton?.className).toContain('h-9')
       expect(screen.getByTestId('tab-1').textContent).toContain('Tab một')
       expect(screen.getByTestId('tab-1').textContent).toContain('3')
+    })
+
+    it('UXE-MAJ-02/03 & UXE-MIN-02: InAppConfirmDialog hỗ trợ error/loadingText; Dialog/Sheet/ToastCard/Card bỏ backdrop-blur và SheetClose đạt 44px', () => {
+      render(
+        <div>
+          <InAppConfirmDialog
+            isOpen
+            onClose={() => {}}
+            onConfirm={() => {}}
+            title="Xác nhận"
+            message="Nội dung xác nhận"
+            error="Có lỗi xảy ra"
+            errorTestId="confirm-err"
+            loadingText="Đang xử lý..."
+            isLoading
+            cancelId="btn-cancel-test"
+            confirmId="btn-confirm-test"
+          />
+          <Card isLoading data-testid="card-loading-test">
+            <CardContent>Test</CardContent>
+          </Card>
+          <ToastCard
+            toast={{
+              id: 't1',
+              type: 'info',
+              message: 'Thông báo',
+              duration: 3000,
+            }}
+          />
+          <Sheet open>
+            <SheetContent>
+              <SheetTitle>Tiêu đề Sheet</SheetTitle>
+            </SheetContent>
+          </Sheet>
+          <Dialog open>
+            <DialogContent>
+              <DialogTitle>Tiêu đề Dialog</DialogTitle>
+            </DialogContent>
+          </Dialog>
+        </div>
+      )
+
+      const err = screen.getByTestId('confirm-err')
+      expect(err.getAttribute('role')).toBe('alert')
+      expect(err.textContent).toBe('Có lỗi xảy ra')
+      expect(screen.getByTestId('in-app-confirm-primary-btn').textContent).toContain('Đang xử lý...')
+      expect(screen.getByTestId('in-app-confirm-cancel-btn').getAttribute('id')).toBe('btn-cancel-test')
+      expect(screen.getByTestId('in-app-confirm-primary-btn').getAttribute('id')).toBe('btn-confirm-test')
+
+      expect(screen.getByTestId('card-loading-overlay').className).not.toContain('backdrop-blur')
+      expect(screen.getByTestId('toast-info').className).not.toContain('backdrop-blur')
+
+      const closeSheetBtn = screen.getByRole('button', { name: 'Đóng Sheet', hidden: true })
+      expect(closeSheetBtn.className).toContain('min-w-[44px]')
+      expect(closeSheetBtn.className).toContain('min-h-[44px]')
+
+      document.querySelectorAll('[class*="backdrop-blur"]').forEach((el) => {
+        expect(el.className).not.toContain('backdrop-blur')
+      })
     })
   })
 })

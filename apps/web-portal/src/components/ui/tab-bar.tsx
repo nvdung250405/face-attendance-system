@@ -30,6 +30,7 @@ export const TabBarList: React.FC<TabBarListProps> = ({
 }
 
 export interface TabBarTriggerProps {
+  id?: string
   value: string
   label: string
   icon?: React.ReactNode
@@ -41,6 +42,7 @@ export interface TabBarTriggerProps {
 }
 
 export const TabBarTrigger: React.FC<TabBarTriggerProps> = ({
+  id,
   value,
   label,
   icon,
@@ -52,6 +54,7 @@ export const TabBarTrigger: React.FC<TabBarTriggerProps> = ({
 }) => {
   return (
     <Tabs.Trigger
+      id={id}
       value={value}
       data-testid={testId}
       onClick={onClick}

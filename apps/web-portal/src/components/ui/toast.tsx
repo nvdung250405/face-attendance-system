@@ -43,7 +43,7 @@ export const ToastCard: React.FC<{ toast: ToastItem }> = ({ toast }) => {
       aria-live={toast.type === 'error' ? 'assertive' : 'polite'}
       data-testid={`toast-${toast.type}`}
       className={cn(
-        'flex items-start gap-3 p-3.5 rounded-xl border shadow-xl backdrop-blur-md transition-all duration-200 pointer-events-auto select-none',
+        'flex items-start gap-3 p-3.5 rounded-xl border shadow-xl transition-all duration-200 pointer-events-auto select-none',
         'animate-in fade-in slide-in-from-top-4 sm:slide-in-from-right-4',
         cfg.containerClass
       )}

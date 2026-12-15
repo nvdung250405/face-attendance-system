@@ -60,7 +60,7 @@ const Card = React.forwardRef<HTMLDivElement, CardProps>(
         {isLoading && (
           <div
             data-testid="card-loading-overlay"
-            className="absolute inset-0 z-10 flex flex-col items-center justify-center rounded-xl bg-white/80 backdrop-blur-[1px] p-6 text-center transition-opacity"
+            className="absolute inset-0 z-10 flex flex-col items-center justify-center rounded-xl bg-white/95 p-6 text-center transition-opacity"
           >
             <svg
               className="animate-spin size-6 text-brand-primary mb-2"
