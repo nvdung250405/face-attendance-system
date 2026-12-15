@@ -173,7 +173,7 @@ export class ReportExportService {
       'Loại điểm danh',
       'Trạng thái',
       'Đi muộn (phút)',
-      'Trạm Kiosk',
+      'Trạm chấm công',
       'Phương thức xác thực',
     ]
 
@@ -363,7 +363,7 @@ export class ReportExportService {
         <th>Thời gian quét</th>
         <th>Loại</th>
         <th>Trạng thái</th>
-        <th>Trạm Kiosk</th>
+        <th>Trạm chấm công</th>
         <th>Phương thức</th>
       </tr>
     </thead>

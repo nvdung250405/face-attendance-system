@@ -250,6 +250,8 @@ describe('TASK-WEB-020: Report Export Module (Excel & PDF)', () => {
       expect(html).not.toContain('<svg onload=alert(1)>')
       expect(html).toContain('&lt;script&gt;alert(1)&lt;/script&gt;')
       expect(html).toContain('&lt;img src=x onerror=alert(1)&gt;')
+      expect(html).toContain('<th>Trạm chấm công</th>')
+      expect(html).not.toContain('Trạm Kiosk')
     })
   })
 
@@ -307,6 +309,9 @@ describe('TASK-WEB-020: Report Export Module (Excel & PDF)', () => {
       expect(text).toContain("'=PAYLOAD_TEST")
       expect(text).toContain('Lê Văn Cường')
       expect(text).toContain('Khuôn mặt')
+      // Tiêu đề cột xuất CSV chuẩn Plain Language (Phase 4)
+      expect(text).toContain('Trạm chấm công')
+      expect(text).not.toContain('Trạm Kiosk')
     })
   })
 

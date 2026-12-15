@@ -215,7 +215,7 @@ export class AttendanceService {
       'Số giờ làm',
       'Mã ca',
       'Phương thức',
-      'Trạm Kiosk',
+      'Trạm chấm công',
     ]
 
     const rows = records.map((r) => [

@@ -13,6 +13,7 @@ import {
   Badge,
   Button,
   InlineErrorBanner,
+  PageHeader,
   TableSkeleton,
   FilterToolbar,
   PaginationBar,
@@ -116,39 +117,46 @@ export const EmployeeDataRequestsView: React.FC = () => {
   return (
     <div data-testid="employee-data-requests-view" className="space-y-6">
       {/* ── Tiêu đề trang & Tác vụ hàng đầu ── */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h1 className="page-title">Yêu cầu dữ liệu cá nhân</h1>
-          <p className="page-subtitle">
-            Thực thi quyền truy cập, chỉnh sửa và xóa dữ liệu cá nhân (thời hạn xử lý 72 giờ).
-          </p>
-        </div>
+      <PageHeader
+        testId="employee-data-requests-header"
+        title="Yêu cầu dữ liệu cá nhân"
+        subtitle="Thực thi quyền truy cập, chỉnh sửa và xóa dữ liệu cá nhân (thời hạn xử lý 72 giờ)."
+        actions={
+          <>
+            <Button
+              type="button"
+              variant="secondary"
+              size="md"
+              onClick={() => void loadRequests(page)}
+              disabled={isLoading}
+              className="flex items-center gap-2 shrink-0"
+            >
+              <RefreshCw size={16} className={`shrink-0 ${isLoading ? 'animate-spin' : ''}`} />
+              <span>Làm mới</span>
+            </Button>
+            <Button
+              type="button"
+              variant="primary"
+              size="md"
+              data-testid="open-create-dsr-modal-btn"
+              onClick={() => setIsCreateModalOpen(true)}
+              className="flex items-center gap-1.5 shrink-0"
+            >
+              <Plus size={16} className="shrink-0" />
+              <span>Tạo yêu cầu dữ liệu</span>
+            </Button>
+          </>
+        }
+      />
 
-        <div className="flex items-center gap-2">
-          <Button
-            type="button"
-            variant="secondary"
-            size="sm"
-            onClick={() => void loadRequests(page)}
-            disabled={isLoading}
-            className="flex items-center gap-2 shrink-0"
-          >
-            <RefreshCw size={15} className={`shrink-0 ${isLoading ? 'animate-spin' : ''}`} />
-            <span>Làm mới</span>
-          </Button>
-          <Button
-            type="button"
-            variant="primary"
-            size="sm"
-            data-testid="open-create-dsr-modal-btn"
-            onClick={() => setIsCreateModalOpen(true)}
-            className="flex items-center gap-1.5 shrink-0"
-          >
-            <Plus size={16} className="shrink-0" />
-            <span>Tạo yêu cầu dữ liệu</span>
-          </Button>
-        </div>
-      </div>
+      {/* ── Thông báo lỗi nếu có ── */}
+      {errorMessage && (
+        <InlineErrorBanner
+          testId="dsr-error-banner"
+          message={errorMessage}
+          onRetry={() => void loadRequests(page)}
+        />
+      )}
 
       {/* ── Bộ lọc tìm kiếm & trạng thái ── */}
       <FilterToolbar>
@@ -181,15 +189,6 @@ export const EmployeeDataRequestsView: React.FC = () => {
 
       {/* ── Bảng Lịch Sử Yêu Cầu (4 trạng thái: Loading / Error / Empty / Success) ── */}
       <div className="card-surface overflow-hidden">
-        {errorMessage && (
-          <InlineErrorBanner
-            testId="dsr-error-banner"
-            message={errorMessage}
-            onRetry={() => void loadRequests(page)}
-            className="rounded-none border-x-0 border-t-0"
-          />
-        )}
-
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse text-sm" data-testid="data-requests-table">
             <thead className="bg-slate-50/95 sticky top-0 z-10 border-b border-slate-200 text-[11px] font-bold text-slate-500 uppercase tracking-wider">
@@ -198,13 +197,13 @@ export const EmployeeDataRequestsView: React.FC = () => {
                   scope="col"
                   className="py-3 px-4 font-semibold sticky left-0 z-20 bg-slate-50/95 shadow-[4px_0_8px_-2px_rgba(0,0,0,0.04)]"
                 >
-                  Mã YC
+                  Mã yêu cầu
                 </th>
-                <th scope="col" className="py-3 px-4 font-semibold">Loại Yêu Cầu</th>
-                <th scope="col" className="py-3 px-4 font-semibold">Nội Dung Chi Tiết</th>
-                <th scope="col" className="py-3 px-4 font-semibold">Thời Điểm Gửi</th>
-                <th scope="col" className="py-3 px-4 font-semibold">Hạn xử lý 72h</th>
-                <th scope="col" className="py-3 px-4 font-semibold">Trạng Thái</th>
+                <th scope="col" className="py-3 px-4 font-semibold">Loại yêu cầu</th>
+                <th scope="col" className="py-3 px-4 font-semibold">Nội dung chi tiết</th>
+                <th scope="col" className="py-3 px-4 font-semibold">Thời điểm gửi</th>
+                <th scope="col" className="py-3 px-4 font-semibold">Hạn xử lý 72 giờ</th>
+                <th scope="col" className="py-3 px-4 font-semibold">Trạng thái</th>
                 <th scope="col" className="py-3 px-4 font-semibold">Phản hồi xử lý</th>
               </tr>
             </thead>
@@ -236,11 +235,21 @@ export const EmployeeDataRequestsView: React.FC = () => {
                 </tr>
               ) : filteredRequests.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="py-12 text-center text-text-secondary">
-                    <p className="font-semibold text-text-secondary">
-                      Không tìm thấy yêu cầu dữ liệu cá nhân nào phù hợp
-                    </p>
-                    <p className="text-xs mt-1">Thử thay đổi bộ lọc tìm kiếm hoặc trạng thái.</p>
+                  <td colSpan={7}>
+                    <EmptyState
+                      title="Không tìm thấy yêu cầu dữ liệu cá nhân nào phù hợp"
+                      description="Thử thay đổi bộ lọc tìm kiếm hoặc trạng thái."
+                      action={
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={() => resetUrlFilters()}
+                        >
+                          Đặt lại bộ lọc
+                        </Button>
+                      }
+                    />
                   </td>
                 </tr>
               ) : (

@@ -12,6 +12,7 @@ import { ConsentWithdrawalModal } from '@/components/consent/ConsentWithdrawalMo
 import { ConsentWithdrawalTimeline } from '@/components/consent/ConsentWithdrawalTimeline'
 import { EmployeeConsentView } from '@/views/employee/EmployeeConsentView'
 import { EmployeeDataRequestsView } from '@/views/employee/EmployeeDataRequestsView'
+import { EmployeeExcuseHistoryView } from '@/views/employee/EmployeeExcuseHistoryView'
 import { EmployeeDetailDrawer } from '@/components/account/EmployeeDetailDrawer'
 import { NotificationDrawer } from '@/components/notification/NotificationDrawer'
 import { TopHeader } from '@/components/layout/TopHeader'
@@ -182,6 +183,7 @@ describe('Module Rút Consent & Trung tâm Thông báo (TASK-WEB-026)', () => {
         expect(screen.getByTestId('biometric-status-active').textContent).toContain('Đã đăng ký khuôn mặt')
         expect(screen.getByTestId('open-withdraw-modal-btn')).toBeTruthy()
       })
+      expect(screen.getByTestId('employee-consent-header')).toBeTruthy()
       expect(container.querySelectorAll('.badge-info, .badge-success, .badge-warning, .badge-danger').length).toBe(0)
     })
 
@@ -492,6 +494,41 @@ describe('Module Rút Consent & Trung tâm Thông báo (TASK-WEB-026)', () => {
       expect(screen.getAllByText('Đã tiếp nhận').length).toBeGreaterThanOrEqual(1)
       expect(screen.getByText('Đã gửi file trích xuất')).toBeTruthy()
       expect(container.querySelectorAll('.badge-info, .badge-success, .badge-warning, .badge-danger').length).toBe(0)
+
+      // Phase 4: PageHeader chuẩn với nút size="md" và FilterToolbar h-9 rounded-lg text-xs
+      const header = screen.getByTestId('employee-data-requests-header')
+      const headerButtons = header.querySelectorAll('button')
+      expect(headerButtons.length).toBe(2)
+      headerButtons.forEach((btn) => {
+        expect(btn.className).toContain('h-10')
+        expect(btn.className).not.toContain('h-8')
+      })
+      const searchInput = screen.getByLabelText(/Lọc trên trang hiện tại/i)
+      expect(searchInput.className).toContain('h-9')
+      expect(searchInput.className).toContain('rounded-lg')
+      expect(searchInput.className).toContain('text-xs')
+    })
+
+    it('EmployeeExcuseHistoryView dùng PageHeader với nút size="md" và FilterToolbar h-9 rounded-lg text-xs (Phase 4)', async () => {
+      render(
+        <MemoryRouter>
+          <EmployeeExcuseHistoryView />
+        </MemoryRouter>
+      )
+
+      const header = await screen.findByTestId('employee-excuse-history-header')
+      expect(header).toBeTruthy()
+      const headerButtons = header.querySelectorAll('button')
+      expect(headerButtons.length).toBe(2)
+      headerButtons.forEach((btn) => {
+        expect(btn.className).toContain('h-10')
+        expect(btn.className).not.toContain('h-8')
+      })
+
+      const searchInput = screen.getByLabelText(/Lọc trên trang hiện tại/i)
+      expect(searchInput.className).toContain('h-9')
+      expect(searchInput.className).toContain('rounded-lg')
+      expect(searchInput.className).toContain('text-xs')
     })
 
     it('gửi yêu cầu dữ liệu mới thành công qua CreateDsrModal và chèn vào đầu bảng', async () => {
@@ -550,6 +587,61 @@ describe('Module Rút Consent & Trung tâm Thông báo (TASK-WEB-026)', () => {
 
       await waitFor(() => {
         expect(screen.getByTestId('data-request-row-99')).toBeTruthy()
+      })
+    })
+
+    it('Phase 1 Polish: EmployeeDataRequestsView đặt dsr-error-banner trước [role="search"] và dùng Sentence case + EmptyState khi lọc rỗng', async () => {
+      vi.spyOn(dataSubjectService, 'getEmployeeDataRequests').mockRejectedValueOnce(
+        new Error('Lỗi tải DSR')
+      )
+
+      const { unmount } = render(
+        <MemoryRouter>
+          <Toaster />
+          <EmployeeDataRequestsView />
+        </MemoryRouter>
+      )
+
+      const errorBanner = await screen.findByTestId('dsr-error-banner')
+      const searchRegion = screen.getByRole('search')
+      expect(
+        Boolean(errorBanner.compareDocumentPosition(searchRegion) & Node.DOCUMENT_POSITION_FOLLOWING)
+      ).toBe(true)
+
+      expect(screen.getByText('Mã yêu cầu')).toBeTruthy()
+      expect(screen.getByText('Hạn xử lý 72 giờ')).toBeTruthy()
+
+      unmount()
+
+      vi.spyOn(dataSubjectService, 'getEmployeeDataRequests').mockResolvedValueOnce(
+        Object.assign([...mockList], {
+          page: 0,
+          size: 10,
+          totalElements: mockList.length,
+          totalPages: 1,
+        })
+      )
+
+      render(
+        <MemoryRouter>
+          <Toaster />
+          <EmployeeDataRequestsView />
+        </MemoryRouter>
+      )
+
+      await waitFor(() => {
+        expect(screen.getByTestId('data-request-row-1')).toBeTruthy()
+      })
+
+      fireEvent.change(screen.getByLabelText(/Lọc trên trang hiện tại/i), {
+        target: { value: 'khong-ton-tai-xyz' },
+      })
+
+      await waitFor(() => {
+        expect(screen.getByTestId('empty-state')).toBeTruthy()
+        expect(
+          screen.getByText('Không tìm thấy yêu cầu dữ liệu cá nhân nào phù hợp')
+        ).toBeTruthy()
       })
     })
   })

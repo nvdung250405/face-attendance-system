@@ -20,7 +20,7 @@ import {
   Plus,
   RotateCcw,
 } from 'lucide-react'
-import { Badge, Button, InlineErrorBanner } from '@/components/ui'
+import { Badge, Button, InlineErrorBanner, PageHeader } from '@/components/ui'
 import { getBiometricStatusMeta } from '@/constants/domainLabels'
 import { normalizeApiError } from '@/services/errorNormalizer'
 import { useAuthStore } from '@/store/authStore'
@@ -126,26 +126,25 @@ export const EmployeeConsentView: React.FC = () => {
   return (
     <div data-testid="employee-consent-view" className="space-y-6">
       {/* ── Tiêu đề trang ── */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h1 className="page-title">Sinh trắc học &amp; Mã PIN</h1>
-          <p className="page-subtitle">
-            Quản lý đồng thuận sinh trắc học và mã PIN theo Luật 91/2025/QH15 &amp; Nghị định 356/2025/NĐ-CP.
-          </p>
-        </div>
-        <Button
-          type="button"
-          variant="secondary"
-          size="md"
-          onClick={() => void refreshProfile()}
-          disabled={isRefreshing}
-          className="self-start sm:self-auto flex items-center gap-2 shrink-0"
-          title="Đồng bộ lại trạng thái sinh trắc & PIN từ máy chủ"
-        >
-          <RefreshCw size={16} className={`shrink-0 ${isRefreshing ? 'animate-spin' : ''}`} />
-          <span>{isRefreshing ? 'Đang đồng bộ...' : 'Làm mới'}</span>
-        </Button>
-      </div>
+      <PageHeader
+        testId="employee-consent-header"
+        title="Sinh trắc học & Mã PIN"
+        subtitle="Quản lý đồng thuận sinh trắc học và mã PIN theo Luật 91/2025/QH15 & Nghị định 356/2025/NĐ-CP."
+        actions={
+          <Button
+            type="button"
+            variant="secondary"
+            size="md"
+            onClick={() => void refreshProfile()}
+            disabled={isRefreshing}
+            className="flex items-center gap-2 shrink-0"
+            title="Đồng bộ lại trạng thái sinh trắc & PIN từ máy chủ"
+          >
+            <RefreshCw size={16} className={`shrink-0 ${isRefreshing ? 'animate-spin' : ''}`} />
+            <span>{isRefreshing ? 'Đang đồng bộ...' : 'Làm mới'}</span>
+          </Button>
+        }
+      />
 
       {syncError && (
         <InlineErrorBanner
@@ -162,7 +161,7 @@ export const EmployeeConsentView: React.FC = () => {
         </div>
         <div className="space-y-1">
           <h2 className="text-sm font-bold text-blue-950 flex items-center gap-2 flex-wrap">
-            <span>Quyền Tự Nguyện, Không Ép Buộc &amp; Minh Bạch Xóa Dữ Liệu</span>
+            <span>Quyền tự nguyện, không ép buộc &amp; minh bạch xóa dữ liệu</span>
             <Badge variant="info" className="text-2xs">
               Luật 91/2025/QH15 &amp; NĐ 356/2025/NĐ-CP
             </Badge>

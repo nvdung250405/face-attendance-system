@@ -19,7 +19,7 @@ import {
   CheckCircle2,
   XCircle,
 } from 'lucide-react'
-import { Button, InlineErrorBanner, TableSkeleton, PaginationBar, Badge, FilterToolbar } from '@/components/ui'
+import { Button, EmptyState, InlineErrorBanner, PageHeader, TableSkeleton, PaginationBar, Badge, FilterToolbar } from '@/components/ui'
 import { getExcuseStatusLabel, getExcuseTypeLabel, getPunchTypeLabel } from '@/constants/domainLabels'
 import { useUrlFilterState } from '@/hooks'
 import { excuseService } from '@/services/excuseService'
@@ -166,41 +166,43 @@ export const EmployeeExcuseHistoryView: React.FC = () => {
   return (
     <div data-testid="employee-excuse-history-view" className="space-y-6">
       {/* ── Tiêu đề trang & Tác vụ ── */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h1 className="page-title">Đơn giải trình của tôi</h1>
-          <p className="page-subtitle">
+      <PageHeader
+        testId="employee-excuse-history-header"
+        title="Đơn giải trình của tôi"
+        subtitle={
+          <>
             Theo dõi tiến độ phê duyệt đơn điều chỉnh công và bổ sung lượt thiếu (Tổng:{' '}
             <span className="font-semibold text-text-primary">{totalElements}</span> đơn).
-          </p>
-        </div>
+          </>
+        }
+        actions={
+          <>
+            <Button
+              type="button"
+              variant="secondary"
+              size="md"
+              onClick={() => void fetchMyExcuses(page, selectedStatus)}
+              disabled={isLoading}
+              className="gap-1.5"
+            >
+              <RotateCw className={`w-4 h-4 shrink-0 ${isLoading ? 'animate-spin' : ''}`} />
+              <span>Làm mới</span>
+            </Button>
 
-        <div className="flex items-center gap-2">
-          <Button
-            type="button"
-            variant="secondary"
-            size="sm"
-            onClick={() => void fetchMyExcuses(page, selectedStatus)}
-            disabled={isLoading}
-            className="gap-1.5"
-          >
-            <RotateCw className={`w-3.5 h-3.5 shrink-0 ${isLoading ? 'animate-spin' : ''}`} />
-            <span>Làm mới</span>
-          </Button>
-
-          <Button
-            type="button"
-            variant="primary"
-            size="sm"
-            onClick={() => void handleOpenSubmitModal()}
-            data-testid="create-excuse-btn"
-            className="gap-1.5"
-          >
-            <Plus className="w-4 h-4 shrink-0" />
-            <span>Nộp đơn mới</span>
-          </Button>
-        </div>
-      </div>
+            <Button
+              type="button"
+              variant="primary"
+              size="md"
+              onClick={() => void handleOpenSubmitModal()}
+              data-testid="create-excuse-btn"
+              className="gap-1.5"
+            >
+              <Plus className="w-4 h-4 shrink-0" />
+              <span>Nộp đơn mới</span>
+            </Button>
+          </>
+        }
+      />
 
       {/* Thông báo lỗi nếu có */}
       {errorMessage && (
@@ -224,9 +226,9 @@ export const EmployeeExcuseHistoryView: React.FC = () => {
           onChange={(val) => setFilterValues({ status: val, page: '0' })}
           options={[
             { value: 'ALL', label: 'Tất cả trạng thái' },
-            { value: 'PENDING', label: 'Đơn chờ duyệt' },
-            { value: 'APPROVED', label: 'Đơn đã duyệt' },
-            { value: 'REJECTED', label: 'Đơn bị từ chối' },
+            { value: 'PENDING', label: getExcuseStatusLabel('PENDING') },
+            { value: 'APPROVED', label: getExcuseStatusLabel('APPROVED') },
+            { value: 'REJECTED', label: getExcuseStatusLabel('REJECTED') },
           ]}
         />
         <FilterToolbar.ActiveCount
@@ -250,7 +252,7 @@ export const EmployeeExcuseHistoryView: React.FC = () => {
                 <th scope="col" className="py-3 px-4">Giờ đề xuất</th>
                 <th scope="col" className="py-3 px-4 max-w-xs">Lý do giải trình</th>
                 <th scope="col" className="py-3 px-4">Trạng thái</th>
-                <th scope="col" className="py-3 px-4">Phản hồi của HR</th>
+                <th scope="col" className="py-3 px-4">Phản hồi của nhân sự</th>
                 <th scope="col" className="py-3 px-4 text-right">Thao tác</th>
               </tr>
             </thead>
@@ -259,29 +261,24 @@ export const EmployeeExcuseHistoryView: React.FC = () => {
                 <TableSkeleton columns={8} rows={5} ariaLabel="Đang tải danh sách đơn giải trình..." />
               ) : filteredRequests.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="py-16 text-center">
-                    <div className="space-y-3 max-w-sm mx-auto">
-                      <div className="w-12 h-12 rounded-full bg-slate-100 text-slate-600 mx-auto flex items-center justify-center">
-                        <FileQuestion className="w-6 h-6 shrink-0" />
-                      </div>
-                      <h3 className="text-sm font-bold text-text-primary">
-                        Chưa có đơn giải trình nào
-                      </h3>
-                      <p className="text-xs text-text-secondary">
-                        Khi bạn cần điều chỉnh giờ công hoặc bổ sung lượt thiếu, hãy nộp đơn tại đây
-                        để HR phê duyệt.
-                      </p>
-                      <Button
-                        type="button"
-                        variant="primary"
-                        size="sm"
-                        onClick={() => void handleOpenSubmitModal()}
-                        className="gap-1.5 mt-2"
-                      >
-                        <Plus className="w-4 h-4 shrink-0" />
-                        <span>Nộp đơn giải trình ngay</span>
-                      </Button>
-                    </div>
+                  <td colSpan={8}>
+                    <EmptyState
+                      icon={<FileQuestion className="w-6 h-6" />}
+                      title="Chưa có đơn giải trình nào"
+                      description="Khi bạn cần điều chỉnh giờ công hoặc bổ sung lượt thiếu, hãy nộp đơn tại đây để bộ phận nhân sự phê duyệt."
+                      action={
+                        <Button
+                          type="button"
+                          variant="primary"
+                          size="sm"
+                          onClick={() => void handleOpenSubmitModal()}
+                          className="gap-1.5"
+                        >
+                          <Plus className="w-4 h-4 shrink-0" />
+                          <span>Nộp đơn giải trình ngay</span>
+                        </Button>
+                      }
+                    />
                   </td>
                 </tr>
               ) : (

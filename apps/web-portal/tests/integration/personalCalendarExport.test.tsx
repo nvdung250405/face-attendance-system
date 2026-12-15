@@ -384,6 +384,10 @@ describe('Lịch Chấm công Cá nhân & Xuất Báo Cáo (TASK-WEB-012)', () =
       expect(csv).toContain('\'=Ngô Văn Dũng')
       expect(csv).toContain('\'+NV-1042')
       expect(csv).toContain('\'-Phòng IT')
+
+      // Tiêu đề cột xuất CSV chuẩn Plain Language (Phase 4)
+      expect(csv).toContain('Trạm chấm công')
+      expect(csv).not.toContain('Trạm Kiosk')
     })
 
     it('click nút Xuất Báo Cáo kích hoạt callback onExport hoặc hàm xuất service', async () => {
