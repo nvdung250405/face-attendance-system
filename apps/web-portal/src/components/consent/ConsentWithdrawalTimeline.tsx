@@ -19,7 +19,7 @@ import {
   Info,
 } from 'lucide-react'
 import { formatDateTime } from '@/utils/date'
-import { Button } from '@/components/ui'
+import { Badge, Button } from '@/components/ui'
 import type { WithdrawConsentResponse } from '@/types'
 
 export interface ConsentWithdrawalTimelineProps {
@@ -67,35 +67,38 @@ export const ConsentWithdrawalTimeline: React.FC<ConsentWithdrawalTimelineProps>
   const renderStatusBadge = () => {
     if (isDisposed) {
       return (
-        <span
+        <Badge
+          variant="success"
           data-testid="withdrawal-status-badge"
-          className="badge-success inline-flex items-center gap-1.5 px-3 py-1 text-xs font-bold rounded-full shrink-0"
+          icon={<ShieldCheck size={14} className="shrink-0" />}
+          className="px-3 py-1 text-xs font-bold shrink-0"
         >
-          <ShieldCheck size={14} className="shrink-0" />
-          <span>ĐÃ TIÊU HỦY DỮ LIỆU</span>
-        </span>
+          ĐÃ TIÊU HỦY DỮ LIỆU
+        </Badge>
       )
     }
 
     if (withdrawal.status === 'CANCELLED') {
       return (
-        <span
+        <Badge
+          variant="neutral"
           data-testid="withdrawal-status-badge"
-          className="badge-neutral inline-flex items-center gap-1.5 px-3 py-1 text-xs font-bold rounded-full shrink-0"
+          className="px-3 py-1 text-xs font-bold shrink-0"
         >
-          <span>ĐÃ HỦY YÊU CẦU</span>
-        </span>
+          ĐÃ HỦY YÊU CẦU
+        </Badge>
       )
     }
 
     return (
-      <span
+      <Badge
+        variant="warning"
         data-testid="withdrawal-status-badge"
-        className="badge-warning inline-flex items-center gap-1.5 px-3 py-1 text-xs font-bold rounded-full shrink-0"
+        icon={<Clock size={14} className="shrink-0" />}
+        className="px-3 py-1 text-xs font-bold shrink-0"
       >
-        <Clock size={14} className="shrink-0" />
-        <span>ĐANG CHỜ TIÊU HỦY (7 NGÀY)</span>
-      </span>
+        ĐANG CHỜ TIÊU HỦY (7 NGÀY)
+      </Badge>
     )
   }
 
@@ -239,9 +242,9 @@ export const ConsentWithdrawalTimeline: React.FC<ConsentWithdrawalTimelineProps>
               <h3 className="text-sm font-bold text-text-primary">
                 2. Vô hiệu hóa nhận diện tại trạm chấm công &amp; Chuyển sang Mã PIN dự phòng
               </h3>
-              <span className="badge-info text-2xs font-semibold shrink-0">
+              <Badge variant="info" className="text-2xs font-semibold shrink-0">
                 Hiệu lực ngay lập tức
-              </span>
+              </Badge>
             </div>
             <p className="text-xs text-text-secondary leading-relaxed">
               Dữ liệu đặc trưng khuôn mặt đã bị loại khỏi thư viện nhận diện tại trạm chấm công. Bạn sử dụng
@@ -272,9 +275,9 @@ export const ConsentWithdrawalTimeline: React.FC<ConsentWithdrawalTimelineProps>
             <div className="flex items-center justify-between flex-wrap gap-2">
               <h3 className="text-sm font-bold text-text-primary flex items-center gap-2 flex-wrap">
                 <span>3. Tiêu hủy vĩnh viễn dữ liệu sinh trắc học (Thời hạn 7 ngày)</span>
-                <span className="badge-neutral text-2xs font-normal shrink-0">
+                <Badge variant="neutral" className="text-2xs font-normal shrink-0">
                   Nghị định 356/2025/NĐ-CP
-                </span>
+                </Badge>
               </h3>
               <time
                 dateTime={deadlineStr || undefined}

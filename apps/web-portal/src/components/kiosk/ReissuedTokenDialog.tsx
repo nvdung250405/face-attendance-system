@@ -53,14 +53,14 @@ export const ReissuedTokenDialog: React.FC<ReissuedTokenDialogProps> = ({
         {reissuedTokenKiosk && (
           <>
             <DialogTitle className="text-base font-bold text-slate-900">
-              Cấp Lại Secret Token Thành Công
+              Cấp lại khóa kết nối thành công
             </DialogTitle>
             <p id="reissued-token-description" className="sr-only">
-              Secret Token mới của trạm Kiosk {reissuedTokenKiosk.kioskId}
+              Khóa kết nối mới của trạm chấm công {reissuedTokenKiosk.kioskId}
             </p>
 
             <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs leading-relaxed">
-              Secret Token mới của trạm <strong>{reissuedTokenKiosk.kioskId}</strong> chỉ hiển thị duy nhất 1 lần trong RAM. Khi đóng hộp thoại này, token sẽ bị hủy khỏi bộ nhớ trình duyệt.
+              Khóa kết nối mới của trạm <strong>{reissuedTokenKiosk.kioskId}</strong> chỉ hiển thị duy nhất một lần. Sau khi đóng hộp thoại này, bạn không thể xem lại khóa này.
             </div>
 
             <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 flex items-center justify-between gap-3">
@@ -90,7 +90,7 @@ export const ReissuedTokenDialog: React.FC<ReissuedTokenDialogProps> = ({
                 data-testid="close-reissued-token-modal-btn"
                 onClick={handleClose}
               >
-                Tôi đã lưu Token an toàn
+                Tôi đã lưu khóa an toàn
               </Button>
             </div>
           </>

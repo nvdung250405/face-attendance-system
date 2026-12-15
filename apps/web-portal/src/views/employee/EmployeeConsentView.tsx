@@ -20,8 +20,8 @@ import {
   Plus,
   RotateCcw,
 } from 'lucide-react'
-import { Button, InlineErrorBanner } from '@/components/ui'
-import { getBiometricStatusLabel } from '@/constants/domainLabels'
+import { Badge, Button, InlineErrorBanner } from '@/components/ui'
+import { getBiometricStatusMeta } from '@/constants/domainLabels'
 import { normalizeApiError } from '@/services/errorNormalizer'
 import { useAuthStore } from '@/store/authStore'
 import { useAccountSecurityActions } from '@/hooks/useAccountSecurityActions'
@@ -163,7 +163,9 @@ export const EmployeeConsentView: React.FC = () => {
         <div className="space-y-1">
           <h2 className="text-sm font-bold text-blue-950 flex items-center gap-2 flex-wrap">
             <span>Quyền Tự Nguyện, Không Ép Buộc &amp; Minh Bạch Xóa Dữ Liệu</span>
-            <span className="badge-info text-2xs shrink-0">Luật 91/2025/QH15 &amp; NĐ 356/2025/NĐ-CP</span>
+            <Badge variant="info" className="text-2xs">
+              Luật 91/2025/QH15 &amp; NĐ 356/2025/NĐ-CP
+            </Badge>
           </h2>
           <p className="text-xs text-blue-800 leading-relaxed">
             Hệ thống không lưu ảnh khuôn mặt thô mà chỉ lưu dữ liệu đặc trưng được mã hóa an toàn. Bạn có
@@ -214,27 +216,34 @@ export const EmployeeConsentView: React.FC = () => {
                 </div>
               </div>
 
-              {isEnrolled ? (
-                <span className="badge-success inline-flex items-center gap-1 shrink-0" data-testid="biometric-status-active">
+              {(() => {
+                const biometricMeta = getBiometricStatusMeta(biometricStatus)
+                const biometricBadgeTestId = isEnrolled
+                  ? 'biometric-status-active'
+                  : biometricStatus === 'CONSENTED_PENDING_ENROLL'
+                    ? 'biometric-status-pending'
+                    : biometricStatus === 'WITHDRAWN'
+                      ? 'biometric-status-withdrawn'
+                      : 'biometric-status-inactive'
+                const biometricIcon = isEnrolled ? (
                   <CheckCircle2 size={13} className="shrink-0" />
-                  <span>{getBiometricStatusLabel('ENROLLED')}</span>
-                </span>
-              ) : biometricStatus === 'CONSENTED_PENDING_ENROLL' ? (
-                <span className="badge-info inline-flex items-center gap-1 shrink-0" data-testid="biometric-status-pending">
+                ) : biometricStatus === 'CONSENTED_PENDING_ENROLL' ? (
                   <Clock size={13} className="shrink-0" />
-                  <span>{getBiometricStatusLabel('CONSENTED_PENDING_ENROLL')}</span>
-                </span>
-              ) : biometricStatus === 'WITHDRAWN' ? (
-                <span className="badge-danger inline-flex items-center gap-1 shrink-0" data-testid="biometric-status-withdrawn">
+                ) : biometricStatus === 'WITHDRAWN' ? (
                   <ShieldOff size={13} className="shrink-0" />
-                  <span>{getBiometricStatusLabel('WITHDRAWN')}</span>
-                </span>
-              ) : (
-                <span className="badge-warning inline-flex items-center gap-1 shrink-0" data-testid="biometric-status-inactive">
+                ) : (
                   <AlertTriangle size={13} className="shrink-0" />
-                  <span>{getBiometricStatusLabel('NOT_CONSENTED')}</span>
-                </span>
-              )}
+                )
+                return (
+                  <Badge
+                    variant={biometricMeta.tone}
+                    icon={biometricIcon}
+                    data-testid={biometricBadgeTestId}
+                  >
+                    {biometricMeta.label}
+                  </Badge>
+                )
+              })()}
             </div>
 
             <p className="text-xs sm:text-sm text-text-secondary leading-relaxed">

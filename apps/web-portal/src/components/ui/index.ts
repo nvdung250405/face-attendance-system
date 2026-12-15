@@ -26,4 +26,7 @@ export * from './dirty-confirm-dialog-host'
 export * from './skip-link'
 export * from './inline-error-banner'
 export * from './in-app-confirm-dialog'
+export * from './page-header'
+export * from './kpi-card'
+export * from './tab-bar'
 

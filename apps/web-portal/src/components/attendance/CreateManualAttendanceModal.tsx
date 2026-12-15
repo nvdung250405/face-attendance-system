@@ -23,6 +23,7 @@ import {
   toast,
 } from '@/components/ui'
 import { normalizeApiError } from '@/services/errorNormalizer'
+import { getPunchTypeLabel } from '@/constants/domainLabels'
 import { useAuthStore } from '@/store/authStore'
 import { useDirtyFormGuard } from '@/hooks'
 import { isDateInLockedPeriod, usePayrollPeriodStore } from '@/store/payrollPeriodStore'
@@ -180,7 +181,7 @@ const CreateManualAttendanceInner: React.FC<
           <span>Bổ Sung Chấm Công Thủ Công</span>
         </DialogTitle>
         <DialogDescription className="text-xs text-text-secondary">
-          Ghi nhận lượt quẹt thẻ bổ sung có lưu vết kiểm toán.
+          Ghi nhận lượt chấm công bổ sung có lưu vết kiểm toán.
         </DialogDescription>
       </DialogHeader>
 
@@ -273,8 +274,8 @@ const CreateManualAttendanceInner: React.FC<
               disabled={isSubmitting}
               className="text-xs rounded-xl p-2.5"
             >
-              <option value="CHECK_IN">Vào ca (CHECK_IN)</option>
-              <option value="CHECK_OUT">Ra ca (CHECK_OUT)</option>
+              <option value="CHECK_IN">{getPunchTypeLabel('CHECK_IN')}</option>
+              <option value="CHECK_OUT">{getPunchTypeLabel('CHECK_OUT')}</option>
             </NativeSelect>
           </div>
 

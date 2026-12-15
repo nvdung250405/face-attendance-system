@@ -8,7 +8,7 @@ import {
   Users,
   PlusCircle,
 } from 'lucide-react'
-import { Button } from '@/components/ui'
+import { Button, PageHeader } from '@/components/ui'
 
 export interface AttendanceHeaderActionsProps {
   isConnected: boolean
@@ -46,131 +46,128 @@ export const AttendanceHeaderActions: React.FC<AttendanceHeaderActionsProps> = (
   onOpenExportModal,
 }) => {
   return (
-    <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-      <div>
-        <div className="flex items-center gap-3">
-          <h1 className="page-title flex items-center gap-3">
-            <span>Chấm công &amp; Báo cáo</span>
-            <span data-testid="hr-stomp-status-badge" className="sr-only">
-              {isConnected ? 'Trực tuyến' : 'Mất kết nối'}
-            </span>
-          </h1>
-        </div>
-        <p className="page-subtitle">
-          Theo dõi chấm công thời gian thực, điều chỉnh công và xuất báo cáo.
-        </p>
-      </div>
-
-      <div className="flex items-center flex-wrap gap-2.5">
-        <Button
-          type="button"
-          onClick={onToggleLiveMode}
-          data-testid="toggle-live-mode-btn"
-          variant={isLiveEnabled ? 'secondary' : 'ghost'}
-          size="md"
-          leftIcon={
-            isLiveEnabled ? (
-              <Radio className="w-3.5 h-3.5 animate-pulse text-emerald-600 shrink-0" />
-            ) : (
-              <Pause className="w-3.5 h-3.5 text-slate-500 shrink-0" />
-            )
-          }
-        >
-          {isLiveEnabled ? 'Trực tiếp: BẬT' : 'Tạm dừng Live'}
-        </Button>
-
-        {!isLiveEnabled && pendingLiveCount > 0 && (
+    <PageHeader
+      title={
+        <span className="flex items-center gap-3">
+          <span>Chấm công &amp; Báo cáo</span>
+          <span data-testid="hr-stomp-status-badge" className="sr-only">
+            {isConnected ? 'Trực tuyến' : 'Mất kết nối'}
+          </span>
+        </span>
+      }
+      subtitle="Theo dõi chấm công thời gian thực, điều chỉnh công và xuất báo cáo."
+      actions={
+        <>
           <Button
             type="button"
+            onClick={onToggleLiveMode}
+            data-testid="toggle-live-mode-btn"
+            variant={isLiveEnabled ? 'secondary' : 'ghost'}
+            size="md"
+            leftIcon={
+              isLiveEnabled ? (
+                <Radio className="w-3.5 h-3.5 animate-pulse text-emerald-600 shrink-0" />
+              ) : (
+                <Pause className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+              )
+            }
+          >
+            {isLiveEnabled ? 'Trực tiếp: BẬT' : 'Tạm dừng trực tiếp'}
+          </Button>
+
+          {!isLiveEnabled && pendingLiveCount > 0 && (
+            <Button
+              type="button"
+              variant="outline"
+              size="md"
+              onClick={onFlushPending}
+              data-testid="flush-pending-btn"
+              className="gap-1.5 bg-indigo-50/90 text-indigo-700 border-indigo-200 hover:bg-indigo-100"
+            >
+              <span className="relative flex h-2 w-2">
+                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-indigo-400 opacity-75" />
+                <span className="relative inline-flex rounded-full h-2 w-2 bg-indigo-600" />
+              </span>
+              <span>+{pendingLiveCount} bản ghi mới</span>
+            </Button>
+          )}
+
+          <Button
+            type="button"
+            onClick={onOpenManualModal}
+            data-testid="open-create-manual-attendance-btn"
             variant="outline"
             size="md"
-            onClick={onFlushPending}
-            data-testid="flush-pending-btn"
-            className="gap-1.5 bg-indigo-50/90 text-indigo-700 border-indigo-200 hover:bg-indigo-100"
+            leftIcon={<PlusCircle className="w-3.5 h-3.5 shrink-0" />}
           >
-            <span className="relative flex h-2 w-2">
-              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-indigo-400 opacity-75" />
-              <span className="relative inline-flex rounded-full h-2 w-2 bg-indigo-600" />
-            </span>
-            <span>+{pendingLiveCount} bản ghi mới</span>
+            Bổ sung công
           </Button>
-        )}
 
-        <Button
-          type="button"
-          onClick={onOpenManualModal}
-          data-testid="open-create-manual-attendance-btn"
-          variant="outline"
-          size="md"
-          leftIcon={<PlusCircle className="w-3.5 h-3.5 shrink-0" />}
-        >
-          Bổ sung công
-        </Button>
+          {selectedCount > 0 && (
+            <Button
+              type="button"
+              onClick={onOpenBulkAdjustModal}
+              disabled={selectedLockedCount > 0 || selectedSelfCount > 0}
+              title={
+                selectedSelfCount > 0
+                  ? 'Không thể tự điều chỉnh bản ghi của chính mình'
+                  : selectedLockedCount > 0
+                    ? `Có ${selectedLockedCount} bản ghi thuộc kỳ công đã chốt`
+                    : undefined
+              }
+              data-testid="bulk-adjust-trigger-btn"
+              variant="primary"
+              size="md"
+              leftIcon={<Users className="w-3.5 h-3.5 shrink-0" />}
+              className="bg-indigo-600 hover:bg-indigo-700 text-white"
+            >
+              Chỉnh sửa hàng loạt ({selectedCount})
+            </Button>
+          )}
 
-        {selectedCount > 0 && (
           <Button
             type="button"
-            onClick={onOpenBulkAdjustModal}
-            disabled={selectedLockedCount > 0 || selectedSelfCount > 0}
-            title={
-              selectedSelfCount > 0
-                ? 'Không thể tự điều chỉnh bản ghi của chính mình'
-                : selectedLockedCount > 0
-                  ? `Có ${selectedLockedCount} bản ghi thuộc kỳ công đã chốt`
-                  : undefined
+            onClick={onRefresh}
+            data-testid="refresh-attendance-btn"
+            variant="secondary"
+            size="md"
+            leftIcon={
+              <RotateCw className={`w-3.5 h-3.5 shrink-0 ${isLoading ? 'animate-spin' : ''}`} />
             }
-            data-testid="bulk-adjust-trigger-btn"
-            variant="primary"
-            size="md"
-            leftIcon={<Users className="w-3.5 h-3.5 shrink-0" />}
-            className="bg-indigo-600 hover:bg-indigo-700 text-white"
           >
-            Chỉnh sửa hàng loạt ({selectedCount})
-          </Button>
-        )}
-
-        <Button
-          type="button"
-          onClick={onRefresh}
-          data-testid="refresh-attendance-btn"
-          variant="secondary"
-          size="md"
-          leftIcon={
-            <RotateCw className={`w-3.5 h-3.5 shrink-0 ${isLoading ? 'animate-spin' : ''}`} />
-          }
-        >
-          Làm mới
-        </Button>
-
-        <div className="flex items-center rounded-xl bg-indigo-600 shadow-xs overflow-hidden shrink-0">
-          <Button
-            type="button"
-            variant="primary"
-            size="md"
-            onClick={onExport}
-            disabled={isExporting}
-            data-testid="export-attendance-report-btn"
-            leftIcon={<Download className="w-3.5 h-3.5 shrink-0" />}
-            className="rounded-none bg-indigo-600 hover:bg-indigo-700 text-white"
-          >
-            {isExporting ? 'Đang xuất...' : 'Xuất Báo Cáo'}
+            Làm mới
           </Button>
 
-          <Button
-            type="button"
-            variant="primary"
-            size="md"
-            onClick={onOpenExportModal}
-            disabled={isExporting}
-            data-testid="open-export-modal-btn"
-            aria-label="Tùy chọn xuất báo cáo Excel / PDF"
-            title="Tùy chọn xuất báo cáo Excel / PDF"
-            className="rounded-none px-2.5 bg-indigo-600 hover:bg-indigo-700 text-white border-l border-white/20"
-          >
-            <SlidersHorizontal className="w-3.5 h-3.5 shrink-0" />
-          </Button>
-        </div>
-      </div>
-    </div>
+          <div className="flex items-center rounded-xl bg-indigo-600 shadow-xs overflow-hidden shrink-0">
+            <Button
+              type="button"
+              variant="primary"
+              size="md"
+              onClick={onExport}
+              disabled={isExporting}
+              data-testid="export-attendance-report-btn"
+              leftIcon={<Download className="w-3.5 h-3.5 shrink-0" />}
+              className="rounded-none bg-indigo-600 hover:bg-indigo-700 text-white"
+            >
+              {isExporting ? 'Đang xuất...' : 'Xuất báo cáo'}
+            </Button>
+
+            <Button
+              type="button"
+              variant="primary"
+              size="md"
+              onClick={onOpenExportModal}
+              disabled={isExporting}
+              data-testid="open-export-modal-btn"
+              aria-label="Tùy chọn xuất báo cáo Excel / PDF"
+              title="Tùy chọn xuất báo cáo Excel / PDF"
+              className="rounded-none px-2.5 bg-indigo-600 hover:bg-indigo-700 text-white border-l border-white/20"
+            >
+              <SlidersHorizontal className="w-3.5 h-3.5 shrink-0" />
+            </Button>
+          </div>
+        </>
+      }
+    />
   )
 }

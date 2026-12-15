@@ -21,6 +21,7 @@ import {
   TableSkeleton,
 } from '@/components/ui'
 import { LockPayrollModal, UnlockPayrollModal } from '@/components/payroll'
+import { getPayrollPeriodStatusLabel } from '@/constants/domainLabels'
 import { formatDateTime } from '@/utils/date'
 import { useAdminPayrollPeriod } from './hooks/useAdminPayrollPeriod'
 
@@ -250,7 +251,7 @@ export const AdminPayrollPeriodView: React.FC = () => {
                             )
                           }
                         >
-                          {isPeriodLocked ? 'ĐÃ CHỐT' : 'ĐANG MỞ'}
+                          {getPayrollPeriodStatusLabel(period.status)}
                         </Badge>
                       </td>
 
@@ -344,7 +345,7 @@ export const AdminPayrollPeriodView: React.FC = () => {
                               leftIcon={<Lock className="w-3.5 h-3.5 shrink-0" />}
                               className="text-amber-800 bg-amber-50 hover:bg-amber-100 border-amber-300 font-bold"
                             >
-                              Chốt Kỳ
+                              Chốt kỳ
                             </Button>
                           ) : (
                             <Button
@@ -362,7 +363,7 @@ export const AdminPayrollPeriodView: React.FC = () => {
                               leftIcon={<Unlock className="w-3.5 h-3.5 shrink-0" />}
                               className="text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border-emerald-300 font-bold"
                             >
-                              Mở Lại Kỳ
+                              Mở khóa kỳ
                             </Button>
                           )}
 
@@ -376,7 +377,7 @@ export const AdminPayrollPeriodView: React.FC = () => {
                             data-testid={`export-period-btn-${period.id}`}
                             leftIcon={<Download className="w-3.5 h-3.5 shrink-0" />}
                           >
-                            {exportingPeriodId === period.id ? 'Đang xuất...' : 'Xuất File'}
+                            {exportingPeriodId === period.id ? 'Đang xuất...' : 'Xuất bảng công'}
                           </Button>
                         </div>
                       </td>

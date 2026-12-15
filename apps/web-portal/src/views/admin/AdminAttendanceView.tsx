@@ -33,8 +33,6 @@ export const AdminAttendanceView: React.FC = () => {
     sites,
     departments,
     employees,
-    keyword,
-    setKeyword,
     siteId,
     setSiteId,
     departmentId,
@@ -200,6 +198,13 @@ export const AdminAttendanceView: React.FC = () => {
         onOpenExportModal={() => setIsExportModalOpen(true)}
       />
 
+      {errorMessage && (
+        <InlineErrorBanner
+          message={errorMessage}
+          onRetry={() => void fetchAttendanceData()}
+        />
+      )}
+
       {(isActiveFilterLocked || selectedLockedCount > 0) && (
         <div
           data-testid="attendance-payroll-locked-banner"
@@ -208,7 +213,7 @@ export const AdminAttendanceView: React.FC = () => {
         >
           <Lock className="w-4 h-4 shrink-0 text-amber-700 mt-0.5" />
           <div>
-            <p className="font-bold">Kỳ công đang ở trạng thái ĐÃ CHỐT</p>
+            <p className="font-bold">Kỳ công đang ở trạng thái đã chốt</p>
             <p className="text-amber-800 mt-0.5">
               Các bản ghi chấm công thuộc kỳ lương đã chốt không thể điều chỉnh đơn lẻ hoặc hàng loạt.
             </p>
@@ -220,10 +225,10 @@ export const AdminAttendanceView: React.FC = () => {
         summary={summary}
         totalElements={totalElements}
         faceRecognitionRatio={faceRecognitionRatio}
+        isLoading={isLoading}
       />
 
       <AttendanceFilterToolbar
-        keyword={keyword}
         siteId={siteId}
         departmentId={departmentId}
         userId={userId}
@@ -235,7 +240,6 @@ export const AdminAttendanceView: React.FC = () => {
         departments={departments}
         employees={employees}
         hasActiveFilters={hasActiveFilters}
-        onKeywordChange={setKeyword}
         onSiteIdChange={setSiteId}
         onDepartmentIdChange={setDepartmentId}
         onUserIdChange={setUserId}
@@ -246,15 +250,9 @@ export const AdminAttendanceView: React.FC = () => {
         onResetFilters={handleResetFilters}
       />
 
-      {errorMessage && (
-        <InlineErrorBanner
-          message={errorMessage}
-          onRetry={() => void fetchAttendanceData()}
-        />
-      )}
-
       <div className="space-y-4">
         <LiveAttendanceTable
+          title="Danh sách lượt chấm công"
           records={displayRecords}
           isLoading={isLoading}
           isConnected={isConnected}

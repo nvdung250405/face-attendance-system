@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { useDebounce, useUrlFilterState } from '@/hooks'
+import { useUrlFilterState } from '@/hooks'
 import { attendanceKeys, departmentKeys, employeeKeys, siteKeys } from '@/services/queryClient'
 import {
   useDashboardSummaryQuery,
@@ -26,7 +26,6 @@ import type {
 export const resolveAttendanceRecordId = (r: AttendanceRecord): number => r.id ?? r.recordId ?? 0
 
 const DEFAULT_ATTENDANCE_FILTERS = {
-  keyword: '',
   siteId: '',
   departmentId: '',
   userId: '',
@@ -37,8 +36,6 @@ const DEFAULT_ATTENDANCE_FILTERS = {
   page: '0',
   size: '50',
 }
-
-const REPLACE_FILTER_KEYS: Array<keyof typeof DEFAULT_ATTENDANCE_FILTERS> = ['keyword']
 
 export function useAdminAttendanceData() {
   const queryClient = useQueryClient()
@@ -81,11 +78,8 @@ export function useAdminAttendanceData() {
     resetFilters: resetUrlFilters,
   } = useUrlFilterState({
     defaults: DEFAULT_ATTENDANCE_FILTERS,
-    replaceKeys: REPLACE_FILTER_KEYS,
   })
 
-  const keyword = urlFilters.keyword
-  const debouncedKeyword = useDebounce(keyword, 350)
   const siteId: number | '' = urlFilters.siteId ? Number(urlFilters.siteId) : ''
   const departmentId: number | '' = urlFilters.departmentId ? Number(urlFilters.departmentId) : ''
   const userId: number | '' = urlFilters.userId ? Number(urlFilters.userId) : ''
@@ -94,10 +88,6 @@ export function useAdminAttendanceData() {
   const fromDate = urlFilters.fromDate
   const toDate = urlFilters.toDate
 
-  const setKeyword = useCallback(
-    (val: string) => setFilterValues({ keyword: val, page: '0' }, { replace: true }),
-    [setFilterValues]
-  )
   const setSiteId = useCallback(
     (val: number | '') =>
       setFilterValues({ siteId: val === '' ? '' : String(val), departmentId: '', page: '0' }),
@@ -200,13 +190,6 @@ export function useAdminAttendanceData() {
 
   const recordMatchesFilters = useCallback(
     (rec: AttendanceRecord): boolean => {
-      const kw = debouncedKeyword.trim().toLowerCase()
-      if (kw) {
-        const matches =
-          (rec.employeeCode || '').toLowerCase().includes(kw) ||
-          (rec.fullName || '').toLowerCase().includes(kw)
-        if (!matches) return false
-      }
       if (siteId !== '' && rec.siteId != null && rec.siteId !== siteId) return false
       if (departmentId !== '' && rec.departmentId != null && rec.departmentId !== departmentId) {
         return false
@@ -223,7 +206,7 @@ export function useAdminAttendanceData() {
 
       return true
     },
-    [debouncedKeyword, siteId, departmentId, userId, status, captureSource, fromDate, toDate]
+    [siteId, departmentId, userId, status, captureSource, fromDate, toDate]
   )
 
   const handleStatsIncrement = useCallback(
@@ -306,15 +289,7 @@ export function useAdminAttendanceData() {
     }
   }, [attendanceQuery, summaryQuery, setRecords])
 
-  const displayRecords = useMemo(() => {
-    const kw = debouncedKeyword.trim().toLowerCase()
-    if (!kw) return records
-    return records.filter(
-      (r) =>
-        (r.employeeCode || '').toLowerCase().includes(kw) ||
-        (r.fullName || '').toLowerCase().includes(kw)
-    )
-  }, [records, debouncedKeyword])
+  const displayRecords = records
 
   const activeDepartmentName = useMemo(() => {
     if (departmentId === '') return undefined
@@ -398,8 +373,7 @@ export function useAdminAttendanceData() {
 
   const hasActiveFilters = useMemo(() => {
     return Boolean(
-      keyword ||
-        siteId !== '' ||
+      siteId !== '' ||
         departmentId !== '' ||
         userId !== '' ||
         status ||
@@ -407,7 +381,7 @@ export function useAdminAttendanceData() {
         fromDate ||
         toDate
     )
-  }, [keyword, siteId, departmentId, userId, status, captureSource, fromDate, toDate])
+  }, [siteId, departmentId, userId, status, captureSource, fromDate, toDate])
 
   const adjustAttendance = useCallback(
     (recordId: number, payload: UpdateAttendanceRequest) =>
@@ -431,8 +405,6 @@ export function useAdminAttendanceData() {
     sites,
     departments,
     employees,
-    keyword,
-    setKeyword,
     siteId,
     setSiteId,
     departmentId,

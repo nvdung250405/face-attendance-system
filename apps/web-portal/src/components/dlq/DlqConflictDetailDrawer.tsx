@@ -7,7 +7,7 @@ import { AlertTriangle, CheckCircle2, Clock, HardDrive, History, ShieldAlert, Us
 import { Badge, Button, DetailDrawer } from '@/components/ui'
 import { useAuthStore } from '@/store/authStore'
 import { formatDateTime } from '@/utils/date'
-import { getDlqFailureCodeLabel } from '@/constants/domainLabels'
+import { getCaptureSourceLabel, getConflictStatusLabel, getDlqFailureCodeLabel } from '@/constants/domainLabels'
 import type { OfflineSyncConflict } from '@/types'
 
 export interface DlqConflictDetailDrawerProps {
@@ -49,7 +49,7 @@ export const DlqConflictDetailDrawer: React.FC<DlqConflictDetailDrawerProps> = (
       isOpen={isOpen}
       onClose={onClose}
       title={`Xung đột ngoại tuyến #${conflict.id}`}
-      description={`Kiosk ${conflict.kioskId} • Bản ghi cục bộ: ${conflict.localRecordId}`}
+      description={`Trạm chấm công ${conflict.kioskId} • Bản ghi cục bộ: ${conflict.localRecordId}`}
       badge={
         <Badge
           variant={
@@ -69,11 +69,7 @@ export const DlqConflictDetailDrawer: React.FC<DlqConflictDetailDrawerProps> = (
             )
           }
         >
-          {conflict.status === 'OPEN'
-            ? 'Đang mở'
-            : conflict.status === 'RESOLVED_MANUAL'
-              ? 'Đã công nhận'
-              : 'Đã hủy bỏ'}
+          {getConflictStatusLabel(conflict.status)}
         </Badge>
       }
       size="lg"
@@ -149,7 +145,7 @@ export const DlqConflictDetailDrawer: React.FC<DlqConflictDetailDrawerProps> = (
           </h4>
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <span className="text-slate-500 text-2xs block">Trạm Kiosk</span>
+              <span className="text-slate-500 text-2xs block">Trạm chấm công</span>
               <span className="font-mono font-semibold text-slate-900">{conflict.kioskId}</span>
             </div>
             <div>
@@ -159,7 +155,7 @@ export const DlqConflictDetailDrawer: React.FC<DlqConflictDetailDrawerProps> = (
             <div>
               <span className="text-slate-500 text-2xs block">Nguồn xác thực</span>
               <span className="font-semibold text-slate-800">
-                {conflict.captureSource === 'KIOSK_FACE' ? 'Nhận diện khuôn mặt' : 'Mã PIN'}
+                {getCaptureSourceLabel(conflict.captureSource)}
               </span>
             </div>
             <div>

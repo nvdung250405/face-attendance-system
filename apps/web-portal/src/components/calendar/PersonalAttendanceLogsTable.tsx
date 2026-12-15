@@ -3,7 +3,7 @@ import { WifiOff } from 'lucide-react'
 import { Button, PaginationBar, TableSkeleton } from '@/components/ui'
 import { formatDate, formatTime } from '@/utils/date'
 import { CalendarDayStatusBadge } from './CalendarDayStatusBadge'
-import { CAPTURE_SOURCE_LABELS } from './PersonalCalendarHelpers'
+import { getCaptureSourceLabel, getPunchTypeLabel } from '@/constants/domainLabels'
 import type { AttendanceLog } from '@/types'
 
 export interface PersonalAttendanceLogsTableProps {
@@ -43,7 +43,7 @@ export const PersonalAttendanceLogsTable: React.FC<PersonalAttendanceLogsTablePr
             Nhật ký Lượt Chấm Công Tháng {currentMonth}/{currentYear}
           </h3>
           <p className="text-xs text-text-secondary">
-            Danh sách lượt quẹt vào/ra từ {fromDate} đến {toDate} ({logsTotalElements} lượt)
+            Danh sách lượt chấm công vào/ra từ {fromDate} đến {toDate} ({logsTotalElements} lượt)
           </p>
         </div>
       </div>
@@ -74,7 +74,7 @@ export const PersonalAttendanceLogsTable: React.FC<PersonalAttendanceLogsTablePr
               <th scope="col" className="py-3 px-4">Loại lượt</th>
               <th scope="col" className="py-3 px-4">Trạng thái</th>
               <th scope="col" className="py-3 px-4">Phương thức</th>
-              <th scope="col" className="py-3 px-4">Trạm Kiosk</th>
+              <th scope="col" className="py-3 px-4">Trạm chấm công</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-border-subtle text-text-primary">
@@ -96,7 +96,7 @@ export const PersonalAttendanceLogsTable: React.FC<PersonalAttendanceLogsTablePr
                     {formatTime(log.punchTimestamp)}
                   </td>
                   <td className="py-3 px-4 text-xs whitespace-nowrap">
-                    {log.punchType === 'CHECK_IN' ? 'Vào ca' : 'Ra ca'}
+                    {getPunchTypeLabel(log.punchType)}
                   </td>
                   <td className="py-3 px-4 whitespace-nowrap">
                     <CalendarDayStatusBadge
@@ -108,7 +108,7 @@ export const PersonalAttendanceLogsTable: React.FC<PersonalAttendanceLogsTablePr
                   </td>
                   <td className="py-3 px-4 text-xs text-text-secondary whitespace-nowrap">
                     <span className="inline-flex items-center gap-1.5">
-                      <span>{CAPTURE_SOURCE_LABELS[log.captureSource] || log.captureSource}</span>
+                      <span>{getCaptureSourceLabel(log.captureSource)}</span>
                       {log.isOfflineSync && (
                         <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-slate-100 text-2xs text-slate-600">
                           <WifiOff className="w-3 h-3" />

@@ -252,7 +252,7 @@ describe('ConsentModal & Consent Flow (TASK-WEB-017)', () => {
       // Không hiển thị bước điều khoản nữa, nhảy thẳng vào OTP
       expect(screen.getByTestId('otp-display-box').textContent).toContain('654 321')
       expect(screen.getByTestId('copy-otp-btn')).toBeTruthy()
-      expect(screen.getByText(/3 bước hoàn tất kích hoạt tại máy trạm Kiosk/i)).toBeTruthy()
+      expect(screen.getByText(/3 bước hoàn tất kích hoạt tại trạm chấm công/i)).toBeTruthy()
       expect(screen.getByText(/Kiosk Tầng 1/i)).toBeTruthy()
     })
 
@@ -475,6 +475,8 @@ describe('ConsentModal & Consent Flow (TASK-WEB-017)', () => {
       })
 
       render(<OtpDisplayCard otp="123456" />)
+      expect(screen.queryByText(/Mã OTP/i)).toBeNull()
+      expect(screen.queryByText(/Trạm Kiosk/i)).toBeNull()
       const copyBtn = screen.getByTestId('copy-otp-btn')
       await act(async () => {
         fireEvent.click(copyBtn)

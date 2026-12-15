@@ -38,6 +38,12 @@ import {
   RejectExcuseModal,
 } from '@/components/excuse'
 import { isDateInLockedPeriod } from '@/store/payrollPeriodStore'
+import {
+  getExcuseStatusLabel,
+  getExcuseStatusMeta,
+  getExcuseTypeLabel,
+  getPunchTypeLabel,
+} from '@/constants/domainLabels'
 import { formatDateTime } from '@/utils/date'
 import { sanitizePlainText } from '@/utils/security'
 import { useAdminExcuseManagement } from './hooks/useAdminExcuseManagement'
@@ -48,13 +54,6 @@ const URL_FILTER_DEFAULTS = {
 }
 
 const VALID_EXCUSE_STATUSES = ['ALL', 'PENDING', 'APPROVED', 'REJECTED'] as const
-
-const STATUS_LABELS: Record<string, string> = {
-  ALL: 'toàn bộ',
-  PENDING: 'chờ duyệt',
-  APPROVED: 'đã duyệt',
-  REJECTED: 'đã từ chối',
-}
 
 export const AdminExcuseManagementView: React.FC = () => {
   const {
@@ -385,7 +384,7 @@ export const AdminExcuseManagementView: React.FC = () => {
                     <EmptyState
                       icon={<FileQuestion className="w-6 h-6 shrink-0" />}
                       title="Không có đơn giải trình nào"
-                      description={`Không có đơn nào thuộc trạng thái ${STATUS_LABELS[selectedStatus] || 'đã chọn'}.`}
+                      description={`Không có đơn nào thuộc trạng thái ${selectedStatus === 'ALL' ? 'toàn bộ' : getExcuseStatusLabel(selectedStatus).toLowerCase()}.`}
                     />
                   </td>
                 </tr>
@@ -431,10 +430,10 @@ export const AdminExcuseManagementView: React.FC = () => {
                       <td className="py-3 px-4 text-xs whitespace-nowrap">
                         <div className="flex items-center gap-1.5 font-medium text-slate-800">
                           <Badge variant={item.excuseType === 'MISSING_PUNCH' ? 'info' : 'neutral'} className="text-2xs">
-                            {item.excuseType === 'MISSING_PUNCH' ? 'Bổ sung công' : 'Sửa giờ công'}
+                            {getExcuseTypeLabel(item.excuseType)}
                           </Badge>
                           <span className="text-2xs text-slate-500 font-mono">
-                            {item.punchType === 'CHECK_OUT' ? 'RA' : 'VÀO'}
+                            {getPunchTypeLabel(item.punchType)}
                           </span>
                         </div>
                         <div className="text-2xs text-slate-500 flex items-center gap-1 mt-1 font-mono">
@@ -470,33 +469,22 @@ export const AdminExcuseManagementView: React.FC = () => {
                         )}
                       </td>
                       <td className="py-3 px-4 whitespace-nowrap">
-                        {item.status === 'PENDING' && (
-                          <Badge
-                            variant="warning"
-                            icon={<Clock className="w-3 h-3 shrink-0" />}
-                            className="shrink-0"
-                          >
-                            Chờ duyệt
-                          </Badge>
-                        )}
-                        {item.status === 'APPROVED' && (
-                          <Badge
-                            variant="success"
-                            icon={<CheckCircle2 className="w-3 h-3 shrink-0" />}
-                            className="shrink-0"
-                          >
-                            Đã duyệt
-                          </Badge>
-                        )}
-                        {item.status === 'REJECTED' && (
-                          <Badge
-                            variant="danger"
-                            icon={<XCircle className="w-3 h-3 shrink-0" />}
-                            className="shrink-0"
-                          >
-                            Từ chối
-                          </Badge>
-                        )}
+                        {(() => {
+                          const statusMeta = getExcuseStatusMeta(item.status)
+                          const statusIcon =
+                            item.status === 'APPROVED' ? (
+                              <CheckCircle2 className="w-3 h-3 shrink-0" />
+                            ) : item.status === 'REJECTED' ? (
+                              <XCircle className="w-3 h-3 shrink-0" />
+                            ) : (
+                              <Clock className="w-3 h-3 shrink-0" />
+                            )
+                          return (
+                            <Badge variant={statusMeta.tone} icon={statusIcon} className="shrink-0">
+                              {getExcuseStatusLabel(item.status)}
+                            </Badge>
+                          )
+                        })()}
                       </td>
                       <td
                         className="py-3 px-4 text-right md:sticky md:right-0 z-10 bg-white group-hover:bg-slate-50 whitespace-nowrap"

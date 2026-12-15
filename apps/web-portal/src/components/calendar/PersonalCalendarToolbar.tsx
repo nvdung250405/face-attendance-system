@@ -57,10 +57,10 @@ export const PersonalCalendarToolbar: React.FC<PersonalCalendarToolbarProps> = (
           </div>
           <div>
             <h2 className="text-lg font-bold text-text-primary tracking-tight">
-              Bảng Công Cá Nhân Tháng {currentMonth}/{currentYear}
+              Bảng công cá nhân tháng {currentMonth}/{currentYear}
             </h2>
             <p className="text-xs text-text-secondary">
-              Theo dõi lịch sử chấm công theo 10 trạng thái ngày công chuẩn và lượt quẹt chi tiết
+              Theo dõi lịch sử chấm công theo 10 trạng thái ngày công chuẩn và lượt chấm công chi tiết
             </p>
           </div>
         </div>
@@ -127,7 +127,7 @@ export const PersonalCalendarToolbar: React.FC<PersonalCalendarToolbarProps> = (
               size="icon"
               onClick={() => onChangeViewMode('agenda')}
               data-testid="calendar-view-agenda-btn"
-              title="Chế độ xem danh sách (Agenda)"
+              title="Chế độ xem danh sách"
               aria-label="Chế độ xem danh sách"
               className={`h-auto w-auto p-1.5 rounded-lg transition-colors shrink-0 ${
                 viewMode === 'agenda'
@@ -161,7 +161,7 @@ export const PersonalCalendarToolbar: React.FC<PersonalCalendarToolbarProps> = (
             className="gap-2 shrink-0"
           >
             <Download className="w-4 h-4 shrink-0" />
-            <span>Xuất Báo Cáo (.CSV)</span>
+            <span>Xuất bảng công (.CSV)</span>
           </Button>
         </div>
       </div>
@@ -171,7 +171,14 @@ export const PersonalCalendarToolbar: React.FC<PersonalCalendarToolbarProps> = (
         <div className="p-3.5 rounded-xl bg-slate-50 border border-border-subtle flex flex-col justify-between">
           <span className="text-xs text-text-secondary font-medium">Ngày có ghi nhận công</span>
           <span data-testid="kpi-total-work-days" className="text-xl font-bold text-text-primary mt-1">
-            {isLoading ? '...' : summary.workDays}
+            {isLoading ? (
+              <span
+                className="inline-block h-7 w-10 rounded-md bg-slate-200/80 animate-pulse align-middle"
+                aria-hidden="true"
+              />
+            ) : (
+              summary.workDays
+            )}
           </span>
         </div>
 
@@ -181,7 +188,14 @@ export const PersonalCalendarToolbar: React.FC<PersonalCalendarToolbarProps> = (
             <span>Đúng giờ</span>
           </span>
           <span data-testid="kpi-total-ontime-days" className="text-xl font-bold text-status-success mt-1">
-            {isLoading ? '...' : summary.onTimeDays}
+            {isLoading ? (
+              <span
+                className="inline-block h-7 w-10 rounded-md bg-slate-200/80 animate-pulse align-middle"
+                aria-hidden="true"
+              />
+            ) : (
+              summary.onTimeDays
+            )}
           </span>
         </div>
 
@@ -191,7 +205,14 @@ export const PersonalCalendarToolbar: React.FC<PersonalCalendarToolbarProps> = (
             <span>Đi muộn</span>
           </span>
           <span data-testid="kpi-total-late-days" className="text-xl font-bold text-amber-700 mt-1">
-            {isLoading ? '...' : summary.lateDays}
+            {isLoading ? (
+              <span
+                className="inline-block h-7 w-10 rounded-md bg-slate-200/80 animate-pulse align-middle"
+                aria-hidden="true"
+              />
+            ) : (
+              summary.lateDays
+            )}
           </span>
         </div>
 
@@ -201,7 +222,14 @@ export const PersonalCalendarToolbar: React.FC<PersonalCalendarToolbarProps> = (
             <span>Nghỉ tuần / Lễ / Phép</span>
           </span>
           <span className="text-xl font-bold text-slate-700 mt-1">
-            {isLoading ? '...' : summary.nonWorkDays}
+            {isLoading ? (
+              <span
+                className="inline-block h-7 w-10 rounded-md bg-slate-200/80 animate-pulse align-middle"
+                aria-hidden="true"
+              />
+            ) : (
+              summary.nonWorkDays
+            )}
           </span>
         </div>
       </div>

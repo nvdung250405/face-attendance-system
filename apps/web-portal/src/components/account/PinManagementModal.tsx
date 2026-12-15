@@ -292,7 +292,7 @@ const PinManagementDialog: React.FC<{
           ? 'Đặt lại mã PIN dự phòng thành công!'
           : mode === 'change_with_pin'
             ? 'Đổi mã PIN dự phòng thành công!'
-            : 'Thiết lập mã PIN dự phòng thành công! Mã PIN đã có hiệu lực tại mọi trạm Kiosk.'
+            : 'Thiết lập mã PIN dự phòng thành công! Mã PIN đã có hiệu lực tại mọi trạm chấm công.'
       toast.success(msg)
       setSuccessMessage(msg)
       setLockCountdownSeconds(0)
@@ -349,7 +349,7 @@ const PinManagementDialog: React.FC<{
                 ? 'Xác thực mật khẩu tài khoản để đặt lại mã PIN 6 số mới'
                 : isConfigured
                   ? 'Nhập mã PIN hiện tại hoặc chuyển sang đặt lại bằng mật khẩu'
-                  : 'Mã PIN 6 chữ số dùng để điểm danh tại Kiosk'}
+                  : 'Mã PIN 6 chữ số dùng để điểm danh tại trạm chấm công'}
             </DialogDescription>
           </div>
         </div>

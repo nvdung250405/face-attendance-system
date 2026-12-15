@@ -403,7 +403,7 @@ describe('TASK-WEB-020: Report Export Module (Excel & PDF)', () => {
       )
 
       expect(screen.getByTestId('export-report-modal')).toBeTruthy()
-      expect(screen.getByText('Xuất Báo Cáo Bảng Công')).toBeTruthy()
+      expect(screen.getByText('Xuất báo cáo bảng công')).toBeTruthy()
       expect(screen.getByText(/45 bản ghi/)).toBeTruthy()
 
       // Chuyển sang định dạng PDF

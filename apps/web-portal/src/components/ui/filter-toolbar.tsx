@@ -215,32 +215,36 @@ export function FilterToolbarDateRange({
 }: FilterToolbarDateRangeProps) {
   return (
     <div
-      className={cn('flex items-center gap-2 flex-wrap', className)}
+      className={cn('flex items-center gap-2 flex-wrap sm:flex-nowrap', className)}
       data-testid={dataTestId}
     >
       {label && <span className="text-xs font-medium text-slate-500 shrink-0">{label}</span>}
       <Input
         type="date"
+        inputSize="sm"
+        wrapperClassName="w-auto"
         value={from}
         onChange={(e) => onFromChange?.(e.target.value)}
         disabled={disabled}
         title={fromLabel}
         aria-label={fromLabel}
         data-testid={fromDataTestId}
-        className="h-9 min-h-0 max-sm:min-h-[44px] w-auto rounded-lg border-slate-200 px-3 text-xs font-medium text-slate-700 shadow-2xs cursor-pointer"
+        className="w-36 sm:w-40 rounded-lg border-slate-200 px-3 text-xs font-medium text-slate-700 shadow-2xs cursor-pointer"
       />
       <span className="text-slate-400 text-xs font-medium shrink-0" aria-hidden="true">
         —
       </span>
       <Input
         type="date"
+        inputSize="sm"
+        wrapperClassName="w-auto"
         value={to}
         onChange={(e) => onToChange?.(e.target.value)}
         disabled={disabled}
         title={toLabel}
         aria-label={toLabel}
         data-testid={toDataTestId}
-        className="h-9 min-h-0 max-sm:min-h-[44px] w-auto rounded-lg border-slate-200 px-3 text-xs font-medium text-slate-700 shadow-2xs cursor-pointer"
+        className="w-36 sm:w-40 rounded-lg border-slate-200 px-3 text-xs font-medium text-slate-700 shadow-2xs cursor-pointer"
       />
     </div>
   )

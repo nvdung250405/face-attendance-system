@@ -20,7 +20,7 @@ import {
   Loader2,
 } from 'lucide-react'
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/dialog'
-import { Button, Checkbox, ConfettiEffect, Input } from '@/components/ui'
+import { Badge, Button, Checkbox, ConfettiEffect, Input } from '@/components/ui'
 import {
   useConsentModalActions,
   useEnrollmentStatus,
@@ -552,9 +552,9 @@ const ConsentModalInner: React.FC<ConsentModalProps> = ({
                   {enrolledInfo?.poses && enrolledInfo.poses.length > 0 && (
                     <div className="flex flex-wrap items-center justify-center gap-1.5 pt-1">
                       {enrolledInfo.poses.map((pose) => (
-                        <span key={pose} className="badge-success text-2xs">
+                        <Badge key={pose} variant="success" className="text-2xs">
                           {getPoseTypeLabel(pose)}
-                        </span>
+                        </Badge>
                       ))}
                     </div>
                   )}

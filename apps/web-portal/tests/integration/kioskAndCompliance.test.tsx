@@ -358,7 +358,8 @@ describe('Module Quản trị Trạm Kiosk & Tuân thủ DPO (TASK-WEB-027)', ()
         />
       )
 
-      expect(screen.getByText('Đăng Ký Trạm Kiosk Mới')).toBeTruthy()
+      expect(screen.getByText('Đăng ký trạm chấm công mới')).toBeTruthy()
+      expect(screen.queryByText(/Secret Token/i)).toBeNull()
       expect(screen.getByTestId('kiosk-id-input')).toBeTruthy()
       expect(screen.getByTestId('kiosk-site-select')).toBeTruthy()
       expect(screen.getByTestId('kiosk-location-input')).toBeTruthy()
@@ -491,7 +492,7 @@ describe('Module Quản trị Trạm Kiosk & Tuân thủ DPO (TASK-WEB-027)', ()
       fireEvent.change(screen.getByTestId('kiosk-id-input'), { target: { value: 'AB' } })
       fireEvent.change(screen.getByTestId('kiosk-location-input'), { target: { value: 'Sảnh A' } })
       fireEvent.click(screen.getByTestId('submit-register-kiosk-btn'))
-      expect(screen.getAllByText(/Mã trạm Kiosk phải dài 3–64 ký tự/i).length).toBeGreaterThanOrEqual(1)
+      expect(screen.getAllByText(/Mã trạm chấm công phải dài 3–64 ký tự/i).length).toBeGreaterThanOrEqual(1)
       expect(registerSpy).not.toHaveBeenCalled()
 
       // TTL vượt 168 giờ
@@ -588,7 +589,8 @@ describe('Module Quản trị Trạm Kiosk & Tuân thủ DPO (TASK-WEB-027)', ()
       expect(screen.getByText('Đăng ký trạm')).toBeTruthy()
       const reissueBtn = screen.getByTestId('reissue-token-btn-KSK-HQ-LOBBY-01')
       expect(reissueBtn).toBeTruthy()
-      expect(reissueBtn.getAttribute('aria-label')).toContain('Xoay vòng Secret Token cho trạm')
+      expect(reissueBtn.getAttribute('aria-label')).toContain('Xoay vòng khóa cho trạm')
+      expect(screen.queryByText(/Secret Token/i)).toBeNull()
     })
 
     it('xoay vòng Secret Token cho Kiosk qua rotateKioskSecret và lưu token mới trên RAM', async () => {
@@ -837,7 +839,7 @@ describe('Module Quản trị Trạm Kiosk & Tuân thủ DPO (TASK-WEB-027)', ()
       expect(screen.getByTestId('tab-dpo-audit-logs')).toBeTruthy()
       expect(screen.getByTestId('tab-dpo-consents')).toBeTruthy()
       expect(screen.getByTestId('tab-retention-schedule')).toBeTruthy()
-      expect(screen.getByTestId('tab-retention-schedule').textContent).toContain('Lịch Tiêu hủy 20 Ngày')
+      expect(screen.getByTestId('tab-retention-schedule').textContent).toContain('Lịch tiêu hủy 20 ngày')
       expect(screen.getByTestId('tab-dpo-withdrawals')).toBeTruthy()
       expect(screen.getByTestId('tab-dpo-data-requests')).toBeTruthy()
     })
@@ -882,7 +884,7 @@ describe('Module Quản trị Trạm Kiosk & Tuân thủ DPO (TASK-WEB-027)', ()
       })
     })
 
-    it('Tab 1: xem chi tiết diff thay đổi JSON khi bấm Xem diff', async () => {
+    it('Tab 1: xem chi tiết diff thay đổi JSON khi bấm Xem thay đổi', async () => {
       render(
         <MemoryRouter>
           <AdminAuditLogView />
@@ -890,11 +892,13 @@ describe('Module Quản trị Trạm Kiosk & Tuân thủ DPO (TASK-WEB-027)', ()
       )
 
       await waitFor(() => {
-        expect(screen.getAllByText('Xem diff')[0]).toBeTruthy()
+        expect(screen.getAllByText('Xem thay đổi')[0]).toBeTruthy()
       })
+      expect(screen.queryByText(/Xem diff/i)).toBeNull()
+      expect(screen.queryByText('OVERRIDE')).toBeNull()
 
-      // Bấm Xem diff
-      fireEvent.click(screen.getAllByText('Xem diff')[0])
+      // Bấm Xem thay đổi
+      fireEvent.click(screen.getAllByText('Xem thay đổi')[0])
 
       await waitFor(() => {
         expect(screen.getByText(/Chi tiết Kiểm toán #/i)).toBeTruthy()
@@ -950,7 +954,7 @@ describe('Module Quản trị Trạm Kiosk & Tuân thủ DPO (TASK-WEB-027)', ()
       expect(screen.getByText('Lịch Trình Tiêu Hủy Vector Sinh Trắc Học (20 Ngày)')).toBeTruthy()
       expect(screen.getByText('Hạn Tiêu Hủy 20 Ngày')).toBeTruthy()
       expect(screen.getByText('3 mẫu')).toBeTruthy()
-      expect(screen.getByText('ĐANG CHỜ TIÊU HỦY')).toBeTruthy()
+      expect(screen.getByText('Đang chờ xóa')).toBeTruthy()
     })
 
     it('Tab 4: chuyển sang tab DPO Withdrawals và hiển thị bảng rút cam kết với hạn tiêu hủy 7 ngày', async () => {

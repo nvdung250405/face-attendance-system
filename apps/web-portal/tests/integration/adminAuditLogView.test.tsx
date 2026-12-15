@@ -257,7 +257,7 @@ describe('AdminAuditLogView Integration (UI-13, WEB-EVAL-08, WEB-EVAL-19)', () =
     expect(screen.queryByTestId('read-only-compliance-banner')).toBeNull()
   })
 
-  it('UXE-06, UXE-08, UXE-13: EmptyState có CTA, nút Xem diff có touch target 44px trên mobile và heading hierarchy h1 -> h2', async () => {
+  it('UXE-06, UXE-08, UXE-13: EmptyState có CTA, nút Xem thay đổi có touch target 44px trên mobile và heading hierarchy h1 -> h2', async () => {
     vi.spyOn(complianceAdminService, 'getAuditLogs').mockResolvedValueOnce({
       ...mockAuditLogsPaginatedResponse,
       content: [],
@@ -284,17 +284,19 @@ describe('AdminAuditLogView Integration (UI-13, WEB-EVAL-08, WEB-EVAL-19)', () =
     expect(h2).not.toBeNull()
   })
 
-  it('UXE-06: nút Xem diff trên AuditLogTable có class max-sm:min-h-[44px] max-sm:min-w-[44px]', async () => {
+  it('UXE-06: nút Xem thay đổi trên AuditLogTable có class max-sm:min-h-[44px] max-sm:min-w-[44px] và không còn nhãn kỹ thuật cũ', async () => {
     render(
       <MemoryRouter>
         <AdminAuditLogView />
       </MemoryRouter>
     )
 
-    const diffBtns = await screen.findAllByRole('button', { name: /Xem diff/i })
+    const diffBtns = await screen.findAllByRole('button', { name: /Xem thay đổi/i })
     expect(diffBtns.length).toBeGreaterThan(0)
     expect(diffBtns[0].className).toContain('max-sm:min-h-[44px]')
     expect(diffBtns[0].className).toContain('max-sm:min-w-[44px]')
+    expect(screen.queryByText(/Xem diff/i)).toBeNull()
+    expect(screen.queryByText('OVERRIDE')).toBeNull()
   })
 
   it('UXE-10: đồng bộ tab từ URL query string (?tab=DPO_CONSENTS)', async () => {

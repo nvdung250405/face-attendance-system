@@ -29,6 +29,7 @@ import { AttendanceHistoryTimeline } from '@/components/attendance/AttendanceHis
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { useAuthStore } from '@/store/authStore'
+import { getCaptureSourceLabel, getPunchTypeLabel } from '@/constants/domainLabels'
 import { formatDateTime, formatRelativeTime } from '@/utils/date'
 import type {
   AttendanceModificationHistory,
@@ -116,7 +117,7 @@ export const AttendanceDetailDrawer: React.FC<AttendanceDetailDrawerProps> = ({
         return (
           <div className="flex items-center gap-2 text-indigo-700">
             <ScanFace className="w-4 h-4 shrink-0 text-indigo-600" />
-            <span className="font-semibold">Nhận diện khuôn mặt (Kiosk Face)</span>
+            <span className="font-semibold">{getCaptureSourceLabel('KIOSK_FACE')}</span>
           </div>
         )
       case 'KIOSK_PIN':
@@ -126,14 +127,14 @@ export const AttendanceDetailDrawer: React.FC<AttendanceDetailDrawerProps> = ({
         return (
           <div className="flex items-center gap-2 text-amber-700">
             <Lock className="w-4 h-4 shrink-0 text-amber-600" />
-            <span className="font-semibold">Mã PIN dự phòng (Kiosk PIN)</span>
+            <span className="font-semibold">{getCaptureSourceLabel('KIOSK_PIN')}</span>
           </div>
         )
       case 'EXCUSE_APPROVED':
         return (
           <div className="flex items-center gap-2 text-emerald-700">
             <FileCheck2 className="w-4 h-4 shrink-0 text-emerald-600" />
-            <span className="font-semibold">Từ đơn giải trình đã duyệt</span>
+            <span className="font-semibold">{getCaptureSourceLabel('EXCUSE_APPROVED')}</span>
           </div>
         )
       case 'HR_MANUAL':
@@ -142,23 +143,17 @@ export const AttendanceDetailDrawer: React.FC<AttendanceDetailDrawerProps> = ({
         return (
           <div className="flex items-center gap-2 text-purple-700">
             <UserCheck className="w-4 h-4 shrink-0 text-purple-600" />
-            <span className="font-semibold">Hiệu chỉnh thủ công bởi HR</span>
+            <span className="font-semibold">{getCaptureSourceLabel('HR_MANUAL')}</span>
           </div>
         )
       default:
         return (
           <span className="font-semibold text-slate-700">
-            {method || 'Chưa xác định'}
+            {method ? getCaptureSourceLabel(method) : 'Chưa xác định'}
           </span>
         )
     }
   }
-
-  const isFaceMethod =
-    captureSource === 'KIOSK_FACE' ||
-    captureSource === 'ARCFACE_512D' ||
-    captureSource === 'VERIFICATION_FACE' ||
-    captureSource === 'FACE_MATCH'
 
   return (
     <DetailDrawer
@@ -275,9 +270,7 @@ export const AttendanceDetailDrawer: React.FC<AttendanceDetailDrawerProps> = ({
             <div>
               <span className="text-slate-500 text-2xs block">Loại lượt chấm công</span>
               <span className="font-semibold text-slate-900">
-                {detail.punchType === 'CHECK_IN'
-                  ? 'Vào ca (CHECK_IN)'
-                  : 'Ra ca (CHECK_OUT)'}
+                {getPunchTypeLabel(detail.punchType)}
               </span>
             </div>
           </div>
@@ -307,8 +300,8 @@ export const AttendanceDetailDrawer: React.FC<AttendanceDetailDrawerProps> = ({
 
             <div className="p-2.5 rounded-lg bg-slate-100/70 border border-slate-200/60 font-mono text-2xs">
               <div className="flex items-center justify-between text-slate-500">
-                <span className="font-sans font-medium">Raw UTC Timestamp (ISO-8601):</span>
-                <span className="text-slate-600">Server Standard</span>
+                <span className="font-sans font-medium">Mốc thời gian chuẩn quốc tế (UTC):</span>
+                <span className="text-slate-600">Giờ chuẩn máy chủ</span>
               </div>
               <span className="text-slate-800 font-semibold mt-0.5 block break-all">
                 {rawUtcString}
@@ -327,7 +320,7 @@ export const AttendanceDetailDrawer: React.FC<AttendanceDetailDrawerProps> = ({
                 </span>
               </div>
               <div className="p-2 rounded-lg bg-white border border-slate-200">
-                <span className="text-2xs text-slate-500 block">Làm thêm giờ (Overtime)</span>
+                <span className="text-2xs text-slate-500 block">Làm thêm giờ</span>
                 <span className="font-semibold text-slate-800">
                   {detail.overtimeMinutes > 0 ? `+${detail.overtimeMinutes} phút` : '0 phút'}
                 </span>
@@ -336,35 +329,35 @@ export const AttendanceDetailDrawer: React.FC<AttendanceDetailDrawerProps> = ({
           </div>
         </div>
 
-        {/* Khối 3: Thiết bị Kiosk & Phương thức Thu thập */}
+        {/* Khối 3: Trạm chấm công & Phương thức xác thực */}
         <div className="bg-slate-50/80 rounded-xl p-4 border border-slate-200/80 space-y-3">
           <h4 className="text-2xs font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
             <HardDrive className="w-3.5 h-3.5 text-slate-600" />
-            <span>Thiết bị Kiosk & Phương thức Xác thực</span>
+            <span>Trạm chấm công & Phương thức xác thực</span>
           </h4>
 
           <div className="space-y-2.5 text-xs">
             <div className="flex items-center justify-between p-2.5 rounded-lg bg-white border border-slate-200">
               <div>
-                <span className="text-2xs text-slate-500 block">Trạm Kiosk định danh</span>
+                <span className="text-2xs text-slate-500 block">Trạm chấm công</span>
                 <span className="font-mono font-bold text-slate-900">
-                  {detail.kioskId || 'Không gắn Kiosk'}
+                  {detail.kioskId || 'Ghi nhận không qua trạm'}
                 </span>
               </div>
               <Badge variant="neutral" className="text-2xs">
-                {isFaceMethod ? 'Edge Face' : captureSource || 'System'}
+                {getCaptureSourceLabel(captureSource)}
               </Badge>
             </div>
 
             <div className="p-2.5 rounded-lg bg-white border border-slate-200 space-y-1">
-              <span className="text-2xs text-slate-500 block">Nguồn thu thập (Capture Source)</span>
+              <span className="text-2xs text-slate-500 block">Nguồn thu thập</span>
               {renderVerificationMethod(captureSource)}
             </div>
 
             {isOfflineSynced && (
               <div className="flex items-center gap-2 p-2 rounded-lg bg-amber-50 border border-amber-200 text-amber-900 text-2xs">
                 <AlertTriangle className="w-3.5 h-3.5 text-amber-600 shrink-0" />
-                <span>Bản ghi được đồng bộ từ hàng đợi ngoại tuyến SQLite tại Kiosk.</span>
+                <span>Bản ghi được đồng bộ từ bộ nhớ ngoại tuyến của trạm chấm công.</span>
               </div>
             )}
           </div>
@@ -374,7 +367,7 @@ export const AttendanceDetailDrawer: React.FC<AttendanceDetailDrawerProps> = ({
         <div className="bg-slate-50/80 rounded-xl p-4 border border-slate-200/80 space-y-3">
           <h4 className="text-2xs font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
             <History className="w-3.5 h-3.5 text-slate-600" />
-            <span>Lịch sử hiệu chỉnh (Audit Trail)</span>
+            <span>Lịch sử hiệu chỉnh</span>
           </h4>
 
           <AttendanceHistoryTimeline

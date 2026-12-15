@@ -8,7 +8,7 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { RefreshCw } from 'lucide-react'
-import { Button, InlineErrorBanner, Input, NativeSelect, SearchableCombobox } from '@/components/ui'
+import { Button, FilterToolbar, InlineErrorBanner, Input, PageHeader, SearchableCombobox } from '@/components/ui'
 import { useUrlFilterState } from '@/hooks'
 import { normalizeApiError } from '@/services/errorNormalizer'
 import { attendanceService } from '@/services/attendanceService'
@@ -243,51 +243,11 @@ export const AdminDashboardView: React.FC = () => {
 
   return (
     <div className="space-y-6" data-testid="admin-dashboard-view">
-      {/* ── Tiêu đề trang & Thanh tác vụ ── */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h1 className="page-title">Chấm công trực tiếp</h1>
-          <p className="page-subtitle">
-            Giám sát sự kiện chấm công thời gian thực và chỉ số điểm danh trong ngày.
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-3">
-          <Input
-            type="date"
-            data-testid="dashboard-date-filter"
-            aria-label="Chọn ngày"
-            value={date}
-            onChange={(e) => setFilterValues({ date: e.target.value || today })}
-            className="w-40 text-xs"
-          />
-
-          <SearchableCombobox
-            id="dashboard-site-filter"
-            data-testid="dashboard-site-filter"
-            aria-label="Lọc theo cơ sở"
-            value={siteId}
-            onChange={(val) => setFilterValues({ siteId: val, departmentId: '' })}
-            options={siteOptions}
-            placeholder="Tất cả cơ sở"
-            className="w-52 text-xs"
-          />
-
-          <NativeSelect
-            data-testid="dashboard-department-filter"
-            aria-label="Lọc theo phòng ban"
-            value={departmentId}
-            onChange={(e) => setFilterValues({ departmentId: e.target.value })}
-            className="w-44 text-xs"
-          >
-            <option value="">Tất cả phòng ban</option>
-            {departments.map((d) => (
-              <option key={d.id} value={String(d.id)}>
-                {d.departmentName}
-              </option>
-            ))}
-          </NativeSelect>
-
+      {/* ── Tiêu đề trang & Nút làm mới ── */}
+      <PageHeader
+        title="Chấm công trực tiếp"
+        subtitle="Giám sát sự kiện chấm công thời gian thực và chỉ số điểm danh trong ngày."
+        actions={
           <Button
             type="button"
             data-testid="refresh-dashboard-btn"
@@ -299,8 +259,8 @@ export const AdminDashboardView: React.FC = () => {
           >
             Làm mới
           </Button>
-        </div>
-      </div>
+        }
+      />
 
       {/* ── Thông báo lỗi nếu có ── */}
       {errorMessage && (
@@ -310,11 +270,59 @@ export const AdminDashboardView: React.FC = () => {
       {/* ── Lưới 4 Thẻ KPI Chỉ Số Thời Gian Thực ── */}
       <KpiCardsGrid stats={summary} isLoading={isLoading} />
 
+      {/* ── Thanh lọc phạm vi ngày / cơ sở / phòng ban ── */}
+      <FilterToolbar>
+        <Input
+          type="date"
+          inputSize="sm"
+          wrapperClassName="w-auto"
+          data-testid="dashboard-date-filter"
+          aria-label="Chọn ngày"
+          value={date}
+          onChange={(e) => setFilterValues({ date: e.target.value || today })}
+          className="w-40 rounded-lg border-slate-200 px-3 text-xs font-medium text-slate-700 shadow-2xs"
+        />
+
+        <SearchableCombobox
+          id="dashboard-site-filter"
+          data-testid="dashboard-site-filter"
+          aria-label="Lọc theo cơ sở"
+          size="sm"
+          value={siteId}
+          onChange={(val) => setFilterValues({ siteId: val, departmentId: '' })}
+          options={siteOptions}
+          placeholder="Tất cả cơ sở"
+          className="w-full sm:w-56"
+        />
+
+        <FilterToolbar.Select
+          data-testid="dashboard-department-filter"
+          aria-label="Lọc theo phòng ban"
+          value={departmentId}
+          onChange={(val) => setFilterValues({ departmentId: val })}
+          placeholder="Tất cả phòng ban"
+          className="w-full sm:w-48"
+          options={departments.map((d) => ({
+            value: String(d.id),
+            label: d.departmentName,
+          }))}
+        />
+
+        <FilterToolbar.Reset
+          visible={date !== today || Boolean(siteId || departmentId)}
+          onClick={() => setFilterValues({ date: today, siteId: '', departmentId: '' })}
+          data-testid="dashboard-reset-filters-btn"
+          label="Đặt lại"
+        />
+      </FilterToolbar>
+
       {/* ── Bảng Dữ Liệu Chấm Công Trực Tiếp ── */}
       <LiveAttendanceTable
+        title="Sự kiện chấm công trực tiếp"
         records={mergedRecords}
         isLoading={isLoading}
         isConnected={isConnected}
+        showFilters={false}
         highlightedRecordId={highlightedRecordId}
         onRowClick={(record) => setSelectedRecord(record)}
       />

@@ -89,7 +89,7 @@ const KioskConfigInner: React.FC<
     setIsSubmitting(true)
     try {
       if (!onUpdateKiosk) {
-        throw new Error('Không tìm thấy hàm xử lý cập nhật cấu hình trạm Kiosk.')
+        throw new Error('Không tìm thấy hàm xử lý cập nhật cấu hình trạm chấm công.')
       }
       await onUpdateKiosk(kiosk.id, {
         siteId: parsedSiteId,
@@ -97,7 +97,7 @@ const KioskConfigInner: React.FC<
         isActive,
         offlineCacheTtlHours: ttl,
       })
-      toast.success(`Đã cập nhật cấu hình trạm Kiosk ${kiosk.id} thành công!`)
+      toast.success(`Đã cập nhật cấu hình trạm chấm công ${kiosk.id} thành công!`)
       onSuccess()
       if (onForceClose) {
         onForceClose()
@@ -106,7 +106,7 @@ const KioskConfigInner: React.FC<
       }
     } catch (err) {
       const apiErr = err as { message?: string; fieldErrors?: Record<string, string> }
-      setErrorMessage(apiErr.message || 'Không thể cập nhật cấu hình trạm Kiosk.')
+      setErrorMessage(apiErr.message || 'Không thể cập nhật cấu hình trạm chấm công.')
       setFieldErrors(apiErr.fieldErrors || {})
     } finally {
       setIsSubmitting(false)
@@ -118,10 +118,10 @@ const KioskConfigInner: React.FC<
       <DialogHeader>
         <DialogTitle className="flex items-center gap-2 text-base font-bold text-text-primary">
           <Settings2 className="w-5 h-5 text-brand-primary" />
-          <span>Cấu Hình Trạm Kiosk {kiosk.id}</span>
+          <span>Cấu hình trạm chấm công {kiosk.id}</span>
         </DialogTitle>
         <DialogDescription className="text-xs text-text-secondary">
-          Cập nhật cơ sở trực thuộc, vị trí lắp đặt, trạng thái hoạt động và thời hạn Offline Cache TTL.
+          Cập nhật cơ sở trực thuộc, vị trí lắp đặt, trạng thái hoạt động và Thời hạn ngoại tuyến.
         </DialogDescription>
       </DialogHeader>
 
@@ -185,8 +185,8 @@ const KioskConfigInner: React.FC<
           type="number"
           min={1}
           max={168}
-          label="Thời hạn bộ đệm ngoại tuyến (giờ)"
-          hint="Số giờ Kiosk được phép giữ dữ liệu nhận diện ngoại tuyến trước khi hết hạn bộ đệm (1 - 168 giờ, mặc định 24 giờ)"
+          label="Thời hạn ngoại tuyến (giờ)"
+          hint="Số giờ trạm chấm công được phép giữ dữ liệu nhận diện ngoại tuyến trước khi hết hạn bộ đệm (1 - 168 giờ, mặc định 24 giờ)"
           value={offlineCacheTtlHours}
           onChange={(e) => setOfflineCacheTtlHours(Number(e.target.value))}
           error={fieldErrors.offlineCacheTtlHours}
@@ -199,7 +199,7 @@ const KioskConfigInner: React.FC<
             data-testid="kiosk-config-active-switch"
             checked={isActive}
             onChange={(e) => setIsActive(e.target.checked)}
-            label="Trạm Kiosk đang hoạt động"
+            label="Trạm chấm công đang hoạt động"
             description="Tắt công tắc này sẽ vô hiệu hóa trạm và ngắt kết nối thời gian thực ngay lập tức."
           />
         </div>

@@ -27,6 +27,7 @@ import {
 } from '@/components/ui/dialog'
 import { Button, NativeSelect, Textarea, toast } from '@/components/ui'
 import { normalizeApiError } from '@/services/errorNormalizer'
+import { getAttendanceStatusLabel } from '@/constants/domainLabels'
 import { useAuthStore } from '@/store/authStore'
 import { useDirtyFormGuard } from '@/hooks'
 import { isDateInLockedPeriod, usePayrollPeriodStore } from '@/store/payrollPeriodStore'
@@ -54,12 +55,12 @@ export interface FailedRecordItem {
 const REASON_CODES: Array<{ code: BulkReasonCode; label: string; desc: string }> = [
   {
     code: 'DEVICE_OFFLINE',
-    label: 'Thiết bị ngoại tuyến (DEVICE_OFFLINE)',
-    desc: 'Trạm Kiosk mất kết nối mạng hoặc mất điện cục bộ khi nhân viên quẹt thẻ',
+    label: 'Thiết bị ngoại tuyến',
+    desc: 'Trạm chấm công mất kết nối mạng hoặc mất điện cục bộ khi nhân viên chấm công',
   },
   {
     code: 'BIOMETRIC_MISREAD',
-    label: 'Sai sót sinh trắc học (BIOMETRIC_MISREAD)',
+    label: 'Sai sót sinh trắc học',
     desc: 'Hệ thống nhận diện nhầm hoặc không nhận diện được do ánh sáng / góc quét',
   },
   {
@@ -239,7 +240,7 @@ export const BulkAdjustAttendanceModal: React.FC<BulkAdjustAttendanceModalProps>
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2 text-base font-bold text-text-primary">
               <Users className="w-5 h-5 text-brand-primary" />
-              <span>Chỉnh Sửa Điểm Danh Hàng Loạt ({currentRecords.length} lượt quẹt)</span>
+              <span>Chỉnh Sửa Điểm Danh Hàng Loạt ({currentRecords.length} lượt chấm công)</span>
             </DialogTitle>
             <DialogDescription className="text-xs text-text-secondary">
               Áp dụng điều chỉnh trạng thái và lý do chuẩn hóa cho nhiều bản ghi cùng lúc
@@ -402,12 +403,12 @@ export const BulkAdjustAttendanceModal: React.FC<BulkAdjustAttendanceModalProps>
                 disabled={hasLockedRecords || hasSelfRecords || isLoading}
                 className="text-xs rounded-xl p-2.5"
               >
-                <option value="ON_TIME">Đúng giờ (ON_TIME)</option>
-                <option value="OVERTIME">Tăng ca (OVERTIME)</option>
-                <option value="EARLY_LEAVE">Về sớm (EARLY_LEAVE)</option>
-                <option value="LATE">Đi muộn (LATE)</option>
-                <option value="INCOMPLETE">Thiếu lượt ra (INCOMPLETE)</option>
-                <option value="ANOMALOUS">Bất thường (ANOMALOUS)</option>
+                <option value="ON_TIME">{getAttendanceStatusLabel('ON_TIME')}</option>
+                <option value="OVERTIME">{getAttendanceStatusLabel('OVERTIME')}</option>
+                <option value="EARLY_LEAVE">{getAttendanceStatusLabel('EARLY_LEAVE')}</option>
+                <option value="LATE">{getAttendanceStatusLabel('LATE')}</option>
+                <option value="INCOMPLETE">{getAttendanceStatusLabel('INCOMPLETE')}</option>
+                <option value="ANOMALOUS">{getAttendanceStatusLabel('ANOMALOUS')}</option>
               </NativeSelect>
             </div>
 

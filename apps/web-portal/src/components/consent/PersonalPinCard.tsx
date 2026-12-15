@@ -6,7 +6,7 @@
 
 import React, { useState, useEffect } from 'react'
 import { Lock, KeyRound, ShieldAlert, CheckCircle2, Clock, AlertTriangle } from 'lucide-react'
-import { Button } from '@/components/ui'
+import { Badge, Button } from '@/components/ui'
 import { formatDateTime } from '@/utils/date'
 import type { EmployeePinStatus } from '@/services/credentialService'
 
@@ -70,27 +70,36 @@ export const PersonalPinCard: React.FC<PersonalPinCardProps> = ({
             </div>
             <div>
               <h3 className="text-sm font-bold text-text-primary">Mã PIN dự phòng (6 chữ số)</h3>
-              <p className="text-xs text-text-muted">Chấm công thay thế trên bàn phím Kiosk</p>
+              <p className="text-xs text-text-muted">Chấm công thay thế trên bàn phím trạm chấm công</p>
             </div>
           </div>
 
           {isLoading ? (
-            <span className="badge-neutral shrink-0">Đang kiểm tra...</span>
+            <Badge variant="neutral">Đang kiểm tra...</Badge>
           ) : isLocked ? (
-            <span data-testid="pin-status-locked" className="badge-danger shrink-0">
-              <ShieldAlert size={13} className="shrink-0" />
-              <span>ĐANG TẠM KHÓA</span>
-            </span>
+            <Badge
+              data-testid="pin-status-locked"
+              variant="danger"
+              icon={<ShieldAlert size={13} className="shrink-0" />}
+            >
+              ĐANG TẠM KHÓA
+            </Badge>
           ) : isConfigured ? (
-            <span data-testid="pin-status-configured" className="badge-success shrink-0">
-              <CheckCircle2 size={13} className="shrink-0" />
-              <span>ĐÃ THIẾT LẬP</span>
-            </span>
+            <Badge
+              data-testid="pin-status-configured"
+              variant="success"
+              icon={<CheckCircle2 size={13} className="shrink-0" />}
+            >
+              ĐÃ THIẾT LẬP
+            </Badge>
           ) : (
-            <span data-testid="pin-status-unconfigured" className="badge-warning inline-flex items-center gap-1 shrink-0">
-              <AlertTriangle size={13} className="shrink-0" />
-              <span>CHƯA THIẾT LẬP</span>
-            </span>
+            <Badge
+              data-testid="pin-status-unconfigured"
+              variant="warning"
+              icon={<AlertTriangle size={13} className="shrink-0" />}
+            >
+              CHƯA THIẾT LẬP
+            </Badge>
           )}
         </div>
 
@@ -132,7 +141,7 @@ export const PersonalPinCard: React.FC<PersonalPinCardProps> = ({
       <div className="pt-3 border-t border-border-subtle flex items-center justify-between gap-2 flex-wrap">
         <span className="text-xs text-text-muted flex items-center gap-1.5">
           <KeyRound className="w-3.5 h-3.5 shrink-0" />
-          <span>Hỗ trợ offline tại Kiosk</span>
+          <span>Hỗ trợ chấm công ngoại tuyến tại trạm</span>
         </span>
         <div className="flex items-center gap-2">
           {isConfigured && onOpenResetPin && (

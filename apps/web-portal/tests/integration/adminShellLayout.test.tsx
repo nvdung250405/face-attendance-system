@@ -306,12 +306,13 @@ describe('Khung Bố cục Admin Shell Responsive (TST-WEB-005, TASK-WEB-009, UX
       })
     })
 
-    it('GlobalFooter hiển thị SLA >= 99.5%, Enterprise 2.0 và Luật 91/2025/QH15 & Nghị định 356/2025/NĐ-CP', () => {
+    it('GlobalFooter hiển thị bản quyền + Luật 91/2025/QH15 & Nghị định 356/2025/NĐ-CP và không còn SLA >= 99.5% / Enterprise 2.0', () => {
       renderShell('HR_MANAGER', '/admin/dashboard')
 
       const footer = screen.getByTestId('global-footer')
-      expect(footer.textContent).toContain('SLA >= 99.5%')
-      expect(footer.textContent).toContain('Enterprise 2.0')
+      expect(footer.textContent).not.toContain('SLA >= 99.5%')
+      expect(footer.textContent).not.toContain('Enterprise 2.0')
+      expect(footer.textContent).toContain('FAS Enterprise')
       expect(footer.textContent).toContain('Luật Bảo vệ Dữ liệu Cá nhân số 91/2025/QH15')
       expect(footer.textContent).toContain('Nghị định 356/2025/NĐ-CP')
     })

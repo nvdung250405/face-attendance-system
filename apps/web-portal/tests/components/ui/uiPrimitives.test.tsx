@@ -17,7 +17,14 @@ import {
   SkipLink,
   InlineErrorBanner,
   InAppConfirmDialog,
+  SearchableCombobox,
+  PageHeader,
+  KpiCard,
+  KpiCardGrid,
+  TabBarList,
+  TabBarTrigger,
 } from '@/components/ui'
+import * as Tabs from '@radix-ui/react-tabs'
 import { AttendanceStatusBadge } from '@/components/attendance'
 import { cn } from '@/utils/cn'
 
@@ -466,6 +473,106 @@ describe('UI Primitives (Generic Subdomain UI Library)', () => {
       expect(cancelBtn.compareDocumentPosition(confirmBtn) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
       fireEvent.click(confirmBtn)
       expect(onConfirm).toHaveBeenCalledTimes(1)
+    })
+  })
+
+  describe('Phase 0 Layout Consistency Primitives (WEB-LAYOUT-CONSISTENCY-20261214)', () => {
+    it('Input hỗ trợ wrapperClassName="w-auto" và inputSize="sm" dùng h-9 max-sm:min-h-[44px] không có sm:h-8', () => {
+      render(
+        <Input
+          type="date"
+          inputSize="sm"
+          wrapperClassName="w-auto"
+          data-testid="compact-date-input"
+          aria-label="Ngày lọc"
+        />
+      )
+      const input = screen.getByTestId('compact-date-input')
+      expect(input.parentElement?.className).toContain('w-auto')
+      expect(input.parentElement?.className).not.toContain('w-full')
+      expect(input.className).toContain('h-9')
+      expect(input.className).toContain('max-sm:min-h-[44px]')
+      expect(input.className).not.toContain('sm:h-8')
+    })
+
+    it('Button size="sm" kèm className="h-9" không còn sm:h-8 để khớp chiều cao FilterToolbar', () => {
+      render(
+        <Button size="sm" className="h-9" data-testid="toolbar-sm-btn">
+          Đặt lại
+        </Button>
+      )
+      const btn = screen.getByTestId('toolbar-sm-btn')
+      expect(btn.className).toContain('h-9')
+      expect(btn.className).not.toContain('sm:h-8')
+    })
+
+    it('FilterToolbar.DateRange giữ layout ngang sm:flex-nowrap và 2 input ngày có wrapper w-auto', () => {
+      render(<FilterToolbar.DateRange from="2026-12-01" to="2026-12-14" />)
+      const container = screen.getByTestId('filter-toolbar-date-range')
+      expect(container.className).toContain('sm:flex-nowrap')
+      const fromInput = screen.getByTestId('filter-date-from')
+      const toInput = screen.getByTestId('filter-date-to')
+      expect(fromInput.parentElement?.className).toContain('w-auto')
+      expect(toInput.parentElement?.className).toContain('w-auto')
+    })
+
+    it('SearchableCombobox size="sm" dùng h-9 rounded-lg, mặc định md giữ h-10 rounded-xl', () => {
+      const options = [{ value: '1', label: 'Trụ sở chính' }]
+      render(
+        <div>
+          <SearchableCombobox
+            value=""
+            onChange={() => {}}
+            options={options}
+            size="sm"
+            data-testid="combo-sm"
+          />
+          <SearchableCombobox
+            value=""
+            onChange={() => {}}
+            options={options}
+            data-testid="combo-md"
+          />
+        </div>
+      )
+      const sm = screen.getByTestId('combo-sm')
+      const md = screen.getByTestId('combo-md')
+      expect(sm.className).toContain('h-9')
+      expect(sm.className).toContain('rounded-lg')
+      expect(md.className).toContain('h-10')
+      expect(md.className).toContain('rounded-xl')
+    })
+
+    it('PageHeader, KpiCardGrid/KpiCard (kể cả loading skeleton h-9) và TabBar render đúng ngữ nghĩa', () => {
+      render(
+        <div>
+          <PageHeader
+            testId="sample-page-header"
+            title="Chấm công trực tiếp"
+            subtitle="Theo dõi chấm công trong ngày."
+            actions={<Button size="md">Làm mới</Button>}
+          />
+          <KpiCardGrid testId="sample-kpi-grid">
+            <KpiCard
+              label="Tổng nhân sự"
+              value={120}
+              valueTestId="sample-kpi-val"
+              icon={<span>I</span>}
+              isLoading
+            />
+          </KpiCardGrid>
+          <Tabs.Root value="t1">
+            <TabBarList aria-label="Danh mục thử nghiệm">
+              <TabBarTrigger value="t1" label="Tab một" count={3} isActive testId="tab-1" />
+            </TabBarList>
+          </Tabs.Root>
+        </div>
+      )
+      expect(screen.getByRole('heading', { level: 1, name: 'Chấm công trực tiếp' })).toBeDefined()
+      const skeleton = screen.getByTestId('sample-kpi-val').querySelector('.animate-pulse')
+      expect(skeleton?.className).toContain('h-9')
+      expect(screen.getByTestId('tab-1').textContent).toContain('Tab một')
+      expect(screen.getByTestId('tab-1').textContent).toContain('3')
     })
   })
 })

@@ -19,14 +19,13 @@ import {
 } from 'lucide-react'
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import { Button } from '@/components/ui/button'
-import { getPunchTypeLabel } from '@/constants/domainLabels'
+import { getCaptureSourceLabel, getPunchTypeLabel } from '@/constants/domainLabels'
 import { formatDate, formatTime } from '@/utils/date'
 import { CalendarDayStatusBadge } from './CalendarDayStatusBadge'
 import {
   getLeaveTypeLabel,
   type AttendanceCalendarDay,
   type AttendanceLog,
-  type CaptureSource,
   type ExcuseType,
   type PersonalAttendanceDayRecord,
   type PunchType,
@@ -47,15 +46,6 @@ export interface AttendanceDayDetailDrawerProps {
   dayLogs?: AttendanceLog[]
   isLoadingLogs?: boolean
   onOpenExcuseModal?: (payloadOrDate: OpenExcuseFromDayPayload | string) => void
-}
-
-const CAPTURE_SOURCE_LABELS: Record<CaptureSource | string, string> = {
-  KIOSK_FACE: 'Khuôn mặt (Kiosk)',
-  KIOSK_PIN: 'Mã PIN (Kiosk)',
-  EXCUSE_APPROVED: 'Giải trình đã duyệt',
-  HR_MANUAL: 'HR bổ sung thủ công',
-  VERIFICATION_PIN: 'Mã PIN',
-  VERIFICATION_FACE: 'Khuôn mặt (Face)',
 }
 
 function formatDayTime(val?: string | null): string {
@@ -255,7 +245,7 @@ export const AttendanceDayDetailDrawer: React.FC<AttendanceDayDetailDrawerProps>
                   Nguồn ghi nhận:
                 </span>
                 <span className="font-semibold text-text-primary">
-                  {CAPTURE_SOURCE_LABELS[effectiveCaptureSource] || effectiveCaptureSource}
+                  {getCaptureSourceLabel(effectiveCaptureSource)}
                 </span>
               </div>
 
@@ -263,7 +253,7 @@ export const AttendanceDayDetailDrawer: React.FC<AttendanceDayDetailDrawerProps>
                 <div className="flex items-center justify-between pt-1">
                   <span className="font-medium flex items-center gap-1.5">
                     <MapPin className="w-3.5 h-3.5 text-slate-500 shrink-0" />
-                    Trạm Kiosk:
+                    Trạm chấm công:
                   </span>
                   <span
                     className="font-semibold text-text-primary font-mono truncate max-w-[200px] block"
@@ -287,7 +277,7 @@ export const AttendanceDayDetailDrawer: React.FC<AttendanceDayDetailDrawerProps>
                 </div>
               ) : dayLogs.length === 0 ? (
                 <div className="p-3 rounded-xl border border-border-subtle bg-slate-50 text-xs text-text-muted">
-                  Không có bản ghi lượt quẹt chi tiết trong ngày này.
+                  Không có bản ghi lượt chấm công chi tiết trong ngày này.
                 </div>
               ) : (
                 <div className="space-y-2">
@@ -306,7 +296,7 @@ export const AttendanceDayDetailDrawer: React.FC<AttendanceDayDetailDrawerProps>
                           {log.isOfflineSync && (
                             <span
                               className="inline-flex items-center gap-1 text-2xs px-1.5 py-0.5 rounded bg-slate-100 text-slate-700"
-                              title="Đồng bộ từ bộ nhớ ngoại tuyến Kiosk"
+                              title="Đồng bộ từ bộ nhớ ngoại tuyến trạm chấm công"
                             >
                               <WifiOff className="w-3 h-3" />
                               Offline
@@ -314,7 +304,7 @@ export const AttendanceDayDetailDrawer: React.FC<AttendanceDayDetailDrawerProps>
                           )}
                         </div>
                         <div className="text-2xs text-text-muted truncate">
-                          {CAPTURE_SOURCE_LABELS[log.captureSource] || 'Thiết bị chấm công'}
+                          {getCaptureSourceLabel(log.captureSource)}
                           {log.kioskId ? ` • ${log.kioskId}` : ''}
                         </div>
                       </div>
@@ -346,8 +336,8 @@ export const AttendanceDayDetailDrawer: React.FC<AttendanceDayDetailDrawerProps>
                   <span>Cần giải trình công?</span>
                 </div>
                 <p className="text-amber-800 leading-relaxed">
-                  Bạn có thể gửi đơn điều chỉnh lượt chấm công hiện có (ADJUST_PUNCH) hoặc bổ sung
-                  lượt bị thiếu (MISSING_PUNCH) trong vòng 30 ngày.
+                  Bạn có thể gửi đơn điều chỉnh lượt chấm công hiện có hoặc bổ sung
+                  lượt bị thiếu trong vòng 30 ngày.
                 </p>
                 <div className="flex flex-wrap items-center gap-2">
                   {dayLogs.length > 0 && (

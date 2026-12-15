@@ -3,8 +3,13 @@
  */
 
 import React, { useState, useMemo } from 'react'
-import { Badge, Button, Checkbox, Input, NativeSelect, TableSkeleton } from '@/components/ui'
+import { Button, Checkbox, Input, NativeSelect, TableSkeleton } from '@/components/ui'
 import { AttendanceStatusBadge } from '@/components/attendance'
+import {
+  getAttendanceStatusLabel,
+  getCaptureSourceLabel,
+  getPunchTypeLabel,
+} from '@/constants/domainLabels'
 import { formatTime } from '@/utils/date'
 import { useDebounce } from '@/hooks'
 import {
@@ -17,12 +22,11 @@ import {
   X,
   Edit3,
   FileCheck2,
-  Wifi,
-  WifiOff,
 } from 'lucide-react'
 import type { AttendanceRecord } from '@/types'
 
 export interface LiveAttendanceTableProps {
+  title?: string
   records: AttendanceRecord[]
   isLoading?: boolean
   isConnected?: boolean
@@ -149,7 +153,7 @@ const AttendanceRowItem: React.FC<AttendanceRowItemProps> = React.memo(
                 : 'bg-slate-100 text-slate-700 border-slate-200'
             }`}
           >
-            {record.punchType === 'CHECK_IN' ? 'VÀO CA' : 'RA CA'}
+            {getPunchTypeLabel(record.punchType)}
           </span>
         </td>
 
@@ -162,24 +166,24 @@ const AttendanceRowItem: React.FC<AttendanceRowItemProps> = React.memo(
               source === 'ARCFACE_512D' ? (
                 <>
                   <ScanFace size={15} className="text-indigo-600 shrink-0" />
-                  <span>Khuôn mặt</span>
+                  <span>{getCaptureSourceLabel('KIOSK_FACE')}</span>
                 </>
               ) : source === 'HR_MANUAL' ||
                 source === 'MANUAL_HR' ||
                 source === 'HR_OVERRIDE' ? (
                 <>
                   <UserCheck size={15} className="text-blue-600 shrink-0" />
-                  <span>HR thủ công</span>
+                  <span>{getCaptureSourceLabel('HR_MANUAL')}</span>
                 </>
               ) : source === 'EXCUSE_APPROVED' ? (
                 <>
                   <FileCheck2 size={15} className="text-emerald-600 shrink-0" />
-                  <span>Giải trình duyệt</span>
+                  <span>{getCaptureSourceLabel('EXCUSE_APPROVED')}</span>
                 </>
               ) : (
                 <>
                   <Lock size={15} className="text-amber-600 shrink-0" />
-                  <span>Mã PIN</span>
+                  <span>{getCaptureSourceLabel('KIOSK_PIN')}</span>
                 </>
               )}
             </span>
@@ -284,9 +288,9 @@ const AttendanceRowItem: React.FC<AttendanceRowItemProps> = React.memo(
 AttendanceRowItem.displayName = 'AttendanceRowItem'
 
 export const LiveAttendanceTable: React.FC<LiveAttendanceTableProps> = ({
+  title = 'Sự kiện chấm công trực tiếp',
   records,
   isLoading = false,
-  isConnected,
   highlightedRecordId = null,
   showFilters = true,
   onRowClick,
@@ -346,24 +350,8 @@ export const LiveAttendanceTable: React.FC<LiveAttendanceTableProps> = ({
       <div className="px-6 py-4.5 border-b border-slate-200/80 bg-linear-to-r from-slate-50/90 via-white to-slate-50/50 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div className="flex flex-wrap items-center gap-3">
           <h2 className="text-base font-bold text-slate-900 tracking-tight">
-            Sự Kiện Điểm Danh Trực Tiếp
+            {title}
           </h2>
-          {typeof isConnected === 'boolean' && (
-            <Badge
-              variant={isConnected ? 'success' : 'warning'}
-              dot
-              icon={
-                isConnected ? (
-                  <Wifi size={12} className="shrink-0" />
-                ) : (
-                  <WifiOff size={12} className="shrink-0" />
-                )
-              }
-              data-testid="live-connection-badge"
-            >
-              {isConnected ? 'Trực tuyến' : 'Mất kết nối'}
-            </Badge>
-          )}
           <span className="text-xs text-slate-500 font-medium">
             {isFiltering
               ? `(${filteredRecords.length} / ${records.length} sự kiện)`
@@ -409,7 +397,7 @@ export const LiveAttendanceTable: React.FC<LiveAttendanceTableProps> = ({
                 aria-label="Lọc theo phòng ban"
                 value={filterDepartment}
                 onChange={(e) => setFilterDepartment(e.target.value)}
-                className="w-auto h-8 min-h-0 sm:h-8 px-3 py-1.5 text-xs text-slate-700 border-slate-200"
+                className="w-auto h-9 min-h-0 max-sm:min-h-[44px] px-3 py-1.5 text-xs text-slate-700 border-slate-200"
               >
                 <option value="">Tất cả phòng ban</option>
                 {departments.map((dept) => (
@@ -425,15 +413,15 @@ export const LiveAttendanceTable: React.FC<LiveAttendanceTableProps> = ({
               aria-label="Lọc theo trạng thái điểm danh"
               value={filterStatus}
               onChange={(e) => setFilterStatus(e.target.value)}
-              className="w-auto h-8 min-h-0 sm:h-8 px-3 py-1.5 text-xs text-slate-700 border-slate-200"
+              className="w-auto h-9 min-h-0 max-sm:min-h-[44px] px-3 py-1.5 text-xs text-slate-700 border-slate-200"
             >
               <option value="">Tất cả trạng thái</option>
-              <option value="ON_TIME">Đúng giờ</option>
-              <option value="LATE">Đi muộn</option>
-              <option value="EARLY_LEAVE">Về sớm</option>
-              <option value="OVERTIME">Tăng ca</option>
-              <option value="INCOMPLETE">Thiếu lượt ra</option>
-              <option value="ANOMALOUS">Bất thường</option>
+              <option value="ON_TIME">{getAttendanceStatusLabel('ON_TIME')}</option>
+              <option value="LATE">{getAttendanceStatusLabel('LATE')}</option>
+              <option value="EARLY_LEAVE">{getAttendanceStatusLabel('EARLY_LEAVE')}</option>
+              <option value="OVERTIME">{getAttendanceStatusLabel('OVERTIME')}</option>
+              <option value="INCOMPLETE">{getAttendanceStatusLabel('INCOMPLETE')}</option>
+              <option value="ANOMALOUS">{getAttendanceStatusLabel('ANOMALOUS')}</option>
             </NativeSelect>
 
               {(filterKeyword || filterDepartment || filterStatus) && (
@@ -448,7 +436,7 @@ export const LiveAttendanceTable: React.FC<LiveAttendanceTableProps> = ({
                   setFilterStatus('')
                 }}
                 title="Đặt lại tất cả bộ lọc"
-                className="gap-1 text-indigo-600 hover:text-indigo-800 border border-indigo-200 bg-indigo-50/70 hover:bg-indigo-100/70 shrink-0"
+                className="h-9 gap-1 text-indigo-600 hover:text-indigo-800 border border-indigo-200 bg-indigo-50/70 hover:bg-indigo-100/70 shrink-0"
               >
                 <RotateCcw size={12} className="shrink-0" />
                 <span>Đặt lại</span>
@@ -488,45 +476,45 @@ export const LiveAttendanceTable: React.FC<LiveAttendanceTableProps> = ({
                   onToggleSelectRecord ? 'left-10' : 'left-0'
                 } z-20 bg-slate-50/95 shadow-[4px_0_8px_-2px_rgba(0,0,0,0.04)]`}
               >
-                Giờ Quẹt
+                Giờ chấm
               </th>
               <th scope="col" className="py-3 px-4">
                 Mã NV
               </th>
               <th scope="col" className="py-3 px-4">
-                Họ và Tên
+                Họ và tên
               </th>
               <th scope="col" className="py-3 px-4">
-                Phòng Ban
+                Phòng ban
               </th>
               <th scope="col" className="py-3 px-4">
-                Loại Quẹt
+                Loại lượt
               </th>
               <th scope="col" className="py-3 px-4">
-                Phương Thức
-              </th>
-              {showTelemetryColumns && (
-                <th scope="col" className="py-3 px-4">
-                  Độ Tin Cậy
-                </th>
-              )}
-              <th scope="col" className="py-3 px-4">
-                Trạng Thái
+                Phương thức
               </th>
               {showTelemetryColumns && (
                 <th scope="col" className="py-3 px-4">
-                  Tăng Ca
+                  Độ tin cậy
                 </th>
               )}
               <th scope="col" className="py-3 px-4">
-                Trạm Kiosk
+                Trạng thái
+              </th>
+              {showTelemetryColumns && (
+                <th scope="col" className="py-3 px-4">
+                  Tăng ca
+                </th>
+              )}
+              <th scope="col" className="py-3 px-4">
+                Trạm chấm công
               </th>
               {onEditRecord && (
                 <th
                   scope="col"
                   className="py-3 px-4 text-right sticky right-0 bg-slate-50/95 shadow-[-4px_0_6px_-2px_rgba(0,0,0,0.05)] z-20"
                 >
-                  Thao Tác
+                  Thao tác
                 </th>
               )}
             </tr>
@@ -549,7 +537,7 @@ export const LiveAttendanceTable: React.FC<LiveAttendanceTableProps> = ({
                     Chưa có lượt điểm danh nào phù hợp
                   </p>
                   <p className="text-xs text-slate-500 mt-1 max-w-sm mx-auto">
-                    Dữ liệu sẽ xuất hiện tự động ngay khi có nhân viên quẹt thẻ tại Kiosk.
+                    Dữ liệu sẽ xuất hiện tự động ngay khi có nhân viên chấm công tại trạm.
                   </p>
                 </td>
               </tr>

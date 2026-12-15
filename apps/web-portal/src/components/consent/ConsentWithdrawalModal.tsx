@@ -99,7 +99,7 @@ export const ConsentWithdrawalModal: React.FC<ConsentWithdrawalModalProps> = ({
         size="md"
         dataTestId="consent-withdrawal-success-modal"
         title="Rút Chấp Thuận Sinh Trắc Học Thành Công"
-        description="Quy trình thu hồi Kiosk và lịch tiêu hủy dữ liệu 7 ngày đã được kích hoạt."
+        description="Quy trình thu hồi tại trạm chấm công và lịch tiêu hủy dữ liệu 7 ngày đã được kích hoạt."
         footer={
           <div className="flex justify-end w-full">
             <Button
@@ -120,7 +120,7 @@ export const ConsentWithdrawalModal: React.FC<ConsentWithdrawalModalProps> = ({
 
           <p className="text-xs sm:text-sm text-text-secondary">
             {withdrawalResult.message ||
-              'Hệ thống đã ngừng nhận diện khuôn mặt của bạn trên toàn bộ trạm Kiosk.'}
+              'Hệ thống đã ngừng nhận diện khuôn mặt của bạn trên toàn bộ trạm chấm công.'}
           </p>
 
           <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 text-left space-y-2">
@@ -151,7 +151,7 @@ export const ConsentWithdrawalModal: React.FC<ConsentWithdrawalModalProps> = ({
       title="Rút Lại Chấp Thuận Sinh Trắc Học"
       description="Quy trình tuân thủ quyền chủ thể dữ liệu theo Luật Bảo vệ Dữ liệu Cá nhân số 91/2025/QH15 & Nghị định 356/2025/NĐ-CP."
       impactItems={[
-        'Ngừng nhận diện khuôn mặt tại toàn bộ trạm Kiosk ngay lập tức.',
+        'Ngừng nhận diện khuôn mặt tại toàn bộ trạm chấm công ngay lập tức.',
         'Bạn chuyển sang sử dụng Mã PIN 6 chữ số dự phòng để chấm công.',
         'Vector đặc trưng khuôn mặt 512D sẽ được lên lịch tiêu hủy vĩnh viễn trong vòng 7 ngày.',
       ]}
@@ -175,7 +175,7 @@ export const ConsentWithdrawalModal: React.FC<ConsentWithdrawalModalProps> = ({
             </div>
             <p className="text-xs text-amber-900 leading-relaxed">
               Sau khi rút chấp thuận sinh trắc học, bạn sẽ cần Mã PIN 6 chữ số để chấm công tại
-              Kiosk. Bạn có thể thiết lập Mã PIN ngay tại thẻ Mã PIN dự phòng trên trang này.
+              trạm chấm công. Bạn có thể thiết lập Mã PIN ngay tại thẻ Mã PIN dự phòng trên trang này.
             </p>
           </div>
         )}

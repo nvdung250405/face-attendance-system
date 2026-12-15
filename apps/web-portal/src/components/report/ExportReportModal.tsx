@@ -193,7 +193,7 @@ export const ExportReportModal: React.FC<ExportReportModalProps> = ({
             </div>
             <div>
               <DialogTitle className="text-sm font-bold text-text-primary">
-                Xuất Báo Cáo Bảng Công
+                Xuất báo cáo bảng công
               </DialogTitle>
             </div>
           </div>

@@ -25,7 +25,7 @@ const ROLE_OPTIONS: Array<{ value: UserRole; label: string; description: string 
   {
     value: 'ADMIN',
     label: getUserRoleLabel('ADMIN'),
-    description: 'Toàn quyền cấu hình hệ thống, cơ sở, trạm Kiosk và phân quyền vai trò.',
+    description: 'Toàn quyền cấu hình hệ thống, cơ sở, trạm chấm công và phân quyền vai trò.',
   },
   {
     value: 'DPO',

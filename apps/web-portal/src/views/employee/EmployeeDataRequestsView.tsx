@@ -10,6 +10,7 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react'
 import { RefreshCw, Plus, Clock, FileCheck2, CheckCircle2, XCircle, Loader2 } from 'lucide-react'
 import {
+  Badge,
   Button,
   InlineErrorBanner,
   TableSkeleton,
@@ -19,7 +20,7 @@ import {
 } from '@/components/ui'
 import { DsrSlaWarningBadge } from '@/components/compliance'
 import { CreateDsrModal } from '@/components/consent'
-import { getDsrStatusLabel, getDsrTypeLabel } from '@/constants/domainLabels'
+import { getDsrStatusLabel, getDsrStatusMeta, getDsrTypeLabel } from '@/constants/domainLabels'
 import { useUrlFilterState } from '@/hooks'
 import { dataSubjectService } from '@/services/dataSubjectService'
 import { normalizeApiError } from '@/services/errorNormalizer'
@@ -30,23 +31,11 @@ import type {
   DataSubjectRequestItem,
 } from '@/types'
 
-const STATUS_STYLE_MAP: Record<DataSubjectRequestStatus, { className: string; icon: React.ReactNode }> = {
-  RECEIVED: {
-    className: 'badge-warning',
-    icon: <Clock className="w-3 h-3 shrink-0" />,
-  },
-  IN_PROGRESS: {
-    className: 'badge-info',
-    icon: <Loader2 className="w-3 h-3 shrink-0" />,
-  },
-  FULFILLED: {
-    className: 'badge-success',
-    icon: <CheckCircle2 className="w-3 h-3 shrink-0" />,
-  },
-  REJECTED: {
-    className: 'badge-danger',
-    icon: <XCircle className="w-3 h-3 shrink-0" />,
-  },
+const STATUS_ICON_MAP: Record<DataSubjectRequestStatus, React.ReactNode> = {
+  RECEIVED: <Clock className="w-3 h-3 shrink-0" />,
+  IN_PROGRESS: <Loader2 className="w-3 h-3 shrink-0" />,
+  FULFILLED: <CheckCircle2 className="w-3 h-3 shrink-0" />,
+  REJECTED: <XCircle className="w-3 h-3 shrink-0" />,
 }
 
 const DEFAULT_DSR_FILTERS = {
@@ -256,11 +245,9 @@ export const EmployeeDataRequestsView: React.FC = () => {
                 </tr>
               ) : (
                 filteredRequests.map((item) => {
-                  const statusStyle = STATUS_STYLE_MAP[item.status] || {
-                    className: 'badge-info',
-                    icon: <Clock className="w-3 h-3 shrink-0" />,
-                  }
-                  const statusLabel = getDsrStatusLabel(item.status)
+                  const statusMeta = getDsrStatusMeta(item.status)
+                  const statusIcon =
+                    STATUS_ICON_MAP[item.status] ?? <Clock className="w-3 h-3 shrink-0" />
                   const descriptionText = sanitizePlainText(
                     item.description || item.details || item.reason || ''
                   )
@@ -301,10 +288,9 @@ export const EmployeeDataRequestsView: React.FC = () => {
                         />
                       </td>
                       <td className="py-3 px-4 whitespace-nowrap">
-                        <span className={`${statusStyle.className} inline-flex items-center gap-1 shrink-0`}>
-                          {statusStyle.icon}
-                          <span>{statusLabel}</span>
-                        </span>
+                        <Badge variant={statusMeta.tone} icon={statusIcon}>
+                          {statusMeta.label}
+                        </Badge>
                       </td>
                       <td className="py-3 px-4 text-xs max-w-sm">
                         {reviewNoteText ? (

@@ -448,7 +448,7 @@ describe('TASK-WEB-021: Tích Hợp Toàn Trình Giao Diện Cổng Web (BLD-WEB
 
       // Bấm tạm dừng Live Mode
       fireEvent.click(screen.getByTestId('toggle-live-mode-btn'))
-      expect(screen.getByText('Tạm dừng Live')).toBeTruthy()
+      expect(screen.getByText('Tạm dừng trực tiếp')).toBeTruthy()
 
       // Bắn sự kiện STOMP trong lúc tạm dừng
       act(() => {

@@ -1,6 +1,6 @@
 import React from 'react'
 import { Edit2, KeyRound, CheckCircle2, Ban, Shield } from 'lucide-react'
-import { TableSkeleton, PaginationBar, EmptyState, Button } from '@/components/ui'
+import { Badge, TableSkeleton, PaginationBar, EmptyState, Button } from '@/components/ui'
 import { EmploymentAndBiometricStatusBadges } from './EmploymentAndBiometricStatusBadges'
 import { getUserRoleLabel } from '@/constants/domainLabels'
 import type { DepartmentItem, EmployeeItem, SiteItem, UserRole } from '@/types'
@@ -32,18 +32,14 @@ const renderRoleBadge = (role: UserRole) => {
   const label = getUserRoleLabel(role)
   switch (role) {
     case 'ADMIN':
-      return <span className="badge-danger shrink-0">{label}</span>
+      return <Badge variant="danger" className="shrink-0">{label}</Badge>
     case 'HR_MANAGER':
-      return <span className="badge-info shrink-0">{label}</span>
+      return <Badge variant="info" className="shrink-0">{label}</Badge>
     case 'DPO':
-      return <span className="badge-warning shrink-0">{label}</span>
+      return <Badge variant="warning" className="shrink-0">{label}</Badge>
     case 'EMPLOYEE':
     default:
-      return (
-        <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-slate-100 text-slate-700 border border-slate-200 shrink-0">
-          {label}
-        </span>
-      )
+      return <Badge variant="default" className="shrink-0">{label}</Badge>
   }
 }
 

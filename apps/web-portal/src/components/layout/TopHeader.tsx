@@ -138,8 +138,8 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
         <div
           data-testid="stomp-status-mobile"
           role="status"
-          aria-label={`STOMP: ${stompLabel}`}
-          title={`STOMP: ${stompLabel}`}
+          aria-label={`Kết nối thời gian thực: ${stompLabel}`}
+          title={`Kết nối thời gian thực: ${stompLabel}`}
           className="md:hidden flex items-center justify-center p-1.5 shrink-0"
         >
           <span

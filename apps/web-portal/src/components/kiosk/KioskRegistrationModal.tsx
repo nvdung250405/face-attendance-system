@@ -72,14 +72,14 @@ const KioskRegistrationModalContent: React.FC<
 
     const normalizedKioskId = kioskId.trim().toUpperCase()
     if (!normalizedKioskId) {
-      const msg = 'Vui lòng nhập mã trạm Kiosk.'
+      const msg = 'Vui lòng nhập mã trạm chấm công.'
       setFieldErrors({ id: msg })
       setErrorMessage(msg)
       return
     }
     if (!KIOSK_ID_PATTERN.test(normalizedKioskId)) {
       const msg =
-        'Mã trạm Kiosk phải dài 3–64 ký tự, bắt đầu bằng chữ in hoa hoặc số và chỉ gồm A-Z, 0-9, _ hoặc -.'
+        'Mã trạm chấm công phải dài 3–64 ký tự, bắt đầu bằng chữ in hoa hoặc số và chỉ gồm A-Z, 0-9, _ hoặc -.'
       setFieldErrors({ id: msg })
       setErrorMessage(msg)
       return
@@ -87,11 +87,11 @@ const KioskRegistrationModalContent: React.FC<
 
     const parsedSiteId = Number(siteId)
     if (!parsedSiteId || Number.isNaN(parsedSiteId)) {
-      setErrorMessage('Vui lòng chọn cơ sở (Site) quản lý trạm Kiosk.')
+      setErrorMessage('Vui lòng chọn cơ sở quản lý trạm chấm công.')
       return
     }
     if (!locationName.trim()) {
-      setErrorMessage('Vui lòng nhập vị trí lắp đặt trạm Kiosk.')
+      setErrorMessage('Vui lòng nhập vị trí lắp đặt trạm chấm công.')
       return
     }
     const ttl = Number(offlineCacheTtlHours)
@@ -107,7 +107,7 @@ const KioskRegistrationModalContent: React.FC<
       setErrorMessage(null)
 
       if (!onRegisterKiosk) {
-        throw new Error('Không tìm thấy hàm xử lý đăng ký trạm Kiosk.')
+        throw new Error('Không tìm thấy hàm xử lý đăng ký trạm chấm công.')
       }
 
       const result = await onRegisterKiosk({
@@ -134,14 +134,14 @@ const KioskRegistrationModalContent: React.FC<
       }
       if (apiErr.statusCode === 409) {
         const conflictMsg =
-          apiErr.message || 'Mã trạm Kiosk đã tồn tại trong hệ thống. Vui lòng chọn mã khác.'
+          apiErr.message || 'Mã trạm chấm công đã tồn tại trong hệ thống. Vui lòng chọn mã khác.'
         setFieldErrors({ id: conflictMsg })
         setErrorMessage(conflictMsg)
       } else {
         if (apiErr.fieldErrors && Object.keys(apiErr.fieldErrors).length > 0) {
           setFieldErrors(apiErr.fieldErrors)
         }
-        setErrorMessage(apiErr.message || 'Không thể đăng ký trạm Kiosk.')
+        setErrorMessage(apiErr.message || 'Không thể đăng ký trạm chấm công.')
       }
     } finally {
       setIsSubmitting(false)
@@ -174,12 +174,12 @@ const KioskRegistrationModalContent: React.FC<
           </div>
           <div>
             <DialogTitle id="kiosk-registration-title" className="text-base font-bold text-text-primary">
-              {step === 'FORM' ? 'Đăng Ký Trạm Kiosk Mới' : 'Secret Token Kiosk (Một Lần)'}
+              {step === 'FORM' ? 'Đăng ký trạm chấm công mới' : 'Khóa kết nối trạm chấm công (Một lần)'}
             </DialogTitle>
             <p className="text-xs text-text-secondary">
               {step === 'FORM'
-                ? 'Khởi tạo cấu hình kết nối trạm điểm danh biên theo Cơ sở (Site)'
-                : 'Mã xác thực duy nhất — Chỉ hiển thị một lần trong RAM'}
+                ? 'Khởi tạo cấu hình kết nối trạm chấm công theo cơ sở'
+                : 'Khóa kết nối duy nhất — Chỉ hiển thị một lần'}
             </p>
           </div>
         </div>
@@ -214,7 +214,7 @@ const KioskRegistrationModalContent: React.FC<
               data-testid="kiosk-id-input"
               label={
                 <>
-                  Mã trạm Kiosk <span className="text-status-danger">*</span>
+                  Mã trạm chấm công <span className="text-status-danger">*</span>
                 </>
               }
               hint="3–64 ký tự in hoa (A-Z, 0-9, _, -), bắt đầu bằng chữ hoặc số"
@@ -285,9 +285,8 @@ const KioskRegistrationModalContent: React.FC<
                 <span>LƯU Ý BẢO MẬT BẮT BUỘC</span>
               </div>
               <p className="text-xs leading-relaxed text-amber-900/90">
-                Secret Token này dùng để cấu hình trạm Kiosk và{' '}
-                <strong>CHỈ ĐƯỢC HIỂN THỊ DUY NHẤT 1 LẦN</strong>. Token chỉ lưu tạm trên RAM và sẽ bị
-                tiêu hủy vĩnh viễn khi đóng hộp thoại.
+                Khóa kết nối này dùng để cấu hình trạm chấm công và{' '}
+                <strong>CHỈ ĐƯỢC HIỂN THỊ DUY NHẤT 1 LẦN</strong>. Sau khi đóng hộp thoại này, bạn không thể xem lại khóa này.
               </p>
             </div>
 
@@ -363,7 +362,7 @@ const KioskRegistrationModalContent: React.FC<
             data-testid="close-token-display-btn"
             onClick={handleClose}
           >
-            Tôi đã lưu Secret Token an toàn
+            Tôi đã lưu khóa an toàn
           </Button>
         )}
       </div>

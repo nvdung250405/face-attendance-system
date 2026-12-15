@@ -430,7 +430,7 @@ export const AdminKioskManagementView: React.FC = () => {
                             variant="warning"
                             icon={<AlertTriangle className="w-3 h-3" aria-hidden="true" />}
                             data-testid={`ping-stale-badge-${kioskCode}`}
-                            title="Không nhận được nhịp tim ping từ trạm trong hơn 5 phút"
+                            title="Không nhận được tín hiệu kết nối từ trạm trong hơn 5 phút"
                             className="cursor-help"
                           >
                             MẤT TÍN HIỆU &gt; 5P
@@ -461,14 +461,14 @@ export const AdminKioskManagementView: React.FC = () => {
                             type="button"
                             variant="secondary"
                             size="sm"
-                            aria-label={`Xoay vòng Secret Token cho trạm ${kioskCode}`}
+                            aria-label={`Xoay vòng khóa cho trạm ${kioskCode}`}
                             data-testid={`reissue-token-btn-${kioskCode}`}
                             onClick={() => handleReissueToken(kiosk)}
                             isLoading={isReissuing === kioskCode}
                             disabled={isReissuing === kioskCode}
-                            title="Xoay vòng Secret Token"
+                            title="Xoay vòng khóa"
                           >
-                            Xoay vòng Token
+                            Xoay vòng khóa
                           </Button>
                         </div>
                       </td>
@@ -541,10 +541,10 @@ export const AdminKioskManagementView: React.FC = () => {
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2 text-base font-bold text-slate-900">
               <AlertTriangle className="w-5 h-5 text-amber-500" />
-              <span>Xác nhận xoay vòng Secret Token</span>
+              <span>Xác nhận xoay vòng khóa</span>
             </DialogTitle>
             <DialogDescription className="text-xs text-slate-600 mt-1">
-              Bạn có chắc chắn muốn xoay vòng Secret Token cho trạm{' '}
+              Bạn có chắc chắn muốn xoay vòng khóa kết nối cho trạm{' '}
               <span className="font-semibold text-slate-900">
                 {kioskToReissue?.id || kioskToReissue?.kioskId}
               </span>
@@ -582,7 +582,7 @@ export const AdminKioskManagementView: React.FC = () => {
               disabled={!!isReissuing}
               onClick={confirmReissueToken}
             >
-              Xoay vòng Token
+              Xoay vòng khóa
             </Button>
           </DialogFooter>
         </DialogContent>

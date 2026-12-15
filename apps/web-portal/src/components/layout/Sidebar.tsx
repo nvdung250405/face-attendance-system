@@ -148,7 +148,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ collapsed, onToggleCollapse })
               <div className="flex items-center gap-1.5 mt-0.5">
                 <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 ring-2 ring-emerald-400/20" />
                 <span className="text-slate-400 text-2xs font-semibold tracking-wider uppercase">
-                  Enterprise 2.0
+                  Cổng chấm công
                 </span>
               </div>
             </div>

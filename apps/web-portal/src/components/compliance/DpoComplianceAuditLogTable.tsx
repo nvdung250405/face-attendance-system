@@ -68,7 +68,7 @@ export const DpoComplianceAuditLogTable: React.FC<DpoComplianceAuditLogTableProp
             inputSize="sm"
             id="dpo-filter-action"
             data-testid="dpo-filter-action-input"
-            placeholder="VD: CONSENT_WITHDRAWN..."
+            placeholder="Nhập loại hành động..."
             value={filterAction}
             maxLength={100}
             onChange={(e) => onChangeFilterAction(e.target.value)}
@@ -221,7 +221,7 @@ export const DpoComplianceAuditLogTable: React.FC<DpoComplianceAuditLogTableProp
                           className="h-auto min-h-0 max-sm:min-h-[44px] max-sm:min-w-[44px] inline-flex items-center gap-1 text-xs text-indigo-600 hover:text-indigo-800 font-semibold px-2 py-1 rounded-lg hover:bg-indigo-50 transition-colors cursor-pointer"
                         >
                           <Eye className="w-3.5 h-3.5 shrink-0" />
-                          <span>Xem diff</span>
+                          <span>Xem thay đổi</span>
                         </Button>
                       ) : (
                         <span className="text-xs text-text-muted">—</span>

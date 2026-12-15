@@ -5,7 +5,7 @@
 
 import React, { useState, useEffect, useCallback } from 'react'
 import { ShieldCheck, KeyRound, Plus } from 'lucide-react'
-import { Button, InlineErrorBanner } from '@/components/ui'
+import { Button, InlineErrorBanner, PageHeader } from '@/components/ui'
 import { normalizeApiError } from '@/services/errorNormalizer'
 import { useAuthStore } from '@/store/authStore'
 import { useAccountSecurityActions } from '@/hooks/useAccountSecurityActions'
@@ -104,10 +104,10 @@ export const EmployeeDashboardView: React.FC = () => {
   return (
     <div data-testid="employee-dashboard-view" className="space-y-6">
       {/* ── Tiêu đề & Tác vụ hàng đầu ── */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h1 className="page-title">Bảng công của tôi</h1>
-          <p className="page-subtitle">
+      <PageHeader
+        title="Bảng công của tôi"
+        subtitle={
+          <>
             {user?.fullName || 'Nhân viên'}
             {user?.employeeCode ? ` (${user.employeeCode})` : ''} •{' '}
             {user?.departmentName || user?.department || 'Chung'} •{' '}
@@ -122,10 +122,9 @@ export const EmployeeDashboardView: React.FC = () => {
             >
               {getEmploymentStatusLabel(employmentStatus)}
             </span>
-          </p>
-        </div>
-
-        <div className="flex items-center gap-2">
+          </>
+        }
+        actions={
           <Button
             type="button"
             variant="primary"
@@ -136,8 +135,8 @@ export const EmployeeDashboardView: React.FC = () => {
           >
             Gửi đơn giải trình
           </Button>
-        </div>
-      </div>
+        }
+      />
 
       {syncError && (
         <InlineErrorBanner
@@ -149,7 +148,7 @@ export const EmployeeDashboardView: React.FC = () => {
 
       {/* Summary card */}
       <div className="card-surface p-6 space-y-4">
-        <h2 className="text-base font-bold text-text-primary">Trạng thái Nhận diện &amp; Điểm danh</h2>
+        <h2 className="text-base font-bold text-text-primary">Trạng thái nhận diện &amp; chấm công</h2>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div className="p-4 bg-slate-50 border border-border-subtle rounded-xl space-y-1.5">
             <div className="flex items-center justify-between">

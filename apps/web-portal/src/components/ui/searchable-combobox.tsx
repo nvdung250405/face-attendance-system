@@ -17,6 +17,7 @@ export interface SearchableComboboxProps {
   emptyText?: string
   disabled?: boolean
   hasError?: boolean
+  size?: 'sm' | 'md'
   'aria-label'?: string
   'aria-invalid'?: boolean | 'true' | 'false'
   'aria-describedby'?: string
@@ -33,6 +34,7 @@ export const SearchableCombobox: React.FC<SearchableComboboxProps> = ({
   emptyText = 'Không có kết quả phù hợp',
   disabled = false,
   hasError = false,
+  size = 'md',
   'aria-label': ariaLabel,
   'aria-invalid': ariaInvalid,
   'aria-describedby': ariaDescribedBy,
@@ -149,7 +151,10 @@ export const SearchableCombobox: React.FC<SearchableComboboxProps> = ({
           }}
           onKeyDown={handleKeyDown}
           className={cn(
-            'flex h-10 min-h-[44px] w-full rounded-xl border border-slate-200 bg-white pl-3.5 pr-14 py-2 text-sm text-slate-900 transition-colors placeholder:text-slate-500 focus:outline-hidden focus:border-brand-primary focus:ring-2 focus:ring-brand-primary/20 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-400',
+            'flex w-full border border-slate-200 bg-white transition-colors placeholder:text-slate-500 focus:outline-hidden focus:border-brand-primary focus:ring-2 focus:ring-brand-primary/20 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-400',
+            size === 'sm'
+              ? 'h-9 min-h-0 max-sm:min-h-[44px] rounded-lg pl-3 pr-12 py-1.5 text-xs font-medium text-slate-800 shadow-2xs'
+              : 'h-10 min-h-[44px] rounded-xl pl-3.5 pr-14 py-2 text-sm text-slate-900',
             hasError && 'border-status-danger focus:border-status-danger focus:ring-status-danger/20'
           )}
         />

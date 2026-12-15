@@ -1,6 +1,7 @@
 import React from 'react'
 import { Search, RotateCcw, Eye } from 'lucide-react'
 import {
+  Badge,
   Button,
   EmptyState,
   Input,
@@ -82,7 +83,7 @@ export const AuditLogTable: React.FC<AuditLogTableProps> = ({
             inputSize="sm"
             id="filter-action"
             data-testid="filter-action-input"
-            placeholder="VD: KIOSK_REGISTERED..."
+            placeholder="Nhập loại hành động..."
             value={filterAction}
             maxLength={100}
             onChange={(e) => onChangeFilterAction(e.target.value)}
@@ -246,12 +247,12 @@ export const AuditLogTable: React.FC<AuditLogTableProps> = ({
                           {log.action}
                         </span>
                         {log.isFallbackOverride && (
-                          <span
+                          <Badge
+                            variant="warning"
                             title="Can thiệp dự phòng kỹ thuật bởi ADMIN"
-                            className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 border border-amber-300"
                           >
-                            OVERRIDE
-                          </span>
+                            Ghi đè dự phòng
+                          </Badge>
                         )}
                       </div>
                     </td>
@@ -284,7 +285,7 @@ export const AuditLogTable: React.FC<AuditLogTableProps> = ({
                           className="h-auto min-h-0 max-sm:min-h-[44px] max-sm:min-w-[44px] inline-flex items-center gap-1 text-xs text-indigo-600 hover:text-indigo-800 font-semibold px-2 py-1 rounded-lg hover:bg-indigo-50 transition-colors cursor-pointer"
                         >
                           <Eye className="w-3.5 h-3.5 shrink-0" />
-                          <span>Xem diff</span>
+                          <span>Xem thay đổi</span>
                         </Button>
                       ) : (
                         <span className="text-xs text-text-muted">—</span>

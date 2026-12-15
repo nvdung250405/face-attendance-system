@@ -149,10 +149,16 @@ describe('Master-Detail Slide-over Detail Drawers', () => {
       expect(screen.getAllByText('Nguyễn Văn An').length).toBeGreaterThan(0)
       expect(screen.getAllByText('EMP-0042').length).toBeGreaterThan(0)
       expect(screen.getByText('KIOSK-GATE-01')).toBeDefined()
-      expect(screen.getByText('Nhận diện khuôn mặt (Kiosk Face)')).toBeDefined()
+      expect(screen.getAllByText('Khuôn mặt tại trạm').length).toBeGreaterThan(0)
       expect(screen.getByText('+45 phút')).toBeDefined()
       expect(screen.getByText('15 phút')).toBeDefined()
-      expect(screen.getByText(/Bản ghi được đồng bộ từ hàng đợi ngoại tuyến SQLite/)).toBeDefined()
+      expect(
+        screen.getByText(/Bản ghi được đồng bộ từ bộ nhớ ngoại tuyến của trạm chấm công\./)
+      ).toBeDefined()
+      expect(screen.queryByText(/Kiosk Face/)).toBeNull()
+      expect(screen.queryByText(/SQLite/)).toBeNull()
+      expect(screen.queryByText(/CHECK_IN/)).toBeNull()
+      expect(screen.queryByText(/Raw UTC/)).toBeNull()
 
       // Audit trail via AttendanceHistoryTimeline
       await waitFor(() => {
@@ -210,10 +216,10 @@ describe('Master-Detail Slide-over Detail Drawers', () => {
         />
       )
 
-      expect(screen.getByText('Mã PIN dự phòng (Kiosk PIN)')).toBeDefined()
+      expect(screen.getAllByText('Mã PIN tại trạm').length).toBeGreaterThan(0)
       await waitFor(() => {
         expect(
-          screen.getByText('Bản ghi nguyên bản từ Kiosk. Chưa qua điều chỉnh thủ công nào.')
+          screen.getByText('Bản ghi nguyên bản từ trạm chấm công. Chưa qua điều chỉnh thủ công nào.')
         ).toBeDefined()
       })
     })

@@ -203,7 +203,7 @@ const AdjustAttendanceForm: React.FC<AdjustAttendanceFormProps> = ({
           <span>Điều Chỉnh Giờ Công #{recordId}</span>
         </DialogTitle>
         <DialogDescription className="text-xs text-text-secondary">
-          Thay đổi mốc giờ quẹt thẻ, loại lượt, trạng thái và lưu vết kiểm toán
+          Thay đổi mốc giờ chấm công, loại lượt, trạng thái và lưu vết kiểm toán
         </DialogDescription>
       </DialogHeader>
 
@@ -288,7 +288,7 @@ const AdjustAttendanceForm: React.FC<AdjustAttendanceFormProps> = ({
             label={
               <span className="flex items-center gap-1.5">
                 <Clock className="w-3.5 h-3.5 text-text-muted" />
-                <span>Mốc thời gian quẹt thẻ</span>
+                <span>Mốc thời gian chấm công</span>
               </span>
             }
             error={fieldErrors.punchTimestamp}
@@ -359,7 +359,7 @@ const AdjustAttendanceForm: React.FC<AdjustAttendanceFormProps> = ({
             data-testid="late-minutes-input"
             type="number"
             label="Số phút trễ (Hệ thống tự tính)"
-            hint="Máy chủ tự tính từ ca làm việc và mốc giờ quẹt."
+            hint="Máy chủ tự tính từ ca làm việc và mốc giờ chấm công."
             min={0}
             max={1440}
             value={lateMinutes}

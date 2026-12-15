@@ -142,9 +142,9 @@ export function useAdminKioskManagement() {
           token: secret,
         })
         setKioskToReissue(null)
-        toast.success(`Đã xoay vòng Secret Token cho trạm ${targetId} thành công.`)
+        toast.success(`Đã xoay vòng khóa kết nối cho trạm ${targetId} thành công.`)
       } else {
-        const msg = 'Máy chủ không trả về Secret Token mới. Vui lòng thử lại.'
+        const msg = 'Máy chủ không trả về khóa kết nối mới. Vui lòng thử lại.'
         setReissueError(msg)
         toast.error(msg)
       }

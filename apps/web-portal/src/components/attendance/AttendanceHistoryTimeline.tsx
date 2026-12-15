@@ -76,7 +76,7 @@ export const AttendanceHistoryTimeline: React.FC<AttendanceHistoryTimelineProps>
         className="flex items-center gap-2 p-3 bg-white rounded-lg border border-slate-200 text-slate-600 text-xs"
       >
         <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0" />
-        <span>Bản ghi nguyên bản từ Kiosk. Chưa qua điều chỉnh thủ công nào.</span>
+        <span>Bản ghi nguyên bản từ trạm chấm công. Chưa qua điều chỉnh thủ công nào.</span>
       </div>
     )
   }

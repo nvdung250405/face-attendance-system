@@ -83,7 +83,7 @@ export const KioskDetailDrawer: React.FC<KioskDetailDrawerProps> = ({
           variant="warning"
           dot
           data-testid="kiosk-status-badge"
-          title="Không nhận được nhịp tim ping từ trạm trong hơn 5 phút"
+          title="Không nhận được tín hiệu kết nối từ trạm trong hơn 5 phút"
         >
           MẤT TÍN HIỆU &gt; 5P
         </Badge>
@@ -126,9 +126,9 @@ export const KioskDetailDrawer: React.FC<KioskDetailDrawerProps> = ({
             data-testid={`drawer-reissue-token-btn-${kioskCode}`}
             onClick={() => onReissueToken(kiosk)}
             leftIcon={<KeyRound size={14} />}
-            title="Xoay vòng Secret Token"
+            title="Xoay vòng khóa"
           >
-            Xoay vòng Token
+            Xoay vòng khóa
           </Button>
         )}
         <Button type="button" variant="primary" size="sm" onClick={onClose}>
@@ -179,7 +179,7 @@ export const KioskDetailDrawer: React.FC<KioskDetailDrawerProps> = ({
               </span>
             </div>
             <div>
-              <span className="text-[11px] font-medium text-slate-500 block">Ping gần nhất</span>
+              <span className="text-[11px] font-medium text-slate-500 block">Tín hiệu kết nối gần nhất</span>
               <div className="flex items-center gap-1.5 text-xs text-slate-800">
                 <Clock className="w-3.5 h-3.5 text-slate-600 shrink-0" />
                 <span>{formatRelativeTime(kiosk.lastPingAt)}</span>

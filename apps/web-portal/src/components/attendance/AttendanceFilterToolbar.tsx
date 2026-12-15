@@ -5,6 +5,7 @@
 
 import React, { useMemo } from 'react'
 import { FilterToolbar, SearchableCombobox } from '@/components/ui'
+import { getAttendanceStatusLabel, getCaptureSourceLabel } from '@/constants/domainLabels'
 import type {
   AttendanceLogStatus,
   CaptureSource,
@@ -14,7 +15,6 @@ import type {
 } from '@/types'
 
 export interface AttendanceFilterToolbarProps {
-  keyword: string
   siteId: number | ''
   departmentId: number | ''
   userId?: number | ''
@@ -26,7 +26,6 @@ export interface AttendanceFilterToolbarProps {
   departments: DepartmentItem[]
   employees?: EmployeeItem[]
   hasActiveFilters: boolean
-  onKeywordChange: (value: string) => void
   onSiteIdChange: (value: number | '') => void
   onDepartmentIdChange: (value: number | '') => void
   onUserIdChange?: (value: number | '') => void
@@ -39,7 +38,6 @@ export interface AttendanceFilterToolbarProps {
 
 export const AttendanceFilterToolbar: React.FC<AttendanceFilterToolbarProps> = React.memo(
   ({
-    keyword,
     siteId,
     departmentId,
     userId = '',
@@ -51,7 +49,6 @@ export const AttendanceFilterToolbar: React.FC<AttendanceFilterToolbarProps> = R
     departments,
     employees = [],
     hasActiveFilters,
-    onKeywordChange,
     onSiteIdChange,
     onDepartmentIdChange,
     onUserIdChange,
@@ -87,21 +84,12 @@ export const AttendanceFilterToolbar: React.FC<AttendanceFilterToolbarProps> = R
 
     return (
       <FilterToolbar className="flex-col !items-stretch space-y-3">
-        {/* Hàng 1: Tìm kiếm, Nhân sự, Cơ sở (Site), Phòng ban, Trạng thái, Nguồn thu thập */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-3 items-center">
-          <FilterToolbar.Search
-            value={keyword}
-            onChange={onKeywordChange}
-            data-testid="filter-keyword-input"
-            aria-label="Tìm kiếm lượt điểm danh"
-            placeholder="Tìm theo Mã NV, Họ tên..."
-            maxLength={100}
-            className="w-full"
-          />
-
+        {/* Hàng 1: Nhân sự, Cơ sở (Site), Phòng ban, Trạng thái, Nguồn thu thập */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-3 items-center">
           <SearchableCombobox
             id="filter-user-combobox"
             data-testid="filter-user-combobox"
+            size="sm"
             value={userId === '' ? '' : String(userId)}
             onChange={(val) => onUserIdChange?.(val ? Number(val) : '')}
             options={employeeOptions}
@@ -113,6 +101,7 @@ export const AttendanceFilterToolbar: React.FC<AttendanceFilterToolbarProps> = R
           <SearchableCombobox
             id="filter-site-select"
             data-testid="filter-site-select"
+            size="sm"
             value={siteId === '' ? '' : String(siteId)}
             onChange={(val) => onSiteIdChange(val ? Number(val) : '')}
             options={siteOptions}
@@ -142,12 +131,12 @@ export const AttendanceFilterToolbar: React.FC<AttendanceFilterToolbarProps> = R
             aria-label="Lọc theo trạng thái điểm danh"
             className="w-full"
             options={[
-              { value: 'ON_TIME', label: 'Đúng giờ' },
-              { value: 'LATE', label: 'Đi muộn' },
-              { value: 'EARLY_LEAVE', label: 'Về sớm' },
-              { value: 'OVERTIME', label: 'Tăng ca' },
-              { value: 'INCOMPLETE', label: 'Thiếu lượt ra' },
-              { value: 'ANOMALOUS', label: 'Bất thường' },
+              { value: 'ON_TIME', label: getAttendanceStatusLabel('ON_TIME') },
+              { value: 'LATE', label: getAttendanceStatusLabel('LATE') },
+              { value: 'EARLY_LEAVE', label: getAttendanceStatusLabel('EARLY_LEAVE') },
+              { value: 'OVERTIME', label: getAttendanceStatusLabel('OVERTIME') },
+              { value: 'INCOMPLETE', label: getAttendanceStatusLabel('INCOMPLETE') },
+              { value: 'ANOMALOUS', label: getAttendanceStatusLabel('ANOMALOUS') },
             ]}
           />
 
@@ -159,10 +148,10 @@ export const AttendanceFilterToolbar: React.FC<AttendanceFilterToolbarProps> = R
             aria-label="Lọc theo nguồn chấm công"
             className="w-full"
             options={[
-              { value: 'KIOSK_FACE', label: 'Khuôn mặt (Kiosk Face)' },
-              { value: 'KIOSK_PIN', label: 'Mã PIN (Kiosk PIN)' },
-              { value: 'EXCUSE_APPROVED', label: 'Giải trình đã duyệt' },
-              { value: 'HR_MANUAL', label: 'HR thủ công' },
+              { value: 'KIOSK_FACE', label: getCaptureSourceLabel('KIOSK_FACE') },
+              { value: 'KIOSK_PIN', label: getCaptureSourceLabel('KIOSK_PIN') },
+              { value: 'EXCUSE_APPROVED', label: getCaptureSourceLabel('EXCUSE_APPROVED') },
+              { value: 'HR_MANUAL', label: getCaptureSourceLabel('HR_MANUAL') },
             ]}
           />
         </div>

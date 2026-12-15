@@ -6,6 +6,7 @@
 import MockAdapter from 'axios-mock-adapter'
 import type { AxiosRequestConfig } from 'axios'
 import { apiClient } from '@/services/apiClient'
+import { formatLocalDateISO } from '@/utils/date'
 import type { EmployeePinStatus } from '@/services/credentialService'
 import type {
   ApiResponse,
@@ -456,6 +457,8 @@ const initialLeaveRecords: LeaveRecord[] = [
   },
 ]
 
+const todayIso = formatLocalDateISO(new Date())
+
 const initialAttendanceRecords: AttendanceLog[] = [
   {
     id: 1001,
@@ -468,9 +471,9 @@ const initialAttendanceRecords: AttendanceLog[] = [
     kioskId: 'KIOSK-HN-01',
     captureSource: 'KIOSK_FACE',
     punchType: 'CHECK_IN',
-    punchTimestamp: '2026-10-24T08:12:30+07:00',
+    punchTimestamp: `${todayIso}T08:12:30+07:00`,
     siteTimezone: 'Asia/Ho_Chi_Minh',
-    workDate: '2026-10-24',
+    workDate: todayIso,
     status: 'ON_TIME',
     lateMinutes: 0,
     overtimeMinutes: 0,
@@ -491,9 +494,9 @@ const initialAttendanceRecords: AttendanceLog[] = [
     kioskId: 'KIOSK-HN-02',
     captureSource: 'KIOSK_FACE',
     punchType: 'CHECK_IN',
-    punchTimestamp: '2026-10-24T08:25:10+07:00',
+    punchTimestamp: `${todayIso}T08:25:10+07:00`,
     siteTimezone: 'Asia/Ho_Chi_Minh',
-    workDate: '2026-10-24',
+    workDate: todayIso,
     status: 'LATE',
     lateMinutes: 10,
     overtimeMinutes: 0,
@@ -514,9 +517,9 @@ const initialAttendanceRecords: AttendanceLog[] = [
     kioskId: 'KIOSK-HN-01',
     captureSource: 'KIOSK_PIN',
     punchType: 'CHECK_IN',
-    punchTimestamp: '2026-10-24T07:55:00+07:00',
+    punchTimestamp: `${todayIso}T07:55:00+07:00`,
     siteTimezone: 'Asia/Ho_Chi_Minh',
-    workDate: '2026-10-24',
+    workDate: todayIso,
     status: 'ON_TIME',
     lateMinutes: 0,
     overtimeMinutes: 0,
@@ -537,9 +540,9 @@ const initialAttendanceRecords: AttendanceLog[] = [
     kioskId: 'KIOSK-HN-01',
     captureSource: 'KIOSK_FACE',
     punchType: 'CHECK_IN',
-    punchTimestamp: '2026-10-24T08:05:40+07:00',
+    punchTimestamp: `${todayIso}T08:05:40+07:00`,
     siteTimezone: 'Asia/Ho_Chi_Minh',
-    workDate: '2026-10-24',
+    workDate: todayIso,
     status: 'ON_TIME',
     lateMinutes: 0,
     overtimeMinutes: 0,

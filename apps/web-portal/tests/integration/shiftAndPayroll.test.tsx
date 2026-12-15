@@ -636,8 +636,8 @@ describe('Module Ca kíp & Kỳ công (TASK-WEB-025)', () => {
       await waitFor(() => {
         expect(screen.getByText(/Tháng 10\/2026/i)).toBeTruthy()
         expect(screen.getByText(/Tháng 09\/2026/i)).toBeTruthy()
-        expect(screen.getByTestId('period-status-badge-1').textContent).toContain('ĐANG MỞ')
-        expect(screen.getByTestId('period-status-badge-2').textContent).toContain('ĐÃ CHỐT')
+        expect(screen.getByTestId('period-status-badge-1').textContent).toContain('Đang mở')
+        expect(screen.getByTestId('period-status-badge-2').textContent).toContain('Đã chốt')
       })
     })
 

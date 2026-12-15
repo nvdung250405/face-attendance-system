@@ -230,11 +230,11 @@ describe('Bảng Chấm Công Trực Tiếp & Thẻ KPI (TASK-WEB-010)', () => {
       expect(screen.getByText('NV-1001')).toBeTruthy()
       expect(screen.getByText('Trần Văn An')).toBeTruthy()
       expect(screen.getAllByText('Khối Công nghệ')[0]).toBeTruthy()
-      expect(screen.getAllByText('Khuôn mặt')[0]).toBeTruthy()
+      expect(screen.getAllByText('Khuôn mặt tại trạm')[0]).toBeTruthy()
       expect(screen.getAllByText('Đúng giờ')[0]).toBeTruthy()
 
       expect(screen.getByText('NV-1002')).toBeTruthy()
-      expect(screen.getByText('Mã PIN')).toBeTruthy()
+      expect(screen.getByText('Mã PIN tại trạm')).toBeTruthy()
       expect(screen.getByText(/Đi muộn \(5p\)/i)).toBeTruthy()
     })
 
@@ -254,15 +254,25 @@ describe('Bảng Chấm Công Trực Tiếp & Thẻ KPI (TASK-WEB-010)', () => {
       expect(handleRowClick).toHaveBeenCalledWith(mockRecords[0])
     })
 
-    it('hiển thị Badge trạng thái kết nối trực tiếp khi truyền isConnected (UXE-12)', () => {
-      const { rerender } = render(
-        <LiveAttendanceTable records={mockRecords} isConnected={true} />
+    it('không lặp badge live-connection-badge trên tiêu đề bảng và hỗ trợ prop title tùy biến', () => {
+      render(
+        <LiveAttendanceTable
+          title="Danh sách lượt chấm công"
+          records={mockRecords}
+          isConnected={false}
+        />
       )
-      const badge = screen.getByTestId('live-connection-badge')
-      expect(badge.textContent).toContain('Trực tuyến')
-
-      rerender(<LiveAttendanceTable records={mockRecords} isConnected={false} />)
-      expect(screen.getByTestId('live-connection-badge').textContent).toContain('Mất kết nối')
+      expect(screen.queryByTestId('live-connection-badge')).toBeNull()
+      expect(screen.getByRole('heading', { level: 2, name: 'Danh sách lượt chấm công' })).toBeTruthy()
+      expect(screen.getByText('Giờ chấm')).toBeTruthy()
+      expect(screen.getByText('Loại lượt')).toBeTruthy()
+      expect(screen.queryByText('Giờ Quẹt')).toBeNull()
+      expect(screen.getByTestId('live-filter-status').className).toContain('h-9')
+      expect(screen.getByTestId('live-filter-status').className).not.toContain('sm:h-8')
+      fireEvent.change(screen.getByTestId('live-filter-status'), { target: { value: 'LATE' } })
+      const clearBtn = screen.getByTestId('live-clear-filters-btn')
+      expect(clearBtn.className).toContain('h-9')
+      expect(clearBtn.className).not.toContain('sm:h-8')
     })
 
     it('tránh chồng lấn giữa cột checkbox sticky left-0 và cột Giờ Quẹt (UXE-17)', () => {
@@ -398,8 +408,9 @@ describe('Bảng Chấm Công Trực Tiếp & Thẻ KPI (TASK-WEB-010)', () => {
 
       render(<LiveAttendanceTable records={recordsWithTelemetry} showTelemetryColumns={true} />)
 
-      expect(screen.getByText('Độ Tin Cậy')).toBeTruthy()
-      expect(screen.getByText('Tăng Ca')).toBeTruthy()
+      expect(screen.getByRole('columnheader', { name: 'Độ tin cậy' })).toBeTruthy()
+      expect(screen.getByRole('columnheader', { name: 'Tăng ca' })).toBeTruthy()
+      expect(screen.getByText('Tan ca')).toBeTruthy()
       expect(screen.getByTestId('confidence-badge-105').textContent).toBe('94%')
       expect(screen.getByTestId('overtime-badge-105').textContent).toBe('+60m OT')
     })
@@ -844,6 +855,18 @@ describe('Bảng Chấm Công Trực Tiếp & Thẻ KPI (TASK-WEB-010)', () => {
         )
       })
       expect((screen.getByTestId('dashboard-date-filter') as HTMLInputElement).value).toBe('2026-10-14')
+      const searchRegion = screen.getByRole('search', { name: 'Thanh công cụ lọc' })
+      expect(searchRegion.contains(screen.getByTestId('dashboard-date-filter'))).toBe(true)
+      expect(searchRegion.contains(screen.getByTestId('dashboard-site-filter'))).toBe(true)
+      expect(searchRegion.contains(screen.getByTestId('dashboard-department-filter'))).toBe(true)
+      expect(screen.getByTestId('dashboard-site-filter').className).toContain('h-9')
+      expect(screen.queryByTestId('live-search-input')).toBeNull()
+
+      const resetBtn = screen.getByTestId('dashboard-reset-filters-btn')
+      fireEvent.click(resetBtn)
+      await waitFor(() => {
+        expect(screen.queryByTestId('dashboard-reset-filters-btn')).toBeNull()
+      })
     })
   })
 })

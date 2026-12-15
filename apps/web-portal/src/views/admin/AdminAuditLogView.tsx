@@ -256,7 +256,7 @@ export const AdminAuditLogView: React.FC = () => {
               }`}
             >
               <History className="w-4 h-4 shrink-0" />
-              <span>Nhật ký Hệ thống</span>
+              <span>Nhật ký hệ thống</span>
               <span
                 className={`px-2 py-0.5 rounded-full text-2xs font-bold ${
                   activeTab === 'AUDIT_LOGS'
@@ -328,7 +328,7 @@ export const AdminAuditLogView: React.FC = () => {
             }`}
           >
             <Trash2 className="w-4 h-4 shrink-0" />
-            <span>Lịch Tiêu hủy 20 Ngày</span>
+            <span>Lịch tiêu hủy 20 ngày</span>
             <span
               className={`px-2 py-0.5 rounded-full text-2xs font-bold ${
                 activeTab === 'RETENTION_SCHEDULE'
@@ -351,7 +351,7 @@ export const AdminAuditLogView: React.FC = () => {
             }`}
           >
             <UserX className="w-4 h-4 shrink-0" />
-            <span>Rút Cam Kết</span>
+            <span>Rút đồng thuận</span>
             <span
               className={`px-2 py-0.5 rounded-full text-2xs font-bold ${
                 activeTab === 'DPO_WITHDRAWALS'

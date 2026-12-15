@@ -436,7 +436,7 @@ describe('New Modals Coverage (CreateManualAttendance, BulkImportEmployees, Chan
       fireEvent.change(screen.getByLabelText(/Tên vị trí lắp đặt/i), {
         target: { value: 'Sảnh Chính Chi nhánh HCM' },
       })
-      fireEvent.change(screen.getByLabelText(/Thời hạn bộ đệm ngoại tuyến/i), {
+      fireEvent.change(screen.getByLabelText(/Thời hạn ngoại tuyến/i), {
         target: { value: '72' },
       })
       fireEvent.click(screen.getByTestId('kiosk-config-active-switch'))

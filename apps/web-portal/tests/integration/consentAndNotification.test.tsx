@@ -82,7 +82,7 @@ describe('Module Rút Consent & Trung tâm Thông báo (TASK-WEB-026)', () => {
       render(<ConsentWithdrawalModal isOpen={true} onClose={vi.fn()} hasPinConfigured={true} />)
 
       expect(screen.getByText('Rút Lại Chấp Thuận Sinh Trắc Học')).toBeTruthy()
-      expect(screen.getByText(/Ngừng nhận diện khuôn mặt tại toàn bộ trạm Kiosk ngay lập tức/i)).toBeTruthy()
+      expect(screen.getByText(/Ngừng nhận diện khuôn mặt tại toàn bộ trạm chấm công ngay lập tức/i)).toBeTruthy()
       expect(screen.getByText(/Chuyển sang sử dụng Mã PIN 6 chữ số dự phòng/i)).toBeTruthy()
       expect(screen.getByText(/lên lịch tiêu hủy vĩnh viễn trong vòng 7 ngày/i)).toBeTruthy()
 
@@ -172,7 +172,7 @@ describe('Module Rút Consent & Trung tâm Thông báo (TASK-WEB-026)', () => {
   // ────────────────────────────────────────────────────────────────────────────
   describe('2. EmployeeConsentView (Màn hình Cam kết & Rút cam kết)', () => {
     it('hiển thị trạng thái ĐÃ KÍCH HOẠT và nút Rút cam kết khi user đã có sinh trắc', async () => {
-      render(
+      const { container } = render(
         <MemoryRouter>
           <EmployeeConsentView />
         </MemoryRouter>
@@ -182,6 +182,7 @@ describe('Module Rút Consent & Trung tâm Thông báo (TASK-WEB-026)', () => {
         expect(screen.getByTestId('biometric-status-active').textContent).toContain('Đã đăng ký khuôn mặt')
         expect(screen.getByTestId('open-withdraw-modal-btn')).toBeTruthy()
       })
+      expect(container.querySelectorAll('.badge-info, .badge-success, .badge-warning, .badge-danger').length).toBe(0)
     })
 
     it('hiển thị trạng thái CHƯA ĐĂNG KÝ và nút Ký chấp thuận ngay khi user chưa có sinh trắc', async () => {
@@ -475,7 +476,7 @@ describe('Module Rút Consent & Trung tâm Thông báo (TASK-WEB-026)', () => {
         })
       )
 
-      render(
+      const { container } = render(
         <MemoryRouter>
           <Toaster />
           <EmployeeDataRequestsView />
@@ -490,6 +491,7 @@ describe('Module Rút Consent & Trung tâm Thông báo (TASK-WEB-026)', () => {
       expect(screen.getAllByText('Đã hoàn tất').length).toBeGreaterThanOrEqual(1)
       expect(screen.getAllByText('Đã tiếp nhận').length).toBeGreaterThanOrEqual(1)
       expect(screen.getByText('Đã gửi file trích xuất')).toBeTruthy()
+      expect(container.querySelectorAll('.badge-info, .badge-success, .badge-warning, .badge-danger').length).toBe(0)
     })
 
     it('gửi yêu cầu dữ liệu mới thành công qua CreateDsrModal và chèn vào đầu bảng', async () => {

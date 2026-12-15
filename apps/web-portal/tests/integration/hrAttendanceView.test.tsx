@@ -10,9 +10,11 @@ import { QueryClientProvider } from '@tanstack/react-query'
 import type MockAdapter from 'axios-mock-adapter'
 import { createQueryClient } from '@/services/queryClient'
 import { AdminAttendanceView } from '@/views/admin/AdminAttendanceView'
+import { AttendanceKpiStrip } from '@/components/attendance'
 import { apiClient } from '@/services/apiClient'
 import { useAuthStore } from '@/store/authStore'
 import { attendanceService } from '@/services/attendanceService'
+import { adminEmployeeService } from '@/services/adminEmployeeService'
 import { reportExportService } from '@/services/reportExportService'
 import * as useLiveAttendanceModule from '@/services/hooks/useLiveAttendance'
 import { createMockServer, restoreMockServer, setupDefaultMockHandlers } from '@tests/mocks'
@@ -182,7 +184,7 @@ describe('Bảng Chấm Công HR Trực Tiếp (TASK-WEB-019)', () => {
 
     // 4 KPI Cards
     await waitFor(() => {
-      expect(screen.getByText('Lượt quẹt hôm nay')).toBeTruthy()
+      expect(screen.getByText('Lượt chấm công hôm nay')).toBeTruthy()
       expect(screen.getByTestId('kpi-today-ontime')).toBeTruthy()
       expect(screen.getByTestId('kpi-today-late')).toBeTruthy()
       expect(screen.getByTestId('kpi-face-ratio')).toBeTruthy()
@@ -292,7 +294,7 @@ describe('Bảng Chấm Công HR Trực Tiếp (TASK-WEB-019)', () => {
     fireEvent.click(toggleButton)
 
     // Xác nhận trạng thái TẠM DỪNG
-    expect(screen.getByText(/Tạm dừng Live/i)).toBeTruthy()
+    expect(screen.getByText(/Tạm dừng trực tiếp/i)).toBeTruthy()
 
     // Nhận bản ghi STOMP trong lúc tạm dừng
     const queuedRecord: AttendanceRecord = {
@@ -335,7 +337,42 @@ describe('Bảng Chấm Công HR Trực Tiếp (TASK-WEB-019)', () => {
     expect(screen.getByText('Bản Ghi Chờ Điểm Danh')).toBeTruthy()
   })
 
-  it('4. Lọc dữ liệu theo từ khóa tìm kiếm (Mã NV hoặc Họ tên)', async () => {
+  it('4. Lọc dữ liệu theo nhân sự (filter-user-combobox) và không còn filter-keyword-input', async () => {
+    vi.spyOn(adminEmployeeService, 'getAllEmployees').mockResolvedValue([
+      {
+        id: 2001,
+        employeeCode: 'NV-2001',
+        fullName: 'Hoàng Kim Chi',
+        email: 'chi.hk@company.com',
+        role: 'EMPLOYEE',
+        employmentStatus: 'ACTIVE',
+        biometricStatus: 'ENROLLED',
+        departmentName: 'Khối Công nghệ',
+        siteId: 1,
+      },
+      {
+        id: 2002,
+        employeeCode: 'NV-2002',
+        fullName: 'Vũ Đức Đam',
+        email: 'dam.vd@company.com',
+        role: 'EMPLOYEE',
+        employmentStatus: 'ACTIVE',
+        biometricStatus: 'ENROLLED',
+        departmentName: 'Khối Kinh doanh',
+        siteId: 1,
+      },
+    ])
+    vi.mocked(attendanceService.getAdminAttendance).mockImplementation(async (params) => {
+      const filtered = params?.userId
+        ? mockRecords.filter((r) => r.userId === params.userId)
+        : mockRecords
+      return {
+        ...mockPageResponse,
+        content: filtered,
+        totalElements: filtered.length,
+      }
+    })
+
     renderAdminAttendance()
 
     await waitFor(() => {
@@ -343,11 +380,19 @@ describe('Bảng Chấm Công HR Trực Tiếp (TASK-WEB-019)', () => {
       expect(screen.getByText('Vũ Đức Đam')).toBeTruthy()
     })
 
-    const searchInput = screen.getByTestId('filter-keyword-input')
-    fireEvent.change(searchInput, { target: { value: 'Hoàng Kim' } })
+    expect(screen.queryByTestId('filter-keyword-input')).toBeNull()
 
-    // Bộ lọc từ khóa lọc danh sách hiển thị phía client (giữ Hoàng Kim Chi, ẩn Vũ Đức Đam)
+    const userCombobox = screen.getByTestId('filter-user-combobox')
+    fireEvent.focus(userCombobox)
+    fireEvent.change(userCombobox, { target: { value: 'Hoàng Kim' } })
+
+    const option = await screen.findByText(/NV-2001 — Hoàng Kim Chi/)
+    fireEvent.mouseDown(option)
+
     await waitFor(() => {
+      expect(attendanceService.getAdminAttendance).toHaveBeenCalledWith(
+        expect.objectContaining({ userId: 2001 })
+      )
       expect(screen.getByText('Hoàng Kim Chi')).toBeTruthy()
       expect(screen.queryByText('Vũ Đức Đam')).toBeNull()
     })
@@ -397,14 +442,31 @@ describe('Bảng Chấm Công HR Trực Tiếp (TASK-WEB-019)', () => {
   })
 
   it('6. Nút "Xóa bộ lọc" xóa toàn bộ các trường bộ lọc', async () => {
+    vi.spyOn(adminEmployeeService, 'getAllEmployees').mockResolvedValue([
+      {
+        id: 2001,
+        employeeCode: 'NV-2001',
+        fullName: 'Hoàng Kim Chi',
+        email: 'chi.hk@company.com',
+        role: 'EMPLOYEE',
+        employmentStatus: 'ACTIVE',
+        biometricStatus: 'ENROLLED',
+        departmentName: 'Khối Công nghệ',
+        siteId: 1,
+      },
+    ])
+
     renderAdminAttendance()
 
     await waitFor(() => {
       expect(screen.getByText('Hoàng Kim Chi')).toBeTruthy()
     })
 
-    const searchInput = screen.getByTestId('filter-keyword-input')
-    fireEvent.change(searchInput, { target: { value: 'NV-2001' } })
+    const userCombobox = screen.getByTestId('filter-user-combobox') as HTMLInputElement
+    fireEvent.focus(userCombobox)
+    fireEvent.change(userCombobox, { target: { value: 'NV-2001' } })
+    const option = await screen.findByText(/NV-2001 — Hoàng Kim Chi/)
+    fireEvent.mouseDown(option)
 
     // Nút Xóa bộ lọc xuất hiện khi hasActiveFilters = true
     const resetButton = await screen.findByTestId('reset-filters-btn')
@@ -412,8 +474,10 @@ describe('Bảng Chấm Công HR Trực Tiếp (TASK-WEB-019)', () => {
 
     fireEvent.click(resetButton)
 
-    // Ô tìm kiếm được đưa về rỗng
-    expect((searchInput as HTMLInputElement).value).toBe('')
+    // Ô chọn nhân sự được đưa về rỗng
+    await waitFor(() => {
+      expect(userCombobox.value).toBe('')
+    })
   })
 
   it('7. Nút "Xuất Báo Cáo" kích hoạt xuất tệp Excel qua reportExportService', async () => {
@@ -652,5 +716,19 @@ describe('Bảng Chấm Công HR Trực Tiếp (TASK-WEB-019)', () => {
         })
       )
     })
+  })
+
+  it('15. P1-MIN-03 & P1-MIN-04: InlineErrorBanner hiển thị phía trên KPI khi lỗi và AttendanceKpiStrip render skeleton khi isLoading', async () => {
+    vi.spyOn(attendanceService, 'getAdminAttendance').mockRejectedValue(new Error('Network error'))
+    renderAdminAttendance()
+
+    const banner = await screen.findByTestId('inline-error-banner', {}, { timeout: 3000 })
+    const kpiPunches = screen.getByTestId('kpi-today-punches')
+    expect(banner.compareDocumentPosition(kpiPunches) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+
+    const { container } = render(
+      <AttendanceKpiStrip summary={null} totalElements={0} faceRecognitionRatio="0%" isLoading={true} />
+    )
+    expect(container.querySelectorAll('.animate-pulse').length).toBe(4)
   })
 })

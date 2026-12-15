@@ -1,6 +1,6 @@
 import React from 'react'
 import { CheckCircle2, Clock } from 'lucide-react'
-import { Button, EmptyState, TableSkeleton, PaginationBar } from '@/components/ui'
+import { Badge, Button, EmptyState, TableSkeleton, PaginationBar } from '@/components/ui'
 import { formatDateTime } from '@/utils/date'
 import type { RetentionScheduleItem } from '@/types'
 
@@ -117,14 +117,18 @@ export const RetentionScheduleTable: React.FC<RetentionScheduleTableProps> = ({
                         {pendingCount} mẫu
                       </td>
                       <td className="py-3 px-4 whitespace-nowrap">
-                        <span className={`${isCompleted ? 'badge-success' : 'badge-warning'} inline-flex items-center gap-1`}>
-                          {isCompleted ? (
-                            <CheckCircle2 className="w-3 h-3 shrink-0" />
-                          ) : (
-                            <Clock className="w-3 h-3 shrink-0" />
-                          )}
-                          <span>{isCompleted ? 'ĐÃ TIÊU HỦY' : 'ĐANG CHỜ TIÊU HỦY'}</span>
-                        </span>
+                        <Badge
+                          variant={isCompleted ? 'success' : 'warning'}
+                          icon={
+                            isCompleted ? (
+                              <CheckCircle2 className="w-3 h-3 shrink-0" />
+                            ) : (
+                              <Clock className="w-3 h-3 shrink-0" />
+                            )
+                          }
+                        >
+                          {isCompleted ? 'Đã xóa dữ liệu' : 'Đang chờ xóa'}
+                        </Badge>
                       </td>
                     </tr>
                   )
