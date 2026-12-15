@@ -23,7 +23,7 @@ import { DetailDrawer } from '@/components/ui/DetailDrawer'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { formatDate, formatDateTime } from '@/utils/date'
-import { sanitizeUserContent, isValidProofUrl } from '@/utils/security'
+import { sanitizePlainText, isValidProofUrl } from '@/utils/security'
 import {
   getExcuseStatusLabel,
   getExcuseTypeLabel,
@@ -253,7 +253,7 @@ export const ExcuseDetailDrawer: React.FC<ExcuseDetailDrawerProps> = ({
                 <span className="font-mono font-semibold text-slate-700 block text-xs">
                   {detail.originalPunchTimestamp
                     ? formatDateTime(detail.originalPunchTimestamp)
-                    : 'Không có dữ liệu quẹt'}
+                    : 'Không có dữ liệu chấm công'}
                 </span>
               </div>
 
@@ -282,10 +282,9 @@ export const ExcuseDetailDrawer: React.FC<ExcuseDetailDrawerProps> = ({
             <p
               className="text-slate-800 leading-relaxed whitespace-pre-wrap break-words"
               data-testid="excuse-reason-text"
-              dangerouslySetInnerHTML={{
-                __html: sanitizeUserContent(detail.reason) || 'Không có mô tả chi tiết.',
-              }}
-            />
+            >
+              {sanitizePlainText(detail.reason) || 'Không có mô tả chi tiết.'}
+            </p>
           </div>
         </div>
 
@@ -374,13 +373,10 @@ export const ExcuseDetailDrawer: React.FC<ExcuseDetailDrawerProps> = ({
               </div>
               <p className="text-xs text-emerald-900 italic">
                 Ghi chú:{' '}
-                <span
-                  dangerouslySetInnerHTML={{
-                    __html:
-                      sanitizeUserContent(detail.note || detail.rejectionReason) ||
-                      'Đã đồng ý điều chỉnh công.',
-                  }}
-                />
+                <span>
+                  {sanitizePlainText(detail.note || detail.rejectionReason) ||
+                    'Đã đồng ý điều chỉnh công.'}
+                </span>
               </p>
             </div>
           )}
@@ -402,13 +398,10 @@ export const ExcuseDetailDrawer: React.FC<ExcuseDetailDrawerProps> = ({
               </div>
               <p className="text-xs text-rose-900 font-medium">
                 Lý do từ chối:{' '}
-                <span
-                  dangerouslySetInnerHTML={{
-                    __html:
-                      sanitizeUserContent(detail.rejectionReason) ||
-                      'Không đáp ứng quy định giải trình.',
-                  }}
-                />
+                <span>
+                  {sanitizePlainText(detail.rejectionReason) ||
+                    'Không đáp ứng quy định giải trình.'}
+                </span>
               </p>
             </div>
           )}

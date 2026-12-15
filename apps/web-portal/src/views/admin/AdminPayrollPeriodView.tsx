@@ -11,13 +11,10 @@ import {
   Badge,
   Button,
   EmptyState,
+  FilterToolbar,
   InlineErrorBanner,
+  PageHeader,
   PaginationBar,
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
   TableSkeleton,
 } from '@/components/ui'
 import { LockPayrollModal, UnlockPayrollModal } from '@/components/payroll'
@@ -87,9 +84,9 @@ export const AdminPayrollPeriodView: React.FC = () => {
   return (
     <div className="space-y-6" data-testid="admin-payroll-period-view">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h1 className="page-title">
+      <PageHeader
+        title={
+          <>
             Chốt kỳ công
             {isAdjustmentLocked ? (
               <span data-testid="payroll-status-badge-locked" className="sr-only">
@@ -100,45 +97,14 @@ export const AdminPayrollPeriodView: React.FC = () => {
                 Kỳ đang chọn: ĐANG MỞ
               </span>
             )}
-          </h1>
-          <p className="page-subtitle">
-            Chốt bảng công hàng tháng, lan tỏa cờ khóa điều chỉnh và mở lại kỳ công có kiểm toán
-          </p>
-        </div>
-
-        <div className="flex items-center gap-3 self-start sm:self-auto">
-          <div className="flex items-center gap-2">
-            <label htmlFor="year-select" className="text-xs font-semibold text-slate-500 whitespace-nowrap">
-              Năm:
-            </label>
-            <Select
-              value={String(selectedYear)}
-              onValueChange={(value) => {
-                setSelectedYear(Number(value))
-                setPage(0)
-              }}
-            >
-              <SelectTrigger
-                id="year-select"
-                data-testid="select-payroll-year"
-                className="w-32 h-9 min-h-[44px] text-xs font-medium"
-              >
-                <SelectValue placeholder="Chọn năm" />
-              </SelectTrigger>
-              <SelectContent>
-                {[2024, 2025, 2026, 2027].map((y) => (
-                  <SelectItem key={y} value={String(y)}>
-                    Năm {y}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-
+          </>
+        }
+        subtitle="Chốt bảng công hàng tháng, lan tỏa cờ khóa điều chỉnh và mở lại kỳ công có kiểm toán"
+        actions={
           <Button
             type="button"
             variant="secondary"
-            size="sm"
+            size="md"
             onClick={loadPayrollPeriods}
             data-testid="refresh-payroll-periods-btn"
             title="Làm mới dữ liệu"
@@ -146,8 +112,40 @@ export const AdminPayrollPeriodView: React.FC = () => {
           >
             Làm mới
           </Button>
+        }
+      />
+
+      {/* Cảnh báo Lỗi tải dữ liệu */}
+      {errorMessage && (
+        <InlineErrorBanner
+          message={errorMessage}
+          onRetry={() => void loadPayrollPeriods()}
+          testId="payroll-error-alert"
+        />
+      )}
+
+      <FilterToolbar className="flex-wrap items-center gap-3">
+        <div className="flex items-center gap-2">
+          <label htmlFor="year-select" className="text-xs font-semibold text-slate-500 whitespace-nowrap">
+            Năm:
+          </label>
+          <FilterToolbar.Select
+            id="year-select"
+            data-testid="select-payroll-year"
+            aria-label="Chọn năm kỳ công"
+            value={String(selectedYear)}
+            onChange={(value) => {
+              setSelectedYear(Number(value))
+              setPage(0)
+            }}
+            className="w-32"
+            options={[2024, 2025, 2026, 2027].map((y) => ({
+              value: String(y),
+              label: `Năm ${y}`,
+            }))}
+          />
         </div>
-      </div>
+      </FilterToolbar>
 
       {/* Cảnh báo Kỳ Đã Chốt */}
       {selectedPeriod && selectedPeriod.status === 'LOCKED' && (
@@ -170,15 +168,6 @@ export const AdminPayrollPeriodView: React.FC = () => {
             </p>
           </div>
         </div>
-      )}
-
-      {/* Cảnh báo Lỗi tải dữ liệu */}
-      {errorMessage && (
-        <InlineErrorBanner
-          message={errorMessage}
-          onRetry={() => void loadPayrollPeriods()}
-          testId="payroll-error-alert"
-        />
       )}
 
       {/* Bảng Danh Sách Kỳ Công */}

@@ -12,6 +12,7 @@ import {
   EmptyState,
   FilterToolbar,
   InlineErrorBanner,
+  PageHeader,
   PaginationBar,
   Switch,
   TableSkeleton,
@@ -165,25 +166,23 @@ export const AdminSitesView: React.FC = () => {
 
   return (
     <div className="space-y-6" data-testid="admin-sites-view">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h1 className="page-title">Quản lý cơ sở</h1>
-          <p className="page-subtitle text-slate-600">
-            Cấu hình danh sách chi nhánh, múi giờ chuẩn và trạng thái hoạt động toàn hệ thống
-          </p>
-        </div>
-        <Button
-          id="btn-add-site"
-          data-testid="btn-add-site"
-          variant="primary"
-          size="md"
-          onClick={handleOpenCreate}
-          leftIcon={<Plus size={16} strokeWidth={2.2} className="shrink-0" />}
-          className="shrink-0"
-        >
-          Thêm cơ sở
-        </Button>
-      </div>
+      <PageHeader
+        title="Quản lý cơ sở"
+        subtitle="Cấu hình danh sách chi nhánh, múi giờ chuẩn và trạng thái hoạt động toàn hệ thống"
+        actions={
+          <Button
+            id="btn-add-site"
+            data-testid="btn-add-site"
+            variant="primary"
+            size="md"
+            onClick={handleOpenCreate}
+            leftIcon={<Plus size={16} strokeWidth={2.2} className="shrink-0" />}
+            className="shrink-0"
+          >
+            Thêm cơ sở
+          </Button>
+        }
+      />
 
       {errorMessage && (
         <InlineErrorBanner

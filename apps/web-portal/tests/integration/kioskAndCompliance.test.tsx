@@ -9,6 +9,8 @@ import { MemoryRouter } from 'react-router-dom'
 import type MockAdapter from 'axios-mock-adapter'
 import { KioskRegistrationModal } from '@/components/kiosk/KioskRegistrationModal'
 import { ReissuedTokenDialog } from '@/components/kiosk/ReissuedTokenDialog'
+import { KioskKpiCards } from '@/components/kiosk/KioskKpiCards'
+import { DpoComplianceAuditLogTable } from '@/components/compliance/DpoComplianceAuditLogTable'
 import { AdminKioskManagementView } from '@/views/admin/AdminKioskManagementView'
 import { AdminAuditLogView } from '@/views/admin/AdminAuditLogView'
 import { apiClient } from '@/services/apiClient'
@@ -573,6 +575,13 @@ describe('Module Quản trị Trạm Kiosk & Tuân thủ DPO (TASK-WEB-027)', ()
       const banner = screen.getByTestId('stale-ping-warning-banner')
       expect(banner.textContent).toContain('Cảnh báo: Có')
       expect(banner.textContent).toContain('KSK-F1-GATE-02')
+      expect(screen.getByTestId('ping-stale-badge-KSK-F1-GATE-02').textContent).toContain('Mất tín hiệu > 5 phút')
+      expect(screen.queryByText(/Mất Ping/i)).toBeNull()
+      expect(screen.queryByText(/MẤT TÍN HIỆU > 5P/)).toBeNull()
+
+      const siteCombobox = screen.getByTestId('filter-kiosk-site-select')
+      expect(siteCombobox.className).toContain('h-9')
+      expect(siteCombobox.className).toContain('rounded-lg')
     })
 
     it('vai trò ADMIN: hiển thị nút Đăng ký mới và nút Xoay vòng Token', async () => {
@@ -831,7 +840,7 @@ describe('Module Quản trị Trạm Kiosk & Tuân thủ DPO (TASK-WEB-027)', ()
 
       // Banner chỉ đọc
       expect(screen.getByTestId('read-only-compliance-banner').textContent).toContain(
-        'Chế độ Kiểm toán & Giám sát Chỉ Đọc'
+        'Chế độ kiểm toán & giám sát chỉ đọc'
       )
 
       // 6 Tabs
@@ -928,7 +937,7 @@ describe('Module Quản trị Trạm Kiosk & Tuân thủ DPO (TASK-WEB-027)', ()
 
       expect(screen.getByText('Danh sách ký cam kết đồng thuận')).toBeTruthy()
       expect(screen.getByText('Nguyễn Văn A')).toBeTruthy()
-      expect(screen.getAllByText('Đăng ký mới').length).toBeGreaterThanOrEqual(2)
+      expect(screen.getAllByText('Đăng ký khuôn mặt lần đầu').length).toBeGreaterThanOrEqual(2)
       expect(screen.getByText('EMP-1088')).toBeTruthy()
     })
 
@@ -978,7 +987,7 @@ describe('Module Quản trị Trạm Kiosk & Tuân thủ DPO (TASK-WEB-027)', ()
       expect(screen.getByTestId('dpo-consent-withdrawals-table')).toBeTruthy()
       expect(screen.getByText('Danh sách rút cam kết đồng thuận')).toBeTruthy()
       expect(screen.queryByText(/Quy định Tiêu hủy khi Rút Đồng thuận/i)).toBeNull()
-      expect(screen.getByText('Hạn Tiêu Hủy Sinh Trắc (7 ngày)')).toBeTruthy()
+      expect(screen.getByText('Hạn tiêu hủy sinh trắc (7 ngày)')).toBeTruthy()
       expect(screen.getByText('Chuyển sang phương thức điểm danh thẻ từ')).toBeTruthy()
       expect(screen.getByText('Đang chờ xóa dữ liệu trong 7 ngày')).toBeTruthy()
     })
@@ -1030,6 +1039,10 @@ describe('Module Quản trị Trạm Kiosk & Tuân thủ DPO (TASK-WEB-027)', ()
 
       expect(screen.getByTestId('dpo-data-requests-table')).toBeTruthy()
       expect(screen.getByText('Yêu cầu về quyền chủ thể dữ liệu')).toBeTruthy()
+      expect(screen.getByTestId('dsr-filter-status-select').className).toContain('h-9')
+      expect(screen.getByTestId('dsr-filter-type-select').className).toContain('h-9')
+      expect(screen.getByTestId('dsr-search-btn').className).toContain('h-9')
+      expect(screen.getByTestId('dsr-reset-btn').className).toContain('h-9')
 
       // Mở modal xử lý (quyền DPO)
       fireEvent.click(screen.getByTestId('review-request-btn-1'))
@@ -1106,6 +1119,55 @@ describe('Module Quản trị Trạm Kiosk & Tuân thủ DPO (TASK-WEB-027)', ()
       fireEvent.pointerDown(document.body)
       expect(dialog).toBeTruthy()
       expect(onClose).not.toHaveBeenCalled()
+    })
+
+    it('DpoComplianceAuditLogTable hiển thị Người dùng # thay cho User # khi thiếu email', () => {
+      render(
+        <DpoComplianceAuditLogTable
+          logs={[
+            {
+              id: 501,
+              action: 'CONSENT_SIGNED',
+              actorId: 42,
+              entityType: 'CONSENT',
+              entityId: '12',
+              createdAt: '2026-09-10T08:00:00Z',
+              isFallbackOverride: false,
+            },
+          ]}
+          isLoading={false}
+          filterAction=""
+          onChangeFilterAction={vi.fn()}
+          filterFrom=""
+          onChangeFilterFrom={vi.fn()}
+          filterTo=""
+          onChangeFilterTo={vi.fn()}
+          onFilterSubmit={vi.fn()}
+          onResetFilter={vi.fn()}
+          page={0}
+          pageSize={20}
+          totalElements={1}
+          totalPages={1}
+          onPageChange={vi.fn()}
+          onPageSizeChange={vi.fn()}
+          onSelectLogDetail={vi.fn()}
+        />
+      )
+      expect(screen.getByText('Người dùng #42')).toBeTruthy()
+      expect(screen.queryByText(/User #/)).toBeNull()
+    })
+
+    it('KioskKpiCards hiển thị skeleton .animate-pulse khi isLoading={true}', () => {
+      const { container } = render(
+        <KioskKpiCards
+          totalCount={0}
+          onlineCount={0}
+          warningCount={0}
+          offlineCount={0}
+          isLoading={true}
+        />
+      )
+      expect(container.querySelectorAll('.animate-pulse').length).toBeGreaterThanOrEqual(4)
     })
   })
 })

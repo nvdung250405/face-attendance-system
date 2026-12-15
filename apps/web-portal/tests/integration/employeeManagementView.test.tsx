@@ -490,4 +490,44 @@ describe('EmployeeManagementView Integration', () => {
       )
     })
   })
+
+  it('Phase 2: EmployeeFilterToolbar dùng SearchableCombobox size="sm" và nhãn domainLabels (không lộ raw enum)', async () => {
+    render(
+      <MemoryRouter>
+        <EmployeeManagementView />
+      </MemoryRouter>
+    )
+
+    await waitFor(() => {
+      expect(screen.getByTestId('filter-site')).toBeTruthy()
+    })
+
+    const siteCombobox = screen.getByTestId('filter-site')
+    expect(siteCombobox.className).toContain('h-9')
+    expect(siteCombobox.className).toContain('rounded-lg')
+
+    const roleSelect = screen.getByTestId('filter-role') as HTMLSelectElement
+    const roleLabels = Array.from(roleSelect.options).map((o) => o.textContent)
+    expect(roleLabels).toContain('Nhân viên')
+    expect(roleLabels).toContain('Quản lý nhân sự')
+    expect(roleLabels).toContain('Quản trị hệ thống')
+    expect(roleLabels).toContain('Cán bộ bảo vệ dữ liệu')
+    expect(roleLabels).not.toContain('EMPLOYEE')
+    expect(roleLabels).not.toContain('HR_MANAGER')
+    expect(roleLabels).not.toContain('ADMIN')
+    expect(roleLabels).not.toContain('DPO')
+
+    const statusSelect = screen.getByTestId('filter-status') as HTMLSelectElement
+    const statusLabels = Array.from(statusSelect.options).map((o) => o.textContent)
+    expect(statusLabels).toContain('Đang làm việc')
+    expect(statusLabels).toContain('Tạm khóa')
+    expect(statusLabels).toContain('Đã nghỉ việc')
+
+    const bioSelect = screen.getByTestId('filter-biometric-select') as HTMLSelectElement
+    const bioLabels = Array.from(bioSelect.options).map((o) => o.textContent)
+    expect(bioLabels).toContain('Chưa đồng thuận')
+    expect(bioLabels).toContain('Chờ đăng ký khuôn mặt')
+    expect(bioLabels).toContain('Đã đăng ký khuôn mặt')
+    expect(bioLabels).toContain('Đã rút đồng thuận')
+  })
 })

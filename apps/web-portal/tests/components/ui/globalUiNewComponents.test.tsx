@@ -149,6 +149,40 @@ describe('Kiểm thử Toàn Diện Hệ Thống UI Toàn Cục Mới (Global UI
 
       expect(onClose).toHaveBeenCalledTimes(1)
     })
+
+    it('hiển thị trạng thái đang tải "Đang đăng xuất..." và giữ nguyên id nút khi xác nhận', async () => {
+      let resolveLogout: () => void = () => {}
+      const pendingLogout = new Promise<void>((resolve) => {
+        resolveLogout = resolve
+      })
+      const onClose = vi.fn()
+
+      render(
+        <MemoryRouter>
+          <LogoutConfirmModal
+            isOpen={true}
+            onClose={onClose}
+            onConfirmLogout={() => pendingLogout}
+          />
+        </MemoryRouter>
+      )
+
+      const cancelBtn = screen.getByTestId('btn-cancel-logout')
+      const confirmBtn = screen.getByTestId('btn-confirm-logout')
+      expect(cancelBtn.id).toBe('btn-cancel-logout')
+      expect(confirmBtn.id).toBe('btn-confirm-logout')
+
+      fireEvent.click(confirmBtn)
+
+      await waitFor(() => {
+        expect(screen.getByText('Đang đăng xuất...')).toBeDefined()
+      })
+
+      resolveLogout()
+      await waitFor(() => {
+        expect(onClose).toHaveBeenCalledTimes(1)
+      })
+    })
   })
 
   describe('4. Checkbox & Switch Primitives', () => {

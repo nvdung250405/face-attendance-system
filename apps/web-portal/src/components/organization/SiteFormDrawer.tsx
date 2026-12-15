@@ -206,7 +206,7 @@ const SiteFormInner: React.FC<SiteFormInnerProps> = ({
           disabled={isSubmitting}
           onChange={(e) => setIsActive(e.target.checked)}
           label="Trạng thái hoạt động"
-          description="Cơ sở ngừng hoạt động sẽ không thể gắn cho nhân sự hoặc Kiosk mới."
+          description="Cơ sở ngừng hoạt động sẽ không thể gắn cho nhân sự hoặc trạm chấm công mới."
         />
       </div>
 

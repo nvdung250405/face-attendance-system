@@ -4,7 +4,7 @@
 
 import React, { useEffect, useRef } from 'react'
 import { FileSpreadsheet, Plus } from 'lucide-react'
-import { Button, InlineErrorBanner } from '@/components/ui'
+import { Button, InlineErrorBanner, PageHeader } from '@/components/ui'
 import { useUrlFilterState } from '@/hooks'
 import {
   BulkImportEmployeesModal,
@@ -112,38 +112,36 @@ export const EmployeeManagementView: React.FC = () => {
   return (
     <div className="space-y-6" data-testid="employee-management-view">
       {/* ── Tiêu đề & Tác vụ hàng đầu ── */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h1 className="page-title">Hồ sơ nhân sự</h1>
-          <p className="page-subtitle text-slate-600">
-            Quản lý danh sách nhân viên, phạm vi cơ sở, nhập hàng loạt và phân quyền tài khoản
-          </p>
-        </div>
-        <div className="flex items-center gap-2.5 flex-wrap shrink-0">
-          <Button
-            id="btn-bulk-import-employees"
-            data-testid="btn-bulk-import-employees"
-            variant="secondary"
-            size="md"
-            onClick={() => setIsBulkImportOpen(true)}
-            leftIcon={<FileSpreadsheet size={16} strokeWidth={2} className="shrink-0" />}
-            className="shrink-0"
-          >
-            Nhập hàng loạt
-          </Button>
-          <Button
-            id="btn-add-employee"
-            data-testid="btn-add-employee"
-            variant="primary"
-            size="md"
-            onClick={handleOpenCreate}
-            leftIcon={<Plus size={16} strokeWidth={2.2} className="shrink-0" />}
-            className="shrink-0"
-          >
-            Thêm nhân viên
-          </Button>
-        </div>
-      </div>
+      <PageHeader
+        title="Hồ sơ nhân sự"
+        subtitle="Quản lý danh sách nhân viên, phạm vi cơ sở, nhập hàng loạt và phân quyền tài khoản"
+        actions={
+          <>
+            <Button
+              id="btn-bulk-import-employees"
+              data-testid="btn-bulk-import-employees"
+              variant="secondary"
+              size="md"
+              onClick={() => setIsBulkImportOpen(true)}
+              leftIcon={<FileSpreadsheet size={16} strokeWidth={2} className="shrink-0" />}
+              className="shrink-0"
+            >
+              Nhập hàng loạt
+            </Button>
+            <Button
+              id="btn-add-employee"
+              data-testid="btn-add-employee"
+              variant="primary"
+              size="md"
+              onClick={handleOpenCreate}
+              leftIcon={<Plus size={16} strokeWidth={2.2} className="shrink-0" />}
+              className="shrink-0"
+            >
+              Thêm nhân viên
+            </Button>
+          </>
+        }
+      />
 
       {/* ── Vùng Cảnh báo Lỗi nếu có ── */}
       {errorMessage && (

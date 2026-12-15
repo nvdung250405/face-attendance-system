@@ -5,7 +5,7 @@
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react'
 import { RotateCw } from 'lucide-react'
-import { Button, FilterToolbar, InlineErrorBanner, SearchableCombobox } from '@/components/ui'
+import { Button, FilterToolbar, InlineErrorBanner, PageHeader, SearchableCombobox } from '@/components/ui'
 import { getConflictStatusLabel } from '@/constants/domainLabels'
 import { useUrlFilterState } from '@/hooks'
 import {
@@ -124,26 +124,32 @@ export const AdminDlqConflictsView: React.FC = () => {
   return (
     <div className="space-y-6" data-testid="admin-dlq-conflicts-view">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h1 className="page-title">Lỗi đồng bộ ngoại tuyến</h1>
-          <p className="page-subtitle">
-            Đối soát và xử lý các lượt chấm công ngoại tuyến chưa đồng bộ từ trạm chấm công.
-          </p>
-        </div>
+      <PageHeader
+        title="Lỗi đồng bộ ngoại tuyến"
+        subtitle="Đối soát và xử lý các lượt chấm công ngoại tuyến chưa đồng bộ từ trạm chấm công."
+        actions={
+          <Button
+            type="button"
+            variant="secondary"
+            size="md"
+            onClick={() => void loadConflicts()}
+            isLoading={isLoading}
+            data-testid="refresh-dlq-btn"
+            leftIcon={<RotateCw className={`w-4 h-4 ${isLoading ? 'animate-spin' : ''}`} />}
+          >
+            Làm mới
+          </Button>
+        }
+      />
 
-        <Button
-          type="button"
-          variant="secondary"
-          size="md"
-          onClick={() => void loadConflicts()}
-          isLoading={isLoading}
-          data-testid="refresh-dlq-btn"
-          leftIcon={<RotateCw className={`w-4 h-4 ${isLoading ? 'animate-spin' : ''}`} />}
-        >
-          Làm mới
-        </Button>
-      </div>
+      {/* Error */}
+      {errorMessage && (
+        <InlineErrorBanner
+          testId="dlq-error-alert"
+          message={errorMessage}
+          onRetry={() => void loadConflicts()}
+        />
+      )}
 
       {/* Bộ lọc */}
       <FilterToolbar className="flex-wrap gap-3">
@@ -166,6 +172,7 @@ export const AdminDlqConflictsView: React.FC = () => {
           <SearchableCombobox
             id="dlq-site-filter"
             data-testid="dlq-site-filter"
+            size="sm"
             value={siteIdFilter}
             onChange={(val) => {
               setFilterValues({ siteId: val, page: '0' })
@@ -180,6 +187,7 @@ export const AdminDlqConflictsView: React.FC = () => {
           <SearchableCombobox
             id="dlq-kiosk-filter"
             data-testid="dlq-kiosk-filter"
+            size="sm"
             value={kioskIdFilter}
             onChange={(val) => {
               setFilterValues({ kioskId: val, page: '0' })
@@ -198,15 +206,6 @@ export const AdminDlqConflictsView: React.FC = () => {
           label="Đặt lại"
         />
       </FilterToolbar>
-
-      {/* Error */}
-      {errorMessage && (
-        <InlineErrorBanner
-          testId="dlq-error-alert"
-          message={errorMessage}
-          onRetry={() => void loadConflicts()}
-        />
-      )}
 
       {/* Bảng dữ liệu */}
       <DlqConflictTable

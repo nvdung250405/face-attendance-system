@@ -61,14 +61,14 @@ export const DlqConflictTable: React.FC<DlqConflictTableProps> = ({
         <table className="w-full text-left border-collapse text-sm" data-testid="dlq-conflict-table">
           <thead>
             <tr className="bg-slate-50/95 sticky top-0 z-10 border-b border-slate-200 text-2xs font-bold text-slate-500 uppercase tracking-wider">
-              <th scope="col" className="py-3 px-4">Mã Lỗi / Trạm Chấm Công</th>
-              <th scope="col" className="py-3 px-4">Nhân Sự</th>
-              <th scope="col" className="py-3 px-4">Thời Gian Quẹt</th>
+              <th scope="col" className="py-3 px-4">Mã lỗi / Trạm chấm công</th>
+              <th scope="col" className="py-3 px-4">Nhân sự</th>
+              <th scope="col" className="py-3 px-4">Thời gian chấm công</th>
               <th scope="col" className="py-3 px-4">Nguồn</th>
-              <th scope="col" className="py-3 px-4">Mã Xung Đột</th>
-              <th scope="col" className="py-3 px-4">Trạng Thái</th>
+              <th scope="col" className="py-3 px-4">Mã xung đột</th>
+              <th scope="col" className="py-3 px-4">Trạng thái</th>
               <th scope="col" className="py-3 px-4 text-right sticky right-0 bg-slate-50/95 shadow-sm z-20">
-                Thao Tác
+                Thao tác
               </th>
             </tr>
           </thead>

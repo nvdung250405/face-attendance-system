@@ -12,6 +12,7 @@ import {
   EmptyState,
   FilterToolbar,
   InlineErrorBanner,
+  PageHeader,
   PaginationBar,
   SearchableCombobox,
   Switch,
@@ -203,25 +204,23 @@ export const AdminDepartmentsView: React.FC = () => {
 
   return (
     <div className="space-y-6" data-testid="admin-departments-view">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h1 className="page-title">Phòng ban</h1>
-          <p className="page-subtitle text-slate-600">
-            Quản lý cơ cấu phòng ban, liên kết cơ sở trực thuộc và trạng thái sử dụng
-          </p>
-        </div>
-        <Button
-          id="btn-add-department"
-          data-testid="btn-add-department"
-          variant="primary"
-          size="md"
-          onClick={handleOpenCreate}
-          leftIcon={<Plus size={16} strokeWidth={2.2} className="shrink-0" />}
-          className="shrink-0"
-        >
-          Thêm phòng ban
-        </Button>
-      </div>
+      <PageHeader
+        title="Phòng ban"
+        subtitle="Quản lý cơ cấu phòng ban, liên kết cơ sở trực thuộc và trạng thái sử dụng"
+        actions={
+          <Button
+            id="btn-add-department"
+            data-testid="btn-add-department"
+            variant="primary"
+            size="md"
+            onClick={handleOpenCreate}
+            leftIcon={<Plus size={16} strokeWidth={2.2} className="shrink-0" />}
+            className="shrink-0"
+          >
+            Thêm phòng ban
+          </Button>
+        }
+      />
 
       {errorMessage && (
         <InlineErrorBanner
@@ -247,6 +246,7 @@ export const AdminDepartmentsView: React.FC = () => {
           id="departments-site-filter"
           data-testid="departments-site-filter"
           aria-label="Lọc theo cơ sở"
+          size="sm"
           value={siteFilter === 'ALL' ? '' : siteFilter}
           onChange={(val) => {
             setFilterValues({ siteId: val || 'ALL' })

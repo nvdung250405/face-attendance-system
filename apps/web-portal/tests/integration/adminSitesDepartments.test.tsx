@@ -629,6 +629,8 @@ describe('UI-05 Quản lý Cơ sở & UI-06 Quản lý Phòng ban Integration', 
       )
 
       const siteCombobox = screen.getByTestId('departments-site-filter')
+      expect(siteCombobox.className).toContain('h-9')
+      expect(siteCombobox.className).toContain('rounded-lg')
       fireEvent.focus(siteCombobox)
       const globalOption = await screen.findByRole('option', { name: 'Dùng chung toàn hệ thống' })
       fireEvent.mouseDown(globalOption)

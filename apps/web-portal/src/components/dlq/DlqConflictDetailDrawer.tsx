@@ -111,7 +111,7 @@ export const DlqConflictDetailDrawer: React.FC<DlqConflictDetailDrawerProps> = (
           >
             <ShieldAlert className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
             <span>
-              Đây là lượt quẹt ngoại tuyến của chính bạn. Theo quy định kiểm soát độc lập,
+              Đây là lượt chấm công ngoại tuyến của chính bạn. Theo quy định kiểm soát độc lập,
               bạn không thể tự xử lý xung đột này.
             </span>
           </div>
@@ -159,7 +159,7 @@ export const DlqConflictDetailDrawer: React.FC<DlqConflictDetailDrawerProps> = (
               </span>
             </div>
             <div>
-              <span className="text-slate-500 text-2xs block">Mốc giờ quẹt</span>
+              <span className="text-slate-500 text-2xs block">Mốc giờ chấm công</span>
               <span className="font-mono font-semibold text-slate-900 flex items-center gap-1">
                 <Clock className="w-3 h-3 text-slate-600" />
                 {formatDateTime(conflict.punchTimestamp)}

@@ -44,7 +44,7 @@ const UnlockPayrollModalInner: React.FC<
       isOpen={true}
       onClose={onCancel}
       onConfirm={handleConfirm}
-      title="Mở Lại Kỳ Công Đã Chốt"
+      title="Mở lại kỳ công đã chốt"
       description={`Mở khóa kỳ công ${periodLabel} để cho phép điều chỉnh bổ sung dữ liệu.`}
       severity="danger"
       impactItems={[

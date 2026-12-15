@@ -1,5 +1,10 @@
 import React, { useMemo } from 'react'
 import { FilterToolbar, SearchableCombobox } from '@/components/ui'
+import {
+  getBiometricStatusLabel,
+  getEmploymentStatusLabel,
+  getUserRoleLabel,
+} from '@/constants/domainLabels'
 import type {
   BiometricStatus,
   DepartmentItem,
@@ -75,6 +80,7 @@ export const EmployeeFilterToolbar: React.FC<EmployeeFilterToolbarProps> = ({
         id="filter-site"
         data-testid="filter-site"
         aria-label="Lọc theo cơ sở"
+        size="sm"
         value={siteFilter === 'ALL' ? '' : siteFilter}
         onChange={(val) => onChangeSiteFilter(val || 'ALL')}
         placeholder="Mọi cơ sở"
@@ -107,9 +113,9 @@ export const EmployeeFilterToolbar: React.FC<EmployeeFilterToolbarProps> = ({
         className="w-full sm:w-44"
         options={[
           { value: 'ALL', label: 'Mọi trạng thái' },
-          { value: 'ACTIVE', label: 'Đang làm việc' },
-          { value: 'SUSPENDED', label: 'Tạm đình chỉ' },
-          { value: 'TERMINATED', label: 'Đã nghỉ việc' },
+          { value: 'ACTIVE', label: getEmploymentStatusLabel('ACTIVE') },
+          { value: 'SUSPENDED', label: getEmploymentStatusLabel('SUSPENDED') },
+          { value: 'TERMINATED', label: getEmploymentStatusLabel('TERMINATED') },
         ]}
       />
 
@@ -119,13 +125,13 @@ export const EmployeeFilterToolbar: React.FC<EmployeeFilterToolbarProps> = ({
         aria-label="Lọc theo vai trò"
         value={roleFilter}
         onChange={onChangeRoleFilter}
-        className="w-full sm:w-36"
+        className="w-full sm:w-48"
         options={[
           { value: 'ALL', label: 'Mọi vai trò' },
-          { value: 'EMPLOYEE', label: 'EMPLOYEE' },
-          { value: 'HR_MANAGER', label: 'HR_MANAGER' },
-          { value: 'ADMIN', label: 'ADMIN' },
-          { value: 'DPO', label: 'DPO' },
+          { value: 'EMPLOYEE', label: getUserRoleLabel('EMPLOYEE') },
+          { value: 'HR_MANAGER', label: getUserRoleLabel('HR_MANAGER') },
+          { value: 'ADMIN', label: getUserRoleLabel('ADMIN') },
+          { value: 'DPO', label: getUserRoleLabel('DPO') },
         ]}
       />
 
@@ -138,10 +144,13 @@ export const EmployeeFilterToolbar: React.FC<EmployeeFilterToolbarProps> = ({
         className="w-full sm:w-48"
         options={[
           { value: 'ALL', label: 'Mọi sinh trắc' },
-          { value: 'NOT_CONSENTED', label: 'Chưa cam kết' },
-          { value: 'CONSENTED_PENDING_ENROLL', label: 'Chờ quét mặt' },
-          { value: 'ENROLLED', label: 'Đã đăng ký mặt' },
-          { value: 'WITHDRAWN', label: 'Đã rút cam kết' },
+          { value: 'NOT_CONSENTED', label: getBiometricStatusLabel('NOT_CONSENTED') },
+          {
+            value: 'CONSENTED_PENDING_ENROLL',
+            label: getBiometricStatusLabel('CONSENTED_PENDING_ENROLL'),
+          },
+          { value: 'ENROLLED', label: getBiometricStatusLabel('ENROLLED') },
+          { value: 'WITHDRAWN', label: getBiometricStatusLabel('WITHDRAWN') },
         ]}
       />
 

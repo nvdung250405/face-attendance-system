@@ -6,6 +6,7 @@
  */
 
 import React, { useEffect, useMemo, useRef } from 'react'
+import * as Tabs from '@radix-ui/react-tabs'
 import { useUrlFilterState } from '@/hooks'
 import {
   FileQuestion,
@@ -30,7 +31,10 @@ import {
   Badge,
   FilterToolbar,
   InlineErrorBanner,
+  PageHeader,
   SearchableCombobox,
+  TabBarList,
+  TabBarTrigger,
 } from '@/components/ui'
 import {
   ApproveExcuseModal,
@@ -135,16 +139,15 @@ export const AdminExcuseManagementView: React.FC = () => {
   return (
     <div data-testid="admin-excuse-management-view" className="space-y-6">
       {/* ── Tiêu đề trang & Tác vụ ── */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h1 className="page-title">Duyệt giải trình</h1>
-          <p className="page-subtitle">
-            Tiếp nhận, phê duyệt hoặc từ chối giải trình chấm công
-            (Tổng cộng: <span className="font-semibold text-text-primary">{totalElements}</span> đơn)
-          </p>
-        </div>
-
-        <div>
+      <PageHeader
+        title="Duyệt giải trình"
+        subtitle={
+          <>
+            Tiếp nhận, phê duyệt hoặc từ chối giải trình chấm công (Tổng cộng:{' '}
+            <span className="font-semibold text-text-primary">{totalElements}</span> đơn)
+          </>
+        }
+        actions={
           <Button
             type="button"
             variant="secondary"
@@ -156,8 +159,8 @@ export const AdminExcuseManagementView: React.FC = () => {
             <RotateCw className={`w-3.5 h-3.5 shrink-0 ${isLoading ? 'animate-spin' : ''}`} />
             <span>Làm mới</span>
           </Button>
-        </div>
-      </div>
+        }
+      />
 
       {errorMessage && (
         <InlineErrorBanner
@@ -175,7 +178,7 @@ export const AdminExcuseManagementView: React.FC = () => {
         >
           <Lock className="w-4 h-4 shrink-0 text-amber-700 mt-0.5" />
           <div>
-            <p className="font-bold">Có kỳ công đang ở trạng thái ĐÃ CHỐT</p>
+            <p className="font-bold">Có kỳ công đang ở trạng thái đã chốt</p>
             <p className="text-amber-800 mt-0.5">
               Các đơn giải trình thuộc kỳ lương đã chốt sẽ bị vô hiệu hóa nút Duyệt và Từ chối để bảo toàn dữ liệu bảng công.
             </p>
@@ -184,122 +187,59 @@ export const AdminExcuseManagementView: React.FC = () => {
       )}
 
       {/* ── Tabs Lọc Trạng Thái ── */}
-      <div
-        role="tablist"
-        aria-label="Lọc đơn giải trình theo trạng thái"
-        onKeyDown={(e) => {
-          if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return
-          const tabs: Array<'PENDING' | 'APPROVED' | 'REJECTED' | 'ALL'> = [
-            'PENDING',
-            'APPROVED',
-            'REJECTED',
-            'ALL',
-          ]
-          const currentIndex = tabs.indexOf(selectedStatus)
-          if (currentIndex === -1) return
-          e.preventDefault()
-          const nextIndex =
-            e.key === 'ArrowRight'
-              ? (currentIndex + 1) % tabs.length
-              : (currentIndex - 1 + tabs.length) % tabs.length
-          const nextStatus = tabs[nextIndex]
-          setSelectedStatus(nextStatus)
-          const nextTabId = `tab-${nextStatus.toLowerCase()}`
-          document.getElementById(nextTabId)?.focus()
-        }}
-        className="flex border-b border-border-subtle gap-2 text-xs font-semibold"
+      <Tabs.Root
+        value={selectedStatus}
+        onValueChange={(v) => setSelectedStatus(v as 'PENDING' | 'APPROVED' | 'REJECTED' | 'ALL')}
+        className="space-y-6"
       >
-        <Button
-          id="tab-pending"
-          type="button"
-          variant="ghost"
-          role="tab"
-          aria-selected={selectedStatus === 'PENDING'}
-          aria-controls="excuse-requests-panel"
-          tabIndex={selectedStatus === 'PENDING' ? 0 : -1}
-          onClick={() => setSelectedStatus('PENDING')}
-          data-testid="tab-pending"
-          className={`h-auto min-h-0 rounded-none pb-3 px-4 flex items-center gap-2 border-b-2 transition-colors hover:bg-transparent ${
-            selectedStatus === 'PENDING'
-              ? 'border-brand-primary text-brand-primary'
-              : 'border-transparent text-text-secondary hover:text-text-primary'
-          }`}
-        >
-          <Clock className="w-4 h-4 shrink-0" />
-          <span>Chờ xử lý</span>
-          {pendingCount > 0 && selectedStatus !== 'PENDING' && (
-            <span className="px-1.5 py-0.2 rounded-full bg-amber-100 text-amber-800 text-2xs">
-              {pendingCount}
-            </span>
-          )}
-        </Button>
+        <TabBarList aria-label="Lọc đơn giải trình theo trạng thái">
+          <TabBarTrigger
+            id="tab-pending"
+            testId="tab-pending"
+            value="PENDING"
+            label="Chờ xử lý"
+            icon={<Clock className="w-4 h-4 shrink-0" />}
+            count={pendingCount > 0 && selectedStatus !== 'PENDING' ? pendingCount : undefined}
+            isActive={selectedStatus === 'PENDING'}
+          />
+          <TabBarTrigger
+            id="tab-approved"
+            testId="tab-approved"
+            value="APPROVED"
+            label="Đã phê duyệt"
+            icon={<CheckCircle2 className="w-4 h-4 shrink-0" />}
+            isActive={selectedStatus === 'APPROVED'}
+          />
+          <TabBarTrigger
+            id="tab-rejected"
+            testId="tab-rejected"
+            value="REJECTED"
+            label="Đã từ chối"
+            icon={<XCircle className="w-4 h-4 shrink-0" />}
+            isActive={selectedStatus === 'REJECTED'}
+          />
+          <TabBarTrigger
+            id="tab-all"
+            testId="tab-all"
+            value="ALL"
+            label="Tất cả đơn"
+            isActive={selectedStatus === 'ALL'}
+          />
+        </TabBarList>
 
-        <Button
-          id="tab-approved"
-          type="button"
-          variant="ghost"
-          role="tab"
-          aria-selected={selectedStatus === 'APPROVED'}
-          aria-controls="excuse-requests-panel"
-          tabIndex={selectedStatus === 'APPROVED' ? 0 : -1}
-          onClick={() => setSelectedStatus('APPROVED')}
-          data-testid="tab-approved"
-          className={`h-auto min-h-0 rounded-none pb-3 px-4 flex items-center gap-2 border-b-2 transition-colors hover:bg-transparent ${
-            selectedStatus === 'APPROVED'
-              ? 'border-brand-primary text-brand-primary'
-              : 'border-transparent text-text-secondary hover:text-text-primary'
-          }`}
+        <Tabs.Content
+          value={selectedStatus}
+          id="excuse-requests-panel"
+          aria-labelledby={`tab-${selectedStatus.toLowerCase()}`}
+          className="space-y-6 focus-visible:outline-hidden"
         >
-          <CheckCircle2 className="w-4 h-4 shrink-0" />
-          <span>Đã phê duyệt</span>
-        </Button>
-
-        <Button
-          id="tab-rejected"
-          type="button"
-          variant="ghost"
-          role="tab"
-          aria-selected={selectedStatus === 'REJECTED'}
-          aria-controls="excuse-requests-panel"
-          tabIndex={selectedStatus === 'REJECTED' ? 0 : -1}
-          onClick={() => setSelectedStatus('REJECTED')}
-          data-testid="tab-rejected"
-          className={`h-auto min-h-0 rounded-none pb-3 px-4 flex items-center gap-2 border-b-2 transition-colors hover:bg-transparent ${
-            selectedStatus === 'REJECTED'
-              ? 'border-brand-primary text-brand-primary'
-              : 'border-transparent text-text-secondary hover:text-text-primary'
-          }`}
-        >
-          <XCircle className="w-4 h-4 shrink-0" />
-          <span>Đã từ chối</span>
-        </Button>
-
-        <Button
-          id="tab-all"
-          type="button"
-          variant="ghost"
-          role="tab"
-          aria-selected={selectedStatus === 'ALL'}
-          aria-controls="excuse-requests-panel"
-          tabIndex={selectedStatus === 'ALL' ? 0 : -1}
-          onClick={() => setSelectedStatus('ALL')}
-          data-testid="tab-all"
-          className={`h-auto min-h-0 rounded-none pb-3 px-4 flex items-center gap-2 border-b-2 transition-colors hover:bg-transparent ${
-            selectedStatus === 'ALL'
-              ? 'border-brand-primary text-brand-primary'
-              : 'border-transparent text-text-secondary hover:text-text-primary'
-          }`}
-        >
-          <span>Tất cả đơn</span>
-        </Button>
-      </div>
-
-      {/* Bộ lọc Cơ sở & Phòng ban */}
+          {/* Bộ lọc Cơ sở & Phòng ban */}
       <FilterToolbar className="flex-wrap gap-3">
         <div className="w-full sm:w-56">
           <SearchableCombobox
             id="excuse-site-filter"
             data-testid="excuse-site-filter"
+            size="sm"
             value={siteId}
             onChange={(val) => {
               setSiteId(val)
@@ -337,12 +277,7 @@ export const AdminExcuseManagementView: React.FC = () => {
       </FilterToolbar>
 
       {/* ── Bảng Dữ Liệu Đơn Giải Trình ── */}
-      <div
-        id="excuse-requests-panel"
-        role="tabpanel"
-        aria-labelledby={`tab-${selectedStatus.toLowerCase()}`}
-        className="card-surface overflow-hidden"
-      >
+      <div className="card-surface overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-left text-sm" data-testid="admin-excuses-table">
             <thead className="bg-slate-50/95 sticky top-0 z-10 border-b border-slate-200 text-2xs font-bold text-slate-500 uppercase tracking-wider">
@@ -588,6 +523,8 @@ export const AdminExcuseManagementView: React.FC = () => {
           itemLabel="đơn"
         />
       </div>
+        </Tabs.Content>
+      </Tabs.Root>
 
       {/* ── Drawer Chi Tiết Đơn Giải Trình (của web-ui-employee) ── */}
       <ExcuseDetailDrawer

@@ -530,8 +530,8 @@ describe('TASK-WEB-028: Màn Hình Quản Trị Danh Mục & Kỳ Công (UXD-WEB
         expect(screen.getByText('CA_SANG')).toBeTruthy()
       })
 
-      // Tiêu đề Thao Tác có class sticky right-0
-      const actionHeader = screen.getAllByText('Thao Tác')[0]
+      // Tiêu đề Thao tác có class sticky right-0
+      const actionHeader = screen.getAllByText('Thao tác')[0]
       expect(actionHeader?.className).toContain('sticky')
       expect(actionHeader?.className).toContain('right-0')
     })
@@ -560,7 +560,7 @@ describe('TASK-WEB-028: Màn Hình Quản Trị Danh Mục & Kỳ Công (UXD-WEB
       fireEvent.click(screen.getByTestId('open-create-shift-drawer-btn'))
 
       expect(screen.getByTestId('shift-drawer')).toBeTruthy()
-      expect(screen.getByText('Tạo Mới Ca Làm Việc')).toBeTruthy()
+      expect(screen.getByText('Tạo mới ca làm việc')).toBeTruthy()
       expect(screen.getByTestId('shift-code-preview')).toBeTruthy()
       expect(screen.getByTestId('toggle-custom-shift-code')).toBeTruthy()
 
@@ -648,7 +648,7 @@ describe('TASK-WEB-028: Màn Hình Quản Trị Danh Mục & Kỳ Công (UXD-WEB
       // Drawer Phân ca mở ra với ngày được điền sẵn
       await waitFor(() => {
         expect(screen.getByTestId('assign-shift-drawer')).toBeTruthy()
-        expect(screen.getByText('Phân Ca Nhân Sự Theo Khoảng Ngày')).toBeTruthy()
+        expect(screen.getByText('Phân ca nhân sự theo khoảng ngày')).toBeTruthy()
       })
     })
 
@@ -706,6 +706,14 @@ describe('TASK-WEB-028: Màn Hình Quản Trị Danh Mục & Kỳ Công (UXD-WEB
       const header = screen.getByText('Thao Tác Quản Trị')
       expect(header.className).toContain('sticky')
       expect(header.className).toContain('right-0')
+
+      // Phase 2 (PLAN-REV-03): bộ chọn năm tách khỏi PageHeader xuống FilterToolbar (NativeSelect h-9) và nút Làm mới dùng size="md"
+      const yearSelect = screen.getByTestId('select-payroll-year') as HTMLSelectElement
+      expect(yearSelect.tagName).toBe('SELECT')
+      expect(yearSelect.className).toContain('h-9')
+      const heading = screen.getByRole('heading', { level: 1 })
+      expect(heading.closest('div')?.parentElement?.contains(yearSelect)).toBe(false)
+      expect(screen.getByTestId('refresh-payroll-periods-btn').className).toContain('h-10')
     })
 
     it('hiển thị cảnh báo nghiệp vụ trên đầu bảng khi chọn kỳ đã chốt (UXD-WEB-006)', async () => {
@@ -784,6 +792,8 @@ describe('TASK-WEB-028: Màn Hình Quản Trị Danh Mục & Kỳ Công (UXD-WEB
 
       // Modal mở lại kỳ công
       expect(screen.getByTestId('unlock-payroll-modal')).toBeTruthy()
+      expect(screen.getByText('Mở lại kỳ công đã chốt')).toBeTruthy()
+      expect(screen.queryByText('Mở Lại Kỳ Công Đã Chốt')).toBeNull()
 
       const submitBtn = screen.getByTestId('unlock-payroll-modal-confirm') as HTMLButtonElement
       expect(submitBtn.disabled).toBe(true)

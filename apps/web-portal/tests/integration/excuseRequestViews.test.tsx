@@ -9,9 +9,11 @@ import { MemoryRouter } from 'react-router-dom'
 import type MockAdapter from 'axios-mock-adapter'
 import { EmployeeExcuseHistoryView } from '@/views/employee/EmployeeExcuseHistoryView'
 import { AdminExcuseManagementView } from '@/views/admin/AdminExcuseManagementView'
+import { ExcuseDetailDrawer } from '@/components/excuse/ExcuseDetailDrawer'
 import { SubmitExcuseModal } from '@/components/excuse/SubmitExcuseModal'
 import { apiClient } from '@/services/apiClient'
 import { excuseService } from '@/services/excuseService'
+import { usePayrollPeriodStore } from '@/store/payrollPeriodStore'
 import { createMockServer, restoreMockServer, setupDefaultMockHandlers } from '@tests/mocks'
 import type { ExcuseRequestItem } from '@/types'
 
@@ -72,7 +74,7 @@ describe('Phân Hệ Giải Trình Công (UI & Consumer Integration)', () => {
       await waitFor(() => {
         expect(screen.getByRole('heading', { level: 1, name: 'Đơn giải trình của tôi' })).toBeTruthy()
         expect(screen.getByText('#101')).toBeTruthy()
-        expect(screen.getByText('Chờ duyệt')).toBeTruthy()
+        expect(screen.getAllByText('Chờ duyệt').length).toBeGreaterThanOrEqual(2)
         expect(screen.getByText(/Sự cố tắc đường/)).toBeTruthy()
       })
     })
@@ -610,6 +612,125 @@ describe('Phân Hệ Giải Trình Công (UI & Consumer Integration)', () => {
 
       const searchInput = screen.getByPlaceholderText(/Lọc trên trang hiện tại/i)
       expect(searchInput).toBeTruthy()
+    })
+
+    it('Phase 2: AdminExcuseManagementView dùng SearchableCombobox size="sm" và Sentence case (không còn ĐÃ CHỐT / quẹt)', async () => {
+      usePayrollPeriodStore.setState({
+        periods: [
+          {
+            id: 10,
+            periodYear: 2026,
+            periodMonth: 10,
+            status: 'LOCKED',
+            pendingExcuses: 1,
+            incompleteLogs: 0,
+            openConflicts: 0,
+            createdAt: '2026-10-01T00:00:00Z',
+          },
+        ],
+      })
+
+      vi.spyOn(excuseService, 'getAdminExcuseRequests').mockResolvedValueOnce({
+        content: [{ ...mockExcuseItem, originalPunchTimestamp: undefined }],
+        totalElements: 1,
+        totalPages: 1,
+        page: 0,
+        size: 10,
+        first: true,
+        last: true,
+      })
+
+      render(
+        <MemoryRouter>
+          <AdminExcuseManagementView />
+        </MemoryRouter>
+      )
+
+      await waitFor(() => {
+        expect(screen.getByTestId('excuse-site-filter')).toBeTruthy()
+      })
+
+      const siteCombobox = screen.getByTestId('excuse-site-filter')
+      expect(siteCombobox.className).toContain('h-9')
+      expect(siteCombobox.className).toContain('rounded-lg')
+
+      const lockedBanner = screen.getByTestId('excuse-payroll-locked-banner')
+      expect(lockedBanner.textContent).toContain('trạng thái đã chốt')
+      expect(lockedBanner.textContent).not.toContain('ĐÃ CHỐT')
+
+      const excuseLink = await screen.findByRole('button', { name: `#${mockExcuseItem.id}` })
+      fireEvent.click(excuseLink)
+      await waitFor(() => {
+        expect(screen.getByText('Không có dữ liệu chấm công')).toBeTruthy()
+      })
+      expect(screen.queryByText('Không có dữ liệu quẹt')).toBeNull()
+    })
+
+    it('Phase 1 Polish: ExcuseDetailDrawer render an toàn payload <script>alert(1)</script> không dùng dangerouslySetInnerHTML', () => {
+      const { rerender } = render(
+        <ExcuseDetailDrawer
+          isOpen={true}
+          onClose={vi.fn()}
+          request={{
+            ...mockExcuseItem,
+            status: 'APPROVED',
+            reason: '<b>Lý do hợp lệ</b><script>alert(1)</script>',
+            note: '<i>Đã duyệt</i><script>alert(1)</script>',
+            decidedAt: '2026-10-18T10:00:00Z',
+          }}
+        />
+      )
+
+      const reasonEl = screen.getByTestId('excuse-reason-text')
+      expect(reasonEl.textContent).toBe('Lý do hợp lệ')
+      expect(reasonEl.querySelectorAll('b, script').length).toBe(0)
+      expect(screen.getByTestId('excuse-detail-drawer').textContent).not.toContain('alert(1)')
+      expect(screen.getByTestId('excuse-detail-drawer').querySelectorAll('i, script').length).toBe(0)
+
+      rerender(
+        <ExcuseDetailDrawer
+          isOpen={true}
+          onClose={vi.fn()}
+          request={{
+            ...mockExcuseItem,
+            status: 'REJECTED',
+            reason: 'Lý do khác',
+            rejectionReason: '<strong>Thiếu minh chứng</strong><script>alert(1)</script>',
+            decidedAt: '2026-10-18T10:00:00Z',
+          }}
+        />
+      )
+
+      const drawer = screen.getByTestId('excuse-detail-drawer')
+      expect(drawer.textContent).toContain('Thiếu minh chứng')
+      expect(drawer.textContent).not.toContain('alert(1)')
+      expect(drawer.querySelectorAll('strong, script').length).toBe(0)
+    })
+
+    it('Phase 1 Polish: EmployeeExcuseHistoryView dùng domainLabels, Phản hồi của nhân sự và EmptyState', async () => {
+      vi.spyOn(excuseService, 'getMyExcuseRequests').mockResolvedValueOnce({
+        content: [],
+        totalElements: 0,
+        totalPages: 0,
+        size: 10,
+        page: 0,
+        first: true,
+        last: true,
+      })
+
+      render(
+        <MemoryRouter>
+          <EmployeeExcuseHistoryView />
+        </MemoryRouter>
+      )
+
+      await waitFor(() => {
+        expect(screen.getByTestId('empty-state')).toBeTruthy()
+      })
+      expect(screen.getByText('Phản hồi của nhân sự')).toBeTruthy()
+      expect(screen.getByRole('option', { name: 'Chờ duyệt' })).toBeTruthy()
+      expect(screen.getByRole('option', { name: 'Đã duyệt' })).toBeTruthy()
+      expect(screen.getByRole('option', { name: 'Từ chối' })).toBeTruthy()
     })
   })
 })

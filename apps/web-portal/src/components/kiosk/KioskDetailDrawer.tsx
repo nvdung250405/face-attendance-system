@@ -85,7 +85,7 @@ export const KioskDetailDrawer: React.FC<KioskDetailDrawerProps> = ({
           data-testid="kiosk-status-badge"
           title="Không nhận được tín hiệu kết nối từ trạm trong hơn 5 phút"
         >
-          MẤT TÍN HIỆU &gt; 5P
+          Mất tín hiệu &gt; 5 phút
         </Badge>
       )
     }

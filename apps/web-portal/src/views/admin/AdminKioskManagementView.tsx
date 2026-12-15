@@ -23,15 +23,11 @@ import {
   Button,
   EmptyState,
   FilterToolbar,
+  InAppConfirmDialog,
   InlineErrorBanner,
+  PageHeader,
   SearchableCombobox,
   TableSkeleton,
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-  DialogDescription,
-  DialogFooter,
 } from '@/components/ui'
 import {
   KioskConfigModal,
@@ -139,38 +135,35 @@ export const AdminKioskManagementView: React.FC = () => {
   return (
     <div className="space-y-6" data-testid="admin-kiosk-management-view">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div>
-          <h1 className="page-title">Quản lý trạm chấm công</h1>
-          <p className="page-subtitle">
-            Đăng ký, cấu hình và theo dõi trạng thái kết nối của các trạm chấm công theo cơ sở.
-          </p>
-        </div>
+      <PageHeader
+        title="Quản lý trạm chấm công"
+        subtitle="Đăng ký, cấu hình và theo dõi trạng thái kết nối của các trạm chấm công theo cơ sở."
+        actions={
+          <>
+            <Button
+              type="button"
+              variant="secondary"
+              size="md"
+              onClick={() => void loadKiosks(false)}
+              leftIcon={<RefreshCw size={15} />}
+              title="Làm mới"
+            >
+              Làm mới
+            </Button>
 
-        <div className="flex items-center gap-3">
-          <Button
-            type="button"
-            variant="secondary"
-            size="sm"
-            onClick={() => void loadKiosks(false)}
-            leftIcon={<RefreshCw size={15} />}
-            title="Làm mới"
-          >
-            Làm mới
-          </Button>
-
-          <Button
-            type="button"
-            variant="primary"
-            size="md"
-            data-testid="open-register-kiosk-btn"
-            onClick={() => setIsRegisterModalOpen(true)}
-            leftIcon={<Plus size={16} />}
-          >
-            Đăng ký trạm
-          </Button>
-        </div>
-      </div>
+            <Button
+              type="button"
+              variant="primary"
+              size="md"
+              data-testid="open-register-kiosk-btn"
+              onClick={() => setIsRegisterModalOpen(true)}
+              leftIcon={<Plus size={16} />}
+            >
+              Đăng ký trạm
+            </Button>
+          </>
+        }
+      />
 
       {!isConnected && (
         <InlineErrorBanner
@@ -205,14 +198,6 @@ export const AdminKioskManagementView: React.FC = () => {
         </div>
       )}
 
-      {/* KPI */}
-      <KioskKpiCards
-        totalCount={kiosks.length}
-        onlineCount={onlineCount}
-        warningCount={warningCount}
-        offlineCount={offlineCount}
-      />
-
       {errorMessage && (
         <InlineErrorBanner
           testId="kiosk-error-banner"
@@ -220,6 +205,15 @@ export const AdminKioskManagementView: React.FC = () => {
           onRetry={() => void loadKiosks(false)}
         />
       )}
+
+      {/* KPI */}
+      <KioskKpiCards
+        totalCount={kiosks.length}
+        onlineCount={onlineCount}
+        warningCount={warningCount}
+        offlineCount={offlineCount}
+        isLoading={isLoading}
+      />
 
       {/* Filter Toolbar */}
       <FilterToolbar className="justify-between">
@@ -238,6 +232,7 @@ export const AdminKioskManagementView: React.FC = () => {
             <SearchableCombobox
               id="filter-kiosk-site-select"
               data-testid="filter-kiosk-site-select"
+              size="sm"
               value={siteIdFilter}
               onChange={setSiteIdFilter}
               placeholder="Tất cả cơ sở"
@@ -433,7 +428,7 @@ export const AdminKioskManagementView: React.FC = () => {
                             title="Không nhận được tín hiệu kết nối từ trạm trong hơn 5 phút"
                             className="cursor-help"
                           >
-                            MẤT TÍN HIỆU &gt; 5P
+                            Mất tín hiệu &gt; 5 phút
                           </Badge>
                         ) : (
                           <Badge variant={statusVariant} icon={statusIcon}>
@@ -528,65 +523,34 @@ export const AdminKioskManagementView: React.FC = () => {
       />
 
       {/* Dialog Xác nhận Xoay vòng Secret Token */}
-      <Dialog
-        open={!!kioskToReissue}
-        onOpenChange={(open) => {
-          if (!open && !isReissuing) {
+      <InAppConfirmDialog
+        isOpen={Boolean(kioskToReissue)}
+        onClose={() => {
+          if (!isReissuing) {
             setKioskToReissue(null)
             setReissueError(null)
           }
         }}
-      >
-        <DialogContent className="sm:max-w-md" data-testid="reissue-confirm-dialog">
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2 text-base font-bold text-slate-900">
-              <AlertTriangle className="w-5 h-5 text-amber-500" />
-              <span>Xác nhận xoay vòng khóa</span>
-            </DialogTitle>
-            <DialogDescription className="text-xs text-slate-600 mt-1">
-              Bạn có chắc chắn muốn xoay vòng khóa kết nối cho trạm{' '}
-              <span className="font-semibold text-slate-900">
-                {kioskToReissue?.id || kioskToReissue?.kioskId}
-              </span>
-              ? Mã cũ sẽ bị thu hồi và kết nối thời gian thực hiện tại của trạm sẽ bị ngắt ngay lập tức.
-            </DialogDescription>
-          </DialogHeader>
-          {reissueError && (
-            <div
-              role="alert"
-              data-testid="reissue-error-alert"
-              className="mt-2 p-2.5 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 text-xs"
-            >
-              {reissueError}
-            </div>
-          )}
-          <DialogFooter className="mt-4 flex justify-end gap-2">
-            <Button
-              type="button"
-              variant="secondary"
-              size="sm"
-              disabled={!!isReissuing}
-              onClick={() => {
-                setKioskToReissue(null)
-                setReissueError(null)
-              }}
-            >
-              Hủy
-            </Button>
-            <Button
-              type="button"
-              variant="destructive"
-              size="sm"
-              data-testid="confirm-reissue-btn"
-              isLoading={!!isReissuing}
-              disabled={!!isReissuing}
-              onClick={confirmReissueToken}
-            >
-              Xoay vòng khóa
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+        onConfirm={confirmReissueToken}
+        title="Xác nhận xoay vòng khóa"
+        message={
+          <>
+            Bạn có chắc chắn muốn xoay vòng khóa kết nối cho trạm{' '}
+            <span className="font-semibold text-slate-900">
+              {kioskToReissue?.id || kioskToReissue?.kioskId}
+            </span>
+            ? Mã cũ sẽ bị thu hồi và kết nối thời gian thực hiện tại của trạm sẽ bị ngắt ngay lập tức.
+          </>
+        }
+        confirmLabel="Xoay vòng khóa"
+        confirmVariant="destructive"
+        isLoading={Boolean(isReissuing)}
+        error={reissueError}
+        errorTestId="reissue-error-alert"
+        dataTestId="reissue-confirm-dialog"
+        confirmTestId="confirm-reissue-btn"
+        size="md"
+      />
     </div>
   )
 }
