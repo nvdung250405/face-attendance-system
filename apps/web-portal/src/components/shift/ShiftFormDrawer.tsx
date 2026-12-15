@@ -124,7 +124,7 @@ const ShiftFormDrawerInner: React.FC<
       <DialogContent
         data-testid="shift-drawer"
         hideCloseButton
-        className="p-0 max-w-lg border-0 bg-transparent shadow-none"
+        className="p-0 sm:p-0 max-sm:p-0 max-w-lg border-0 sm:border-0 max-sm:border-0 bg-transparent shadow-none"
       >
         <div className="relative w-full max-w-lg bg-surface-card rounded-2xl shadow-2xl border border-border-subtle overflow-hidden flex flex-col max-h-[90vh]">
           {/* Header Modal */}

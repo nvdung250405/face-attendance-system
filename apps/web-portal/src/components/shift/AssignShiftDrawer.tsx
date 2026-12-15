@@ -452,7 +452,7 @@ export const AssignShiftDrawer: React.FC<AssignShiftDrawerProps> = (props) => {
       <DialogContent
         data-testid="assign-shift-drawer"
         hideCloseButton
-        className="p-0 max-w-xl border-0 bg-transparent shadow-none"
+        className="p-0 sm:p-0 max-sm:p-0 max-w-xl border-0 sm:border-0 max-sm:border-0 bg-transparent shadow-none"
       >
         <AssignShiftDrawerContent
           key={props.isOpen ? 'open' : 'closed'}

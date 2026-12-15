@@ -268,7 +268,7 @@ const ConsentModalInner: React.FC<ConsentModalProps> = ({
         hideCloseButton
         aria-labelledby="consent-modal-title"
         aria-describedby="consent-modal-description"
-        className="p-0 max-w-2xl border-0 bg-transparent shadow-none"
+        className="p-0 sm:p-0 max-sm:p-0 max-w-2xl border-0 sm:border-0 max-sm:border-0 bg-transparent shadow-none"
       >
         <div
           ref={modalCardRef}

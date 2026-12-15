@@ -409,7 +409,7 @@ export const EmployeeDrawer: React.FC<EmployeeDrawerProps> = ({
         aria-labelledby="employee-drawer-title"
         aria-describedby="employee-drawer-desc"
         hideCloseButton
-        className="p-0 max-w-lg border-0 bg-transparent shadow-none"
+        className="p-0 sm:p-0 max-sm:p-0 max-w-lg border-0 sm:border-0 max-sm:border-0 bg-transparent shadow-none"
       >
         <DrawerForm
           key={`${mode}-${initialData?.id ?? 'new'}`}

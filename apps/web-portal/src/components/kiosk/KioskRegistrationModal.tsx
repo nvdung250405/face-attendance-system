@@ -390,7 +390,7 @@ export const KioskRegistrationModal: React.FC<KioskRegistrationModalProps> = (pr
     >
       <DialogContent
         hideCloseButton
-        className="p-0 max-w-lg border-0 bg-transparent shadow-none"
+        className="p-0 sm:p-0 max-sm:p-0 max-w-lg border-0 sm:border-0 max-sm:border-0 bg-transparent shadow-none"
       >
         <KioskRegistrationModalContent
           key={props.isOpen ? 'open' : 'closed'}
