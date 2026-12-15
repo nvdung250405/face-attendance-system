@@ -9,14 +9,11 @@ import {
   FileSpreadsheet,
   FileText,
   Printer,
-  X,
   Building2,
   AlertCircle,
   Download,
 } from 'lucide-react'
-import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
-import { Button, Input, Label, NativeSelect, SearchableCombobox } from '@/components/ui'
-import { useDirtyFormGuard } from '@/hooks'
+import { Button, Input, Label, Modal, NativeSelect, SearchableCombobox } from '@/components/ui'
 import { normalizeApiError } from '@/services/errorNormalizer'
 import type { AttendanceReportItem, DepartmentItem, EmployeeItem, SiteItem } from '@/types'
 
@@ -105,8 +102,6 @@ export const ExportReportModal: React.FC<ExportReportModalProps> = ({
     siteId !== (initialSiteId === '' ? '' : String(initialSiteId)) ||
     departmentId !== (initialDepartmentId === '' ? '' : String(initialDepartmentId)) ||
     userId !== (initialUserId === '' ? '' : String(initialUserId))
-  const { confirmClose } = useDirtyFormGuard({ isDirty, isOpen })
-  const handleRequestClose = () => confirmClose(onClose)
 
   const filteredDepartments = useMemo(() => {
     if (!siteId) return departments
@@ -170,46 +165,68 @@ export const ExportReportModal: React.FC<ExportReportModalProps> = ({
   }
 
   return (
-    <Dialog
-      open={isOpen}
-      onOpenChange={(open) => {
-        if (!open) handleRequestClose()
-      }}
-    >
-      <DialogContent
-        data-testid="export-report-modal"
-        hideCloseButton
-        className="card-surface w-full max-w-lg bg-white shadow-2xl rounded-3xl border border-slate-200/80 space-y-5 p-6 animate-in zoom-in-95 duration-150 max-h-[85vh] overflow-y-auto"
-      >
-        {/* Header */}
-        <div className="flex items-center justify-between pb-3 border-b border-border-subtle">
-          <div className="flex items-center gap-2.5">
-            <div className="w-10 h-10 rounded-xl bg-brand-50 text-brand-primary flex items-center justify-center">
-              {format === 'xlsx' ? (
-                <FileSpreadsheet className="w-5 h-5 text-emerald-600" />
-              ) : (
-                <FileText className="w-5 h-5 text-rose-600" />
-              )}
-            </div>
-            <div>
-              <DialogTitle className="text-sm font-bold text-text-primary">
-                Xuất báo cáo bảng công
-              </DialogTitle>
-            </div>
-          </div>
-
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            onClick={handleRequestClose}
-            aria-label="Đóng"
-            className="p-1.5 text-text-tertiary hover:text-text-primary hover:bg-slate-100"
-          >
-            <X className="w-4 h-4" />
-          </Button>
+    <Modal
+      isOpen={isOpen}
+      onClose={onClose}
+      size="lg"
+      isDirty={isDirty}
+      dataTestId="export-report-modal"
+      icon={
+        <div className="w-10 h-10 rounded-xl bg-brand-50 text-brand-primary flex items-center justify-center">
+          {format === 'xlsx' ? (
+            <FileSpreadsheet className="w-5 h-5 text-emerald-600" />
+          ) : (
+            <FileText className="w-5 h-5 text-rose-600" />
+          )}
         </div>
+      }
+      title="Xuất báo cáo bảng công"
+      footer={
+        <div className="w-full flex items-center justify-between gap-3">
+          {onPrintPreview ? (
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              onClick={handlePrint}
+              data-testid="print-preview-btn"
+              leftIcon={<Printer className="w-3.5 h-3.5" />}
+              title="Xem trước & In báo cáo"
+            >
+              Xem bản in
+            </Button>
+          ) : (
+            <div />
+          )}
 
+          <div className="flex items-center gap-2">
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              onClick={onClose}
+              data-testid="cancel-export-btn"
+            >
+              Hủy
+            </Button>
+
+            <Button
+              type="submit"
+              form="export-report-form"
+              variant="primary"
+              size="sm"
+              isLoading={isSubmitting}
+              disabled={isSubmitting}
+              data-testid="confirm-export-btn"
+              leftIcon={<Download className="w-4 h-4 shrink-0" />}
+            >
+              {isSubmitting ? 'Đang xuất tệp...' : 'Tải Xuống Báo Cáo'}
+            </Button>
+          </div>
+        </div>
+      }
+    >
+      <div className="space-y-4">
         {errorMessage && (
           <div
             data-testid="export-modal-error"
@@ -220,7 +237,7 @@ export const ExportReportModal: React.FC<ExportReportModalProps> = ({
           </div>
         )}
 
-        <form onSubmit={handleConfirm} className="space-y-4">
+        <form id="export-report-form" onSubmit={handleConfirm} className="space-y-4">
           {/* Chọn định dạng */}
           <div className="space-y-1.5">
             <label className="text-xs font-semibold text-text-secondary">
@@ -405,51 +422,8 @@ export const ExportReportModal: React.FC<ExportReportModalProps> = ({
               {recordsCount} bản ghi
             </span>
           </div>
-
-          {/* Nút hành động */}
-          <div className="pt-2 flex items-center justify-between gap-3">
-            {onPrintPreview ? (
-              <Button
-                type="button"
-                variant="secondary"
-                size="sm"
-                onClick={handlePrint}
-                data-testid="print-preview-btn"
-                leftIcon={<Printer className="w-3.5 h-3.5" />}
-                title="Xem trước & In báo cáo"
-              >
-                Xem bản in
-              </Button>
-            ) : (
-              <div />
-            )}
-
-            <div className="flex items-center gap-2">
-              <Button
-                type="button"
-                variant="secondary"
-                size="sm"
-                onClick={handleRequestClose}
-                data-testid="cancel-export-btn"
-              >
-                Hủy
-              </Button>
-
-              <Button
-                type="submit"
-                variant="primary"
-                size="sm"
-                isLoading={isSubmitting}
-                disabled={isSubmitting}
-                data-testid="confirm-export-btn"
-                leftIcon={<Download className="w-4 h-4 shrink-0" />}
-              >
-                {isSubmitting ? 'Đang xuất tệp...' : 'Tải Xuống Báo Cáo'}
-              </Button>
-            </div>
-          </div>
         </form>
-      </DialogContent>
-    </Dialog>
+      </div>
+    </Modal>
   )
 }

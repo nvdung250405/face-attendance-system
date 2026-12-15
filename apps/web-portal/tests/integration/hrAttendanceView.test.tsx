@@ -383,8 +383,10 @@ describe('Bảng Chấm Công HR Trực Tiếp (TASK-WEB-019)', () => {
     expect(screen.queryByTestId('filter-keyword-input')).toBeNull()
 
     const userCombobox = screen.getByTestId('filter-user-combobox')
-    fireEvent.focus(userCombobox)
-    fireEvent.change(userCombobox, { target: { value: 'Hoàng Kim' } })
+    fireEvent.click(userCombobox)
+    fireEvent.change(screen.getByTestId('filter-user-combobox-search'), {
+      target: { value: 'Hoàng Kim' },
+    })
 
     const option = await screen.findByText(/NV-2001 — Hoàng Kim Chi/)
     fireEvent.mouseDown(option)
@@ -462,9 +464,11 @@ describe('Bảng Chấm Công HR Trực Tiếp (TASK-WEB-019)', () => {
       expect(screen.getByText('Hoàng Kim Chi')).toBeTruthy()
     })
 
-    const userCombobox = screen.getByTestId('filter-user-combobox') as HTMLInputElement
-    fireEvent.focus(userCombobox)
-    fireEvent.change(userCombobox, { target: { value: 'NV-2001' } })
+    const userCombobox = screen.getByTestId('filter-user-combobox')
+    fireEvent.click(userCombobox)
+    fireEvent.change(screen.getByTestId('filter-user-combobox-search'), {
+      target: { value: 'NV-2001' },
+    })
     const option = await screen.findByText(/NV-2001 — Hoàng Kim Chi/)
     fireEvent.mouseDown(option)
 
@@ -476,7 +480,7 @@ describe('Bảng Chấm Công HR Trực Tiếp (TASK-WEB-019)', () => {
 
     // Ô chọn nhân sự được đưa về rỗng
     await waitFor(() => {
-      expect(userCombobox.value).toBe('')
+      expect(userCombobox.textContent).toContain('Tất cả nhân sự')
     })
   })
 
@@ -526,12 +530,13 @@ describe('Bảng Chấm Công HR Trực Tiếp (TASK-WEB-019)', () => {
     })
 
     const userSelect = screen.getByTestId('manual-user-select')
-    fireEvent.focus(userSelect)
+    fireEvent.click(userSelect)
     await waitFor(() => {
       expect(screen.getByTestId('manual-user-select-listbox')).toBeTruthy()
     })
-    fireEvent.keyDown(userSelect, { key: 'ArrowDown' })
-    fireEvent.keyDown(userSelect, { key: 'Enter' })
+    const userSearch = screen.getByTestId('manual-user-select-search')
+    fireEvent.keyDown(userSearch, { key: 'ArrowDown' })
+    fireEvent.keyDown(userSearch, { key: 'Enter' })
     fireEvent.change(screen.getByTestId('manual-punch-type-select'), {
       target: { value: 'CHECK_IN' },
     })
@@ -632,12 +637,13 @@ describe('Bảng Chấm Công HR Trực Tiếp (TASK-WEB-019)', () => {
     })
 
     const userSelect = screen.getByTestId('manual-user-select')
-    fireEvent.focus(userSelect)
+    fireEvent.click(userSelect)
     await waitFor(() => {
       expect(screen.getByTestId('manual-user-select-listbox')).toBeTruthy()
     })
-    fireEvent.keyDown(userSelect, { key: 'ArrowDown' })
-    fireEvent.keyDown(userSelect, { key: 'Enter' })
+    const userSearch = screen.getByTestId('manual-user-select-search')
+    fireEvent.keyDown(userSearch, { key: 'ArrowDown' })
+    fireEvent.keyDown(userSearch, { key: 'Enter' })
     fireEvent.change(screen.getByTestId('manual-reason-input'), {
       target: { value: 'Lý do hợp lệ đủ mười ký tự để test lỗi 422' },
     })
@@ -665,24 +671,26 @@ describe('Bảng Chấm Công HR Trực Tiếp (TASK-WEB-019)', () => {
       expect(screen.getByText('Hoàng Kim Chi')).toBeTruthy()
     })
 
-    const combobox = screen.getByTestId('filter-user-combobox') as HTMLInputElement
-    fireEvent.focus(combobox)
+    const combobox = screen.getByTestId('filter-user-combobox')
+    fireEvent.click(combobox)
 
     await waitFor(() => {
       expect(screen.getByTestId('filter-user-combobox-listbox')).toBeTruthy()
     })
 
     // Nhấn Escape đóng listbox
-    fireEvent.keyDown(combobox, { key: 'Escape' })
+    fireEvent.keyDown(screen.getByTestId('filter-user-combobox-search'), { key: 'Escape' })
     expect(screen.queryByTestId('filter-user-combobox-listbox')).toBeNull()
 
-    // Gõ lọc và dùng ArrowDown + Enter để chọn nhân sự
-    fireEvent.change(combobox, { target: { value: 'NV-1042' } })
+    // Mở lại, gõ lọc và dùng ArrowDown + Enter để chọn nhân sự
+    fireEvent.click(combobox)
     await waitFor(() => {
       expect(screen.getByTestId('filter-user-combobox-listbox')).toBeTruthy()
     })
-    fireEvent.keyDown(combobox, { key: 'ArrowDown' })
-    fireEvent.keyDown(combobox, { key: 'Enter' })
+    const searchInput = screen.getByTestId('filter-user-combobox-search')
+    fireEvent.change(searchInput, { target: { value: 'NV-1042' } })
+    fireEvent.keyDown(searchInput, { key: 'ArrowDown' })
+    fireEvent.keyDown(searchInput, { key: 'Enter' })
 
     await waitFor(() => {
       expect(getAdminSpy).toHaveBeenCalledWith(
@@ -702,7 +710,7 @@ describe('Bảng Chấm Công HR Trực Tiếp (TASK-WEB-019)', () => {
     })
 
     const siteCombobox = screen.getByTestId('filter-site-select')
-    fireEvent.focus(siteCombobox)
+    fireEvent.click(siteCombobox)
 
     const listbox = await screen.findByTestId('filter-site-select-listbox')
     const options = listbox.querySelectorAll('[role="option"]')

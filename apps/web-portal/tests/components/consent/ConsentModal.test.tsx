@@ -388,7 +388,7 @@ describe('ConsentModal & Consent Flow (TASK-WEB-017)', () => {
       const onCloseMock = vi.fn()
       render(<ConsentModal isOpen={true} onClose={onCloseMock} />)
 
-      fireEvent.keyDown(window, { key: 'Escape' })
+      fireEvent.keyDown(document, { key: 'Escape' })
       expect(onCloseMock).toHaveBeenCalledTimes(1)
     })
 
@@ -396,7 +396,7 @@ describe('ConsentModal & Consent Flow (TASK-WEB-017)', () => {
       const onCloseMock = vi.fn()
       render(<ConsentModal isOpen={true} onClose={onCloseMock} />)
 
-      const closeBtn = screen.getByLabelText(/Đóng hộp thoại/i)
+      const closeBtn = screen.getByRole('button', { name: 'Đóng' })
       fireEvent.click(closeBtn)
       expect(onCloseMock).toHaveBeenCalledTimes(1)
     })
@@ -404,7 +404,7 @@ describe('ConsentModal & Consent Flow (TASK-WEB-017)', () => {
     it('bẫy tiêu điểm (Focus Trap) quay vòng khi nhấn Tab và Shift+Tab', () => {
       render(<ConsentModal isOpen={true} onClose={vi.fn()} />)
 
-      const closeBtn = screen.getByLabelText(/Đóng hộp thoại/i)
+      const closeBtn = screen.getByRole('button', { name: 'Đóng' })
       closeBtn.focus()
       expect(document.activeElement).toBe(closeBtn)
 
@@ -455,9 +455,8 @@ describe('ConsentModal & Consent Flow (TASK-WEB-017)', () => {
       fireEvent.click(screen.getByTestId('consent-agreement-checkbox'))
       fireEvent.click(screen.getByTestId('submit-consent-btn'))
 
-      const closeBtn = screen.getByLabelText(/Đóng hộp thoại/i) as HTMLButtonElement
-      expect(closeBtn.disabled).toBe(true)
-      fireEvent.click(closeBtn)
+      expect(screen.queryByRole('button', { name: 'Đóng' })).toBeNull()
+      fireEvent.keyDown(document, { key: 'Escape' })
       expect(onCloseMock).not.toHaveBeenCalled()
 
       await act(async () => {

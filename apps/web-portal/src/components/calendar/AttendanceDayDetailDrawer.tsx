@@ -1,13 +1,12 @@
 /**
- * AttendanceDayDetailDrawer: Khung Drawer chi tiết ngày chấm công (UI-14).
+ * AttendanceDayDetailModal (alias AttendanceDayDetailDrawer): Centered Modal (xl) chi tiết ngày chấm công (UI-14).
  * Hiển thị đầy đủ 10 trạng thái ngày công, chi tiết vào/ra, ngày lễ/nghỉ phép,
  * danh sách lượt quẹt thực tế từ GET /employee/attendance và nút gửi đơn giải trình
  * ADJUST_PUNCH hoặc MISSING_PUNCH.
  */
 
-import React, { useEffect } from 'react'
+import React from 'react'
 import {
-  X,
   Calendar,
   MapPin,
   ScanFace,
@@ -17,8 +16,7 @@ import {
   PlusCircle,
   WifiOff,
 } from 'lucide-react'
-import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet'
-import { Button } from '@/components/ui/button'
+import { Modal, Button } from '@/components/ui'
 import { getCaptureSourceLabel, getPunchTypeLabel } from '@/constants/domainLabels'
 import { formatDate, formatTime } from '@/utils/date'
 import { CalendarDayStatusBadge } from './CalendarDayStatusBadge'
@@ -39,7 +37,7 @@ export interface OpenExcuseFromDayPayload {
   currentPunchTime?: string
 }
 
-export interface AttendanceDayDetailDrawerProps {
+export interface AttendanceDayDetailModalProps {
   isOpen: boolean
   onClose: () => void
   record: (PersonalAttendanceDayRecord & Partial<AttendanceCalendarDay>) | null
@@ -48,13 +46,15 @@ export interface AttendanceDayDetailDrawerProps {
   onOpenExcuseModal?: (payloadOrDate: OpenExcuseFromDayPayload | string) => void
 }
 
+export type AttendanceDayDetailDrawerProps = AttendanceDayDetailModalProps
+
 function formatDayTime(val?: string | null): string {
   if (!val) return '--:--:--'
   if (/^\d{2}:\d{2}(:\d{2})?$/.test(val.trim())) return val.trim()
   return formatTime(val)
 }
 
-export const AttendanceDayDetailDrawer: React.FC<AttendanceDayDetailDrawerProps> = ({
+export const AttendanceDayDetailModal: React.FC<AttendanceDayDetailModalProps> = ({
   isOpen,
   onClose,
   record,
@@ -62,17 +62,6 @@ export const AttendanceDayDetailDrawer: React.FC<AttendanceDayDetailDrawerProps>
   isLoadingLogs = false,
   onOpenExcuseModal,
 }) => {
-  useEffect(() => {
-    if (!isOpen) return
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        onClose()
-      }
-    }
-    window.addEventListener('keydown', handleKeyDown)
-    return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [isOpen, onClose])
-
   if (!isOpen || !record) return null
 
   const workDate = record.workDate || record.date
@@ -108,51 +97,37 @@ export const AttendanceDayDetailDrawer: React.FC<AttendanceDayDetailDrawerProps>
   }
 
   return (
-    <Sheet open={isOpen} onOpenChange={(open) => !open && onClose()}>
-      <SheetContent
-        side="right"
-        data-testid="attendance-day-detail-drawer"
-        hideCloseButton
-        className="w-full max-w-[420px] p-0 flex flex-col sm:max-w-[420px] bg-surface-card border-l border-border-subtle"
-      >
-        <div className="w-full flex-1 flex flex-col justify-between overflow-hidden">
-          {/* Header Drawer */}
-          <div className="px-6 py-5 border-b border-border-subtle bg-slate-50/70 flex items-center justify-between">
-            <SheetHeader className="border-b-0 pb-0 gap-1 text-left">
-              <div className="flex items-center gap-2">
-                <span className="p-1.5 rounded-lg bg-brand-50 text-brand-600 shrink-0">
-                  <Calendar className="w-4 h-4 shrink-0" />
-                </span>
-                <SheetTitle
-                  className="text-base font-bold text-text-primary tracking-tight truncate max-w-[280px]"
-                  title={
-                    record.dayOfWeek
-                      ? `${record.dayOfWeek}, ${formatDate(workDate)}`
-                      : formatDate(workDate)
-                  }
-                >
-                  {record.dayOfWeek ? `${record.dayOfWeek}, ` : ''}
-                  {formatDate(workDate)}
-                </SheetTitle>
-              </div>
-              <p className="text-xs text-text-secondary">Chi tiết lượt điểm danh trong ngày</p>
-            </SheetHeader>
-
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              onClick={onClose}
-              data-testid="close-drawer-btn"
-              aria-label="Đóng chi tiết ngày"
-              className="p-2 min-w-[40px] min-h-[40px] rounded-xl text-text-tertiary hover:text-text-primary hover:bg-slate-200/60 transition-colors shrink-0 flex items-center justify-center"
-            >
-              <X className="w-5 h-5 shrink-0" />
-            </Button>
-          </div>
-
-          {/* Nội dung chi tiết cuộn */}
-          <div className="p-6 space-y-5 overflow-y-auto flex-1">
+    <Modal
+      isOpen={isOpen}
+      onClose={onClose}
+      size="xl"
+      dataTestId="attendance-day-detail-drawer"
+      closeButtonAriaLabel="Đóng chi tiết ngày"
+      icon={
+        <span className="p-1.5 rounded-lg bg-brand-50 text-brand-600 shrink-0 inline-flex">
+          <Calendar className="w-4 h-4 shrink-0" />
+        </span>
+      }
+      title={
+        record.dayOfWeek
+          ? `${record.dayOfWeek}, ${formatDate(workDate)}`
+          : formatDate(workDate)
+      }
+      description="Chi tiết lượt điểm danh trong ngày"
+      footer={
+        <div className="w-full flex items-center justify-end gap-3">
+          <Button
+            type="button"
+            variant="secondary"
+            onClick={onClose}
+            data-testid="drawer-footer-close-btn"
+          >
+            Đóng chi tiết
+          </Button>
+        </div>
+      }
+    >
+      <div className="space-y-5">
             {/* Trạng thái tổng quan */}
             <div className="p-4 rounded-xl bg-slate-50 border border-border-subtle flex items-center justify-between gap-2">
               <div className="min-w-0">
@@ -369,21 +344,9 @@ export const AttendanceDayDetailDrawer: React.FC<AttendanceDayDetailDrawerProps>
                 </div>
               </div>
             )}
-          </div>
-
-          {/* Footer Drawer */}
-          <div className="p-4 border-t border-border-subtle bg-slate-50 flex items-center justify-end gap-3">
-            <Button
-              type="button"
-              variant="secondary"
-              onClick={onClose}
-              data-testid="drawer-footer-close-btn"
-            >
-              Đóng chi tiết
-            </Button>
-          </div>
-        </div>
-      </SheetContent>
-    </Sheet>
+      </div>
+    </Modal>
   )
 }
+
+export const AttendanceDayDetailDrawer = AttendanceDayDetailModal

@@ -426,7 +426,8 @@ describe('Module Vòng đời Tài khoản & Phiên (TASK-WEB-024, BLD-WEB-018)'
         expect(screen.getByTestId('employee-row-1')).toBeDefined()
       })
 
-      const resetBtn = screen.getByLabelText('Đặt lại thông tin đăng nhập cho Ngô Văn Dũng')
+      fireEvent.pointerDown(screen.getByTestId('employee-actions-menu-1'), { button: 0, ctrlKey: false })
+      const resetBtn = await screen.findByTestId('employee-reset-btn-1')
       fireEvent.click(resetBtn)
 
       const confirmResetBtn = screen.getByTestId('btn-confirm-action')
@@ -450,7 +451,8 @@ describe('Module Vòng đời Tài khoản & Phiên (TASK-WEB-024, BLD-WEB-018)'
         expect(screen.getByTestId('employee-row-1')).toBeDefined()
       })
 
-      const toggleBtn = screen.getByLabelText('Đình chỉ / Nghỉ việc: Ngô Văn Dũng')
+      fireEvent.pointerDown(screen.getByTestId('employee-actions-menu-1'), { button: 0, ctrlKey: false })
+      const toggleBtn = await screen.findByTestId('employee-toggle-btn-1')
       fireEvent.click(toggleBtn)
 
       const confirmToggleBtn = screen.getByTestId('btn-confirm-action')

@@ -17,19 +17,10 @@ import {
   FileCheck2,
   Lock,
 } from 'lucide-react'
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-  DialogDescription,
-  DialogFooter,
-} from '@/components/ui/dialog'
-import { Button, NativeSelect, Textarea, toast } from '@/components/ui'
+import { Button, Modal, NativeSelect, Textarea, toast } from '@/components/ui'
 import { normalizeApiError } from '@/services/errorNormalizer'
 import { getAttendanceStatusLabel } from '@/constants/domainLabels'
 import { useAuthStore } from '@/store/authStore'
-import { useDirtyFormGuard } from '@/hooks'
 import { isDateInLockedPeriod, usePayrollPeriodStore } from '@/store/payrollPeriodStore'
 import type {
   AttendanceLogStatus,
@@ -94,8 +85,6 @@ export const BulkAdjustAttendanceModal: React.FC<BulkAdjustAttendanceModalProps>
     justification.trim().length > 0 ||
     reasonCode !== 'DEVICE_OFFLINE' ||
     targetStatus !== 'ON_TIME'
-  const { confirmClose } = useDirtyFormGuard({ isDirty, isOpen })
-  const handleRequestClose = () => confirmClose(onClose)
 
   const periods = usePayrollPeriodStore((state) => state.periods)
   const lockedRecords = useMemo(
@@ -230,24 +219,52 @@ export const BulkAdjustAttendanceModal: React.FC<BulkAdjustAttendanceModalProps>
   }
 
   return (
-    <Dialog open={isOpen} onOpenChange={(open) => !open && handleRequestClose()}>
-      <DialogContent className="sm:max-w-lg">
-        <form
-          onSubmit={handleSubmit}
-          data-testid="bulk-adjust-attendance-form"
-          className="max-h-[85vh] overflow-y-auto pr-1"
-        >
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2 text-base font-bold text-text-primary">
-              <Users className="w-5 h-5 text-brand-primary" />
-              <span>Chỉnh Sửa Điểm Danh Hàng Loạt ({currentRecords.length} lượt chấm công)</span>
-            </DialogTitle>
-            <DialogDescription className="text-xs text-text-secondary">
-              Áp dụng điều chỉnh trạng thái và lý do chuẩn hóa cho nhiều bản ghi cùng lúc
-            </DialogDescription>
-          </DialogHeader>
-
-          <div className="space-y-4 py-3 text-xs">
+    <Modal
+      isOpen={isOpen}
+      onClose={onClose}
+      size="lg"
+      isDirty={isDirty}
+      icon={<Users className="w-5 h-5 text-brand-primary" />}
+      title={`Chỉnh sửa điểm danh hàng loạt (${currentRecords.length} lượt chấm công)`}
+      description="Áp dụng điều chỉnh trạng thái và lý do chuẩn hóa cho nhiều bản ghi cùng lúc"
+      footer={
+        <div className="flex items-center justify-end gap-2 w-full">
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            onClick={onClose}
+            disabled={isLoading}
+          >
+            Hủy
+          </Button>
+          <Button
+            type="submit"
+            form="bulk-adjust-attendance-form"
+            variant="primary"
+            size="sm"
+            isLoading={isLoading}
+            disabled={
+              hasLockedRecords ||
+              hasSelfRecords ||
+              justification.trim().length < 10 ||
+              currentRecords.length === 0
+            }
+            data-testid="submit-bulk-adjust-btn"
+            className="gap-1.5"
+          >
+            <FileCheck2 className="w-4 h-4" />
+            <span>Áp dụng cho {currentRecords.length} bản ghi</span>
+          </Button>
+        </div>
+      }
+    >
+      <form
+        id="bulk-adjust-attendance-form"
+        onSubmit={handleSubmit}
+        data-testid="bulk-adjust-attendance-form"
+        className="space-y-4 text-xs"
+      >
             {/* Thông báo kết quả */}
             {successMessage && (
               <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-status-success flex items-center gap-2 font-medium">
@@ -450,38 +467,7 @@ export const BulkAdjustAttendanceModal: React.FC<BulkAdjustAttendanceModalProps>
                 </p>
               )}
             </div>
-          </div>
-
-          <DialogFooter>
-            <Button
-              type="button"
-              variant="secondary"
-              size="sm"
-              onClick={handleRequestClose}
-              disabled={isLoading}
-            >
-              Hủy
-            </Button>
-            <Button
-              type="submit"
-              variant="primary"
-              size="sm"
-              isLoading={isLoading}
-              disabled={
-                hasLockedRecords ||
-                hasSelfRecords ||
-                justification.trim().length < 10 ||
-                currentRecords.length === 0
-              }
-              data-testid="submit-bulk-adjust-btn"
-              className="gap-1.5"
-            >
-              <FileCheck2 className="w-4 h-4" />
-              <span>Áp dụng cho {currentRecords.length} bản ghi</span>
-            </Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
+      </form>
+    </Modal>
   )
 }

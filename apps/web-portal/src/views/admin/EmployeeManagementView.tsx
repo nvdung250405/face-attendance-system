@@ -10,8 +10,8 @@ import {
   BulkImportEmployeesModal,
   ChangeRoleModal,
   EmployeeActionModal,
-  EmployeeDetailDrawer,
-  EmployeeDrawer,
+  EmployeeDetailModal,
+  EmployeeFormModal,
   EmployeeFilterToolbar,
   EmployeeTable,
 } from '@/components/account'
@@ -222,8 +222,8 @@ export const EmployeeManagementView: React.FC = () => {
         onCreate={handleOpenCreate}
       />
 
-      {/* ── Drawer Chi tiết hồ sơ nhân sự ── */}
-      <EmployeeDetailDrawer
+      {/* ── Modal Chi tiết hồ sơ nhân sự ── */}
+      <EmployeeDetailModal
         isOpen={isDetailDrawerOpen}
         employee={detailEmployee}
         sites={sites}
@@ -233,8 +233,8 @@ export const EmployeeManagementView: React.FC = () => {
         onOpenChangeRole={handleOpenChangeRole}
       />
 
-      {/* ── Drawer Tạo / Sửa hồ sơ nhân sự ── */}
-      <EmployeeDrawer
+      {/* ── Modal Tạo / Sửa hồ sơ nhân sự ── */}
+      <EmployeeFormModal
         isOpen={isDrawerOpen}
         mode={drawerMode}
         initialData={selectedEmployee}

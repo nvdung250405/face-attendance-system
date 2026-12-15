@@ -492,7 +492,8 @@ describe('Module Rút Consent & Trung tâm Thông báo (TASK-WEB-026)', () => {
 
       expect(screen.getAllByText('Đã hoàn tất').length).toBeGreaterThanOrEqual(1)
       expect(screen.getAllByText('Đã tiếp nhận').length).toBeGreaterThanOrEqual(1)
-      expect(screen.getByText('Đã gửi file trích xuất')).toBeTruthy()
+      fireEvent.click(screen.getByTestId('data-request-row-1'))
+      expect(await screen.findByText('Đã gửi file trích xuất')).toBeTruthy()
       expect(container.querySelectorAll('.badge-info, .badge-success, .badge-warning, .badge-danger').length).toBe(0)
 
       // Phase 4: PageHeader chuẩn với nút size="md" và FilterToolbar h-9 rounded-lg text-xs
@@ -608,8 +609,8 @@ describe('Module Rút Consent & Trung tâm Thông báo (TASK-WEB-026)', () => {
         Boolean(errorBanner.compareDocumentPosition(searchRegion) & Node.DOCUMENT_POSITION_FOLLOWING)
       ).toBe(true)
 
-      expect(screen.getByText('Mã yêu cầu')).toBeTruthy()
-      expect(screen.getByText('Hạn xử lý 72 giờ')).toBeTruthy()
+      expect(screen.getByText('Yêu cầu')).toBeTruthy()
+      expect(screen.getByText('Hạn phản hồi (72 giờ)')).toBeTruthy()
 
       unmount()
 

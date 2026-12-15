@@ -3,10 +3,8 @@
  */
 
 import React, { useEffect, useState, useMemo } from 'react'
-import { useDirtyFormGuard } from '@/hooks'
 import {
   Calendar,
-  X,
   AlertTriangle,
   Clock,
   ArrowRight,
@@ -16,7 +14,7 @@ import {
   UserCheck,
   CheckCircle2,
 } from 'lucide-react'
-import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
+import { Modal } from '@/components/ui/modal'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -28,7 +26,7 @@ import { SingleAssignSection } from './SingleAssignSection'
 
 export type AssignShiftMode = 'department' | 'multi' | 'single'
 
-export interface AssignShiftDrawerProps {
+export interface AssignShiftModalProps {
   isOpen: boolean
   onClose: () => void
   formData: AssignShiftRequest
@@ -53,8 +51,10 @@ export interface AssignShiftDrawerProps {
   }) => Promise<void>
 }
 
-const AssignShiftDrawerContent: React.FC<
-  AssignShiftDrawerProps & { onDirtyChange: (dirty: boolean) => void }
+export type AssignShiftDrawerProps = AssignShiftModalProps
+
+const AssignShiftModalContent: React.FC<
+  AssignShiftModalProps & { onDirtyChange: (dirty: boolean) => void }
 > = ({
   onClose,
   formData,
@@ -159,36 +159,9 @@ const AssignShiftDrawerContent: React.FC<
   }
 
   return (
-    <div className="relative w-full max-w-xl bg-surface-card rounded-2xl shadow-2xl border border-border-subtle overflow-hidden flex flex-col max-h-[92vh]">
-      {/* Header Modal */}
-      <div className="flex items-center justify-between px-6 py-4 border-b border-border-subtle bg-slate-50/70 shrink-0">
-        <div className="flex items-center gap-2.5">
-          <div className="w-8 h-8 rounded-lg bg-indigo-100 text-brand-primary flex items-center justify-center">
-            <Calendar className="w-4 h-4" />
-          </div>
-          <div>
-            <DialogTitle className="font-bold text-base text-text-primary">
-              Phân ca nhân sự theo khoảng ngày
-            </DialogTitle>
-            <p className="text-xs text-text-secondary">
-              Gán ca làm việc theo phòng ban, danh sách hàng loạt hoặc từng cá nhân
-            </p>
-          </div>
-        </div>
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon"
-          onClick={handleClose}
-          aria-label="Đóng"
-          className="h-auto w-auto min-h-0 p-1.5 rounded-lg text-text-secondary hover:text-text-primary hover:bg-slate-100"
-        >
-          <X className="w-4 h-4" />
-        </Button>
-      </div>
-
+    <div className="flex flex-col flex-1 overflow-hidden">
       {/* Form Modal */}
-      <form onSubmit={handleFormSubmit} className="p-6 space-y-4 flex-1 overflow-y-auto">
+      <form onSubmit={handleFormSubmit} className="px-6 py-4 space-y-4 flex-1 overflow-y-auto">
         <div className="grid grid-cols-3 gap-1 p-1 bg-slate-100 rounded-xl border border-slate-200">
           <Button
             type="button"
@@ -436,31 +409,38 @@ const AssignShiftDrawerContent: React.FC<
   )
 }
 
-export const AssignShiftDrawer: React.FC<AssignShiftDrawerProps> = (props) => {
+export const AssignShiftModal: React.FC<AssignShiftModalProps> = (props) => {
   const [isDirty, setIsDirty] = useState(false)
-  const { confirmClose } = useDirtyFormGuard({ isDirty, isOpen: props.isOpen })
 
-  const handleGuardedClose = () => {
-    confirmClose(() => {
-      setIsDirty(false)
-      props.onClose()
-    })
+  const handleClose = () => {
+    setIsDirty(false)
+    props.onClose()
   }
 
   return (
-    <Dialog open={props.isOpen} onOpenChange={(open) => !open && handleGuardedClose()}>
-      <DialogContent
-        data-testid="assign-shift-drawer"
-        hideCloseButton
-        className="p-0 sm:p-0 max-sm:p-0 max-w-xl border-0 sm:border-0 max-sm:border-0 bg-transparent shadow-none"
-      >
-        <AssignShiftDrawerContent
-          key={props.isOpen ? 'open' : 'closed'}
-          {...props}
-          onClose={handleGuardedClose}
-          onDirtyChange={setIsDirty}
-        />
-      </DialogContent>
-    </Dialog>
+    <Modal
+      isOpen={props.isOpen}
+      onClose={handleClose}
+      size="xl"
+      isDirty={isDirty}
+      dataTestId="assign-shift-drawer"
+      contentClassName="p-0 flex flex-col overflow-hidden"
+      icon={
+        <div className="w-8 h-8 rounded-lg bg-indigo-100 text-brand-primary flex items-center justify-center">
+          <Calendar className="w-4 h-4" />
+        </div>
+      }
+      title="Phân ca nhân sự theo khoảng ngày"
+      description="Gán ca làm việc theo phòng ban, danh sách hàng loạt hoặc từng cá nhân"
+    >
+      <AssignShiftModalContent
+        key={props.isOpen ? 'open' : 'closed'}
+        {...props}
+        onClose={handleClose}
+        onDirtyChange={setIsDirty}
+      />
+    </Modal>
   )
 }
+
+export const AssignShiftDrawer = AssignShiftModal

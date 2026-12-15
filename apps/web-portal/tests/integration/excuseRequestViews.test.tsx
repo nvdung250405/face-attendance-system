@@ -73,7 +73,7 @@ describe('Phân Hệ Giải Trình Công (UI & Consumer Integration)', () => {
 
       await waitFor(() => {
         expect(screen.getByRole('heading', { level: 1, name: 'Đơn giải trình của tôi' })).toBeTruthy()
-        expect(screen.getByText('#101')).toBeTruthy()
+        expect(screen.getByText(/#101/)).toBeTruthy()
         expect(screen.getAllByText('Chờ duyệt').length).toBeGreaterThanOrEqual(2)
         expect(screen.getByText(/Sự cố tắc đường/)).toBeTruthy()
       })
@@ -140,7 +140,6 @@ describe('Phân Hệ Giải Trình Công (UI & Consumer Integration)', () => {
 
       const tableText = screen.getByTestId('employee-excuses-table').textContent || ''
       expect(tableText).toContain('Sick')
-      expect(tableText).toContain('Missing proof & invalid')
       expect(tableText).not.toContain('<b>')
       expect(tableText).not.toContain('<script>')
       expect(tableText).not.toContain('alert(1)')
@@ -170,7 +169,7 @@ describe('Phân Hệ Giải Trình Công (UI & Consumer Integration)', () => {
         </MemoryRouter>
       )
 
-      const detailBtn = await screen.findByTestId('view-excuse-detail-101')
+      const detailBtn = await screen.findByRole('button', { name: /#101/ })
       fireEvent.click(detailBtn)
 
       await waitFor(() => {
@@ -210,7 +209,7 @@ describe('Phân Hệ Giải Trình Công (UI & Consumer Integration)', () => {
         />
       )
 
-      expect(screen.getByText('Nộp Đơn Giải Trình Công')).toBeTruthy()
+      expect(screen.getByText('Nộp đơn giải trình công')).toBeTruthy()
 
       const reasonInput = screen.getByTestId('excuse-reason-input')
       fireEvent.change(reasonInput, { target: { value: 'Sự cố kẹt xe đường Nguyễn Trãi' } })
@@ -331,7 +330,7 @@ describe('Phân Hệ Giải Trình Công (UI & Consumer Integration)', () => {
         expect(screen.getByTestId('tab-pending')).toBeTruthy()
         expect(screen.getByTestId('tab-approved')).toBeTruthy()
         expect(screen.getByTestId('tab-rejected')).toBeTruthy()
-        expect(screen.getByText('#101')).toBeTruthy()
+        expect(screen.getByText(/#101/)).toBeTruthy()
         expect(screen.getByText('Ngô Văn Dũng')).toBeTruthy()
       })
     })
@@ -453,7 +452,12 @@ describe('Phân Hệ Giải Trình Công (UI & Consumer Integration)', () => {
       )
 
       await waitFor(() => {
-        expect(screen.getByText('#102')).toBeTruthy()
+        expect(screen.getByText(/#102/)).toBeTruthy()
+      })
+
+      fireEvent.click(screen.getByTestId('excuse-row-102'))
+      await waitFor(() => {
+        expect(screen.getByTestId('excuse-detail-drawer')).toBeTruthy()
       })
 
       // Mã script và event handler độc hại bị triệt tiêu hoàn toàn
@@ -461,9 +465,9 @@ describe('Phân Hệ Giải Trình Công (UI & Consumer Integration)', () => {
       expect(document.body.innerHTML).not.toContain('</script>')
       expect(document.body.innerHTML).not.toContain('onerror=')
       expect(document.body.innerHTML).not.toContain('alert(1)')
-      // Nội dung text an toàn được giữ lại
+      // Nội dung text an toàn được giữ lại trong Modal chi tiết
       expect(screen.getByText(/Sự cố khẩn cấp do mưa ngập/)).toBeTruthy()
-      expect(screen.getByText(/Từ chối: Minh chứng không đạt yêu cầu/)).toBeTruthy()
+      expect(screen.getByText(/Minh chứng không đạt yêu cầu/)).toBeTruthy()
     })
 
     it('gắn ARIA tablist/tab/aria-selected cho các tab trạng thái và hiển thị nút Thử lại khi lỗi', async () => {
@@ -521,11 +525,11 @@ describe('Phân Hệ Giải Trình Công (UI & Consumer Integration)', () => {
       )
 
       await waitFor(() => {
-        expect(screen.getByRole('button', { name: '#101' })).toBeTruthy()
+        expect(screen.getByRole('button', { name: /#101/ })).toBeTruthy()
       })
 
-      // UXE-01: nút link #101 mở ExcuseDetailDrawer
-      fireEvent.click(screen.getByRole('button', { name: '#101' }))
+      // UXE-01: nút link #101 mở ExcuseDetailModal
+      fireEvent.click(screen.getByRole('button', { name: /#101/ }))
       await waitFor(() => {
         expect(screen.getByTestId('excuse-detail-drawer')).toBeTruthy()
       })
@@ -564,10 +568,10 @@ describe('Phân Hệ Giải Trình Công (UI & Consumer Integration)', () => {
       )
 
       await waitFor(() => {
-        expect(screen.getByRole('button', { name: '#101' })).toBeTruthy()
+        expect(screen.getByRole('button', { name: /#101/ })).toBeTruthy()
       })
 
-      fireEvent.click(screen.getByRole('button', { name: '#101' }))
+      fireEvent.click(screen.getByRole('button', { name: /#101/ }))
       await waitFor(() => {
         expect(screen.getByTestId('excuse-detail-drawer')).toBeTruthy()
       })
@@ -658,7 +662,9 @@ describe('Phân Hệ Giải Trình Công (UI & Consumer Integration)', () => {
       expect(lockedBanner.textContent).toContain('trạng thái đã chốt')
       expect(lockedBanner.textContent).not.toContain('ĐÃ CHỐT')
 
-      const excuseLink = await screen.findByRole('button', { name: `#${mockExcuseItem.id}` })
+      const excuseLink = await screen.findByRole('button', {
+        name: new RegExp(`#${mockExcuseItem.id}`),
+      })
       fireEvent.click(excuseLink)
       await waitFor(() => {
         expect(screen.getByText('Không có dữ liệu chấm công')).toBeTruthy()
@@ -727,7 +733,6 @@ describe('Phân Hệ Giải Trình Công (UI & Consumer Integration)', () => {
       await waitFor(() => {
         expect(screen.getByTestId('empty-state')).toBeTruthy()
       })
-      expect(screen.getByText('Phản hồi của nhân sự')).toBeTruthy()
       expect(screen.getByRole('option', { name: 'Chờ duyệt' })).toBeTruthy()
       expect(screen.getByRole('option', { name: 'Đã duyệt' })).toBeTruthy()
       expect(screen.getByRole('option', { name: 'Từ chối' })).toBeTruthy()

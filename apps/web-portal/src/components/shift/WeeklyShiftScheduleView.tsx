@@ -353,7 +353,7 @@ export const WeeklyShiftScheduleView: React.FC<WeeklyShiftScheduleViewProps> = (
                                 </div>
 
                                 <div className="pt-0.5">
-                                  <span className="inline-block px-1.5 py-0.2 rounded text-3xs font-mono font-bold bg-emerald-100 text-emerald-800">
+                                  <span className="inline-block px-1.5 py-0.5 rounded text-2xs font-mono font-bold bg-emerald-100 text-emerald-800">
                                     {activeAssignment.shiftCode}
                                   </span>
                                 </div>

@@ -19,7 +19,7 @@ import {
   History,
   CalendarDays,
 } from 'lucide-react'
-import { DetailDrawer } from '@/components/ui/DetailDrawer'
+import { Modal } from '@/components/ui/modal'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { formatDate, formatDateTime } from '@/utils/date'
@@ -42,7 +42,7 @@ export interface ExcuseRequestDetail extends ExcuseRequestItem {
   note?: string | null
 }
 
-export interface ExcuseDetailDrawerProps {
+export interface ExcuseDetailModalProps {
   isOpen: boolean
   onClose: () => void
   request: ExcuseRequestItem | ExcuseRequestDetail | null
@@ -51,7 +51,9 @@ export interface ExcuseDetailDrawerProps {
   isProcessing?: boolean
 }
 
-export const ExcuseDetailDrawer: React.FC<ExcuseDetailDrawerProps> = ({
+export type ExcuseDetailDrawerProps = ExcuseDetailModalProps
+
+export const ExcuseDetailModal: React.FC<ExcuseDetailModalProps> = ({
   isOpen,
   onClose,
   request,
@@ -64,17 +66,17 @@ export const ExcuseDetailDrawer: React.FC<ExcuseDetailDrawerProps> = ({
 
   if (!detail) {
     return (
-      <DetailDrawer
+      <Modal
         isOpen={isOpen}
         onClose={onClose}
         title="Chi tiết đơn giải trình"
-        size="lg"
-        data-testid="excuse-detail-drawer-empty"
+        size="xl"
+        dataTestId="excuse-detail-drawer-empty"
       >
         <div className="py-12 text-center text-slate-600">
           Không có dữ liệu đơn giải trình được chọn.
         </div>
-      </DetailDrawer>
+      </Modal>
     )
   }
 
@@ -118,14 +120,14 @@ export const ExcuseDetailDrawer: React.FC<ExcuseDetailDrawerProps> = ({
   const punchTypeLabel = getPunchTypeLabel(detail.punchType)
 
   return (
-    <DetailDrawer
+    <Modal
       isOpen={isOpen}
       onClose={onClose}
       title={`Đơn giải trình #${detail.id}`}
       description={`Nhân viên: ${employeeDisplay} (${employeeCodeDisplay})`}
       badge={renderStatusBadge(detail.status)}
-      size="lg"
-      data-testid="excuse-detail-drawer"
+      size="xl"
+      dataTestId="excuse-detail-drawer"
       footer={
         <div className="w-full flex items-center justify-between gap-3">
           {isPending && (onApprove || onReject) ? (
@@ -416,6 +418,8 @@ export const ExcuseDetailDrawer: React.FC<ExcuseDetailDrawerProps> = ({
           )}
         </div>
       </div>
-    </DetailDrawer>
+    </Modal>
   )
 }
+
+export const ExcuseDetailDrawer = ExcuseDetailModal

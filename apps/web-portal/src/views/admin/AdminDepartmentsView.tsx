@@ -5,21 +5,22 @@
  */
 
 import React, { useState, useEffect, useCallback, useMemo } from 'react'
-import { CheckCircle2, Edit2, Network, Plus, XCircle } from 'lucide-react'
+import { CheckCircle2, Edit2, Network, PauseCircle, Plus, XCircle } from 'lucide-react'
 import {
   Badge,
   Button,
+  DataTable,
   EmptyState,
+  EntityCell,
   FilterToolbar,
   InlineErrorBanner,
   PageHeader,
-  PaginationBar,
   SearchableCombobox,
-  Switch,
-  TableSkeleton,
+  TableRowActions,
   toast,
+  type DataTableColumn,
 } from '@/components/ui'
-import { DepartmentFormDrawer } from '@/components/organization'
+import { DepartmentFormModal } from '@/components/organization'
 import { siteDepartmentService } from '@/services/siteDepartmentService'
 import { normalizeApiError } from '@/services/errorNormalizer'
 import { useUrlFilterState } from '@/hooks'
@@ -247,6 +248,7 @@ export const AdminDepartmentsView: React.FC = () => {
           data-testid="departments-site-filter"
           aria-label="Lọc theo cơ sở"
           size="sm"
+          searchable={sites.length > 15}
           value={siteFilter === 'ALL' ? '' : siteFilter}
           onChange={(val) => {
             setFilterValues({ siteId: val || 'ALL' })
@@ -278,152 +280,130 @@ export const AdminDepartmentsView: React.FC = () => {
         />
       </FilterToolbar>
 
-      <div className="card-surface overflow-hidden">
-        <div className="overflow-x-auto">
-          <table
-            data-testid="departments-table"
-            className="w-full text-left border-collapse text-sm"
-          >
-            <thead>
-              <tr className="bg-slate-50/95 border-b border-slate-200 text-[11px] font-bold text-slate-500 uppercase tracking-wider">
-                <th scope="col" className="py-3 px-4">
-                  Mã phòng ban
-                </th>
-                <th scope="col" className="py-3 px-4">
-                  Tên phòng ban
-                </th>
-                <th scope="col" className="py-3 px-4">
-                  Cơ sở trực thuộc
-                </th>
-                <th scope="col" className="py-3 px-4">
-                  Trạng thái
-                </th>
-                <th scope="col" className="py-3 px-4 text-right">
-                  Hành động
-                </th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border-subtle">
-              {isLoading ? (
-                <TableSkeleton
-                  columns={5}
-                  rows={4}
-                  hasActionColumn
-                  ariaLabel="Đang tải danh sách phòng ban..."
+      <DataTable
+        tableTestId="departments-table"
+        columns={
+          [
+            {
+              key: 'department',
+              header: 'Phòng ban',
+              render: (dept) => (
+                <EntityCell
+                  primary={dept.departmentName}
+                  secondary={dept.departmentCode}
+                  onClick={() => handleOpenEdit(dept)}
+                  ariaLabel={`Chỉnh sửa phòng ban ${dept.departmentName}`}
                 />
-              ) : paginatedDepartments.length === 0 ? (
-                <tr>
-                  <td colSpan={5} className="p-0">
-                    <EmptyState
-                      dataTestId="departments-empty-state"
-                      icon={<Network className="w-6 h-6" />}
-                      title="Chưa có phòng ban nào phù hợp"
-                      description={
-                        hasActiveFilters
-                          ? 'Không tìm thấy phòng ban nào khớp với từ khóa hoặc bộ lọc hiện tại.'
-                          : 'Hãy thêm phòng ban đầu tiên để tổ chức hồ sơ nhân sự.'
-                      }
-                      action={
-                        hasActiveFilters ? (
-                          <Button type="button" variant="secondary" size="sm" onClick={handleResetFilters}>
-                            Đặt lại bộ lọc
-                          </Button>
-                        ) : (
-                          <Button type="button" variant="primary" size="sm" onClick={handleOpenCreate}>
-                            Thêm phòng ban
-                          </Button>
-                        )
-                      }
-                    />
-                  </td>
-                </tr>
+              ),
+            },
+            {
+              key: 'site',
+              header: 'Cơ sở trực thuộc',
+              render: (dept) => {
+                const site = dept.siteId != null ? siteLookup.get(dept.siteId) : undefined
+                return site ? (
+                  <span>
+                    {site.siteName}{' '}
+                    <span className="font-mono text-xs text-slate-600">({site.siteCode})</span>
+                  </span>
+                ) : (
+                  <span className="text-xs text-slate-500 italic">Dùng chung toàn hệ thống</span>
+                )
+              },
+            },
+            {
+              key: 'status',
+              header: 'Trạng thái',
+              render: (dept) =>
+                dept.isActive ? (
+                  <Badge variant="success" icon={<CheckCircle2 className="w-3.5 h-3.5" />}>
+                    Đang hoạt động
+                  </Badge>
+                ) : (
+                  <Badge variant="neutral" icon={<XCircle className="w-3.5 h-3.5" />}>
+                    Ngừng hoạt động
+                  </Badge>
+                ),
+            },
+          ] as DataTableColumn<DepartmentItem>[]
+        }
+        data={paginatedDepartments}
+        rowKey={(dept) => dept.id}
+        rowTestId={(dept) => `department-row-${dept.id}`}
+        onRowClick={handleOpenEdit}
+        isLoading={isLoading}
+        skeletonRows={4}
+        loadingLabel="Đang tải danh sách phòng ban..."
+        emptyState={
+          <EmptyState
+            dataTestId="departments-empty-state"
+            icon={<Network className="w-6 h-6" />}
+            title="Chưa có phòng ban nào phù hợp"
+            description={
+              hasActiveFilters
+                ? 'Không tìm thấy phòng ban nào khớp với từ khóa hoặc bộ lọc hiện tại.'
+                : 'Hãy thêm phòng ban đầu tiên để tổ chức hồ sơ nhân sự.'
+            }
+            action={
+              hasActiveFilters ? (
+                <Button type="button" variant="secondary" size="sm" onClick={handleResetFilters}>
+                  Đặt lại bộ lọc
+                </Button>
               ) : (
-                paginatedDepartments.map((dept) => {
-                  const site = dept.siteId != null ? siteLookup.get(dept.siteId) : undefined
-                  return (
-                    <tr
-                      key={dept.id}
-                      data-testid={`department-row-${dept.id}`}
-                      className="table-row-hover"
-                    >
-                      <td className="py-3 px-4 font-mono font-bold text-text-primary whitespace-nowrap">
-                        {dept.departmentCode}
-                      </td>
-                      <td className="py-3 px-4 font-medium text-text-primary">
-                        {dept.departmentName}
-                      </td>
-                      <td className="py-3 px-4 text-text-secondary">
-                        {site ? (
-                          <span>
-                            {site.siteName}{' '}
-                            <span className="font-mono text-xs text-slate-600">
-                              ({site.siteCode})
-                            </span>
-                          </span>
-                        ) : (
-                          <span className="text-xs text-slate-500 italic">Dùng chung toàn hệ thống</span>
-                        )}
-                      </td>
-                      <td className="py-3 px-4">
-                        {dept.isActive ? (
-                          <Badge
-                            variant="success"
-                            icon={<CheckCircle2 className="w-3.5 h-3.5" />}
-                          >
-                            Đang hoạt động
-                          </Badge>
-                        ) : (
-                          <Badge
-                            variant="neutral"
-                            icon={<XCircle className="w-3.5 h-3.5" />}
-                          >
-                            Ngừng hoạt động
-                          </Badge>
-                        )}
-                      </td>
-                      <td className="py-3 px-4 text-right whitespace-nowrap">
-                        <div className="inline-flex items-center gap-3">
-                          <Switch
-                            aria-label={`Chuyển trạng thái phòng ban ${dept.departmentName}`}
-                            checked={dept.isActive}
-                            disabled={togglingId === dept.id}
-                            onChange={() => void handleToggleActive(dept)}
-                          />
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="sm"
-                            aria-label={`Chỉnh sửa phòng ban ${dept.departmentName}`}
-                            onClick={() => handleOpenEdit(dept)}
-                            leftIcon={<Edit2 className="w-4 h-4" />}
-                          >
-                            Sửa
-                          </Button>
-                        </div>
-                      </td>
-                    </tr>
-                  )
-                })
-              )}
-            </tbody>
-          </table>
-        </div>
-
-        <PaginationBar
-          page={safePage}
-          pageSize={pageSize}
-          totalElements={totalElements}
-          totalPages={totalPages}
-          onPageChange={setPage}
-          onPageSizeChange={(nextSize) => {
+                <Button type="button" variant="primary" size="sm" onClick={handleOpenCreate}>
+                  Thêm phòng ban
+                </Button>
+              )
+            }
+          />
+        }
+        renderRowActions={(dept) => (
+          <TableRowActions
+            primaryActions={[
+              {
+                key: 'edit',
+                kind: 'icon',
+                label: 'Sửa',
+                title: 'Chỉnh sửa phòng ban',
+                ariaLabel: `Chỉnh sửa phòng ban ${dept.departmentName}`,
+                icon: <Edit2 className="w-4 h-4" />,
+                dataTestId: `department-edit-btn-${dept.id}`,
+                onClick: () => handleOpenEdit(dept),
+              },
+              {
+                key: 'toggle',
+                kind: 'icon',
+                label: dept.isActive ? 'Tạm ngưng' : 'Kích hoạt',
+                title: dept.isActive ? 'Tạm ngưng phòng ban' : 'Kích hoạt phòng ban',
+                ariaLabel: `${dept.isActive ? 'Tạm ngưng' : 'Kích hoạt'} phòng ban ${dept.departmentName}`,
+                icon: dept.isActive ? (
+                  <PauseCircle className="w-4 h-4" />
+                ) : (
+                  <CheckCircle2 className="w-4 h-4" />
+                ),
+                tone: dept.isActive ? 'danger' : 'default',
+                disabled: togglingId === dept.id,
+                dataTestId: `department-toggle-btn-${dept.id}`,
+                onClick: () => void handleToggleActive(dept),
+              },
+            ]}
+          />
+        )}
+        pagination={{
+          page: safePage,
+          pageSize,
+          totalElements,
+          totalPages,
+          onPageChange: setPage,
+          onPageSizeChange: (nextSize) => {
             setPageSize(nextSize)
             setPage(0)
-          }}
-          itemLabel="phòng ban"
-        />
-      </div>
+          },
+          itemLabel: 'phòng ban',
+        }}
+      />
 
-      <DepartmentFormDrawer
+      <DepartmentFormModal
         isOpen={isDrawerOpen}
         mode={drawerMode}
         initialData={selectedDepartment}

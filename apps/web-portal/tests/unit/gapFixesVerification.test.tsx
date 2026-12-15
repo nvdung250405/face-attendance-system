@@ -335,7 +335,7 @@ describe('GAP Fixes Verification Suite', () => {
   })
 
   describe('3. Employee Lifecycle, DSR & Kiosk Token UX', () => {
-    it('EmployeeTable khóa nút chuyển trạng thái đối với TERMINATED và cho phép kích hoạt SUSPENDED', () => {
+    it('EmployeeTable khóa nút chuyển trạng thái đối với TERMINATED và cho phép kích hoạt SUSPENDED', async () => {
       const onToggle = vi.fn()
       const employees: EmployeeItem[] = [
         {
@@ -388,13 +388,20 @@ describe('GAP Fixes Verification Suite', () => {
         />
       )
 
-      const terminatedBtn = screen.getByLabelText(
-        'Đã nghỉ việc — không thể kích hoạt lại: Đã Nghỉ'
-      ) as HTMLButtonElement
-      expect(terminatedBtn.disabled).toBe(true)
+      fireEvent.pointerDown(screen.getByTestId('employee-actions-menu-1'), {
+        button: 0,
+        ctrlKey: false,
+      })
+      const terminatedBtn = await screen.findByTestId('employee-toggle-btn-1')
+      expect(terminatedBtn.getAttribute('aria-disabled')).toBe('true')
+      fireEvent.pointerDown(document.body)
 
-      const suspendedBtn = screen.getByLabelText('Kích hoạt lại: Tạm Khóa') as HTMLButtonElement
-      expect(suspendedBtn.disabled).toBe(false)
+      fireEvent.pointerDown(screen.getByTestId('employee-actions-menu-2'), {
+        button: 0,
+        ctrlKey: false,
+      })
+      const suspendedBtn = await screen.findByTestId('employee-toggle-btn-2')
+      expect(suspendedBtn.getAttribute('aria-disabled')).toBeNull()
       fireEvent.click(suspendedBtn)
       expect(onToggle).toHaveBeenCalledWith(employees[1])
     })
@@ -569,10 +576,14 @@ describe('GAP Fixes Verification Suite', () => {
       )
 
       await waitFor(() => {
-        expect(screen.getByTestId('reissue-token-btn-KIOSK-TEST-07')).toBeTruthy()
+        expect(screen.getByTestId('kiosk-actions-menu-KIOSK-TEST-07')).toBeTruthy()
       })
 
-      fireEvent.click(screen.getByTestId('reissue-token-btn-KIOSK-TEST-07'))
+      fireEvent.pointerDown(screen.getByTestId('kiosk-actions-menu-KIOSK-TEST-07'), {
+        button: 0,
+        ctrlKey: false,
+      })
+      fireEvent.click(await screen.findByTestId('reissue-token-btn-KIOSK-TEST-07'))
       fireEvent.click(screen.getByTestId('confirm-reissue-btn'))
 
       await waitFor(() => {

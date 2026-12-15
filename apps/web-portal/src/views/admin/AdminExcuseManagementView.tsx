@@ -17,17 +17,14 @@ import {
   Check,
   X,
   Calendar,
-  User,
-  MessageSquare,
   Lock,
-  Eye,
   ShieldAlert,
 } from 'lucide-react'
 import {
   Button,
+  DataTable,
   EmptyState,
-  TableSkeleton,
-  PaginationBar,
+  EntityCell,
   Badge,
   FilterToolbar,
   InlineErrorBanner,
@@ -35,10 +32,12 @@ import {
   SearchableCombobox,
   TabBarList,
   TabBarTrigger,
+  TableRowActions,
+  type DataTableColumn,
 } from '@/components/ui'
 import {
   ApproveExcuseModal,
-  ExcuseDetailDrawer,
+  ExcuseDetailModal,
   RejectExcuseModal,
 } from '@/components/excuse'
 import { isDateInLockedPeriod } from '@/store/payrollPeriodStore'
@@ -49,8 +48,8 @@ import {
   getPunchTypeLabel,
 } from '@/constants/domainLabels'
 import { formatDateTime } from '@/utils/date'
-import { sanitizePlainText } from '@/utils/security'
 import { useAdminExcuseManagement } from './hooks/useAdminExcuseManagement'
+import type { ExcuseRequestItem } from '@/types'
 
 const URL_FILTER_DEFAULTS = {
   status: 'PENDING',
@@ -135,6 +134,73 @@ export const AdminExcuseManagementView: React.FC = () => {
     })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedStatus, page])
+
+  const columns = useMemo<DataTableColumn<ExcuseRequestItem>[]>(
+    () => [
+      {
+        key: 'employee',
+        header: 'Nhân sự / Đơn',
+        render: (item) => (
+          <EntityCell
+            primary={item.fullName || `Nhân sự #${item.userId}`}
+            secondary={`#${item.id} • ${item.employeeCode || `ID: ${item.userId}`}`}
+            onClick={() => setDetailTarget(item)}
+            ariaLabel={`Xem chi tiết đơn #${item.id}`}
+          />
+        ),
+      },
+      {
+        key: 'typeAndDate',
+        header: 'Loại & Ngày công',
+        render: (item) => (
+          <div className="text-xs whitespace-nowrap">
+            <div className="flex items-center gap-1.5 font-medium text-slate-800">
+              <Badge variant={item.excuseType === 'MISSING_PUNCH' ? 'info' : 'neutral'} className="text-2xs">
+                {getExcuseTypeLabel(item.excuseType)}
+              </Badge>
+              <span className="text-2xs text-slate-500 font-mono">
+                {getPunchTypeLabel(item.punchType)}
+              </span>
+            </div>
+            <div className="text-2xs text-slate-500 flex items-center gap-1 mt-1 font-mono">
+              <Calendar className="w-3 h-3 text-text-muted shrink-0" aria-hidden="true" />
+              <span>{item.targetDate || formatDateTime(item.createdAt)}</span>
+            </div>
+          </div>
+        ),
+      },
+      {
+        key: 'requestedTime',
+        header: 'Giờ đề xuất',
+        render: (item) => (
+          <span className="font-mono text-xs font-semibold text-emerald-700 whitespace-nowrap tabular-nums">
+            {item.requestedPunchTimestamp ? formatDateTime(item.requestedPunchTimestamp) : '--'}
+          </span>
+        ),
+      },
+      {
+        key: 'status',
+        header: 'Trạng thái',
+        render: (item) => {
+          const statusMeta = getExcuseStatusMeta(item.status)
+          const statusIcon =
+            item.status === 'APPROVED' ? (
+              <CheckCircle2 className="w-3 h-3 shrink-0" aria-hidden="true" />
+            ) : item.status === 'REJECTED' ? (
+              <XCircle className="w-3 h-3 shrink-0" aria-hidden="true" />
+            ) : (
+              <Clock className="w-3 h-3 shrink-0" aria-hidden="true" />
+            )
+          return (
+            <Badge variant={statusMeta.tone} icon={statusIcon} className="shrink-0">
+              {getExcuseStatusLabel(item.status)}
+            </Badge>
+          )
+        },
+      },
+    ],
+    [setDetailTarget]
+  )
 
   return (
     <div data-testid="admin-excuse-management-view" className="space-y-6">
@@ -240,6 +306,7 @@ export const AdminExcuseManagementView: React.FC = () => {
             id="excuse-site-filter"
             data-testid="excuse-site-filter"
             size="sm"
+            searchable={sites.length > 15}
             value={siteId}
             onChange={(val) => {
               setSiteId(val)
@@ -277,257 +344,108 @@ export const AdminExcuseManagementView: React.FC = () => {
       </FilterToolbar>
 
       {/* ── Bảng Dữ Liệu Đơn Giải Trình ── */}
-      <div className="card-surface overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-sm" data-testid="admin-excuses-table">
-            <thead className="bg-slate-50/95 sticky top-0 z-10 border-b border-slate-200 text-2xs font-bold text-slate-500 uppercase tracking-wider">
-              <tr>
-                <th scope="col" className="py-3 px-4 sticky left-0 z-20 bg-slate-50/95">
-                  Mã đơn
-                </th>
-                <th scope="col" className="py-3 px-4">
-                  Nhân sự
-                </th>
-                <th scope="col" className="py-3 px-4">
-                  Loại / Ngày công
-                </th>
-                <th scope="col" className="py-3 px-4">
-                  Giờ gốc / Đề xuất
-                </th>
-                <th scope="col" className="py-3 px-4 max-w-xs">
-                  Lý do giải trình
-                </th>
-                <th scope="col" className="py-3 px-4">
-                  Trạng thái
-                </th>
-                <th scope="col" className="py-3 px-4 text-right md:sticky md:right-0 z-20 bg-slate-50/95">
-                  Thao tác
-                </th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border-subtle text-text-primary">
-              {isLoading ? (
-                <TableSkeleton
-                  columns={7}
-                  rows={5}
-                  hasActionColumn
-                  ariaLabel="Đang tải danh sách đơn giải trình..."
-                />
-              ) : requests.length === 0 ? (
-                <tr>
-                  <td colSpan={7} className="py-10">
-                    <EmptyState
-                      icon={<FileQuestion className="w-6 h-6 shrink-0" />}
-                      title="Không có đơn giải trình nào"
-                      description={`Không có đơn nào thuộc trạng thái ${selectedStatus === 'ALL' ? 'toàn bộ' : getExcuseStatusLabel(selectedStatus).toLowerCase()}.`}
-                    />
-                  </td>
-                </tr>
-              ) : (
-                requests.map((item) => {
-                  const isSelf = currentUser?.id !== undefined && item.userId === currentUser.id
-                  const isRowLocked = isDateInLockedPeriod(
-                    item.targetDate || item.originalPunchTimestamp || item.createdAt,
-                    periods
-                  )
+      <DataTable
+        tableTestId="admin-excuses-table"
+        columns={columns}
+        data={requests}
+        rowKey={(item) => item.id}
+        rowTestId={(item) => `excuse-row-${item.id}`}
+        rowClassName={() => 'group'}
+        onRowClick={(item) => setDetailTarget(item)}
+        isLoading={isLoading}
+        loadingLabel="Đang tải danh sách đơn giải trình..."
+        emptyState={
+          <EmptyState
+            icon={<FileQuestion className="w-6 h-6 shrink-0" />}
+            title="Không có đơn giải trình nào"
+            description={`Không có đơn nào thuộc trạng thái ${selectedStatus === 'ALL' ? 'toàn bộ' : getExcuseStatusLabel(selectedStatus).toLowerCase()}.`}
+          />
+        }
+        renderRowActions={(item) => {
+          const isSelf = currentUser?.id !== undefined && item.userId === currentUser.id
+          const isRowLocked = isDateInLockedPeriod(
+            item.targetDate || item.originalPunchTimestamp || item.createdAt,
+            periods
+          )
 
-                  return (
-                    <tr
-                      key={item.id}
-                      onClick={() => setDetailTarget(item)}
-                      data-testid={`excuse-row-${item.id}`}
-                      className="group hover:bg-slate-50/80 transition-colors cursor-pointer"
-                    >
-                      <td className="py-3 px-4 font-mono font-bold text-brand-primary sticky left-0 z-10 bg-white group-hover:bg-slate-50 whitespace-nowrap tabular-nums">
-                        <Button
-                          type="button"
-                          variant="link"
-                          onClick={(e) => {
-                            e.stopPropagation()
-                            setDetailTarget(item)
-                          }}
-                          className="p-0 h-auto min-h-0 font-mono font-bold text-brand-primary"
-                        >
-                          #{item.id}
-                        </Button>
-                      </td>
-                      <td className="py-3 px-4">
-                        <div className="font-semibold text-text-primary truncate max-w-52" title={item.fullName || ''}>
-                          {item.fullName || `Nhân sự #${item.userId}`}
-                        </div>
-                        <div className="text-2xs text-text-secondary flex items-center gap-1">
-                          <User className="w-3 h-3 text-text-muted shrink-0" />
-                          <span className="font-mono tabular-nums">
-                            {item.employeeCode || `ID: ${item.userId}`}
-                          </span>
-                        </div>
-                      </td>
-                      <td className="py-3 px-4 text-xs whitespace-nowrap">
-                        <div className="flex items-center gap-1.5 font-medium text-slate-800">
-                          <Badge variant={item.excuseType === 'MISSING_PUNCH' ? 'info' : 'neutral'} className="text-2xs">
-                            {getExcuseTypeLabel(item.excuseType)}
-                          </Badge>
-                          <span className="text-2xs text-slate-500 font-mono">
-                            {getPunchTypeLabel(item.punchType)}
-                          </span>
-                        </div>
-                        <div className="text-2xs text-slate-500 flex items-center gap-1 mt-1 font-mono">
-                          <Calendar className="w-3 h-3 text-text-muted shrink-0" />
-                          <span>{item.targetDate || formatDateTime(item.createdAt)}</span>
-                        </div>
-                      </td>
-                      <td className="py-3 px-4 font-mono text-xs whitespace-nowrap tabular-nums">
-                        <div className="text-slate-500 text-2xs">
-                          Gốc: {item.originalPunchTimestamp ? formatDateTime(item.originalPunchTimestamp) : '—'}
-                        </div>
-                        <div className="text-emerald-700 font-semibold">
-                          Đề xuất:{' '}
-                          {item.requestedPunchTimestamp
-                            ? formatDateTime(item.requestedPunchTimestamp)
-                            : '--'}
-                        </div>
-                      </td>
-                      <td className="py-3 px-4 max-w-xs">
-                        <div className="flex items-start gap-1.5">
-                          <MessageSquare className="w-3.5 h-3.5 text-text-muted shrink-0 mt-0.5" />
-                          <span className="line-clamp-2 text-xs" title={sanitizePlainText(item.reason)}>
-                            {sanitizePlainText(item.reason)}
-                          </span>
-                        </div>
-                        {item.rejectionReason && (
-                          <div
-                            className="text-2xs text-status-danger italic mt-1 line-clamp-1"
-                            title={sanitizePlainText(item.rejectionReason)}
-                          >
-                            Từ chối: {sanitizePlainText(item.rejectionReason)}
-                          </div>
-                        )}
-                      </td>
-                      <td className="py-3 px-4 whitespace-nowrap">
-                        {(() => {
-                          const statusMeta = getExcuseStatusMeta(item.status)
-                          const statusIcon =
-                            item.status === 'APPROVED' ? (
-                              <CheckCircle2 className="w-3 h-3 shrink-0" />
-                            ) : item.status === 'REJECTED' ? (
-                              <XCircle className="w-3 h-3 shrink-0" />
-                            ) : (
-                              <Clock className="w-3 h-3 shrink-0" />
-                            )
-                          return (
-                            <Badge variant={statusMeta.tone} icon={statusIcon} className="shrink-0">
-                              {getExcuseStatusLabel(item.status)}
-                            </Badge>
-                          )
-                        })()}
-                      </td>
-                      <td
-                        className="py-3 px-4 text-right md:sticky md:right-0 z-10 bg-white group-hover:bg-slate-50 whitespace-nowrap"
-                        onClick={(e) => e.stopPropagation()}
-                      >
-                        <div className="inline-flex items-center gap-1.5 justify-end">
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="sm"
-                            aria-label={`Xem chi tiết đơn #${item.id}`}
-                            data-testid={`view-excuse-btn-${item.id}`}
-                            onClick={() => setDetailTarget(item)}
-                            className="px-2 py-1 text-xs"
-                          >
-                            <Eye className="w-3.5 h-3.5" />
-                          </Button>
+          if (item.status !== 'PENDING') {
+            return (
+              <span className="text-2xs text-text-muted">
+                {item.decidedByName ? `Bởi ${item.decidedByName}` : 'Đã xử lý'}
+              </span>
+            )
+          }
 
-                          {item.status === 'PENDING' ? (
-                            isSelf ? (
-                              <span
-                                data-testid={`self-approval-badge-${item.id}`}
-                                title="Bạn không thể tự duyệt đơn giải trình của chính mình"
-                                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-amber-50 border border-amber-200 text-amber-800 text-2xs font-semibold"
-                              >
-                                <ShieldAlert className="w-3 h-3 shrink-0" />
-                                <span>Đơn của bạn</span>
-                              </span>
-                            ) : (
-                              <>
-                                <Button
-                                  type="button"
-                                  variant="primary"
-                                  size="sm"
-                                  aria-label={`Phê duyệt đơn giải trình của ${item.fullName}`}
-                                  disabled={isRowLocked}
-                                  title={
-                                    isRowLocked
-                                      ? 'Kỳ công của ngày này đã bị chốt'
-                                      : undefined
-                                  }
-                                  onClick={() => {
-                                    setApproveError(null)
-                                    setApproveTarget(item)
-                                  }}
-                                  data-testid={`approve-btn-${item.id}`}
-                                  className="bg-emerald-600 hover:bg-emerald-700 text-white gap-1 py-1 px-2.5 text-xs shrink-0"
-                                >
-                                  <Check className="w-3.5 h-3.5 shrink-0" />
-                                  <span>Duyệt</span>
-                                </Button>
-                                <Button
-                                  type="button"
-                                  variant="secondary"
-                                  size="sm"
-                                  aria-label={`Từ chối đơn giải trình của ${item.fullName}`}
-                                  disabled={isRowLocked}
-                                  title={
-                                    isRowLocked
-                                      ? 'Kỳ công của ngày này đã bị chốt'
-                                      : undefined
-                                  }
-                                  onClick={() => {
-                                    setRejectTarget(item)
-                                    setRejectError(null)
-                                  }}
-                                  data-testid={`reject-btn-${item.id}`}
-                                  className="text-status-danger hover:bg-rose-50 border-rose-200 gap-1 py-1 px-2.5 text-xs shrink-0"
-                                >
-                                  <X className="w-3.5 h-3.5 shrink-0" />
-                                  <span>Từ chối</span>
-                                </Button>
-                              </>
-                            )
-                          ) : (
-                            <span className="text-2xs text-text-muted">
-                              {item.decidedByName ? `Bởi ${item.decidedByName}` : 'Đã xử lý'}
-                            </span>
-                          )}
-                        </div>
-                      </td>
-                    </tr>
-                  )
-                })
-              )}
-            </tbody>
-          </table>
-        </div>
+          if (isSelf) {
+            return (
+              <span
+                data-testid={`self-approval-badge-${item.id}`}
+                title="Bạn không thể tự duyệt đơn giải trình của chính mình"
+                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-amber-50 border border-amber-200 text-amber-800 text-2xs font-semibold"
+              >
+                <ShieldAlert className="w-3 h-3 shrink-0" aria-hidden="true" />
+                <span>Đơn của bạn</span>
+              </span>
+            )
+          }
 
-        <PaginationBar
-          page={page}
-          pageSize={pageSize}
-          totalElements={totalElements}
-          totalPages={totalPages}
-          onPageChange={(newPage) => void fetchExcuseRequests(newPage, selectedStatus, pageSize)}
-          onPageSizeChange={(newPageSize) => {
+          return (
+            <TableRowActions
+              primaryActions={[
+                {
+                  key: 'approve',
+                  kind: 'button',
+                  label: 'Duyệt',
+                  ariaLabel: `Phê duyệt đơn giải trình của ${item.fullName}`,
+                  title: isRowLocked ? 'Kỳ công của ngày này đã bị chốt' : undefined,
+                  variant: 'primary',
+                  icon: <Check className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />,
+                  disabled: isRowLocked,
+                  dataTestId: `approve-btn-${item.id}`,
+                  onClick: () => {
+                    setApproveError(null)
+                    setApproveTarget(item)
+                  },
+                },
+                {
+                  key: 'reject',
+                  kind: 'button',
+                  label: 'Từ chối',
+                  ariaLabel: `Từ chối đơn giải trình của ${item.fullName}`,
+                  title: isRowLocked ? 'Kỳ công của ngày này đã bị chốt' : undefined,
+                  variant: 'outline',
+                  tone: 'danger',
+                  icon: <X className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />,
+                  disabled: isRowLocked,
+                  dataTestId: `reject-btn-${item.id}`,
+                  onClick: () => {
+                    setRejectTarget(item)
+                    setRejectError(null)
+                  },
+                },
+              ]}
+            />
+          )
+        }}
+        pagination={{
+          page,
+          pageSize,
+          totalElements,
+          totalPages,
+          onPageChange: (newPage) => void fetchExcuseRequests(newPage, selectedStatus, pageSize),
+          onPageSizeChange: (newPageSize) => {
             setPageSize(newPageSize)
             void fetchExcuseRequests(0, selectedStatus, newPageSize)
-          }}
-          pageSizeOptions={[10, 20, 50, 100]}
-          itemLabel="đơn"
-        />
-      </div>
+          },
+          pageSizeOptions: [10, 20, 50, 100],
+          itemLabel: 'đơn',
+        }}
+      />
         </Tabs.Content>
       </Tabs.Root>
 
-      {/* ── Drawer Chi Tiết Đơn Giải Trình (của web-ui-employee) ── */}
-      <ExcuseDetailDrawer
+      {/* ── Modal Chi Tiết Đơn Giải Trình ── */}
+      <ExcuseDetailModal
         isOpen={Boolean(detailTarget)}
         onClose={() => setDetailTarget(null)}
         request={detailTarget}

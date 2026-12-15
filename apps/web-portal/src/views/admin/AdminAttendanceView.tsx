@@ -14,7 +14,7 @@ import { LiveAttendanceTable } from '@/components/dashboard/LiveAttendanceTable'
 import { ExportReportModal, type ExportReportOptionsPayload } from '@/components/report'
 import {
   AdjustAttendanceModal,
-  AttendanceDetailDrawer,
+  AttendanceDetailModal,
   BulkAdjustAttendanceModal,
   CreateManualAttendanceModal,
   AttendanceFilterToolbar,
@@ -278,7 +278,7 @@ export const AdminAttendanceView: React.FC = () => {
         />
       </div>
 
-      <AttendanceDetailDrawer
+      <AttendanceDetailModal
         isOpen={Boolean(detailRecord)}
         onClose={() => setDetailRecord(null)}
         record={detailRecord}

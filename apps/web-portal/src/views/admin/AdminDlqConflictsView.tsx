@@ -9,7 +9,7 @@ import { Button, FilterToolbar, InlineErrorBanner, PageHeader, SearchableCombobo
 import { getConflictStatusLabel } from '@/constants/domainLabels'
 import { useUrlFilterState } from '@/hooks'
 import {
-  DlqConflictDetailDrawer,
+  DlqConflictDetailModal,
   DlqConflictTable,
   ResolveDlqConflictModal,
 } from '@/components/dlq'
@@ -173,6 +173,7 @@ export const AdminDlqConflictsView: React.FC = () => {
             id="dlq-site-filter"
             data-testid="dlq-site-filter"
             size="sm"
+            searchable={sites.length > 15}
             value={siteIdFilter}
             onChange={(val) => {
               setFilterValues({ siteId: val, page: '0' })
@@ -188,6 +189,7 @@ export const AdminDlqConflictsView: React.FC = () => {
             id="dlq-kiosk-filter"
             data-testid="dlq-kiosk-filter"
             size="sm"
+            searchable={kiosks.length > 15}
             value={kioskIdFilter}
             onChange={(val) => {
               setFilterValues({ kioskId: val, page: '0' })
@@ -224,8 +226,8 @@ export const AdminDlqConflictsView: React.FC = () => {
         onResolve={(conflict) => setResolveTarget(conflict)}
       />
 
-      {/* Drawer chi tiết */}
-      <DlqConflictDetailDrawer
+      {/* Modal chi tiết */}
+      <DlqConflictDetailModal
         isOpen={Boolean(detailTarget)}
         onClose={() => setDetailTarget(null)}
         conflict={detailTarget}

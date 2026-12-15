@@ -345,7 +345,7 @@ describe('UI-08 Ngày Lễ & Nghỉ Phép + UI-10 Xung Đột DLQ Integration', 
         expect(screen.getByTestId('leave-row-702')).toBeTruthy()
         expect(screen.getByTestId('leave-employee-filter')).toBeTruthy()
       })
-      fireEvent.focus(screen.getByTestId('leave-employee-filter'))
+      fireEvent.click(screen.getByTestId('leave-employee-filter'))
       await waitFor(() => {
         expect(
           screen.getByRole('option', { name: new RegExp(mockHrUser.employeeCode) })
@@ -365,7 +365,7 @@ describe('UI-08 Ngày Lễ & Nghỉ Phép + UI-10 Xung Đột DLQ Integration', 
         expect(screen.getByTestId('leave-record-form-modal')).toBeTruthy()
       })
 
-      fireEvent.focus(screen.getByTestId('leave-employee-select'))
+      fireEvent.click(screen.getByTestId('leave-employee-select'))
       fireEvent.mouseDown(
         screen.getByRole('option', { name: new RegExp(mockHrUser.employeeCode) })
       )
@@ -374,7 +374,7 @@ describe('UI-08 Ngày Lễ & Nghỉ Phép + UI-10 Xung Đột DLQ Integration', 
         expect(screen.getByTestId('submit-leave-btn').hasAttribute('disabled')).toBe(true)
       })
 
-      fireEvent.focus(screen.getByTestId('leave-employee-select'))
+      fireEvent.click(screen.getByTestId('leave-employee-select'))
       fireEvent.mouseDown(screen.getByRole('option', { name: /NV-905/ }))
       fireEvent.change(screen.getByTestId('leave-start-date-input'), {
         target: { value: '2026-10-12' },
@@ -594,8 +594,8 @@ describe('UI-08 Ngày Lễ & Nghỉ Phép + UI-10 Xung Đột DLQ Integration', 
       expect(screen.queryByTestId('resolve-dlq-btn-801')).toBeNull()
       expect(screen.getByTestId('resolve-dlq-btn-802')).toBeTruthy()
 
-      // Detail drawer on self conflict also disables resolve button
-      fireEvent.click(screen.getByTestId('view-dlq-btn-801'))
+      // Detail modal on self conflict also disables resolve button
+      fireEvent.click(screen.getByTestId('dlq-id-link-801'))
       await waitFor(() => {
         expect(screen.getByTestId('dlq-detail-drawer')).toBeTruthy()
         expect(screen.getByTestId('drawer-resolve-dlq-btn').hasAttribute('disabled')).toBe(true)
@@ -823,10 +823,6 @@ describe('UI-08 Ngày Lễ & Nghỉ Phép + UI-10 Xung Đột DLQ Integration', 
         expect(screen.getByTestId('dlq-detail-drawer')).toBeTruthy()
       })
 
-      const viewBtn = screen.getByTestId('view-dlq-btn-801')
-      expect(viewBtn.className).toContain('max-sm:min-h-[44px]')
-      expect(viewBtn.className).toContain('max-sm:min-w-[44px]')
-
       // UXE-14: failureCode phải được dịch qua DLQ_FAILURE_CODE_LABELS
       expect(screen.queryByText('PERIOD_LOCKED')).toBeNull()
       expect(screen.getAllByText('Kỳ công đã chốt').length).toBeGreaterThan(0)
@@ -850,7 +846,7 @@ describe('UI-08 Ngày Lễ & Nghỉ Phép + UI-10 Xung Đột DLQ Integration', 
         r.url?.includes('/admin/offline-sync-conflicts')
       ).length
 
-      fireEvent.focus(screen.getByTestId('dlq-kiosk-filter'))
+      fireEvent.click(screen.getByTestId('dlq-kiosk-filter'))
       const kioskOptions = await screen.findAllByRole('option', { name: /KIOSK-/i })
       fireEvent.mouseDown(kioskOptions[0])
 
@@ -889,7 +885,7 @@ describe('UI-08 Ngày Lễ & Nghỉ Phép + UI-10 Xung Đột DLQ Integration', 
 
       expect(mock.history.get.some((r) => r.url?.includes('/admin/kiosks'))).toBe(false)
 
-      fireEvent.focus(screen.getByTestId('dlq-kiosk-filter'))
+      fireEvent.click(screen.getByTestId('dlq-kiosk-filter'))
       await waitFor(() => {
         expect(screen.getAllByRole('option', { name: /KIOSK-/i }).length).toBeGreaterThan(0)
       })

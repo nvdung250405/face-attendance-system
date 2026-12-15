@@ -2,7 +2,6 @@ import React from 'react'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { DetailDrawer } from '@/components/ui/DetailDrawer'
 import { AttendanceDetailDrawer, type AttendanceRecordDetail } from '@/components/attendance/AttendanceDetailDrawer'
 import { ExcuseDetailDrawer, type ExcuseRequestDetail } from '@/components/excuse/ExcuseDetailDrawer'
 import { KioskDetailDrawer } from '@/components/kiosk/KioskDetailDrawer'
@@ -25,56 +24,6 @@ describe('Master-Detail Slide-over Detail Drawers', () => {
   beforeEach(() => {
     vi.restoreAllMocks()
     useAuthStore.setState({ user: null, session: null, isAuthenticated: false })
-  })
-  describe('1. DetailDrawer Base Primitive', () => {
-    it('không hiển thị khi isOpen = false', () => {
-      render(
-        <DetailDrawer isOpen={false} onClose={vi.fn()} title="Test Drawer">
-          <div>Nội dung drawer</div>
-        </DetailDrawer>
-      )
-      expect(screen.queryByTestId('detail-drawer')).toBeNull()
-    })
-
-    it('hiển thị tiêu đề, mô tả, badge và nội dung khi isOpen = true', () => {
-      render(
-        <DetailDrawer
-          isOpen={true}
-          onClose={vi.fn()}
-          title="Chi tiết thực thể"
-          description="Mô tả bổ sung của drawer"
-          badge={<span data-testid="test-badge">ACTIVE</span>}
-          footer={<button type="button">Xác nhận</button>}
-        >
-          <div data-testid="drawer-body">Dữ liệu chi tiết</div>
-        </DetailDrawer>
-      )
-
-      expect(screen.getByTestId('detail-drawer')).toBeDefined()
-      expect(screen.getByText('Chi tiết thực thể')).toBeDefined()
-      expect(screen.getByText('Mô tả bổ sung của drawer')).toBeDefined()
-      expect(screen.getByTestId('test-badge')).toBeDefined()
-      expect(screen.getByTestId('drawer-body')).toBeDefined()
-      expect(screen.getByText('Xác nhận')).toBeDefined()
-    })
-
-    it('gọi onClose khi nhấn nút đóng', () => {
-      const handleClose = vi.fn()
-      render(
-        <DetailDrawer
-          isOpen={true}
-          onClose={handleClose}
-          title="Test Close"
-          closeButtonAriaLabel="Đóng ngăn thử nghiệm"
-        >
-          <div>Nội dung</div>
-        </DetailDrawer>
-      )
-
-      const closeBtn = screen.getByRole('button', { name: 'Đóng ngăn thử nghiệm' })
-      fireEvent.click(closeBtn)
-      expect(handleClose).toHaveBeenCalledTimes(1)
-    })
   })
 
   describe('2. AttendanceDetailDrawer', () => {

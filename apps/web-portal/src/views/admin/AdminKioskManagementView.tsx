@@ -12,6 +12,7 @@ import {
   Plus,
   AlertTriangle,
   CheckCircle2,
+  KeyRound,
   Monitor,
   Settings2,
   Wifi,
@@ -21,24 +22,27 @@ import {
 import {
   Badge,
   Button,
+  DataTable,
   EmptyState,
+  EntityCell,
   FilterToolbar,
   InAppConfirmDialog,
   InlineErrorBanner,
   PageHeader,
   SearchableCombobox,
-  TableSkeleton,
+  TableRowActions,
+  type DataTableColumn,
 } from '@/components/ui'
 import {
   KioskConfigModal,
   KioskRegistrationModal,
   ReissuedTokenDialog,
   KioskKpiCards,
-  KioskDetailDrawer,
+  KioskDetailModal,
 } from '@/components/kiosk'
 import { getKioskStatusLabel, getKioskStatusMeta, type GlossaryTone } from '@/constants/domainLabels'
 import { formatRelativeTime } from '@/utils/date'
-import type { KioskStatus } from '@/types'
+import type { KioskItemResponse, KioskStatus } from '@/types'
 import { useAdminKioskManagement } from './hooks/useAdminKioskManagement'
 
 const URL_FILTER_DEFAULTS = {
@@ -233,6 +237,7 @@ export const AdminKioskManagementView: React.FC = () => {
               id="filter-kiosk-site-select"
               data-testid="filter-kiosk-site-select"
               size="sm"
+              searchable={sites.length > 15}
               value={siteIdFilter}
               onChange={setSiteIdFilter}
               placeholder="Tất cả cơ sở"
@@ -274,207 +279,169 @@ export const AdminKioskManagementView: React.FC = () => {
       </FilterToolbar>
 
       {/* Table */}
-      <div className="card-surface overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-sm" data-testid="kiosk-management-table">
-            <thead>
-              <tr className="bg-slate-50/95 sticky top-0 z-10 border-b border-slate-200 text-[11px] font-bold text-slate-500 uppercase tracking-wider">
-                <th
-                  scope="col"
-                  className="py-3 px-4 sticky left-0 z-20 bg-slate-50/95 shadow-[4px_0_8px_-2px_rgba(0,0,0,0.04)]"
-                >
-                  Mã Trạm
-                </th>
-                <th scope="col" className="py-3 px-4">
-                  Cơ Sở
-                </th>
-                <th scope="col" className="py-3 px-4">
-                  Vị Trí Lắp Đặt
-                </th>
-                <th scope="col" className="py-3 px-4">
-                  Thời Hạn Ngoại Tuyến
-                </th>
-                <th scope="col" className="py-3 px-4">
-                  Tín Hiệu Gần Nhất
-                </th>
-                <th scope="col" className="py-3 px-4">
-                  Xung Đột Ngoại Tuyến
-                </th>
-                <th scope="col" className="py-3 px-4">
-                  Trạng Thái
-                </th>
-                <th
-                  scope="col"
-                  className="py-3 px-4 text-right md:sticky md:right-0 bg-slate-50/95 shadow-[-6px_0_10px_-4px_rgba(0,0,0,0.06)] z-20"
-                >
-                  Thao Tác
-                </th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border-subtle">
-              {isLoading ? (
-                <TableSkeleton
-                  columns={8}
-                  rows={5}
-                  hasActionColumn={true}
-                  ariaLabel="Đang nạp danh sách trạm chấm công..."
-                />
-              ) : filteredKiosks.length === 0 ? (
-                <tr>
-                  <td colSpan={8} className="py-4">
-                    <EmptyState
-                      icon={<Monitor size={24} />}
-                      title={
-                        kiosks.length === 0
-                          ? 'Chưa có trạm chấm công nào được đăng ký'
-                          : 'Không tìm thấy trạm chấm công nào phù hợp với bộ lọc'
-                      }
-                      description={
-                        kiosks.length === 0
-                          ? 'Bấm "Đăng ký trạm" để thiết lập trạm đầu tiên.'
-                          : 'Thử thay đổi từ khóa hoặc điều kiện lọc.'
-                      }
+      <DataTable
+        tableTestId="kiosk-management-table"
+        columns={
+          [
+            {
+              key: 'kiosk',
+              header: 'Trạm chấm công',
+              render: (kiosk) => {
+                const kioskCode = kiosk.id || kiosk.kioskId || ''
+                return (
+                  <EntityCell
+                    primary={kioskCode}
+                    secondary={kiosk.locationName || kiosk.location || '—'}
+                    onClick={() => setSelectedKioskId(kioskCode)}
+                    linkTestId={`kiosk-card-${kioskCode}`}
+                    ariaLabel={`Xem chi tiết trạm chấm công ${kioskCode}`}
+                  />
+                )
+              },
+            },
+            {
+              key: 'site',
+              header: 'Cơ sở',
+              render: (kiosk) => {
+                const siteLabel =
+                  kiosk.siteName || sitesMap.get(kiosk.siteId)?.siteName || `Cơ sở #${kiosk.siteId}`
+                return <span className="text-xs font-semibold text-slate-800">{siteLabel}</span>
+              },
+            },
+            {
+              key: 'lastPingAt',
+              header: 'Tín hiệu gần nhất',
+              render: (kiosk) => {
+                const stale = kiosk.status !== 'INACTIVE' && isPingStale(kiosk.lastPingAt)
+                return (
+                  <div className="flex items-center gap-1.5 text-xs text-text-secondary whitespace-nowrap">
+                    <span
+                      className={`w-2 h-2 rounded-full shrink-0 ${
+                        stale
+                          ? 'bg-amber-500 ring-2 ring-amber-200'
+                          : kiosk.status === 'ACTIVE_ONLINE'
+                            ? 'bg-emerald-500 ring-2 ring-emerald-200'
+                            : 'bg-slate-400'
+                      }`}
                     />
-                  </td>
-                </tr>
-              ) : (
-                filteredKiosks.map((kiosk) => {
-                  const kioskCode = kiosk.id || kiosk.kioskId || ''
-                  const stale = kiosk.status !== 'INACTIVE' && isPingStale(kiosk.lastPingAt)
-                  const statusMeta = getKioskStatusMeta(kiosk.status)
-                  const statusVariant = TONE_TO_BADGE_VARIANT[statusMeta.tone]
-                  const statusIcon = STATUS_ICON[kiosk.status] || (
-                    <Wifi className="w-3 h-3" aria-hidden="true" />
-                  )
-                  const siteLabel =
-                    kiosk.siteName || sitesMap.get(kiosk.siteId)?.siteName || `Cơ sở #${kiosk.siteId}`
-
-                  return (
-                    <tr
-                      key={kioskCode}
-                      data-testid={`kiosk-row-${kioskCode}`}
-                      onClick={() => setSelectedKioskId(kioskCode)}
-                      className="hover:bg-slate-50/80 group transition-colors cursor-pointer"
-                    >
-                      <td className="py-3 px-4 font-mono font-bold text-xs text-text-primary sticky left-0 z-10 bg-white group-hover:bg-slate-50 shadow-[4px_0_8px_-2px_rgba(0,0,0,0.04)] whitespace-nowrap">
-                        <Button
-                          type="button"
-                          variant="link"
-                          size="sm"
-                          data-testid={`kiosk-card-${kioskCode}`}
-                          onClick={(e) => {
-                            e.stopPropagation()
-                            setSelectedKioskId(kioskCode)
-                          }}
-                          className="h-auto min-h-0 p-0 text-left font-mono font-bold text-xs text-indigo-600 hover:text-indigo-800"
-                          title="Xem chi tiết trạm chấm công"
-                        >
-                          {kioskCode}
-                        </Button>
-                      </td>
-                      <td className="py-3 px-4 text-xs font-semibold text-slate-800">
-                        {siteLabel}
-                      </td>
-                      <td className="py-3 px-4 text-xs text-text-secondary">
-                        <span
-                          className="truncate max-w-[200px] block"
-                          title={kiosk.locationName || kiosk.location}
-                        >
-                          {kiosk.locationName || kiosk.location || '—'}
-                        </span>
-                      </td>
-                      <td className="py-3 px-4 text-xs font-mono text-slate-700">
-                        {kiosk.offlineCacheTtlHours ?? 24} giờ
-                      </td>
-                      <td className="py-3 px-4 text-xs text-text-secondary whitespace-nowrap">
-                        <div className="flex items-center gap-1.5">
-                          <span
-                            className={`w-2 h-2 rounded-full shrink-0 ${
-                              stale
-                                ? 'bg-amber-500 ring-2 ring-amber-200'
-                                : kiosk.status === 'ACTIVE_ONLINE'
-                                  ? 'bg-emerald-500 ring-2 ring-emerald-200'
-                                  : 'bg-slate-400'
-                            }`}
-                          />
-                          <span>{formatRelativeTime(kiosk.lastPingAt)}</span>
-                        </div>
-                      </td>
-                      <td className="py-3 px-4 whitespace-nowrap">
-                        {(kiosk.dlqCount ?? 0) > 0 ? (
-                          <Badge
-                            variant="danger"
-                            icon={<AlertTriangle className="w-3 h-3" aria-hidden="true" />}
-                            data-testid={`kiosk-dlq-badge-${kioskCode}`}
-                          >
-                            {kiosk.dlqCount} xung đột
-                          </Badge>
-                        ) : (
-                          <Badge
-                            variant="success"
-                            icon={<CheckCircle2 className="w-3 h-3" aria-hidden="true" />}
-                            data-testid={`kiosk-dlq-badge-${kioskCode}`}
-                          >
-                            0 xung đột
-                          </Badge>
-                        )}
-                      </td>
-                      <td className="py-3 px-4 whitespace-nowrap">
-                        {stale ? (
-                          <Badge
-                            variant="warning"
-                            icon={<AlertTriangle className="w-3 h-3" aria-hidden="true" />}
-                            data-testid={`ping-stale-badge-${kioskCode}`}
-                            title="Không nhận được tín hiệu kết nối từ trạm trong hơn 5 phút"
-                            className="cursor-help"
-                          >
-                            Mất tín hiệu &gt; 5 phút
-                          </Badge>
-                        ) : (
-                          <Badge variant={statusVariant} icon={statusIcon}>
-                            {statusMeta.label}
-                          </Badge>
-                        )}
-                      </td>
-                      <td
-                        className="py-3 px-4 text-right whitespace-nowrap md:sticky md:right-0 bg-white group-hover:bg-slate-50 shadow-[-6px_0_10px_-4px_rgba(0,0,0,0.06)] z-10"
-                        onClick={(e) => e.stopPropagation()}
-                      >
-                        <div className="inline-flex items-center gap-1.5">
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            data-testid={`configure-kiosk-btn-${kioskCode}`}
-                            onClick={() => setKioskToConfigure(kiosk)}
-                            leftIcon={<Settings2 className="w-3.5 h-3.5" />}
-                          >
-                            Cấu hình
-                          </Button>
-
-                          <Button
-                            type="button"
-                            variant="secondary"
-                            size="sm"
-                            aria-label={`Xoay vòng khóa cho trạm ${kioskCode}`}
-                            data-testid={`reissue-token-btn-${kioskCode}`}
-                            onClick={() => handleReissueToken(kiosk)}
-                            isLoading={isReissuing === kioskCode}
-                            disabled={isReissuing === kioskCode}
-                            title="Xoay vòng khóa"
-                          >
-                            Xoay vòng khóa
-                          </Button>
-                        </div>
-                      </td>
-                    </tr>
-                  )
-                })
-              )}
-            </tbody>
-          </table>
-        </div>
-      </div>
+                    <span>{formatRelativeTime(kiosk.lastPingAt)}</span>
+                  </div>
+                )
+              },
+            },
+            {
+              key: 'dlqCount',
+              header: 'Xung đột ngoại tuyến',
+              render: (kiosk) => {
+                const kioskCode = kiosk.id || kiosk.kioskId || ''
+                return (kiosk.dlqCount ?? 0) > 0 ? (
+                  <Badge
+                    variant="danger"
+                    icon={<AlertTriangle className="w-3 h-3" aria-hidden="true" />}
+                    data-testid={`kiosk-dlq-badge-${kioskCode}`}
+                  >
+                    {kiosk.dlqCount} xung đột
+                  </Badge>
+                ) : (
+                  <Badge
+                    variant="success"
+                    icon={<CheckCircle2 className="w-3 h-3" aria-hidden="true" />}
+                    data-testid={`kiosk-dlq-badge-${kioskCode}`}
+                  >
+                    0 xung đột
+                  </Badge>
+                )
+              },
+            },
+            {
+              key: 'status',
+              header: 'Trạng thái',
+              render: (kiosk) => {
+                const kioskCode = kiosk.id || kiosk.kioskId || ''
+                const stale = kiosk.status !== 'INACTIVE' && isPingStale(kiosk.lastPingAt)
+                const statusMeta = getKioskStatusMeta(kiosk.status)
+                const statusVariant = TONE_TO_BADGE_VARIANT[statusMeta.tone]
+                const statusIcon = STATUS_ICON[kiosk.status] || (
+                  <Wifi className="w-3 h-3" aria-hidden="true" />
+                )
+                return stale ? (
+                  <Badge
+                    variant="warning"
+                    icon={<AlertTriangle className="w-3 h-3" aria-hidden="true" />}
+                    data-testid={`ping-stale-badge-${kioskCode}`}
+                    title="Không nhận được tín hiệu kết nối từ trạm trong hơn 5 phút"
+                    className="cursor-help"
+                  >
+                    Mất tín hiệu &gt; 5 phút
+                  </Badge>
+                ) : (
+                  <Badge variant={statusVariant} icon={statusIcon}>
+                    {statusMeta.label}
+                  </Badge>
+                )
+              },
+            },
+          ] as DataTableColumn<KioskItemResponse>[]
+        }
+        data={filteredKiosks}
+        rowKey={(kiosk) => kiosk.id || kiosk.kioskId || ''}
+        rowTestId={(kiosk) => `kiosk-row-${kiosk.id || kiosk.kioskId || ''}`}
+        onRowClick={(kiosk) => setSelectedKioskId(kiosk.id || kiosk.kioskId || '')}
+        isLoading={isLoading}
+        skeletonRows={5}
+        loadingLabel="Đang nạp danh sách trạm chấm công..."
+        emptyState={
+          <EmptyState
+            icon={<Monitor size={24} />}
+            title={
+              kiosks.length === 0
+                ? 'Chưa có trạm chấm công nào được đăng ký'
+                : 'Không tìm thấy trạm chấm công nào phù hợp với bộ lọc'
+            }
+            description={
+              kiosks.length === 0
+                ? 'Bấm "Đăng ký trạm" để thiết lập trạm đầu tiên.'
+                : 'Thử thay đổi từ khóa hoặc điều kiện lọc.'
+            }
+          />
+        }
+        renderRowActions={(kiosk) => {
+          const kioskCode = kiosk.id || kiosk.kioskId || ''
+          return (
+            <TableRowActions
+              primaryActions={[
+                {
+                  key: 'configure',
+                  kind: 'icon',
+                  label: 'Cấu hình',
+                  title: 'Cấu hình trạm',
+                  ariaLabel: `Cấu hình trạm ${kioskCode}`,
+                  icon: <Settings2 className="w-4 h-4" />,
+                  dataTestId: `configure-kiosk-btn-${kioskCode}`,
+                  onClick: () => setKioskToConfigure(kiosk),
+                },
+              ]}
+              overflowActions={[
+                {
+                  key: 'reissue',
+                  kind: 'button',
+                  label: 'Xoay vòng khóa',
+                  title: 'Xoay vòng khóa',
+                  ariaLabel: `Xoay vòng khóa cho trạm ${kioskCode}`,
+                  icon: <KeyRound className="w-4 h-4" />,
+                  tone: 'danger',
+                  isLoading: isReissuing === kioskCode,
+                  disabled: isReissuing === kioskCode,
+                  dataTestId: `reissue-token-btn-${kioskCode}`,
+                  onClick: () => handleReissueToken(kiosk),
+                },
+              ]}
+              overflowTriggerAriaLabel={`Thao tác khác cho trạm ${kioskCode}`}
+              overflowTriggerTestId={`kiosk-actions-menu-${kioskCode}`}
+            />
+          )
+        }}
+      />
 
       {/* Modal Đăng ký Kiosk Mới */}
       <KioskRegistrationModal
@@ -510,8 +477,8 @@ export const AdminKioskManagementView: React.FC = () => {
         }}
       />
 
-      {/* Drawer Chi tiết Trạm Kiosk */}
-      <KioskDetailDrawer
+      {/* Modal Chi tiết Trạm Kiosk */}
+      <KioskDetailModal
         isOpen={!!activeKiosk}
         onClose={() => setSelectedKioskId(null)}
         kiosk={activeKiosk}

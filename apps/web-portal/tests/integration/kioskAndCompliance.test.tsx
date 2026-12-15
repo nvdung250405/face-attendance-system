@@ -596,9 +596,13 @@ describe('Module Quản trị Trạm Kiosk & Tuân thủ DPO (TASK-WEB-027)', ()
       })
 
       expect(screen.getByText('Đăng ký trạm')).toBeTruthy()
-      const reissueBtn = screen.getByTestId('reissue-token-btn-KSK-HQ-LOBBY-01')
+      fireEvent.pointerDown(screen.getByTestId('kiosk-actions-menu-KSK-HQ-LOBBY-01'), {
+        button: 0,
+        ctrlKey: false,
+      })
+      const reissueBtn = await screen.findByTestId('reissue-token-btn-KSK-HQ-LOBBY-01')
       expect(reissueBtn).toBeTruthy()
-      expect(reissueBtn.getAttribute('aria-label')).toContain('Xoay vòng khóa cho trạm')
+      expect(reissueBtn.getAttribute('title')).toContain('Xoay vòng khóa')
       expect(screen.queryByText(/Secret Token/i)).toBeNull()
     })
 
@@ -617,10 +621,14 @@ describe('Module Quản trị Trạm Kiosk & Tuân thủ DPO (TASK-WEB-027)', ()
       )
 
       await waitFor(() => {
-        expect(screen.getByTestId('reissue-token-btn-KSK-HQ-LOBBY-01')).toBeTruthy()
+        expect(screen.getByTestId('kiosk-actions-menu-KSK-HQ-LOBBY-01')).toBeTruthy()
       })
 
-      fireEvent.click(screen.getByTestId('reissue-token-btn-KSK-HQ-LOBBY-01'))
+      fireEvent.pointerDown(screen.getByTestId('kiosk-actions-menu-KSK-HQ-LOBBY-01'), {
+        button: 0,
+        ctrlKey: false,
+      })
+      fireEvent.click(await screen.findByTestId('reissue-token-btn-KSK-HQ-LOBBY-01'))
 
       const confirmBtn = await screen.findByTestId('confirm-reissue-btn')
       fireEvent.click(confirmBtn)
@@ -932,13 +940,13 @@ describe('Module Quản trị Trạm Kiosk & Tuân thủ DPO (TASK-WEB-027)', ()
 
       await waitFor(() => {
         expect(complianceAdminService.getDpoConsents).toHaveBeenCalled()
-        expect(screen.getByText('EMP-1042')).toBeTruthy()
+        expect(screen.getByText(/EMP-1042/)).toBeTruthy()
       })
 
       expect(screen.getByText('Danh sách ký cam kết đồng thuận')).toBeTruthy()
       expect(screen.getByText('Nguyễn Văn A')).toBeTruthy()
       expect(screen.getAllByText('Đăng ký khuôn mặt lần đầu').length).toBeGreaterThanOrEqual(2)
-      expect(screen.getByText('EMP-1088')).toBeTruthy()
+      expect(screen.getByText(/EMP-1088/)).toBeTruthy()
     })
 
     it('Tab 3: chuyển sang tab Retention Schedule và hiển thị lịch tiêu hủy 20 ngày theo NĐ 356/2025', async () => {
@@ -957,12 +965,12 @@ describe('Module Quản trị Trạm Kiosk & Tuân thủ DPO (TASK-WEB-027)', ()
 
       await waitFor(() => {
         expect(complianceAdminService.getDpoRetentionSchedule).toHaveBeenCalled()
-        expect(screen.getByText('EMP-1042')).toBeTruthy()
+        expect(screen.getByText(/EMP-1042/)).toBeTruthy()
       })
 
-      expect(screen.getByText('Lịch Trình Tiêu Hủy Vector Sinh Trắc Học (20 Ngày)')).toBeTruthy()
-      expect(screen.getByText('Hạn Tiêu Hủy 20 Ngày')).toBeTruthy()
-      expect(screen.getByText('3 mẫu')).toBeTruthy()
+      expect(screen.getByText('Lịch trình tiêu hủy vector sinh trắc học (20 ngày)')).toBeTruthy()
+      expect(screen.getByText('Hạn xóa sinh trắc học (20 ngày)')).toBeTruthy()
+      expect(screen.getByText(/3 mẫu/)).toBeTruthy()
       expect(screen.getByText('Đang chờ xóa')).toBeTruthy()
     })
 
@@ -987,8 +995,8 @@ describe('Module Quản trị Trạm Kiosk & Tuân thủ DPO (TASK-WEB-027)', ()
       expect(screen.getByTestId('dpo-consent-withdrawals-table')).toBeTruthy()
       expect(screen.getByText('Danh sách rút cam kết đồng thuận')).toBeTruthy()
       expect(screen.queryByText(/Quy định Tiêu hủy khi Rút Đồng thuận/i)).toBeNull()
-      expect(screen.getByText('Hạn tiêu hủy sinh trắc (7 ngày)')).toBeTruthy()
-      expect(screen.getByText('Chuyển sang phương thức điểm danh thẻ từ')).toBeTruthy()
+      expect(screen.getByText('Hạn xóa dữ liệu (7 ngày)')).toBeTruthy()
+      expect(screen.getByText('Nguyễn Văn A')).toBeTruthy()
       expect(screen.getByText('Đang chờ xóa dữ liệu trong 7 ngày')).toBeTruthy()
     })
 
@@ -1034,22 +1042,29 @@ describe('Module Quản trị Trạm Kiosk & Tuân thủ DPO (TASK-WEB-027)', ()
 
       await waitFor(() => {
         expect(dataSubjectService.getDpoDataRequests).toHaveBeenCalled()
-        expect(screen.getByText('Yêu cầu trích xuất toàn bộ dữ liệu điểm danh tháng 09/2026.')).toBeTruthy()
+        expect(screen.getByTestId('data-request-row-1')).toBeTruthy()
       })
 
       expect(screen.getByTestId('dpo-data-requests-table')).toBeTruthy()
       expect(screen.getByText('Yêu cầu về quyền chủ thể dữ liệu')).toBeTruthy()
+      expect(screen.getByText('Nhân sự / Mã yêu cầu')).toBeTruthy()
+      expect(screen.getByText('Hạn xử lý (72 giờ)')).toBeTruthy()
+      expect(screen.getByText('Trạng thái')).toBeTruthy()
+      expect(screen.getByText('#1 • EMP-1042')).toBeTruthy()
       expect(screen.getByTestId('dsr-filter-status-select').className).toContain('h-9')
       expect(screen.getByTestId('dsr-filter-type-select').className).toContain('h-9')
       expect(screen.getByTestId('dsr-search-btn').className).toContain('h-9')
       expect(screen.getByTestId('dsr-reset-btn').className).toContain('h-9')
 
-      // Mở modal xử lý (quyền DPO)
+      // Mở modal xử lý (quyền DPO) và kiểm tra nội dung chi tiết DSR trong DsrReviewModal
       fireEvent.click(screen.getByTestId('review-request-btn-1'))
 
       await waitFor(() => {
         expect(screen.getByTestId('request-status-select')).toBeTruthy()
       })
+      expect(
+        screen.getByText('Yêu cầu trích xuất toàn bộ dữ liệu điểm danh tháng 09/2026.')
+      ).toBeTruthy()
 
       fireEvent.change(screen.getByTestId('request-status-select'), {
         target: { value: 'FULFILLED' },

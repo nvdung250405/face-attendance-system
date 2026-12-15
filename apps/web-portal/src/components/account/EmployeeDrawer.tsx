@@ -9,9 +9,8 @@
  */
 
 import React, { useEffect, useState, useMemo } from 'react'
-import { useDirtyFormGuard } from '@/hooks'
-import { X, AlertCircle } from 'lucide-react'
-import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/dialog'
+import { AlertCircle } from 'lucide-react'
+import { Modal } from '@/components/ui/modal'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -25,7 +24,7 @@ import type {
   UpdateEmployeeRequest,
 } from '@/types'
 
-export interface EmployeeDrawerProps {
+export interface EmployeeFormModalProps {
   isOpen: boolean
   mode: 'create' | 'edit'
   initialData?: EmployeeItem | null
@@ -37,6 +36,8 @@ export interface EmployeeDrawerProps {
   onCreateEmployee?: (payload: CreateEmployeeRequest) => Promise<EmployeeItem>
   onUpdateEmployee?: (id: number, payload: UpdateEmployeeRequest) => Promise<EmployeeItem>
 }
+
+export type EmployeeDrawerProps = EmployeeFormModalProps
 
 interface DrawerFormProps {
   mode: 'create' | 'edit'
@@ -222,42 +223,19 @@ const DrawerForm: React.FC<DrawerFormProps> = ({
   }
 
   return (
-    <div className="relative w-full max-w-lg bg-surface-card rounded-2xl shadow-2xl border border-border-subtle overflow-hidden flex flex-col max-h-[90vh] animate-in zoom-in-95 duration-150">
-      <div className="flex items-center justify-between px-6 py-4 border-b border-border-subtle bg-slate-50/50 shrink-0">
-        <div>
-          <DialogTitle id="employee-drawer-title" className="text-base font-bold text-text-primary">
-            {mode === 'create' ? 'Tạo mới hồ sơ nhân sự' : 'Chỉnh sửa hồ sơ nhân sự'}
-          </DialogTitle>
-          <DialogDescription id="employee-drawer-desc" className="text-xs text-text-secondary mt-0.5">
-            {mode === 'create'
-              ? 'Tài khoản tạo mới mặc định vai trò Nhân viên và nhận email kích hoạt mật khẩu'
-              : `Mã NV: ${initialData?.employeeCode ?? ''}`}
-          </DialogDescription>
-        </div>
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon"
-          onClick={onClose}
-          aria-label="Đóng Drawer"
-          className="min-h-[44px] min-w-[44px] rounded-lg text-text-muted hover:text-text-primary hover:bg-slate-100"
-        >
-          <X size={18} strokeWidth={2} className="shrink-0" />
-        </Button>
-      </div>
-
+    <div className="space-y-4">
       {generalError && (
         <div
           data-testid="employee-form-error"
           role="alert"
-          className="mx-6 mt-4 p-3 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 text-xs font-medium flex items-start gap-2"
+          className="p-3 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 text-xs font-medium flex items-start gap-2"
         >
           <AlertCircle size={16} className="text-rose-600 shrink-0 mt-0.5" />
           <span>{generalError}</span>
         </div>
       )}
 
-      <form onSubmit={handleSubmit} className="flex-1 overflow-y-auto px-6 py-4 space-y-4">
+      <form id="employee-form-modal" onSubmit={handleSubmit} className="space-y-4">
         <Input
           id="drawer-employee-code"
           data-testid="drawer-employee-code"
@@ -349,7 +327,7 @@ const DrawerForm: React.FC<DrawerFormProps> = ({
         </div>
       </form>
 
-      <div className="px-6 py-4 border-t border-border-subtle flex items-center justify-end gap-3 bg-slate-50/50 shrink-0">
+      <div className="pt-4 border-t border-border-subtle flex items-center justify-end gap-3">
         <Button
           type="button"
           variant="secondary"
@@ -362,10 +340,10 @@ const DrawerForm: React.FC<DrawerFormProps> = ({
           Hủy
         </Button>
         <Button
-          type="button"
+          type="submit"
+          form="employee-form-modal"
           id="drawer-btn-submit"
           data-testid="drawer-btn-submit"
-          onClick={handleSubmit}
           isLoading={isLoading}
           className="shrink-0"
         >
@@ -376,7 +354,7 @@ const DrawerForm: React.FC<DrawerFormProps> = ({
   )
 }
 
-export const EmployeeDrawer: React.FC<EmployeeDrawerProps> = ({
+export const EmployeeFormModal: React.FC<EmployeeFormModalProps> = ({
   isOpen,
   mode,
   initialData,
@@ -388,49 +366,44 @@ export const EmployeeDrawer: React.FC<EmployeeDrawerProps> = ({
   onUpdateEmployee,
 }) => {
   const [isDirty, setIsDirty] = useState(false)
-  const { confirmClose } = useDirtyFormGuard({ isDirty, isOpen })
 
-  const handleGuardedClose = () => {
-    confirmClose(() => {
-      setIsDirty(false)
-      onClose()
-    })
+  const handleForceClose = () => {
+    setIsDirty(false)
+    onClose()
   }
 
   return (
-    <Dialog
-      open={isOpen}
-      onOpenChange={(open) => {
-        if (!open) handleGuardedClose()
-      }}
+    <Modal
+      isOpen={isOpen}
+      onClose={handleForceClose}
+      size="lg"
+      isDirty={isDirty}
+      dataTestId="employee-drawer"
+      title={mode === 'create' ? 'Tạo mới hồ sơ nhân sự' : 'Chỉnh sửa hồ sơ nhân sự'}
+      description={
+        mode === 'create'
+          ? 'Tài khoản tạo mới mặc định vai trò Nhân viên và nhận email kích hoạt mật khẩu'
+          : `Mã NV: ${initialData?.employeeCode ?? ''}`
+      }
     >
-      <DialogContent
-        data-testid="employee-drawer"
-        aria-labelledby="employee-drawer-title"
-        aria-describedby="employee-drawer-desc"
-        hideCloseButton
-        className="p-0 sm:p-0 max-sm:p-0 max-w-lg border-0 sm:border-0 max-sm:border-0 bg-transparent shadow-none"
-      >
-        <DrawerForm
-          key={`${mode}-${initialData?.id ?? 'new'}`}
-          mode={mode}
-          initialData={initialData}
-          sites={sites}
-          departments={departments}
-          onClose={handleGuardedClose}
-          onForceClose={() => {
-            setIsDirty(false)
-            onClose()
-          }}
-          onCreateEmployee={onCreateEmployee}
-          onUpdateEmployee={onUpdateEmployee}
-          onSuccess={(res) => {
-            setIsDirty(false)
-            onSuccess(res)
-          }}
-          onDirtyChange={setIsDirty}
-        />
-      </DialogContent>
-    </Dialog>
+      <DrawerForm
+        key={`${mode}-${initialData?.id ?? 'new'}`}
+        mode={mode}
+        initialData={initialData}
+        sites={sites}
+        departments={departments}
+        onClose={handleForceClose}
+        onForceClose={handleForceClose}
+        onCreateEmployee={onCreateEmployee}
+        onUpdateEmployee={onUpdateEmployee}
+        onSuccess={(res) => {
+          setIsDirty(false)
+          onSuccess(res)
+        }}
+        onDirtyChange={setIsDirty}
+      />
+    </Modal>
   )
 }
+
+export const EmployeeDrawer = EmployeeFormModal

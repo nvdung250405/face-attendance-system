@@ -1,9 +1,9 @@
 /**
- * AttendanceDetailDrawer: Slide-over right drawer (480px - 560px)
+ * AttendanceDetailModal (alias AttendanceDetailDrawer): Centered Modal (xl)
  * Hiển thị chi tiết bản ghi chấm công (Master-Detail Pattern):
  * - Mã Kiosk, Phương thức thu thập (KIOSK_FACE / KIOSK_PIN / EXCUSE_APPROVED / HR_MANUAL)
+ * - Độ tin cậy nhận diện, Phòng ban, Tăng ca & Đi muộn
  * - Đối chiếu thời gian Raw UTC vs Localized (GMT+7)
- * - Số phút làm thêm giờ (overtimeMinutes) & Đi muộn (lateMinutes)
  * - Chuỗi lịch sử chỉnh sửa bất biến qua AttendanceHistoryTimeline (GET /api/v1/admin/attendance/{id}/history)
  */
 
@@ -23,11 +23,9 @@ import {
   FileCheck2,
   ShieldAlert,
 } from 'lucide-react'
-import { DetailDrawer } from '@/components/ui/DetailDrawer'
+import { Modal, Button, Badge } from '@/components/ui'
 import { AttendanceStatusBadge } from '@/components/attendance/AttendanceStatusBadge'
 import { AttendanceHistoryTimeline } from '@/components/attendance/AttendanceHistoryTimeline'
-import { Button } from '@/components/ui/button'
-import { Badge } from '@/components/ui/badge'
 import { useAuthStore } from '@/store/authStore'
 import { getCaptureSourceLabel, getPunchTypeLabel } from '@/constants/domainLabels'
 import { formatDateTime, formatRelativeTime } from '@/utils/date'
@@ -49,7 +47,7 @@ export interface AttendanceRecordDetail extends AttendanceRecord {
   readonly previousTimestamp?: string
 }
 
-export interface AttendanceDetailDrawerProps {
+export interface AttendanceDetailModalProps {
   isOpen: boolean
   onClose: () => void
   record: AttendanceRecord | AttendanceRecordDetail | null
@@ -61,6 +59,8 @@ export interface AttendanceDetailDrawerProps {
   onLoadHistory?: (attendanceLogId: number) => Promise<AttendanceModificationHistory[]>
 }
 
+export type AttendanceDetailDrawerProps = AttendanceDetailModalProps
+
 function formatRawUtc(punchTimestamp?: string, rawUtcTimestamp?: string): string {
   if (!punchTimestamp) return '—'
   if (rawUtcTimestamp) return rawUtcTimestamp
@@ -71,7 +71,7 @@ function formatRawUtc(punchTimestamp?: string, rawUtcTimestamp?: string): string
   }
 }
 
-export const AttendanceDetailDrawer: React.FC<AttendanceDetailDrawerProps> = ({
+export const AttendanceDetailModal: React.FC<AttendanceDetailModalProps> = ({
   isOpen,
   onClose,
   record,
@@ -89,17 +89,17 @@ export const AttendanceDetailDrawer: React.FC<AttendanceDetailDrawerProps> = ({
 
   if (!detail) {
     return (
-      <DetailDrawer
+      <Modal
         isOpen={isOpen}
         onClose={onClose}
         title="Chi tiết lượt chấm công"
-        size="lg"
-        data-testid="attendance-detail-drawer-empty"
+        size="xl"
+        dataTestId="attendance-detail-drawer-empty"
       >
         <div className="py-12 text-center text-slate-600">
           Không có dữ liệu bản ghi được chọn.
         </div>
-      </DetailDrawer>
+      </Modal>
     )
   }
 
@@ -156,14 +156,14 @@ export const AttendanceDetailDrawer: React.FC<AttendanceDetailDrawerProps> = ({
   }
 
   return (
-    <DetailDrawer
+    <Modal
       isOpen={isOpen}
       onClose={onClose}
       title={`Bản ghi #${detailId ?? '—'}`}
       description={`Mã NV: ${detail.employeeCode || '—'} • ${departmentLabel || 'Chưa phân phòng'}`}
       badge={<AttendanceStatusBadge status={detail.status} />}
-      size="lg"
-      data-testid="attendance-detail-drawer"
+      size="xl"
+      dataTestId="attendance-detail-drawer"
       headerActions={
         (onNavigatePrev || onNavigateNext) && (
           <div className="flex items-center gap-1 mr-2 border border-slate-200 rounded-lg p-0.5 bg-white">
@@ -354,6 +354,17 @@ export const AttendanceDetailDrawer: React.FC<AttendanceDetailDrawerProps> = ({
               {renderVerificationMethod(captureSource)}
             </div>
 
+            {detail.confidenceScore != null && (
+              <div className="flex items-center justify-between p-2.5 rounded-lg bg-white border border-slate-200">
+                <span className="text-2xs text-slate-500 font-medium">Độ tin cậy nhận diện</span>
+                <span className="font-mono font-semibold text-xs text-slate-900">
+                  {detail.confidenceScore <= 1
+                    ? `${Math.round(detail.confidenceScore * 100)}%`
+                    : `${Math.round(detail.confidenceScore)}%`}
+                </span>
+              </div>
+            )}
+
             {isOfflineSynced && (
               <div className="flex items-center gap-2 p-2 rounded-lg bg-amber-50 border border-amber-200 text-amber-900 text-2xs">
                 <AlertTriangle className="w-3.5 h-3.5 text-amber-600 shrink-0" />
@@ -377,6 +388,8 @@ export const AttendanceDetailDrawer: React.FC<AttendanceDetailDrawerProps> = ({
           />
         </div>
       </div>
-    </DetailDrawer>
+    </Modal>
   )
 }
+
+export const AttendanceDetailDrawer = AttendanceDetailModal

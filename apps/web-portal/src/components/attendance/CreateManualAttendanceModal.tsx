@@ -6,17 +6,10 @@
 import React, { useState, useEffect, useMemo } from 'react'
 import { PlusCircle, AlertTriangle, Lock, ShieldAlert, Clock, User } from 'lucide-react'
 import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-  DialogDescription,
-  DialogFooter,
-} from '@/components/ui/dialog'
-import {
   Button,
   Input,
   Label,
+  Modal,
   NativeSelect,
   SearchableCombobox,
   Textarea,
@@ -25,7 +18,6 @@ import {
 import { normalizeApiError } from '@/services/errorNormalizer'
 import { getPunchTypeLabel } from '@/constants/domainLabels'
 import { useAuthStore } from '@/store/authStore'
-import { useDirtyFormGuard } from '@/hooks'
 import { isDateInLockedPeriod, usePayrollPeriodStore } from '@/store/payrollPeriodStore'
 import { fromHanoiDateTimeLocalToISO, toHanoiDateTimeLocal } from '@/utils/date'
 import type { CreateManualAttendanceRequest, EmployeeItem, PunchType } from '@/types'
@@ -38,18 +30,12 @@ export interface CreateManualAttendanceModalProps {
   onSuccess: () => void
 }
 
-const CreateManualAttendanceInner: React.FC<
-  Omit<CreateManualAttendanceModalProps, 'isOpen'> & {
-    onForceClose: () => void
-    onDirtyChange: (dirty: boolean) => void
-  }
-> = ({
+const CreateManualAttendanceInner: React.FC<CreateManualAttendanceModalProps> = ({
+  isOpen,
   onClose,
-  onForceClose,
   onLoadEmployees,
   onSubmitCreate,
   onSuccess,
-  onDirtyChange,
 }) => {
   const currentUser = useAuthStore((s) => s.user)
   const periods = usePayrollPeriodStore((s) => s.periods)
@@ -109,9 +95,6 @@ const CreateManualAttendanceInner: React.FC<
   }, [punchDateTime, periods])
 
   const isDirty = Boolean(selectedUserId) || reason.trim().length > 0
-  useEffect(() => {
-    onDirtyChange(isDirty)
-  }, [isDirty, onDirtyChange])
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -163,7 +146,7 @@ const CreateManualAttendanceInner: React.FC<
       })
       toast.success('Đã bổ sung bản ghi chấm công thủ công thành công!')
       onSuccess()
-      onForceClose()
+      onClose()
     } catch (err) {
       const apiErr = normalizeApiError(err)
       setErrorMessage(apiErr.message)
@@ -174,16 +157,35 @@ const CreateManualAttendanceInner: React.FC<
   }
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-4 max-h-[85vh] overflow-y-auto pr-1">
-      <DialogHeader>
-        <DialogTitle className="flex items-center gap-2 text-base font-bold text-text-primary">
-          <PlusCircle className="w-5 h-5 text-brand-primary" />
-          <span>Bổ Sung Chấm Công Thủ Công</span>
-        </DialogTitle>
-        <DialogDescription className="text-xs text-text-secondary">
-          Ghi nhận lượt chấm công bổ sung có lưu vết kiểm toán.
-        </DialogDescription>
-      </DialogHeader>
+    <Modal
+      isOpen={isOpen}
+      onClose={onClose}
+      size="md"
+      isDirty={isDirty}
+      dataTestId="create-manual-attendance-modal"
+      icon={<PlusCircle className="w-5 h-5 text-brand-primary" />}
+      title="Bổ sung chấm công thủ công"
+      description="Ghi nhận lượt chấm công bổ sung có lưu vết kiểm toán."
+      footer={
+        <div className="flex items-center justify-end gap-2 w-full">
+          <Button type="button" variant="secondary" size="sm" onClick={onClose} disabled={isSubmitting}>
+            Hủy
+          </Button>
+          <Button
+            type="submit"
+            form="create-manual-attendance-form"
+            variant="primary"
+            size="sm"
+            isLoading={isSubmitting}
+            disabled={isSelfApproval || isDateLocked || reason.trim().length < 10 || !selectedUserId}
+            data-testid="submit-manual-attendance-btn"
+          >
+            Ghi nhận chấm công
+          </Button>
+        </div>
+      }
+    >
+      <form id="create-manual-attendance-form" onSubmit={handleSubmit} className="space-y-4">
 
       {errorMessage && (
         <div
@@ -332,23 +334,8 @@ const CreateManualAttendanceInner: React.FC<
           )}
         </div>
       </div>
-
-      <DialogFooter>
-        <Button type="button" variant="secondary" size="sm" onClick={onClose} disabled={isSubmitting}>
-          Hủy
-        </Button>
-        <Button
-          type="submit"
-          variant="primary"
-          size="sm"
-          isLoading={isSubmitting}
-          disabled={isSelfApproval || isDateLocked || reason.trim().length < 10 || !selectedUserId}
-          data-testid="submit-manual-attendance-btn"
-        >
-          Ghi nhận chấm công
-        </Button>
-      </DialogFooter>
     </form>
+  </Modal>
   )
 }
 
@@ -359,24 +346,15 @@ export const CreateManualAttendanceModal: React.FC<CreateManualAttendanceModalPr
   onSubmitCreate,
   onSuccess,
 }) => {
-  const [isDirty, setIsDirty] = useState(false)
-  const { confirmClose } = useDirtyFormGuard({ isDirty, isOpen })
-  const handleRequestClose = () => confirmClose(onClose)
+  if (!isOpen) return null
 
   return (
-    <Dialog open={isOpen} onOpenChange={(open) => !open && handleRequestClose()}>
-      <DialogContent className="sm:max-w-md" data-testid="create-manual-attendance-modal">
-        {isOpen && (
-          <CreateManualAttendanceInner
-            onClose={handleRequestClose}
-            onForceClose={onClose}
-            onLoadEmployees={onLoadEmployees}
-            onSubmitCreate={onSubmitCreate}
-            onSuccess={onSuccess}
-            onDirtyChange={setIsDirty}
-          />
-        )}
-      </DialogContent>
-    </Dialog>
+    <CreateManualAttendanceInner
+      isOpen={isOpen}
+      onClose={onClose}
+      onLoadEmployees={onLoadEmployees}
+      onSubmitCreate={onSubmitCreate}
+      onSuccess={onSuccess}
+    />
   )
 }

@@ -5,16 +5,7 @@
 
 import React, { useState } from 'react'
 import { FileCheck2, Send, AlertCircle, Clock } from 'lucide-react'
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-  DialogDescription,
-  DialogFooter,
-} from '@/components/ui/dialog'
-import { Button, Label, NativeSelect, Textarea, toast } from '@/components/ui'
-import { useDirtyFormGuard } from '@/hooks'
+import { Button, Label, Modal, NativeSelect, Textarea, toast } from '@/components/ui'
 import { useCreateDsr } from '@/hooks/useConsentAndDsrActions'
 import { getDsrTypeLabel } from '@/constants/domainLabels'
 import type { DataSubjectRequestItem, DataSubjectRequestType } from '@/types'
@@ -43,25 +34,21 @@ export interface CreateDsrModalProps {
   onCreated?: (item: DataSubjectRequestItem) => void
 }
 
-const CreateDsrModalContent: React.FC<
-  Omit<CreateDsrModalProps, 'isOpen'> & {
-    isOpen: boolean
-    onDirtyChange: (dirty: boolean) => void
-  }
-> = ({ isOpen, onClose, onCreated, onDirtyChange }) => {
+const CreateDsrModalContent: React.FC<{
+  onClose: () => void
+  onCreated?: (item: DataSubjectRequestItem) => void
+  isSubmitting: boolean
+  setIsSubmitting: (submitting: boolean) => void
+  onDirtyChange: (dirty: boolean) => void
+  onValidChange: (valid: boolean) => void
+}> = ({ onClose, onCreated, isSubmitting, setIsSubmitting, onDirtyChange, onValidChange }) => {
   const [requestType, setRequestType] = useState<DataSubjectRequestType>('ACCESS')
   const [description, setDescription] = useState('')
-  const [isSubmitting, setIsSubmitting] = useState(false)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
 
   const { createEmployeeDataRequest } = useCreateDsr()
-  const { confirmClose } = useDirtyFormGuard({
-    isDirty: Boolean(description.trim()),
-    isOpen,
-  })
 
   const trimmedLength = description.trim().length
-  const isValidLength = trimmedLength >= 10 && description.length <= 2000
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -100,17 +87,7 @@ const CreateDsrModalContent: React.FC<
   }
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-4">
-      <DialogHeader className="text-left">
-        <DialogTitle className="flex items-center gap-2 text-base font-bold text-slate-900">
-          <FileCheck2 className="w-5 h-5 text-brand-primary shrink-0" />
-          <span>Tạo Yêu Cầu Dữ Liệu Cá Nhân</span>
-        </DialogTitle>
-        <DialogDescription className="text-xs text-slate-500">
-          Gửi yêu cầu truy cập, đính chính hoặc xóa dữ liệu tới Cán bộ bảo vệ dữ liệu.
-        </DialogDescription>
-      </DialogHeader>
-
+    <form id="create-dsr-form" onSubmit={handleSubmit} className="space-y-4">
       <div className="p-3 rounded-xl bg-sky-50 border border-sky-200 text-xs text-sky-900 flex items-start gap-2">
         <Clock className="w-4 h-4 text-sky-700 shrink-0 mt-0.5" />
         <span>
@@ -142,7 +119,7 @@ const CreateDsrModalContent: React.FC<
           value={requestType}
           disabled={isSubmitting}
           onChange={(e) => setRequestType(e.target.value as DataSubjectRequestType)}
-          className="h-11 px-3 rounded-xl border-slate-200 text-slate-900"
+          className="border-slate-200 text-slate-900"
         >
           {(Object.keys(DSR_TYPE_OPTIONS) as DataSubjectRequestType[]).map((type) => (
             <option key={type} value={type}>
@@ -172,36 +149,15 @@ const CreateDsrModalContent: React.FC<
           aria-describedby={errorMessage ? 'dsr-form-error' : undefined}
           value={description}
           onChange={(e) => {
-            setDescription(e.target.value)
-            onDirtyChange(Boolean(e.target.value.trim()))
+            const val = e.target.value
+            setDescription(val)
+            onDirtyChange(Boolean(val.trim()))
+            onValidChange(val.trim().length >= 10 && val.length <= 2000)
           }}
           placeholder="Mô tả rõ phạm vi dữ liệu, lý do tiếp cận, đính chính hoặc yêu cầu xóa (tối thiểu 10 ký tự)..."
           className="rounded-xl border-slate-200 p-3 text-slate-900 placeholder:text-slate-600 resize-none"
         />
       </div>
-
-      <DialogFooter className="pt-2">
-        <Button
-          type="button"
-          variant="outline"
-          onClick={() => confirmClose(onClose)}
-          disabled={isSubmitting}
-          data-testid="dsr-modal-cancel-btn"
-        >
-          Hủy
-        </Button>
-        <Button
-          type="submit"
-          variant="primary"
-          disabled={isSubmitting || !isValidLength}
-          isLoading={isSubmitting}
-          loadingText="Đang gửi..."
-          leftIcon={<Send className="w-4 h-4 shrink-0" />}
-          data-testid="dsr-modal-submit-btn"
-        >
-          Gửi yêu cầu đến Cán bộ bảo vệ dữ liệu
-        </Button>
-      </DialogFooter>
     </form>
   )
 }
@@ -212,22 +168,66 @@ export const CreateDsrModal: React.FC<CreateDsrModalProps> = ({
   onCreated,
 }) => {
   const [isDirty, setIsDirty] = useState(false)
-  const { confirmClose } = useDirtyFormGuard({ isDirty, isOpen })
+  const [isValidLength, setIsValidLength] = useState(false)
+  const [isSubmitting, setIsSubmitting] = useState(false)
+
+  const handleClose = () => {
+    if (isSubmitting) return
+    setIsDirty(false)
+    setIsValidLength(false)
+    onClose()
+  }
 
   return (
-    <Dialog open={isOpen} onOpenChange={(open) => !open && confirmClose(onClose)}>
-      <DialogContent className="sm:max-w-lg" data-testid="create-dsr-modal">
-        <CreateDsrModalContent
-          key={isOpen ? 'open' : 'closed'}
-          isOpen={isOpen}
-          onDirtyChange={setIsDirty}
-          onClose={() => {
-            setIsDirty(false)
-            onClose()
-          }}
-          onCreated={onCreated}
-        />
-      </DialogContent>
-    </Dialog>
+    <Modal
+      isOpen={isOpen}
+      onClose={handleClose}
+      size="lg"
+      isDirty={isDirty}
+      closeOnOverlayClick={!isSubmitting}
+      dataTestId="create-dsr-modal"
+      icon={<FileCheck2 className="w-5 h-5 text-brand-primary" />}
+      title="Tạo yêu cầu dữ liệu cá nhân"
+      description="Gửi yêu cầu truy cập, đính chính hoặc xóa dữ liệu tới Cán bộ bảo vệ dữ liệu."
+      footer={
+        <>
+          <Button
+            type="button"
+            variant="outline"
+            onClick={handleClose}
+            disabled={isSubmitting}
+            data-testid="dsr-modal-cancel-btn"
+          >
+            Hủy
+          </Button>
+          <Button
+            type="submit"
+            form="create-dsr-form"
+            variant="primary"
+            disabled={isSubmitting || !isValidLength}
+            isLoading={isSubmitting}
+            loadingText="Đang gửi..."
+            leftIcon={<Send className="w-4 h-4 shrink-0" />}
+            data-testid="dsr-modal-submit-btn"
+          >
+            Gửi yêu cầu đến Cán bộ bảo vệ dữ liệu
+          </Button>
+        </>
+      }
+    >
+      <CreateDsrModalContent
+        key={isOpen ? 'open' : 'closed'}
+        isSubmitting={isSubmitting}
+        setIsSubmitting={setIsSubmitting}
+        onDirtyChange={setIsDirty}
+        onValidChange={setIsValidLength}
+        onClose={() => {
+          setIsDirty(false)
+          setIsValidLength(false)
+          onClose()
+        }}
+        onCreated={onCreated}
+      />
+    </Modal>
   )
 }

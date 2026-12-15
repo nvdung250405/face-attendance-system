@@ -519,7 +519,7 @@ describe('AdminShiftManagementView Integration', () => {
 
     // Chọn nhân sự qua SearchableCombobox -> truyền userId server-side
     const userCombobox = screen.getByTestId('filter-assigned-user-select')
-    fireEvent.focus(userCombobox)
+    fireEvent.click(userCombobox)
     const empOption = await screen.findByRole('option', { name: /NV-001/i })
     fireEvent.mouseDown(empOption)
 

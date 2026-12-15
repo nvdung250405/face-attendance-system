@@ -6,15 +6,7 @@
  */
 
 import React, { useState, useRef, useEffect, useMemo } from 'react'
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-  DialogDescription,
-  DialogFooter,
-} from '@/components/ui/dialog'
-import { Button, Input, Label, NativeSelect, Textarea } from '@/components/ui'
+import { Button, Input, Label, Modal, NativeSelect, Textarea } from '@/components/ui'
 import { normalizeApiError } from '@/services/errorNormalizer'
 import { getExcuseTypeLabel, getPunchTypeLabel } from '@/constants/domainLabels'
 import {
@@ -22,7 +14,6 @@ import {
   fromHanoiDateTimeLocalToISO,
   toHanoiDateISO,
 } from '@/utils/date'
-import { useDirtyFormGuard } from '@/hooks'
 import { AlertTriangle, Clock, Send, CheckCircle2 } from 'lucide-react'
 import type { ExcuseType, PunchType } from '@/types'
 
@@ -223,16 +214,6 @@ const SubmitExcuseModalInner: React.FC<
 
   return (
     <>
-      <DialogHeader className="pb-1 text-left">
-        <DialogTitle className="flex items-center gap-2 text-base font-bold text-slate-900">
-          <Clock className="w-5 h-5 text-indigo-600 shrink-0" />
-          <span>Nộp Đơn Giải Trình Công</span>
-        </DialogTitle>
-        <DialogDescription className="text-xs text-slate-500">
-          Gửi yêu cầu điều chỉnh lượt công hoặc bổ sung lượt thiếu
-          cho ngày <span className="font-semibold text-slate-700">{effectiveDate || 'đã chọn'}</span>.
-        </DialogDescription>
-      </DialogHeader>
 
       {isSuccess ? (
         <div className="py-8 flex flex-col items-center justify-center text-center space-y-3">
@@ -443,7 +424,7 @@ const SubmitExcuseModalInner: React.FC<
             />
           </div>
 
-          <DialogFooter className="pt-2">
+          <div className="flex items-center justify-end gap-2 pt-4 border-t border-border-subtle">
             <Button
               type="button"
               variant="secondary"
@@ -465,7 +446,7 @@ const SubmitExcuseModalInner: React.FC<
               <Send className="w-3.5 h-3.5" />
               <span>Gửi đơn</span>
             </Button>
-          </DialogFooter>
+          </div>
         </form>
       )}
     </>
@@ -478,20 +459,37 @@ export const SubmitExcuseModal: React.FC<SubmitExcuseModalProps> = ({
   ...rest
 }) => {
   const [isDirty, setIsDirty] = useState(false)
-  const { confirmClose } = useDirtyFormGuard({ isDirty, isOpen })
-  const handleRequestClose = () => confirmClose(onClose)
+
+  const handleClose = () => {
+    setIsDirty(false)
+    onClose()
+  }
 
   return (
-    <Dialog open={isOpen} onOpenChange={(open) => !open && handleRequestClose()}>
-      <DialogContent className="sm:max-w-lg">
-        <SubmitExcuseModalInner
-          key={isOpen ? 'open' : 'closed'}
-          onClose={handleRequestClose}
-          onForceClose={onClose}
-          onDirtyChange={setIsDirty}
-          {...rest}
-        />
-      </DialogContent>
-    </Dialog>
+    <Modal
+      isOpen={isOpen}
+      onClose={handleClose}
+      size="lg"
+      isDirty={isDirty}
+      icon={<Clock className="w-5 h-5 text-indigo-600 shrink-0" />}
+      title="Nộp đơn giải trình công"
+      description={
+        <>
+          Gửi yêu cầu điều chỉnh lượt công hoặc bổ sung lượt thiếu cho ngày{' '}
+          <span className="font-semibold text-slate-700">
+            {rest.attendanceDate ? toHanoiDateISO(rest.attendanceDate) : 'đã chọn'}
+          </span>
+          .
+        </>
+      }
+    >
+      <SubmitExcuseModalInner
+        key={isOpen ? 'open' : 'closed'}
+        onClose={handleClose}
+        onForceClose={handleClose}
+        onDirtyChange={setIsDirty}
+        {...rest}
+      />
+    </Modal>
   )
 }

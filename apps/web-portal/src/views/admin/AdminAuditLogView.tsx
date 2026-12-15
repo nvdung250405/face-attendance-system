@@ -15,7 +15,7 @@ import {
   ClipboardList,
   ShieldAlert,
 } from 'lucide-react'
-import { InlineErrorBanner, PageHeader, TabBarList, TabBarTrigger } from '@/components/ui'
+import { Badge, InlineErrorBanner, PageHeader, TabBarList, TabBarTrigger } from '@/components/ui'
 import { useUrlFilterState } from '@/hooks'
 import { useAuthStore } from '@/store/authStore'
 import {
@@ -226,9 +226,7 @@ export const AdminAuditLogView: React.FC = () => {
               </span>
             </div>
           </div>
-          <span className="px-2.5 py-1 rounded-full text-xs font-bold bg-white text-slate-700 border border-border-subtle shrink-0 shadow-2xs">
-            CHỈ ĐỌC
-          </span>
+          <Badge variant="neutral">Chỉ đọc</Badge>
         </div>
       )}
 

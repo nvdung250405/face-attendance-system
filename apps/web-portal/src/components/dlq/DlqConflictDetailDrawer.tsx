@@ -4,20 +4,22 @@
 
 import React from 'react'
 import { AlertTriangle, CheckCircle2, Clock, HardDrive, History, ShieldAlert, User, XCircle } from 'lucide-react'
-import { Badge, Button, DetailDrawer } from '@/components/ui'
+import { Badge, Button, Modal } from '@/components/ui'
 import { useAuthStore } from '@/store/authStore'
 import { formatDateTime } from '@/utils/date'
 import { getCaptureSourceLabel, getConflictStatusLabel, getDlqFailureCodeLabel } from '@/constants/domainLabels'
 import type { OfflineSyncConflict } from '@/types'
 
-export interface DlqConflictDetailDrawerProps {
+export interface DlqConflictDetailModalProps {
   isOpen: boolean
   onClose: () => void
   conflict: OfflineSyncConflict | null
   onResolve?: (conflict: OfflineSyncConflict) => void
 }
 
-export const DlqConflictDetailDrawer: React.FC<DlqConflictDetailDrawerProps> = ({
+export type DlqConflictDetailDrawerProps = DlqConflictDetailModalProps
+
+export const DlqConflictDetailModal: React.FC<DlqConflictDetailModalProps> = ({
   isOpen,
   onClose,
   conflict,
@@ -27,17 +29,17 @@ export const DlqConflictDetailDrawer: React.FC<DlqConflictDetailDrawerProps> = (
 
   if (!conflict) {
     return (
-      <DetailDrawer
+      <Modal
         isOpen={isOpen}
         onClose={onClose}
         title="Chi tiết xung đột ngoại tuyến"
-        size="lg"
-        data-testid="dlq-detail-drawer-empty"
+        size="xl"
+        dataTestId="dlq-detail-drawer-empty"
       >
         <div className="py-12 text-center text-slate-600 text-xs">
           Không có dữ liệu xung đột được chọn.
         </div>
-      </DetailDrawer>
+      </Modal>
     )
   }
 
@@ -45,7 +47,7 @@ export const DlqConflictDetailDrawer: React.FC<DlqConflictDetailDrawerProps> = (
   const isOpenConflict = conflict.status === 'OPEN'
 
   return (
-    <DetailDrawer
+    <Modal
       isOpen={isOpen}
       onClose={onClose}
       title={`Xung đột ngoại tuyến #${conflict.id}`}
@@ -72,8 +74,8 @@ export const DlqConflictDetailDrawer: React.FC<DlqConflictDetailDrawerProps> = (
           {getConflictStatusLabel(conflict.status)}
         </Badge>
       }
-      size="lg"
-      data-testid="dlq-detail-drawer"
+      size="xl"
+      dataTestId="dlq-detail-drawer"
       footer={
         <div className="w-full flex items-center justify-between gap-3">
           {isOpenConflict && onResolve ? (
@@ -197,6 +199,8 @@ export const DlqConflictDetailDrawer: React.FC<DlqConflictDetailDrawerProps> = (
           </div>
         )}
       </div>
-    </DetailDrawer>
+    </Modal>
   )
 }
+
+export const DlqConflictDetailDrawer = DlqConflictDetailModal

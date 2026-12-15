@@ -101,7 +101,7 @@ describe('EmployeeManagementView Integration', () => {
     // Mở drawer thêm nhân viên
     fireEvent.click(screen.getByTestId('btn-add-employee'))
     expect(screen.getByText('Tạo mới hồ sơ nhân sự')).toBeDefined()
-    fireEvent.click(screen.getByRole('button', { name: 'Đóng Drawer' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Đóng' }))
 
     // Mở modal nhập hàng loạt
     fireEvent.click(screen.getByTestId('btn-bulk-import-employees'))
@@ -177,7 +177,8 @@ describe('EmployeeManagementView Integration', () => {
       expect(screen.getByText('Trần Quản Trị')).toBeDefined()
     })
 
-    fireEvent.click(screen.getByRole('button', { name: 'Đổi vai trò Trần Quản Trị' }))
+    fireEvent.pointerDown(screen.getByTestId('employee-actions-menu-1'), { button: 0, ctrlKey: false })
+    fireEvent.click(await screen.findByTestId('employee-role-btn-1'))
 
     await waitFor(() => {
       expect(getSpy).toHaveBeenCalledWith({
@@ -207,10 +208,11 @@ describe('EmployeeManagementView Integration', () => {
     )
 
     await waitFor(() => {
-      expect(screen.getByLabelText('Đặt lại thông tin đăng nhập cho Lê Nhân Viên')).toBeDefined()
+      expect(screen.getByTestId('employee-actions-menu-2')).toBeDefined()
     })
 
-    fireEvent.click(screen.getByLabelText('Đặt lại thông tin đăng nhập cho Lê Nhân Viên'))
+    fireEvent.pointerDown(screen.getByTestId('employee-actions-menu-2'), { button: 0, ctrlKey: false })
+    fireEvent.click(await screen.findByTestId('employee-reset-btn-2'))
 
     // Không còn input nhập mật khẩu mới (FR-23)
     expect(screen.queryByTestId('reset-new-password-input')).toBeNull()
@@ -306,10 +308,11 @@ describe('EmployeeManagementView Integration', () => {
     )
 
     await waitFor(() => {
-      expect(screen.getByLabelText('Đình chỉ / Nghỉ việc: Quản Trị Thứ Hai')).toBeTruthy()
+      expect(screen.getByTestId('employee-actions-menu-100')).toBeTruthy()
     })
 
-    fireEvent.click(screen.getByLabelText('Đình chỉ / Nghỉ việc: Quản Trị Thứ Hai'))
+    fireEvent.pointerDown(screen.getByTestId('employee-actions-menu-100'), { button: 0, ctrlKey: false })
+    fireEvent.click(await screen.findByTestId('employee-toggle-btn-100'))
 
     await waitFor(() => {
       expect(screen.getByTestId('last-admin-status-guard')).toBeTruthy()
@@ -475,7 +478,7 @@ describe('EmployeeManagementView Integration', () => {
     })
 
     const siteCombobox = screen.getByTestId('filter-site')
-    fireEvent.focus(siteCombobox)
+    fireEvent.click(siteCombobox)
 
     const listbox = await screen.findByTestId('filter-site-listbox')
     const options = listbox.querySelectorAll('[role="option"]')

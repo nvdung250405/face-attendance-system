@@ -90,6 +90,7 @@ export const AttendanceFilterToolbar: React.FC<AttendanceFilterToolbarProps> = R
             id="filter-user-combobox"
             data-testid="filter-user-combobox"
             size="sm"
+            searchable={true}
             value={userId === '' ? '' : String(userId)}
             onChange={(val) => onUserIdChange?.(val ? Number(val) : '')}
             options={employeeOptions}
@@ -102,6 +103,7 @@ export const AttendanceFilterToolbar: React.FC<AttendanceFilterToolbarProps> = R
             id="filter-site-select"
             data-testid="filter-site-select"
             size="sm"
+            searchable={sites.length > 15}
             value={siteId === '' ? '' : String(siteId)}
             onChange={(val) => onSiteIdChange(val ? Number(val) : '')}
             options={siteOptions}

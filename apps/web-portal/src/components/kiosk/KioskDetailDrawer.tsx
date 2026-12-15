@@ -1,5 +1,5 @@
 /**
- * KioskDetailDrawer: Slide-over right drawer hiển thị thông tin cấu hình & kết nối Kiosk [UI-12, FR-20].
+ * KioskDetailModal: Modal hiển thị thông tin cấu hình & kết nối Kiosk [UI-12, FR-20].
  * Không gọi shadow endpoint /health; đồng bộ trạng thái ACTIVE_ONLINE | ACTIVE_OFFLINE | INACTIVE.
  */
 
@@ -16,20 +16,22 @@ import {
   Settings2,
   Building2,
 } from 'lucide-react'
-import { DetailDrawer } from '@/components/ui/DetailDrawer'
+import { Modal } from '@/components/ui/modal'
 import { Badge, Button } from '@/components/ui'
 import { isPingStale } from '@/store/kioskRegistryStore'
 import { formatDateTime, formatRelativeTime } from '@/utils/date'
 import { getKioskStatusLabel, getKioskStatusMeta, type GlossaryTone } from '@/constants/domainLabels'
 import type { KioskItemResponse, KioskStatus } from '@/types'
 
-export interface KioskDetailDrawerProps {
+export interface KioskDetailModalProps {
   isOpen: boolean
   onClose: () => void
   kiosk: KioskItemResponse | null
   onReissueToken?: (kiosk: KioskItemResponse) => void
   onConfigure?: (kiosk: KioskItemResponse) => void
 }
+
+export type KioskDetailDrawerProps = KioskDetailModalProps
 
 const TONE_TO_BADGE_VARIANT: Record<GlossaryTone, 'success' | 'warning' | 'danger' | 'info' | 'neutral'> = {
   success: 'success',
@@ -45,7 +47,7 @@ const STATUS_ICON_CONFIG: Record<KioskStatus, React.ReactNode> = {
   INACTIVE: <XCircle className="w-3.5 h-3.5 text-rose-600 shrink-0" />,
 }
 
-export const KioskDetailDrawer: React.FC<KioskDetailDrawerProps> = ({
+export const KioskDetailModal: React.FC<KioskDetailModalProps> = ({
   isOpen,
   onClose,
   kiosk,
@@ -54,17 +56,17 @@ export const KioskDetailDrawer: React.FC<KioskDetailDrawerProps> = ({
 }) => {
   if (!kiosk) {
     return (
-      <DetailDrawer
+      <Modal
         isOpen={isOpen}
         onClose={onClose}
         title="Chi tiết trạm chấm công"
         size="lg"
-        data-testid="kiosk-detail-drawer"
+        dataTestId="kiosk-detail-drawer"
       >
         <div className="py-12 text-center text-slate-600">
           Chưa chọn trạm chấm công nào để kiểm tra.
         </div>
-      </DetailDrawer>
+      </Modal>
     )
   }
 
@@ -100,28 +102,17 @@ export const KioskDetailDrawer: React.FC<KioskDetailDrawerProps> = ({
     )
   }
 
-  const drawerFooter = (
+  const modalFooter = (
     <div className="flex items-center justify-between w-full gap-3">
-      {onConfigure ? (
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          data-testid={`drawer-configure-kiosk-btn-${kioskCode}`}
-          onClick={() => onConfigure(kiosk)}
-          leftIcon={<Settings2 size={14} />}
-        >
-          Cấu hình trạm
-        </Button>
-      ) : (
-        <span />
-      )}
+      <Button type="button" variant="secondary" size="sm" onClick={onClose} data-testid="detail-drawer-close-btn">
+        Đóng
+      </Button>
 
       <div className="flex items-center gap-2">
         {onReissueToken && (
           <Button
             type="button"
-            variant="secondary"
+            variant="outline"
             size="sm"
             data-testid={`drawer-reissue-token-btn-${kioskCode}`}
             onClick={() => onReissueToken(kiosk)}
@@ -131,23 +122,32 @@ export const KioskDetailDrawer: React.FC<KioskDetailDrawerProps> = ({
             Xoay vòng khóa
           </Button>
         )}
-        <Button type="button" variant="primary" size="sm" onClick={onClose}>
-          Đóng
-        </Button>
+        {onConfigure && (
+          <Button
+            type="button"
+            variant="primary"
+            size="sm"
+            data-testid={`drawer-configure-kiosk-btn-${kioskCode}`}
+            onClick={() => onConfigure(kiosk)}
+            leftIcon={<Settings2 size={14} />}
+          >
+            Cấu hình trạm
+          </Button>
+        )}
       </div>
     </div>
   )
 
   return (
-    <DetailDrawer
+    <Modal
       isOpen={isOpen}
       onClose={onClose}
       title={kioskCode}
       description={kiosk.locationName || kiosk.location || 'Vị trí lắp đặt chưa thiết lập'}
       badge={renderBadge()}
       size="lg"
-      footer={drawerFooter}
-      data-testid="kiosk-detail-drawer"
+      footer={modalFooter}
+      dataTestId="kiosk-detail-drawer"
     >
       <div className="space-y-6">
         {/* Section 1: Định danh & Cơ sở */}
@@ -265,6 +265,8 @@ export const KioskDetailDrawer: React.FC<KioskDetailDrawerProps> = ({
           </div>
         </section>
       </div>
-    </DetailDrawer>
+    </Modal>
   )
 }
+
+export const KioskDetailDrawer = KioskDetailModal

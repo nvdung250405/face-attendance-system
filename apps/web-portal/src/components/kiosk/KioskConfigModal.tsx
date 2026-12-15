@@ -5,16 +5,8 @@
 
 import React, { useEffect, useState } from 'react'
 import { Settings2, AlertTriangle } from 'lucide-react'
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-  DialogDescription,
-  DialogFooter,
-} from '@/components/ui/dialog'
+import { Modal } from '@/components/ui/modal'
 import { Button, Input, Label, NativeSelect, Switch, toast } from '@/components/ui'
-import { useDirtyFormGuard } from '@/hooks'
 import type { KioskItemResponse, SiteItem } from '@/types'
 
 export interface KioskConfigPayload {
@@ -114,16 +106,7 @@ const KioskConfigInner: React.FC<
   }
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-4">
-      <DialogHeader>
-        <DialogTitle className="flex items-center gap-2 text-base font-bold text-text-primary">
-          <Settings2 className="w-5 h-5 text-brand-primary" />
-          <span>Cấu hình trạm chấm công {kiosk.id}</span>
-        </DialogTitle>
-        <DialogDescription className="text-xs text-text-secondary">
-          Cập nhật cơ sở trực thuộc, vị trí lắp đặt, trạng thái hoạt động và Thời hạn ngoại tuyến.
-        </DialogDescription>
-      </DialogHeader>
+    <form id="kiosk-config-form" onSubmit={handleSubmit} className="space-y-4">
 
       {errorMessage && (
         <div
@@ -205,7 +188,7 @@ const KioskConfigInner: React.FC<
         </div>
       </div>
 
-      <DialogFooter>
+      <div className="pt-4 border-t border-border-subtle flex items-center justify-end gap-3">
         <Button type="button" variant="secondary" size="sm" onClick={onClose} disabled={isSubmitting}>
           Hủy
         </Button>
@@ -219,7 +202,7 @@ const KioskConfigInner: React.FC<
         >
           Lưu cấu hình
         </Button>
-      </DialogFooter>
+      </div>
     </form>
   )
 }
@@ -233,37 +216,38 @@ export const KioskConfigModal: React.FC<KioskConfigModalProps> = ({
   onUpdateKiosk,
 }) => {
   const [isDirty, setIsDirty] = useState(false)
-  const { confirmClose } = useDirtyFormGuard({ isDirty, isOpen })
 
-  const handleGuardedClose = () => {
-    confirmClose(() => {
-      setIsDirty(false)
-      onClose()
-    })
+  const handleForceClose = () => {
+    setIsDirty(false)
+    onClose()
   }
 
   return (
-    <Dialog open={isOpen} onOpenChange={(open) => !open && handleGuardedClose()}>
-      <DialogContent className="sm:max-w-md" data-testid="kiosk-config-modal">
-        {isOpen && kiosk && (
-          <KioskConfigInner
-            key={kiosk.id}
-            onClose={handleGuardedClose}
-            onForceClose={() => {
-              setIsDirty(false)
-              onClose()
-            }}
-            kiosk={kiosk}
-            sites={sites}
-            onUpdateKiosk={onUpdateKiosk}
-            onSuccess={() => {
-              setIsDirty(false)
-              onSuccess()
-            }}
-            onDirtyChange={setIsDirty}
-          />
-        )}
-      </DialogContent>
-    </Dialog>
+    <Modal
+      isOpen={isOpen}
+      onClose={handleForceClose}
+      size="md"
+      isDirty={isDirty}
+      dataTestId="kiosk-config-modal"
+      icon={<Settings2 className="w-5 h-5 text-brand-primary" />}
+      title={`Cấu hình trạm chấm công ${kiosk?.id ?? ''}`}
+      description="Cập nhật cơ sở trực thuộc, vị trí lắp đặt, trạng thái hoạt động và thời hạn ngoại tuyến."
+    >
+      {isOpen && kiosk && (
+        <KioskConfigInner
+          key={kiosk.id}
+          onClose={handleForceClose}
+          onForceClose={handleForceClose}
+          kiosk={kiosk}
+          sites={sites}
+          onUpdateKiosk={onUpdateKiosk}
+          onSuccess={() => {
+            setIsDirty(false)
+            onSuccess()
+          }}
+          onDirtyChange={setIsDirty}
+        />
+      )}
+    </Modal>
   )
 }

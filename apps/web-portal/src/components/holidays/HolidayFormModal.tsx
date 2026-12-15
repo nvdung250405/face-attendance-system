@@ -4,16 +4,7 @@
 
 import React, { useEffect, useMemo, useState } from 'react'
 import { Calendar, AlertTriangle, Lock } from 'lucide-react'
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-  DialogDescription,
-  DialogFooter,
-} from '@/components/ui/dialog'
-import { Button, Input, Label, NativeSelect, Switch, toast } from '@/components/ui'
-import { useDirtyFormGuard } from '@/hooks'
+import { Button, Input, Label, Modal, NativeSelect, Switch, toast } from '@/components/ui'
 import { isDateInLockedPeriod, usePayrollPeriodStore } from '@/store/payrollPeriodStore'
 import { formatLocalDateISO } from '@/utils/date'
 import type { Holiday, SiteItem } from '@/types'
@@ -138,16 +129,7 @@ const HolidayFormInner: React.FC<
   }
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-4">
-      <DialogHeader>
-        <DialogTitle className="flex items-center gap-2 text-base font-bold text-text-primary">
-          <Calendar className="w-5 h-5 text-brand-primary" />
-          <span>{editingHoliday ? 'Chỉnh Sửa Ngày Nghỉ Lễ' : 'Thêm Ngày Nghỉ Lễ'}</span>
-        </DialogTitle>
-        <DialogDescription className="text-xs text-text-secondary">
-          Cấu hình ngày lễ toàn công ty hoặc áp dụng riêng cho một cơ sở.
-        </DialogDescription>
-      </DialogHeader>
+    <form id="holiday-form" onSubmit={handleSubmit} className="space-y-4">
 
       {errorMessage && (
         <div
@@ -244,7 +226,7 @@ const HolidayFormInner: React.FC<
         )}
       </div>
 
-      <DialogFooter>
+      <div className="flex items-center justify-end gap-2 pt-4 border-t border-border-subtle">
         <Button type="button" variant="secondary" size="sm" onClick={onClose} disabled={isSubmitting}>
           Hủy
         </Button>
@@ -258,7 +240,7 @@ const HolidayFormInner: React.FC<
         >
           {editingHoliday ? 'Lưu thay đổi' : 'Tạo ngày lễ'}
         </Button>
-      </DialogFooter>
+      </div>
     </form>
   )
 }
@@ -273,34 +255,38 @@ export const HolidayFormModal: React.FC<HolidayFormModalProps> = ({
   onUpdateHoliday,
 }) => {
   const [isDirty, setIsDirty] = useState(false)
-  const { confirmClose } = useDirtyFormGuard({ isDirty, isOpen })
 
-  const handleGuardedClose = () => {
-    confirmClose(() => {
-      setIsDirty(false)
-      onClose()
-    })
+  const handleClose = () => {
+    setIsDirty(false)
+    onClose()
   }
 
   return (
-    <Dialog open={isOpen} onOpenChange={(open) => !open && handleGuardedClose()}>
-      <DialogContent className="sm:max-w-md" data-testid="holiday-form-modal">
-        {isOpen && (
-          <HolidayFormInner
-            key={editingHoliday?.id ?? 'new'}
-            onClose={handleGuardedClose}
-            editingHoliday={editingHoliday}
-            sites={sites}
-            onCreateHoliday={onCreateHoliday}
-            onUpdateHoliday={onUpdateHoliday}
-            onSuccess={() => {
-              setIsDirty(false)
-              onSuccess()
-            }}
-            onDirtyChange={setIsDirty}
-          />
-        )}
-      </DialogContent>
-    </Dialog>
+    <Modal
+      isOpen={isOpen}
+      onClose={handleClose}
+      size="md"
+      isDirty={isDirty}
+      dataTestId="holiday-form-modal"
+      icon={<Calendar className="w-5 h-5 text-brand-primary" />}
+      title={editingHoliday ? 'Chỉnh sửa ngày nghỉ lễ' : 'Thêm ngày nghỉ lễ'}
+      description="Cấu hình ngày lễ toàn công ty hoặc áp dụng riêng cho một cơ sở."
+    >
+      {isOpen && (
+        <HolidayFormInner
+          key={editingHoliday?.id ?? 'new'}
+          onClose={handleClose}
+          editingHoliday={editingHoliday}
+          sites={sites}
+          onCreateHoliday={onCreateHoliday}
+          onUpdateHoliday={onUpdateHoliday}
+          onSuccess={() => {
+            setIsDirty(false)
+            onSuccess()
+          }}
+          onDirtyChange={setIsDirty}
+        />
+      )}
+    </Modal>
   )
 }

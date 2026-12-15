@@ -8,15 +8,9 @@
  * 4. Không chặn điều hướng (người dùng tự do đóng hộp thoại hoặc huỷ bất kỳ lúc nào).
  */
 
-import React, { useState, useId, useRef, useEffect, useCallback } from 'react'
-import { Lock, X, Check, Eye, EyeOff } from 'lucide-react'
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-  DialogDescription,
-} from '@/components/ui/dialog'
+import React, { useState, useRef, useEffect, useCallback } from 'react'
+import { Lock, Check, Eye, EyeOff } from 'lucide-react'
+import { Modal } from '@/components/ui/modal'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 
@@ -59,7 +53,6 @@ export const ChangePasswordModal: React.FC<ChangePasswordModalProps> = ({
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
   const [successMessage, setSuccessMessage] = useState<string | null>(null)
 
-  const titleId = useId()
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   const resetForm = useCallback(() => {
@@ -156,73 +149,72 @@ export const ChangePasswordModal: React.FC<ChangePasswordModalProps> = ({
   }
 
   return (
-    <Dialog
-      open={isOpen}
-      onOpenChange={(open) => {
-        if (!open) handleClose()
-      }}
-    >
-      <DialogContent
-        data-testid="change-password-modal"
-        hideCloseButton
-        aria-describedby="change-password-desc"
-        className="sm:max-w-md sm:p-6"
-      >
-        {/* Header */}
-        <DialogHeader className="flex flex-row items-center justify-between pb-3.5 border-b border-border-subtle">
-          <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-lg bg-indigo-50 text-brand-primary flex items-center justify-center shrink-0">
-              <Lock size={20} strokeWidth={2} />
-            </div>
-            <div>
-              <DialogTitle id={titleId} className="text-base font-bold text-slate-900">
-                Đổi mật khẩu tài khoản
-              </DialogTitle>
-              <DialogDescription id="change-password-desc" className="text-xs text-slate-500 mt-0.5">
-                Cập nhật mật khẩu tài khoản định kỳ để bảo đảm an toàn thông tin
-              </DialogDescription>
-            </div>
-          </div>
+    <Modal
+      isOpen={isOpen}
+      onClose={handleClose}
+      size="md"
+      dataTestId="change-password-modal"
+      icon={
+        <div className="w-9 h-9 rounded-lg bg-indigo-50 text-brand-primary flex items-center justify-center shrink-0">
+          <Lock size={20} strokeWidth={2} />
+        </div>
+      }
+      title="Đổi mật khẩu tài khoản"
+      description="Cập nhật mật khẩu tài khoản định kỳ để bảo đảm an toàn thông tin"
+      footer={
+        <div className="w-full flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-2.5">
           <Button
             type="button"
-            variant="ghost"
-            size="icon"
+            variant="secondary"
+            id="btn-cancel-change-password"
+            data-testid="btn-cancel-change-password"
             onClick={handleClose}
-            aria-label="Đóng"
-            className="w-11 h-11 min-w-[44px] min-h-[44px] rounded-xl text-slate-600 hover:text-slate-700 hover:bg-slate-100"
+            disabled={isLoading}
+            className="w-full sm:w-auto"
           >
-            <X size={18} strokeWidth={2} />
+            Hủy bỏ
           </Button>
-        </DialogHeader>
-
-        {/* Thông báo kết quả */}
-        {errorMessage && (
-          <div
-            id="change-password-error"
-            data-testid="change-password-error"
-            role="alert"
-            aria-live="assertive"
-            className="mb-3.5 p-3 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 text-xs font-medium"
+          <Button
+            type="submit"
+            form="change-password-form"
+            id="btn-submit-change-password"
+            data-testid="btn-submit-change-password"
+            isLoading={isLoading}
+            className="w-full sm:w-auto min-h-[44px]"
           >
-            {errorMessage}
-          </div>
-        )}
+            Cập nhật mật khẩu
+          </Button>
+        </div>
+      }
+    >
+      {/* Thông báo kết quả */}
+      {errorMessage && (
+        <div
+          id="change-password-error"
+          data-testid="change-password-error"
+          role="alert"
+          aria-live="assertive"
+          className="mb-3.5 p-3 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 text-xs font-medium"
+        >
+          {errorMessage}
+        </div>
+      )}
 
-        {successMessage && (
-          <div
-            id="change-password-success"
-            data-testid="change-password-success"
-            role="status"
-            aria-live="polite"
-            className="mb-3.5 p-3 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-medium flex items-center gap-2"
-          >
-            <Check size={16} strokeWidth={2.5} />
-            <span>{successMessage}</span>
-          </div>
-        )}
+      {successMessage && (
+        <div
+          id="change-password-success"
+          data-testid="change-password-success"
+          role="status"
+          aria-live="polite"
+          className="mb-3.5 p-3 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-medium flex items-center gap-2"
+        >
+          <Check size={16} strokeWidth={2.5} />
+          <span>{successMessage}</span>
+        </div>
+      )}
 
-        {/* Form nhập liệu */}
-        <form onSubmit={handleSubmit} className="space-y-3.5">
+      {/* Form nhập liệu */}
+      <form id="change-password-form" onSubmit={handleSubmit} className="space-y-3.5">
           {/* Mật khẩu hiện tại */}
           <Input
             id="input-old-password"
@@ -359,35 +351,10 @@ export const ChangePasswordModal: React.FC<ChangePasswordModalProps> = ({
             }
           />
 
-          {/* Action buttons */}
-          <div className="pt-3 border-t border-border-subtle flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-2.5">
-            <Button
-              type="button"
-              variant="secondary"
-              id="btn-cancel-change-password"
-              data-testid="btn-cancel-change-password"
-              onClick={handleClose}
-              disabled={isLoading}
-              className="w-full sm:w-auto"
-            >
-              Hủy bỏ
-            </Button>
-            <Button
-              type="submit"
-              id="btn-submit-change-password"
-              data-testid="btn-submit-change-password"
-              isLoading={isLoading}
-              className="w-full sm:w-auto min-h-[44px]"
-            >
-              Cập nhật mật khẩu
-            </Button>
-          </div>
-
-          <p className="text-center text-[11px] text-slate-500 pt-1">
-            <span className="font-semibold text-slate-600">Lưu ý thu hồi phiên:</span> Toàn bộ phiên đăng nhập khác sẽ được thu hồi sau khi đổi mật khẩu.
-          </p>
-        </form>
-      </DialogContent>
-    </Dialog>
+        <p className="text-center text-[11px] text-slate-500 pt-1">
+          <span className="font-semibold text-slate-600">Lưu ý thu hồi phiên:</span> Toàn bộ phiên đăng nhập khác sẽ được thu hồi sau khi đổi mật khẩu.
+        </p>
+      </form>
+    </Modal>
   )
 }

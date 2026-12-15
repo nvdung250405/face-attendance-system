@@ -1,5 +1,5 @@
 /**
- * EmployeeDetailDrawer: Ngăn Trượt Xem Chi Tiết Hồ Sơ Nhân Sự (UI-04, FR-19).
+ * EmployeeDetailModal: Modal Xem Chi Tiết Hồ Sơ Nhân Sự (UI-04, FR-19).
  * Hiển thị tách bạch employmentStatus, biometricStatus, siteId/allowedSiteIds,
  * departmentName, trạng thái khóa PIN và liên kết mở ChangeRoleModal (chỉ ADMIN).
  */
@@ -14,7 +14,7 @@ import {
   ArrowRightLeft,
   Mail,
 } from 'lucide-react'
-import { DetailDrawer } from '@/components/ui/DetailDrawer'
+import { Modal } from '@/components/ui/modal'
 import { Button } from '@/components/ui/button'
 import { useAuthStore } from '@/store/authStore'
 import { formatDate, formatDateTime } from '@/utils/date'
@@ -25,7 +25,7 @@ import {
 } from './EmploymentAndBiometricStatusBadges'
 import type { DepartmentItem, EmployeeItem, SiteItem, UserProfile, UserRole } from '@/types'
 
-export interface EmployeeDetailDrawerProps {
+export interface EmployeeDetailModalProps {
   isOpen: boolean
   onClose: () => void
   employee: EmployeeItem | UserProfile | null
@@ -35,6 +35,8 @@ export interface EmployeeDetailDrawerProps {
   onOpenChangeRole?: (employee: EmployeeItem) => void
 }
 
+export type EmployeeDetailDrawerProps = EmployeeDetailModalProps
+
 const ROLE_BADGE_CLASS: Record<UserRole, string> = {
   ADMIN: 'bg-purple-100 text-purple-800 border-purple-200',
   HR_MANAGER: 'bg-indigo-100 text-indigo-800 border-indigo-200',
@@ -42,7 +44,7 @@ const ROLE_BADGE_CLASS: Record<UserRole, string> = {
   DPO: 'bg-emerald-100 text-emerald-800 border-emerald-200',
 }
 
-export const EmployeeDetailDrawer: React.FC<EmployeeDetailDrawerProps> = ({
+export const EmployeeDetailModal: React.FC<EmployeeDetailModalProps> = ({
   isOpen,
   onClose,
   employee,
@@ -56,17 +58,17 @@ export const EmployeeDetailDrawer: React.FC<EmployeeDetailDrawerProps> = ({
 
   if (!employee) {
     return (
-      <DetailDrawer
+      <Modal
         isOpen={isOpen}
         onClose={onClose}
         title="Hồ sơ nhân sự"
         size="lg"
-        data-testid="employee-detail-drawer"
+        dataTestId="employee-detail-drawer"
       >
         <div className="py-12 text-center text-slate-600">
           Không có thông tin nhân sự được chọn.
         </div>
-      </DetailDrawer>
+      </Modal>
     )
   }
 
@@ -93,17 +95,27 @@ export const EmployeeDetailDrawer: React.FC<EmployeeDetailDrawerProps> = ({
     : null
 
   return (
-    <DetailDrawer
+    <Modal
       isOpen={isOpen}
       onClose={onClose}
       title={employee.fullName}
       description={`Mã nhân viên: ${employee.employeeCode} • ${deptName}`}
       size="lg"
-      data-testid="employee-detail-drawer"
+      dataTestId="employee-detail-drawer"
       badge={<EmploymentStatusBadge status={employee.employmentStatus} />}
       footer={
-        <div className="w-full flex items-center justify-between gap-3">
-          {onEdit ? (
+        <div className="w-full flex items-center justify-end gap-3">
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            onClick={onClose}
+            data-testid="employee-detail-close-btn"
+          >
+            Đóng
+          </Button>
+
+          {onEdit && (
             <Button
               type="button"
               variant="outline"
@@ -115,19 +127,7 @@ export const EmployeeDetailDrawer: React.FC<EmployeeDetailDrawerProps> = ({
             >
               Chỉnh sửa hồ sơ
             </Button>
-          ) : (
-            <span />
           )}
-
-          <Button
-            type="button"
-            variant="secondary"
-            size="sm"
-            onClick={onClose}
-            data-testid="employee-detail-close-btn"
-          >
-            Đóng
-          </Button>
         </div>
       }
     >
@@ -252,6 +252,8 @@ export const EmployeeDetailDrawer: React.FC<EmployeeDetailDrawerProps> = ({
           </div>
         </div>
       </div>
-    </DetailDrawer>
+    </Modal>
   )
 }
+
+export const EmployeeDetailDrawer = EmployeeDetailModal

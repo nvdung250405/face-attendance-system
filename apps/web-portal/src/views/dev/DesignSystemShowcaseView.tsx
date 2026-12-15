@@ -1,7 +1,6 @@
 import React, { useState } from 'react'
-import { Button, Input, Badge, Checkbox, Switch } from '@/components/ui'
+import { Button, Input, Badge, Checkbox, Switch, NativeSelect } from '@/components/ui'
 import { Tooltip, TooltipTrigger, TooltipContent, TooltipProvider } from '@/components/ui/tooltip'
-import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from '@/components/ui/select'
 import {
   Sparkles,
   Eye,
@@ -146,17 +145,17 @@ export const DesignSystemShowcaseView: React.FC = () => {
             <label className="text-xs font-semibold text-slate-200">
               Phân quyền tài khoản (Select Control) <span className="text-rose-500">*</span>
             </label>
-            <Select value={selectedRole} onValueChange={setSelectedRole}>
-              <SelectTrigger className="min-h-[44px] bg-slate-900 border-slate-700 text-slate-200">
-                <SelectValue placeholder="Chọn vai trò..." />
-              </SelectTrigger>
-              <SelectContent className="bg-slate-900 border-slate-700 text-slate-100">
-                <SelectItem value="ADMIN">Quản trị viên (Admin)</SelectItem>
-                <SelectItem value="HR_MANAGER">Quản lý Nhân sự (HR)</SelectItem>
-                <SelectItem value="DPO">Cán bộ DPO</SelectItem>
-                <SelectItem value="EMPLOYEE">Nhân viên (Employee)</SelectItem>
-              </SelectContent>
-            </Select>
+            <NativeSelect
+              value={selectedRole}
+              onChange={(e) => setSelectedRole(e.target.value)}
+              aria-label="Phân quyền tài khoản"
+              className="min-h-[44px] bg-slate-900 border-slate-700 text-slate-200"
+            >
+              <option value="ADMIN">Quản trị viên (Admin)</option>
+              <option value="HR_MANAGER">Quản lý Nhân sự (HR)</option>
+              <option value="DPO">Cán bộ DPO</option>
+              <option value="EMPLOYEE">Nhân viên (Employee)</option>
+            </NativeSelect>
             <p className="text-[11px] text-slate-400">Dropdown chuẩn accessibility WCAG AAA</p>
           </div>
         </div>

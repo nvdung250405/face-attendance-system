@@ -65,7 +65,7 @@ describe('New Modals Coverage (CreateManualAttendance, BulkImportEmployees, Chan
       )
 
       const userCombobox = await screen.findByLabelText(/Nhân sự/i)
-      fireEvent.focus(userCombobox)
+      fireEvent.click(userCombobox)
       const opt1042 = await screen.findByRole('option', { name: /NV-1042/i })
       fireEvent.mouseDown(opt1042)
       fireEvent.change(screen.getByLabelText(/Loại lượt/i), { target: { value: 'CHECK_OUT' } })
@@ -117,7 +117,7 @@ describe('New Modals Coverage (CreateManualAttendance, BulkImportEmployees, Chan
       )
 
       const userCombobox2 = await screen.findByLabelText(/Nhân sự/i)
-      fireEvent.focus(userCombobox2)
+      fireEvent.click(userCombobox2)
       const opt1042Again = await screen.findByRole('option', { name: /NV-1042/i })
       fireEvent.mouseDown(opt1042Again)
       expect(screen.getByTestId('manual-attendance-self-approval-guard')).toBeTruthy()
@@ -153,7 +153,7 @@ describe('New Modals Coverage (CreateManualAttendance, BulkImportEmployees, Chan
       setupDefaultMockHandlers(mock)
 
       const userCombobox3 = screen.getByLabelText(/Nhân sự/i)
-      fireEvent.focus(userCombobox3)
+      fireEvent.click(userCombobox3)
       fireEvent.change(userCombobox3, { target: { value: 'NV-1044' } })
       const opt1044 = await screen.findByRole('option', { name: /NV-1044/i })
       fireEvent.mouseDown(opt1044)

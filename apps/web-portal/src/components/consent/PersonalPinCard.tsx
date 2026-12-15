@@ -82,7 +82,7 @@ export const PersonalPinCard: React.FC<PersonalPinCardProps> = ({
               variant="danger"
               icon={<ShieldAlert size={13} className="shrink-0" />}
             >
-              ĐANG TẠM KHÓA
+              Đang tạm khóa
             </Badge>
           ) : isConfigured ? (
             <Badge
@@ -90,7 +90,7 @@ export const PersonalPinCard: React.FC<PersonalPinCardProps> = ({
               variant="success"
               icon={<CheckCircle2 size={13} className="shrink-0" />}
             >
-              ĐÃ THIẾT LẬP
+              Đã thiết lập
             </Badge>
           ) : (
             <Badge
@@ -98,7 +98,7 @@ export const PersonalPinCard: React.FC<PersonalPinCardProps> = ({
               variant="warning"
               icon={<AlertTriangle size={13} className="shrink-0" />}
             >
-              CHƯA THIẾT LẬP
+              Chưa thiết lập
             </Badge>
           )}
         </div>

@@ -81,6 +81,7 @@ export const EmployeeFilterToolbar: React.FC<EmployeeFilterToolbarProps> = ({
         data-testid="filter-site"
         aria-label="Lọc theo cơ sở"
         size="sm"
+        searchable={sites.length > 15}
         value={siteFilter === 'ALL' ? '' : siteFilter}
         onChange={(val) => onChangeSiteFilter(val || 'ALL')}
         placeholder="Mọi cơ sở"

@@ -1,16 +1,7 @@
 import React, { useState, useMemo } from 'react'
 import { CheckCircle2, Check, AlertTriangle, Lock, ShieldAlert } from 'lucide-react'
-import { Button, Textarea } from '@/components/ui'
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-  DialogDescription,
-  DialogFooter,
-} from '@/components/ui/dialog'
+import { Button, Modal, Textarea } from '@/components/ui'
 import { useAuthStore } from '@/store/authStore'
-import { useDirtyFormGuard } from '@/hooks'
 import { formatDateTime } from '@/utils/date'
 import { isDateInLockedPeriod, usePayrollPeriodStore } from '@/store/payrollPeriodStore'
 import type { ExcuseRequestItem } from '@/types'
@@ -69,21 +60,8 @@ const ApproveExcuseModalContent: React.FC<ApproveExcuseModalContentProps> = ({
   }
 
   return (
-    <DialogContent className="sm:max-w-md">
-      <DialogHeader>
-        <DialogTitle className="flex items-center gap-2 text-base font-bold text-text-primary">
-          <CheckCircle2 className="w-5 h-5 text-status-success" />
-          <span>Phê Duyệt Đơn Giải Trình #{target.id}</span>
-        </DialogTitle>
-        <DialogDescription className="text-xs text-text-secondary">
-          Nhân viên:{' '}
-          <span className="font-semibold text-text-primary">
-            {target.fullName} ({target.employeeCode})
-          </span>
-        </DialogDescription>
-      </DialogHeader>
-
-      <div className="space-y-3 py-2 text-xs">
+    <div className="space-y-4">
+      <div className="space-y-3 text-xs">
         {error && (
           <div
             role="alert"
@@ -162,7 +140,7 @@ const ApproveExcuseModalContent: React.FC<ApproveExcuseModalContentProps> = ({
         </div>
       </div>
 
-      <DialogFooter>
+      <div className="flex items-center justify-end gap-2 pt-4 border-t border-border-subtle">
         <Button
           type="button"
           variant="secondary"
@@ -185,8 +163,8 @@ const ApproveExcuseModalContent: React.FC<ApproveExcuseModalContentProps> = ({
           <Check className="w-4 h-4" />
           <span>Xác nhận duyệt</span>
         </Button>
-      </DialogFooter>
-    </DialogContent>
+      </div>
+    </div>
   )
 }
 
@@ -199,11 +177,31 @@ export const ApproveExcuseModal: React.FC<ApproveExcuseModalProps> = ({
   onCancel,
 }) => {
   const [isDirty, setIsDirty] = useState(false)
-  const { confirmClose } = useDirtyFormGuard({ isDirty, isOpen: Boolean(target) })
-  const handleRequestClose = () => confirmClose(onCancel)
+
+  const handleClose = () => {
+    setIsDirty(false)
+    onCancel()
+  }
 
   return (
-    <Dialog open={Boolean(target)} onOpenChange={(open) => !open && handleRequestClose()}>
+    <Modal
+      isOpen={Boolean(target)}
+      onClose={handleClose}
+      size="md"
+      isDirty={isDirty}
+      icon={<CheckCircle2 className="w-5 h-5 text-status-success" />}
+      title={target ? `Phê duyệt đơn giải trình #${target.id}` : 'Phê duyệt đơn giải trình'}
+      description={
+        target ? (
+          <>
+            Nhân viên:{' '}
+            <span className="font-semibold text-text-primary">
+              {target.fullName} ({target.employeeCode})
+            </span>
+          </>
+        ) : undefined
+      }
+    >
       {target && (
         <ApproveExcuseModalContent
           key={target.id}
@@ -212,10 +210,10 @@ export const ApproveExcuseModal: React.FC<ApproveExcuseModalProps> = ({
           error={error}
           isLocked={isLocked}
           onConfirm={onConfirm}
-          onCancel={handleRequestClose}
+          onCancel={handleClose}
           onDirtyChange={setIsDirty}
         />
       )}
-    </Dialog>
+    </Modal>
   )
 }

@@ -226,19 +226,18 @@ describe('Bảng Chấm Công Trực Tiếp & Thẻ KPI (TASK-WEB-010)', () => {
         />
       )
 
-      // Dữ liệu dòng
+      // Dữ liệu dòng (UI-02: 6 cột, không có Phương thức/Thao tác)
       expect(screen.getByText('NV-1001')).toBeTruthy()
       expect(screen.getByText('Trần Văn An')).toBeTruthy()
       expect(screen.getAllByText('Khối Công nghệ')[0]).toBeTruthy()
-      expect(screen.getAllByText('Khuôn mặt tại trạm')[0]).toBeTruthy()
       expect(screen.getAllByText('Đúng giờ')[0]).toBeTruthy()
 
       expect(screen.getByText('NV-1002')).toBeTruthy()
-      expect(screen.getByText('Mã PIN tại trạm')).toBeTruthy()
       expect(screen.getByText(/Đi muộn \(5p\)/i)).toBeTruthy()
+      expect(screen.queryByRole('columnheader', { name: 'Thao tác' })).toBeNull()
     })
 
-    it('hỗ trợ mở chi tiết qua nút liên kết bàn phím ở cột Mã NV (UXE-01)', () => {
+    it('hỗ trợ mở chi tiết qua nút liên kết bàn phím ở EntityCell (UXE-01)', () => {
       const handleRowClick = vi.fn()
       render(
         <LiveAttendanceTable
@@ -248,7 +247,9 @@ describe('Bảng Chấm Công Trực Tiếp & Thẻ KPI (TASK-WEB-010)', () => {
         />
       )
 
-      const triggerBtn = screen.getByRole('button', { name: 'NV-1001' })
+      const triggerBtn = screen.getByRole('button', {
+        name: /Xem chi tiết chấm công của Trần Văn An/i,
+      })
       fireEvent.click(triggerBtn)
       expect(handleRowClick).toHaveBeenCalledTimes(1)
       expect(handleRowClick).toHaveBeenCalledWith(mockRecords[0])
@@ -285,14 +286,10 @@ describe('Bảng Chấm Công Trực Tiếp & Thẻ KPI (TASK-WEB-010)', () => {
         />
       )
 
-      const checkboxCell = screen.getByTestId('select-record-checkbox-101').closest('td')
-      expect(checkboxCell?.className).toContain('sticky')
-      expect(checkboxCell?.className).toContain('left-0')
-
       const row = screen.getByTestId('attendance-row-101')
       const timeCell = row.querySelectorAll('td')[1]
       expect(timeCell.className).toContain('sticky')
-      expect(timeCell.className).toContain('left-10')
+      expect(timeCell.className).toContain('left-11')
     })
 
     it('kích hoạt hiệu ứng chớp sáng Green Flash (1.5s) trên hàng được chỉ định', () => {
@@ -377,11 +374,11 @@ describe('Bảng Chấm Công Trực Tiếp & Thẻ KPI (TASK-WEB-010)', () => {
 
       render(<LiveAttendanceTable records={recordsWithTelemetry} />)
 
-      expect(screen.getByTestId('confidence-badge-104').textContent).toBe('96%')
-      expect(screen.getByTestId('overtime-badge-104').textContent).toBe('+45m OT')
+      expect(screen.queryByTestId('confidence-badge-104')).toBeNull()
+      expect(screen.queryByTestId('overtime-badge-104')).toBeNull()
     })
 
-    it('render các cột telemetry riêng biệt khi showTelemetryColumns = true', () => {
+    it('tuân thủ ngân sách 6 cột ngay cả khi truyền showTelemetryColumns = true (UI-02/UI-03)', () => {
       const recordsWithTelemetry: Array<AttendanceRecord & { confidenceScore?: number }> = [
         {
           id: 105,
@@ -408,14 +405,12 @@ describe('Bảng Chấm Công Trực Tiếp & Thẻ KPI (TASK-WEB-010)', () => {
 
       render(<LiveAttendanceTable records={recordsWithTelemetry} showTelemetryColumns={true} />)
 
-      expect(screen.getByRole('columnheader', { name: 'Độ tin cậy' })).toBeTruthy()
-      expect(screen.getByRole('columnheader', { name: 'Tăng ca' })).toBeTruthy()
+      expect(screen.queryByRole('columnheader', { name: 'Độ tin cậy' })).toBeNull()
+      expect(screen.queryByRole('columnheader', { name: 'Tăng ca' })).toBeNull()
       expect(screen.getByText('Tan ca')).toBeTruthy()
-      expect(screen.getByTestId('confidence-badge-105').textContent).toBe('94%')
-      expect(screen.getByTestId('overtime-badge-105').textContent).toBe('+60m OT')
     })
 
-    it('hiển thị phương thức xác thực Khuôn mặt cho ARCFACE_512D (F-TECH-18)', () => {
+    it('hiển thị phương thức xác thực Khuôn mặt cho ARCFACE_512D ở chế độ CRUD (UI-03)', () => {
       const arcfaceRecord: AttendanceRecord = {
         id: 106,
         recordId: 106,
@@ -437,7 +432,7 @@ describe('Bảng Chấm Công Trực Tiếp & Thẻ KPI (TASK-WEB-010)', () => {
         kioskId: 'KIOSK-01',
       }
 
-      render(<LiveAttendanceTable records={[arcfaceRecord]} />)
+      render(<LiveAttendanceTable records={[arcfaceRecord]} onEditRecord={vi.fn()} />)
 
       const row = screen.getByTestId('attendance-row-106')
       expect(row.textContent).toContain('Khuôn mặt')
@@ -721,7 +716,7 @@ describe('Bảng Chấm Công Trực Tiếp & Thẻ KPI (TASK-WEB-010)', () => {
         expect(screen.getByTestId('dashboard-site-filter')).toBeTruthy()
       })
 
-      fireEvent.focus(screen.getByTestId('dashboard-site-filter'))
+      fireEvent.click(screen.getByTestId('dashboard-site-filter'))
       const siteOption = await screen.findByRole('option', { name: 'Trụ sở chính (HQ)' })
       fireEvent.mouseDown(siteOption)
 

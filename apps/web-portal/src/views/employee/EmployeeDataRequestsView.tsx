@@ -3,8 +3,7 @@
  *
  * - Hỗ trợ đầy đủ 3 loại DSR chuẩn OpenAPI: ACCESS, CORRECTION, ERASURE.
  * - Tạo yêu cầu mới qua CreateDsrModal (components/consent/CreateDsrModal.tsx).
- * - Hiển thị hạn SLA 72 giờ (dueAt), huy hiệu cảnh báo quá hạn (isOverdue / <24h),
- *   phản hồi reviewNote từ DPO và đủ 4 trạng thái UI (Loading, Success, Empty, Error).
+ * - Bấm dòng hoặc EntityCell mở DsrDetailModal để xem tiến độ & phản hồi DPO.
  */
 
 import React, { useState, useEffect, useCallback, useMemo } from 'react'
@@ -12,15 +11,16 @@ import { RefreshCw, Plus, Clock, FileCheck2, CheckCircle2, XCircle, Loader2 } fr
 import {
   Badge,
   Button,
+  DataTable,
+  EmptyState,
+  EntityCell,
+  FilterToolbar,
   InlineErrorBanner,
   PageHeader,
-  TableSkeleton,
-  FilterToolbar,
-  PaginationBar,
-  EmptyState,
+  type DataTableColumn,
 } from '@/components/ui'
 import { DsrSlaWarningBadge } from '@/components/compliance'
-import { CreateDsrModal } from '@/components/consent'
+import { CreateDsrModal, DsrDetailModal } from '@/components/consent'
 import { getDsrStatusLabel, getDsrStatusMeta, getDsrTypeLabel } from '@/constants/domainLabels'
 import { useUrlFilterState } from '@/hooks'
 import { dataSubjectService } from '@/services/dataSubjectService'
@@ -52,8 +52,8 @@ export const EmployeeDataRequestsView: React.FC = () => {
   const [isLoading, setIsLoading] = useState(true)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false)
+  const [selectedRequest, setSelectedRequest] = useState<DataSubjectRequestItem | null>(null)
 
-  // Bộ lọc & phân trang đồng bộ URL (UXE-10)
   const {
     state: urlFilters,
     setFilterValues,
@@ -114,9 +114,72 @@ export const EmployeeDataRequestsView: React.FC = () => {
     })
   }, [requests, statusFilter, keyword])
 
+  const columns = useMemo<DataTableColumn<DataSubjectRequestItem>[]>(
+    () => [
+      {
+        key: 'request',
+        header: 'Yêu cầu',
+        render: (item) => {
+          const descriptionText = sanitizePlainText(
+            item.description || item.details || item.reason || ''
+          )
+          return (
+            <EntityCell
+              primary={`#${item.id}`}
+              secondary={descriptionText || '—'}
+              secondaryMono={false}
+              onClick={() => setSelectedRequest(item)}
+              ariaLabel={`Xem chi tiết yêu cầu #${item.id}`}
+            />
+          )
+        },
+      },
+      {
+        key: 'requestType',
+        header: 'Loại yêu cầu',
+        cellClassName: 'whitespace-nowrap font-semibold text-text-primary text-xs',
+        render: (item) => getDsrTypeLabel(item.requestType),
+      },
+      {
+        key: 'createdAt',
+        header: 'Ngày gửi',
+        cellClassName: 'text-xs text-text-secondary whitespace-nowrap tabular-nums font-mono',
+        render: (item) => formatDateTime(item.createdAt || item.submittedAt),
+      },
+      {
+        key: 'dueAt',
+        header: 'Hạn phản hồi (72 giờ)',
+        cellClassName: 'whitespace-nowrap',
+        render: (item) => (
+          <DsrSlaWarningBadge
+            dueAt={item.dueAt}
+            isOverdue={item.isOverdue}
+            status={item.status}
+            dataTestId={`dsr-sla-badge-${item.id}`}
+          />
+        ),
+      },
+      {
+        key: 'status',
+        header: 'Trạng thái',
+        cellClassName: 'whitespace-nowrap',
+        render: (item) => {
+          const statusMeta = getDsrStatusMeta(item.status)
+          const statusIcon =
+            STATUS_ICON_MAP[item.status] ?? <Clock className="w-3 h-3 shrink-0" />
+          return (
+            <Badge variant={statusMeta.tone} icon={statusIcon}>
+              {statusMeta.label}
+            </Badge>
+          )
+        },
+      },
+    ],
+    []
+  )
+
   return (
     <div data-testid="employee-data-requests-view" className="space-y-6">
-      {/* ── Tiêu đề trang & Tác vụ hàng đầu ── */}
       <PageHeader
         testId="employee-data-requests-header"
         title="Yêu cầu dữ liệu cá nhân"
@@ -143,13 +206,12 @@ export const EmployeeDataRequestsView: React.FC = () => {
               className="flex items-center gap-1.5 shrink-0"
             >
               <Plus size={16} className="shrink-0" />
-              <span>Tạo yêu cầu dữ liệu</span>
+              <span>Tạo yêu cầu mới</span>
             </Button>
           </>
         }
       />
 
-      {/* ── Thông báo lỗi nếu có ── */}
       {errorMessage && (
         <InlineErrorBanner
           testId="dsr-error-banner"
@@ -158,7 +220,6 @@ export const EmployeeDataRequestsView: React.FC = () => {
         />
       )}
 
-      {/* ── Bộ lọc tìm kiếm & trạng thái ── */}
       <FilterToolbar>
         <FilterToolbar.Search
           value={keyword}
@@ -187,158 +248,63 @@ export const EmployeeDataRequestsView: React.FC = () => {
         />
       </FilterToolbar>
 
-      {/* ── Bảng Lịch Sử Yêu Cầu (4 trạng thái: Loading / Error / Empty / Success) ── */}
-      <div className="card-surface overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse text-sm" data-testid="data-requests-table">
-            <thead className="bg-slate-50/95 sticky top-0 z-10 border-b border-slate-200 text-[11px] font-bold text-slate-500 uppercase tracking-wider">
-              <tr>
-                <th
-                  scope="col"
-                  className="py-3 px-4 font-semibold sticky left-0 z-20 bg-slate-50/95 shadow-[4px_0_8px_-2px_rgba(0,0,0,0.04)]"
+      <DataTable
+        columns={columns}
+        data={filteredRequests}
+        rowKey={(item) => item.id}
+        rowTestId={(item) => `data-request-row-${item.id}`}
+        tableTestId="data-requests-table"
+        isLoading={isLoading}
+        skeletonRows={5}
+        loadingLabel="Đang nạp dữ liệu yêu cầu..."
+        onRowClick={(item) => setSelectedRequest(item)}
+        emptyState={
+          requests.length === 0 ? (
+            <EmptyState
+              dataTestId="dsr-empty-state"
+              icon={<FileCheck2 className="w-6 h-6" />}
+              title="Bạn chưa gửi yêu cầu dữ liệu cá nhân nào"
+              description="Bạn có thể gửi yêu cầu truy cập, chỉnh sửa hoặc xóa dữ liệu để Cán bộ bảo vệ dữ liệu xử lý trong vòng 72 giờ."
+              action={
+                <Button
+                  type="button"
+                  variant="primary"
+                  size="sm"
+                  onClick={() => setIsCreateModalOpen(true)}
+                  className="gap-1.5"
                 >
-                  Mã yêu cầu
-                </th>
-                <th scope="col" className="py-3 px-4 font-semibold">Loại yêu cầu</th>
-                <th scope="col" className="py-3 px-4 font-semibold">Nội dung chi tiết</th>
-                <th scope="col" className="py-3 px-4 font-semibold">Thời điểm gửi</th>
-                <th scope="col" className="py-3 px-4 font-semibold">Hạn xử lý 72 giờ</th>
-                <th scope="col" className="py-3 px-4 font-semibold">Trạng thái</th>
-                <th scope="col" className="py-3 px-4 font-semibold">Phản hồi xử lý</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border-subtle">
-              {isLoading ? (
-                <TableSkeleton columns={7} rows={5} ariaLabel="Đang nạp dữ liệu yêu cầu..." />
-              ) : requests.length === 0 ? (
-                <tr>
-                  <td colSpan={7}>
-                    <EmptyState
-                      dataTestId="dsr-empty-state"
-                      icon={<FileCheck2 className="w-6 h-6" />}
-                      title="Bạn chưa gửi yêu cầu dữ liệu cá nhân nào"
-                      description="Bạn có thể gửi yêu cầu truy cập, chỉnh sửa hoặc xóa dữ liệu để Cán bộ bảo vệ dữ liệu xử lý trong vòng 72 giờ."
-                      action={
-                        <Button
-                          type="button"
-                          variant="primary"
-                          size="sm"
-                          onClick={() => setIsCreateModalOpen(true)}
-                          className="gap-1.5"
-                        >
-                          <Plus className="w-4 h-4" />
-                          <span>Tạo yêu cầu đầu tiên</span>
-                        </Button>
-                      }
-                    />
-                  </td>
-                </tr>
-              ) : filteredRequests.length === 0 ? (
-                <tr>
-                  <td colSpan={7}>
-                    <EmptyState
-                      title="Không tìm thấy yêu cầu dữ liệu cá nhân nào phù hợp"
-                      description="Thử thay đổi bộ lọc tìm kiếm hoặc trạng thái."
-                      action={
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          onClick={() => resetUrlFilters()}
-                        >
-                          Đặt lại bộ lọc
-                        </Button>
-                      }
-                    />
-                  </td>
-                </tr>
-              ) : (
-                filteredRequests.map((item) => {
-                  const statusMeta = getDsrStatusMeta(item.status)
-                  const statusIcon =
-                    STATUS_ICON_MAP[item.status] ?? <Clock className="w-3 h-3 shrink-0" />
-                  const descriptionText = sanitizePlainText(
-                    item.description || item.details || item.reason || ''
-                  )
-                  const reviewNoteText = sanitizePlainText(
-                    item.reviewNote || item.adminNote || item.responseSummary || ''
-                  )
-                  const respondedAt = item.respondedAt || item.handledAt || item.completedAt
+                  <Plus className="w-4 h-4" />
+                  <span>Tạo yêu cầu mới</span>
+                </Button>
+              }
+            />
+          ) : (
+            <EmptyState
+              title="Không tìm thấy yêu cầu dữ liệu cá nhân nào phù hợp"
+              description="Thử thay đổi bộ lọc tìm kiếm hoặc trạng thái."
+              action={
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => resetUrlFilters()}
+                >
+                  Đặt lại bộ lọc
+                </Button>
+              }
+            />
+          )
+        }
+        pagination={{
+          page,
+          pageSize: 10,
+          totalElements,
+          totalPages,
+          onPageChange: (nextPage) => setFilterValues({ page: String(nextPage) }),
+          itemLabel: 'yêu cầu',
+        }}
+      />
 
-                  return (
-                    <tr
-                      key={item.id}
-                      data-testid={`data-request-row-${item.id}`}
-                      className="table-row-hover group transition-colors"
-                    >
-                      <td className="py-3 px-4 font-mono font-semibold text-xs text-text-secondary whitespace-nowrap tabular-nums sticky left-0 z-10 bg-white group-hover:bg-slate-50 shadow-[4px_0_8px_-2px_rgba(0,0,0,0.04)]">
-                        #{item.id}
-                      </td>
-                      <td className="py-3 px-4 whitespace-nowrap">
-                        <span className="font-semibold text-text-primary text-xs">
-                          {getDsrTypeLabel(item.requestType)}
-                        </span>
-                      </td>
-                      <td
-                        className="py-3 px-4 max-w-xs truncate text-text-secondary text-xs"
-                        title={descriptionText}
-                      >
-                        {descriptionText || '—'}
-                      </td>
-                      <td className="py-3 px-4 text-xs text-text-secondary whitespace-nowrap tabular-nums">
-                        {formatDateTime(item.createdAt || item.submittedAt)}
-                      </td>
-                      <td className="py-3 px-4 whitespace-nowrap">
-                        <DsrSlaWarningBadge
-                          dueAt={item.dueAt}
-                          isOverdue={item.isOverdue}
-                          status={item.status}
-                          dataTestId={`dsr-sla-badge-${item.id}`}
-                        />
-                      </td>
-                      <td className="py-3 px-4 whitespace-nowrap">
-                        <Badge variant={statusMeta.tone} icon={statusIcon}>
-                          {statusMeta.label}
-                        </Badge>
-                      </td>
-                      <td className="py-3 px-4 text-xs max-w-sm">
-                        {reviewNoteText ? (
-                          <div className="space-y-0.5">
-                            <p
-                              className="text-text-primary font-medium truncate max-w-sm"
-                              title={reviewNoteText}
-                            >
-                              {reviewNoteText}
-                            </p>
-                            {respondedAt && (
-                              <p className="text-[11px] text-text-secondary whitespace-nowrap tabular-nums">
-                                Xử lý lúc: {formatDateTime(respondedAt)}
-                              </p>
-                            )}
-                          </div>
-                        ) : (
-                          <span className="text-text-secondary italic">Chưa có phản hồi</span>
-                        )}
-                      </td>
-                    </tr>
-                  )
-                })
-              )}
-            </tbody>
-          </table>
-        </div>
-
-        <PaginationBar
-          page={page}
-          pageSize={10}
-          totalElements={totalElements}
-          totalPages={totalPages}
-          onPageChange={(nextPage) => setFilterValues({ page: String(nextPage) })}
-          itemLabel="yêu cầu"
-        />
-      </div>
-
-      {/* Modal tạo yêu cầu DSR mới */}
       <CreateDsrModal
         isOpen={isCreateModalOpen}
         onClose={() => setIsCreateModalOpen(false)}
@@ -346,6 +312,11 @@ export const EmployeeDataRequestsView: React.FC = () => {
           setRequests((prev) => [created, ...prev])
           setTotalElements((prev) => prev + 1)
         }}
+      />
+
+      <DsrDetailModal
+        request={selectedRequest}
+        onClose={() => setSelectedRequest(null)}
       />
     </div>
   )

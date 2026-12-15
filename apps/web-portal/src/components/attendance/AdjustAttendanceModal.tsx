@@ -3,7 +3,7 @@
  * (PATCH /api/v1/admin/attendance/{id}) [UI-03, FR-16, ADR-0007].
  */
 
-import React, { useState, useMemo, useEffect } from 'react'
+import React, { useState, useMemo } from 'react'
 import {
   Edit3,
   CheckCircle2,
@@ -14,18 +14,9 @@ import {
   Lock,
   ShieldAlert,
 } from 'lucide-react'
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-  DialogDescription,
-  DialogFooter,
-} from '@/components/ui/dialog'
-import { Button, Input, Label, NativeSelect, Textarea, toast } from '@/components/ui'
+import { Button, Input, Label, Modal, NativeSelect, Textarea, toast } from '@/components/ui'
 import { normalizeApiError } from '@/services/errorNormalizer'
 import { useAuthStore } from '@/store/authStore'
-import { useDirtyFormGuard } from '@/hooks'
 import { isDateInLockedPeriod, usePayrollPeriodStore } from '@/store/payrollPeriodStore'
 import { fromHanoiDateTimeLocalToISO, toHanoiDateTimeLocal } from '@/utils/date'
 import { getPunchTypeLabel } from '@/constants/domainLabels'
@@ -45,12 +36,11 @@ export interface AdjustAttendanceModalProps {
 }
 
 interface AdjustAttendanceFormProps {
+  isOpen: boolean
   record: AttendanceRecord
   onClose: () => void
-  onForceClose: () => void
   onSubmitAdjust?: (recordId: number, payload: UpdateAttendanceRequest) => Promise<unknown>
   onSuccess: () => void
-  onDirtyChange: (dirty: boolean) => void
 }
 
 const LOG_STATUS_OPTIONS: Array<{ value: AttendanceLogStatus; label: string }> = [
@@ -77,12 +67,11 @@ function toInitialLogStatus(status?: string): AttendanceLogStatus {
 }
 
 const AdjustAttendanceForm: React.FC<AdjustAttendanceFormProps> = ({
+  isOpen,
   record,
   onClose,
-  onForceClose,
   onSubmitAdjust,
   onSuccess,
-  onDirtyChange,
 }) => {
   const currentUser = useAuthStore((s) => s.user)
   const periods = usePayrollPeriodStore((state) => state.periods)
@@ -110,10 +99,6 @@ const AdjustAttendanceForm: React.FC<AdjustAttendanceFormProps> = ({
     punchType !== (record.punchType || 'CHECK_IN') ||
     status !== toInitialLogStatus(record.status) ||
     reason.trim().length > 0
-
-  useEffect(() => {
-    onDirtyChange(isDirty)
-  }, [isDirty, onDirtyChange])
 
   const isSelfApproval =
     currentUser?.id !== undefined && record.userId === currentUser.id
@@ -179,7 +164,7 @@ const AdjustAttendanceForm: React.FC<AdjustAttendanceFormProps> = ({
       toast.success('Điều chỉnh giờ công thành công!')
       setSuccessMessage('Điều chỉnh giờ công thành công!')
       onSuccess()
-      onForceClose()
+      onClose()
     } catch (err: unknown) {
       const apiErr = normalizeApiError(err)
       setErrorMessage(
@@ -192,22 +177,47 @@ const AdjustAttendanceForm: React.FC<AdjustAttendanceFormProps> = ({
   }
 
   return (
-    <form
-      onSubmit={handleSubmit}
-      data-testid="adjust-attendance-form"
-      className="max-h-[85vh] overflow-y-auto pr-1"
+    <Modal
+      isOpen={isOpen}
+      onClose={onClose}
+      size="md"
+      isDirty={isDirty}
+      icon={<Edit3 className="w-5 h-5 text-brand-primary" />}
+      title={`Điều Chỉnh Giờ Công #${recordId}`}
+      description="Thay đổi mốc giờ chấm công, loại lượt, trạng thái và lưu vết kiểm toán"
+      footer={
+        <div className="flex items-center justify-end gap-2 w-full">
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            onClick={onClose}
+            disabled={isLoading}
+          >
+            Hủy
+          </Button>
+          <Button
+            type="submit"
+            form="adjust-attendance-form"
+            variant="primary"
+            size="sm"
+            isLoading={isLoading}
+            disabled={isSelfApproval || isDateLocked || reason.trim().length < 10}
+            data-testid="submit-adjust-btn"
+            className="gap-1.5"
+          >
+            <CheckCircle2 className="w-4 h-4" />
+            <span>Xác nhận điều chỉnh</span>
+          </Button>
+        </div>
+      }
     >
-      <DialogHeader>
-        <DialogTitle className="flex items-center gap-2 text-base font-bold text-text-primary">
-          <Edit3 className="w-5 h-5 text-brand-primary" />
-          <span>Điều Chỉnh Giờ Công #{recordId}</span>
-        </DialogTitle>
-        <DialogDescription className="text-xs text-text-secondary">
-          Thay đổi mốc giờ chấm công, loại lượt, trạng thái và lưu vết kiểm toán
-        </DialogDescription>
-      </DialogHeader>
-
-      <div className="space-y-4 py-3 text-xs">
+      <form
+        id="adjust-attendance-form"
+        onSubmit={handleSubmit}
+        data-testid="adjust-attendance-form"
+        className="space-y-4 text-xs"
+      >
         {successMessage && (
           <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-status-success flex items-center gap-2 font-medium">
             <CheckCircle2 className="w-4 h-4 shrink-0" />
@@ -409,32 +419,8 @@ const AdjustAttendanceForm: React.FC<AdjustAttendanceFormProps> = ({
             </p>
           )}
         </div>
-      </div>
-
-      <DialogFooter>
-        <Button
-          type="button"
-          variant="secondary"
-          size="sm"
-          onClick={onClose}
-          disabled={isLoading}
-        >
-          Hủy
-        </Button>
-        <Button
-          type="submit"
-          variant="primary"
-          size="sm"
-          isLoading={isLoading}
-          disabled={isSelfApproval || isDateLocked || reason.trim().length < 10}
-          data-testid="submit-adjust-btn"
-          className="gap-1.5"
-        >
-          <CheckCircle2 className="w-4 h-4" />
-          <span>Xác nhận điều chỉnh</span>
-        </Button>
-      </DialogFooter>
-    </form>
+      </form>
+    </Modal>
   )
 }
 
@@ -445,26 +431,16 @@ export const AdjustAttendanceModal: React.FC<AdjustAttendanceModalProps> = ({
   onSubmitAdjust,
   onSuccess,
 }) => {
-  const [isDirty, setIsDirty] = useState(false)
-  const { confirmClose } = useDirtyFormGuard({ isDirty, isOpen })
-
   if (!record) return null
 
-  const handleRequestClose = () => confirmClose(onClose)
-
   return (
-    <Dialog open={isOpen} onOpenChange={(open) => !open && handleRequestClose()}>
-      <DialogContent className="sm:max-w-md">
-        <AdjustAttendanceForm
-          key={record.id ?? record.recordId}
-          record={record}
-          onClose={handleRequestClose}
-          onForceClose={onClose}
-          onSubmitAdjust={onSubmitAdjust}
-          onSuccess={onSuccess}
-          onDirtyChange={setIsDirty}
-        />
-      </DialogContent>
-    </Dialog>
+    <AdjustAttendanceForm
+      key={record.id ?? record.recordId}
+      isOpen={isOpen}
+      record={record}
+      onClose={onClose}
+      onSubmitAdjust={onSubmitAdjust}
+      onSuccess={onSuccess}
+    />
   )
 }

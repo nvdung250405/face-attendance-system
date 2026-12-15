@@ -288,6 +288,7 @@ export const AdminHolidaysLeaveView: React.FC = () => {
                 id="holiday-site-filter"
                 data-testid="holiday-site-filter"
                 size="sm"
+                searchable={sites.length > 15}
                 value={holidaySiteId}
                 onChange={setHolidaySiteId}
                 options={siteOptions}
@@ -341,6 +342,7 @@ export const AdminHolidaysLeaveView: React.FC = () => {
                 id="leave-site-filter"
                 data-testid="leave-site-filter"
                 size="sm"
+                searchable={sites.length > 15}
                 value={leaveSiteId}
                 onChange={(val) => {
                   setLeaveSiteId(val)
@@ -357,6 +359,7 @@ export const AdminHolidaysLeaveView: React.FC = () => {
                 id="leave-employee-filter"
                 data-testid="leave-employee-filter"
                 size="sm"
+                searchable={true}
                 value={leaveUserId}
                 onChange={(val) => {
                   setLeaveUserId(val)

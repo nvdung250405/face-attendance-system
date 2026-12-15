@@ -167,11 +167,11 @@ describe('Web Portal Accessibility & Design System Suite', () => {
         />
       )
 
-      const dismissBtn = screen.getByRole('button', { name: 'Đóng hộp thoại' })
+      const dismissBtn = screen.getByLabelText('Đóng')
       expect(dismissBtn.className).toContain('min-w-[44px]')
       expect(dismissBtn.className).toContain('min-h-[44px]')
       expect(dismissBtn.className).toContain('focus-visible:ring-2')
-      expect(dismissBtn.className).toContain('focus-visible:ring-indigo-600')
+      expect(dismissBtn.className).toContain('focus-visible:ring-brand-primary')
     })
   })
 

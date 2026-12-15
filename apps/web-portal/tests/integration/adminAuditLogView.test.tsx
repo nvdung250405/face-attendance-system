@@ -349,12 +349,8 @@ describe('AdminAuditLogView Integration (UI-13, WEB-EVAL-08, WEB-EVAL-19)', () =
     )
 
     const actorCombobox = await screen.findByTestId('filter-actor-id-combobox')
-    await waitFor(() => {
-      fireEvent.focus(actorCombobox)
-      expect(screen.getByTestId('filter-actor-id-combobox-listbox')).toBeTruthy()
-    })
-
-    const actorListbox = screen.getByTestId('filter-actor-id-combobox-listbox')
+    fireEvent.click(actorCombobox)
+    const actorListbox = await screen.findByTestId('filter-actor-id-combobox-listbox')
     const firstActorOption = within(actorListbox).getAllByRole('option')[0]
     fireEvent.mouseDown(firstActorOption)
 
@@ -392,7 +388,7 @@ describe('AdminAuditLogView Integration (UI-13, WEB-EVAL-08, WEB-EVAL-19)', () =
     })
 
     const userCombobox = await screen.findByTestId('consents-filter-user-id-combobox')
-    fireEvent.focus(userCombobox)
+    fireEvent.click(userCombobox)
     const userListbox = await screen.findByTestId('consents-filter-user-id-combobox-listbox')
     const firstUserOption = within(userListbox).getAllByRole('option')[0]
     fireEvent.mouseDown(firstUserOption)
@@ -483,8 +479,8 @@ describe('AdminAuditLogView Integration (UI-13, WEB-EVAL-08, WEB-EVAL-19)', () =
 
     const entityTypeInput = screen.getByTestId('filter-entity-type-input') as HTMLInputElement
     const entityIdInput = screen.getByTestId('filter-entity-id-input') as HTMLInputElement
-    expect(entityTypeInput.placeholder).toBe('Nhập loại tài nguyên...')
-    expect(entityIdInput.placeholder).toBe('Nhập mã tài nguyên...')
+    expect(entityTypeInput.placeholder).toBe('Nhập loại đối tượng...')
+    expect(entityIdInput.placeholder).toBe('Nhập mã...')
     expect(entityTypeInput.placeholder).not.toContain('VD:')
     expect(entityIdInput.placeholder).not.toContain('VD:')
 

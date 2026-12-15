@@ -4,15 +4,14 @@
  */
 
 import React, { useEffect, useState } from 'react'
-import { Clock, X, AlertTriangle, Sparkles, ChevronDown } from 'lucide-react'
-import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
+import { Clock, AlertTriangle, Sparkles, ChevronDown } from 'lucide-react'
+import { Modal } from '@/components/ui/modal'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Switch } from '@/components/ui/switch'
 import { previewShiftCode } from '@/utils/codePreview'
-import { useDirtyFormGuard } from '@/hooks'
 import type { CreateShiftRequest, ShiftItem, Weekday } from '@/types'
 
 const WEEKDAY_OPTIONS: Array<{ value: Weekday; label: string }> = [
@@ -25,7 +24,7 @@ const WEEKDAY_OPTIONS: Array<{ value: Weekday; label: string }> = [
   { value: 'SUN', label: 'CN' },
 ]
 
-export interface ShiftFormDrawerProps {
+export interface ShiftFormModalProps {
   isOpen: boolean
   onClose: () => void
   editingShift: ShiftItem | null
@@ -37,7 +36,9 @@ export interface ShiftFormDrawerProps {
   onSubmit: (e: React.FormEvent) => void
 }
 
-export const ShiftFormDrawer: React.FC<ShiftFormDrawerProps> = ({
+export type ShiftFormDrawerProps = ShiftFormModalProps
+
+export const ShiftFormModal: React.FC<ShiftFormModalProps> = ({
   isOpen,
   onClose,
   editingShift,
@@ -49,22 +50,60 @@ export const ShiftFormDrawer: React.FC<ShiftFormDrawerProps> = ({
   onSubmit,
 }) => {
   const [isDirty, setIsDirty] = useState(false)
-  const { confirmClose } = useDirtyFormGuard({ isDirty, isOpen })
 
-  const handleGuardedClose = () => {
-    confirmClose(() => {
-      setIsDirty(false)
-      onClose()
-    })
+  const handleClose = () => {
+    setIsDirty(false)
+    onClose()
   }
 
   return (
-    <Dialog open={isOpen} onOpenChange={(open) => !open && handleGuardedClose()}>
+    <Modal
+      isOpen={isOpen}
+      onClose={handleClose}
+      size="lg"
+      isDirty={isDirty}
+      dataTestId="shift-drawer"
+      icon={
+        <div className="w-8 h-8 rounded-lg bg-indigo-100 text-brand-primary flex items-center justify-center">
+          <Clock className="w-4 h-4" />
+        </div>
+      }
+      title={editingShift ? 'Chỉnh sửa ca làm việc' : 'Tạo mới ca làm việc'}
+      description={
+        editingShift
+          ? 'Cập nhật khung giờ, ngày làm việc & cấu hình ghép ca'
+          : 'Thiết lập khung giờ làm việc chuẩn cho tổ chức'
+      }
+      footer={
+        <>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={handleClose}
+            disabled={isSubmitting}
+          >
+            Hủy
+          </Button>
+          <Button
+            type="button"
+            variant="primary"
+            size="sm"
+            onClick={onSubmit}
+            isLoading={isSubmitting}
+            disabled={isSubmitting}
+            data-testid="submit-shift-btn"
+          >
+            {editingShift ? 'Lưu thay đổi' : 'Tạo ca'}
+          </Button>
+        </>
+      }
+    >
       {isOpen && (
-        <ShiftFormDrawerInner
+        <ShiftFormModalInner
           key={editingShift?.id ?? 'new'}
           isOpen={isOpen}
-          onClose={handleGuardedClose}
+          onClose={handleClose}
           editingShift={editingShift}
           formData={formData}
           onChangeFormData={onChangeFormData}
@@ -75,20 +114,20 @@ export const ShiftFormDrawer: React.FC<ShiftFormDrawerProps> = ({
           onDirtyChange={setIsDirty}
         />
       )}
-    </Dialog>
+    </Modal>
   )
 }
 
-const ShiftFormDrawerInner: React.FC<
-  ShiftFormDrawerProps & { onDirtyChange: (dirty: boolean) => void }
+export const ShiftFormDrawer = ShiftFormModal
+
+const ShiftFormModalInner: React.FC<
+  ShiftFormModalProps & { onDirtyChange: (dirty: boolean) => void }
 > = ({
-  onClose,
   editingShift,
   formData,
   onChangeFormData,
   formError,
   fieldErrors,
-  isSubmitting,
   onSubmit,
   onDirtyChange,
 }) => {
@@ -121,43 +160,7 @@ const ShiftFormDrawerInner: React.FC<
   }
 
   return (
-      <DialogContent
-        data-testid="shift-drawer"
-        hideCloseButton
-        className="p-0 sm:p-0 max-sm:p-0 max-w-lg border-0 sm:border-0 max-sm:border-0 bg-transparent shadow-none"
-      >
-        <div className="relative w-full max-w-lg bg-surface-card rounded-2xl shadow-2xl border border-border-subtle overflow-hidden flex flex-col max-h-[90vh]">
-          {/* Header Modal */}
-          <div className="flex items-center justify-between px-6 py-4 border-b border-border-subtle bg-slate-50/50 shrink-0">
-            <div className="flex items-center gap-2.5">
-              <div className="w-8 h-8 rounded-lg bg-indigo-100 text-brand-primary flex items-center justify-center">
-                <Clock className="w-4 h-4" />
-              </div>
-              <div>
-                <DialogTitle className="font-bold text-base text-text-primary">
-                  {editingShift ? 'Chỉnh sửa ca làm việc' : 'Tạo mới ca làm việc'}
-                </DialogTitle>
-                <p className="text-xs text-text-secondary">
-                  {editingShift
-                    ? 'Cập nhật khung giờ, ngày làm việc & cấu hình ghép ca'
-                    : 'Thiết lập khung giờ làm việc chuẩn cho tổ chức'}
-                </p>
-              </div>
-            </div>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              onClick={onClose}
-              disabled={isSubmitting}
-              aria-label="Đóng"
-            >
-              <X className="w-4 h-4 shrink-0" />
-            </Button>
-          </div>
-
-          {/* Form Modal */}
-          <form onSubmit={onSubmit} className="p-6 space-y-4 flex-1 overflow-y-auto">
+    <form onSubmit={onSubmit} className="space-y-4">
             {formError && (
               <div
                 data-testid="shift-form-error"
@@ -401,31 +404,5 @@ const ShiftFormDrawerInner: React.FC<
               </div>
             )}
           </form>
-
-          {/* Footer Modal */}
-          <div className="px-6 py-4 border-t border-border-subtle flex items-center justify-end gap-3 bg-slate-50/50 shrink-0">
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={onClose}
-              disabled={isSubmitting}
-            >
-              Hủy
-            </Button>
-            <Button
-              type="button"
-              variant="primary"
-              size="sm"
-              onClick={onSubmit}
-              isLoading={isSubmitting}
-              disabled={isSubmitting}
-              data-testid="submit-shift-btn"
-            >
-              {editingShift ? 'Lưu thay đổi' : 'Tạo ca'}
-            </Button>
-          </div>
-        </div>
-      </DialogContent>
   )
 }

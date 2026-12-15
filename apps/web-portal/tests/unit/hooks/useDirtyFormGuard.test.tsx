@@ -1,7 +1,6 @@
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import { render, screen, fireEvent } from '@testing-library/react'
 import { Modal } from '@/components/ui/modal'
-import { DetailDrawer } from '@/components/ui/DetailDrawer'
 import { DirtyConfirmDialogHost } from '@/components/ui/dirty-confirm-dialog-host'
 import { SiteFormDrawer } from '@/components/organization/SiteFormDrawer'
 import { DepartmentFormDrawer } from '@/components/organization/DepartmentFormDrawer'
@@ -52,19 +51,19 @@ describe('useDirtyFormGuard & isDirty close guard (WEB-EVAL-10, UXE-21)', () => 
     expect(onClose).not.toHaveBeenCalled()
   })
 
-  it('DetailDrawer mở DirtyConfirmDialogHost và gọi onClose khi người dùng xác nhận Bỏ thay đổi', () => {
+  it('Modal mở DirtyConfirmDialogHost và gọi onClose khi người dùng xác nhận Bỏ thay đổi qua nút Đóng', () => {
     const onClose = vi.fn()
 
     render(
       <>
-        <DetailDrawer isOpen={true} onClose={onClose} title="Chi tiết" isDirty={true}>
+        <Modal isOpen={true} onClose={onClose} title="Chi tiết" isDirty={true}>
           <div>Nội dung</div>
-        </DetailDrawer>
+        </Modal>
         <DirtyConfirmDialogHost />
       </>
     )
 
-    fireEvent.click(screen.getByTestId('detail-drawer-close-btn'))
+    fireEvent.click(screen.getByRole('button', { name: 'Đóng' }))
     expect(screen.getByTestId('dirty-confirm-discard-btn')).toBeTruthy()
     expect(onClose).not.toHaveBeenCalled()
 

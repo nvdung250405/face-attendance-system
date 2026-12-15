@@ -4,11 +4,11 @@
 
 import React, { useState } from 'react'
 import { AlertCircle } from 'lucide-react'
-import { DetailDrawer, Button, Input, Label, NativeSelect, Switch } from '@/components/ui'
+import { Modal, Button, Input, Label, NativeSelect, Switch } from '@/components/ui'
 import { useDirtyFormGuard } from '@/hooks/useDirtyFormGuard'
 import type { DepartmentItem, DepartmentPayload, SiteItem } from '@/types'
 
-export interface DepartmentFormDrawerProps {
+export interface DepartmentFormModalProps {
   isOpen: boolean
   mode: 'create' | 'edit'
   initialData?: DepartmentItem | null
@@ -17,6 +17,8 @@ export interface DepartmentFormDrawerProps {
   onSuccess: (department: DepartmentItem) => void
   onSaveDepartment?: (payload: DepartmentPayload, editingId?: number) => Promise<DepartmentItem>
 }
+
+export type DepartmentFormDrawerProps = DepartmentFormModalProps
 
 interface DepartmentFormInnerProps {
   mode: 'create' | 'edit'
@@ -221,7 +223,7 @@ const DepartmentFormInner: React.FC<DepartmentFormInnerProps> = ({
   )
 }
 
-export const DepartmentFormDrawer: React.FC<DepartmentFormDrawerProps> = ({
+export const DepartmentFormModal: React.FC<DepartmentFormModalProps> = ({
   isOpen,
   mode,
   initialData,
@@ -243,7 +245,7 @@ export const DepartmentFormDrawer: React.FC<DepartmentFormDrawerProps> = ({
   }
 
   return (
-    <DetailDrawer
+    <Modal
       isOpen={isOpen}
       onClose={handleClose}
       isDirty={isDirty}
@@ -254,7 +256,7 @@ export const DepartmentFormDrawer: React.FC<DepartmentFormDrawerProps> = ({
           : `Mã phòng ban: ${initialData?.departmentCode ?? ''}`
       }
       size="md"
-      data-testid="department-form-drawer"
+      dataTestId="department-form-drawer"
     >
       <DepartmentFormInner
         key={`${mode}-${initialData?.id ?? 'new'}`}
@@ -267,6 +269,8 @@ export const DepartmentFormDrawer: React.FC<DepartmentFormDrawerProps> = ({
         onSaveDepartment={onSaveDepartment}
         onDirtyChange={setIsDirty}
       />
-    </DetailDrawer>
+    </Modal>
   )
 }
+
+export const DepartmentFormDrawer = DepartmentFormModal

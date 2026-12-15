@@ -630,10 +630,14 @@ describe('TASK-WEB-020: Report Export Module (Excel & PDF)', () => {
       renderAdminPayrollPeriod()
 
       await waitFor(() => {
-        expect(screen.getByTestId('export-period-btn-1')).toBeTruthy()
+        expect(screen.getByTestId('period-overflow-btn-1')).toBeTruthy()
       })
 
-      const exportBtn = screen.getByTestId('export-period-btn-1')
+      fireEvent.pointerDown(screen.getByTestId('period-overflow-btn-1'), {
+        button: 0,
+        ctrlKey: false,
+      })
+      const exportBtn = await screen.findByTestId('export-period-btn-1')
       fireEvent.click(exportBtn)
 
       await waitFor(() => {

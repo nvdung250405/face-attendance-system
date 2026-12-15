@@ -22,7 +22,7 @@ import { useLiveAttendance } from '@/services/hooks/useLiveAttendance'
 import { formatLocalDateISO } from '@/utils/date'
 import { KpiCardsGrid } from '@/components/dashboard/KpiCardsGrid'
 import { LiveAttendanceTable } from '@/components/dashboard/LiveAttendanceTable'
-import { AttendanceDetailDrawer } from '@/components/attendance'
+import { AttendanceDetailModal } from '@/components/attendance'
 import type { AttendanceRecord, AttendanceStats, DashboardSummary } from '@/types'
 
 const DEFAULT_SUMMARY: DashboardSummary = {
@@ -288,6 +288,7 @@ export const AdminDashboardView: React.FC = () => {
           data-testid="dashboard-site-filter"
           aria-label="Lọc theo cơ sở"
           size="sm"
+          searchable={sites.length > 15}
           value={siteId}
           onChange={(val) => setFilterValues({ siteId: val, departmentId: '' })}
           options={siteOptions}
@@ -327,8 +328,8 @@ export const AdminDashboardView: React.FC = () => {
         onRowClick={(record) => setSelectedRecord(record)}
       />
 
-      {/* ── Ngăn kéo chi tiết bản ghi chấm công (AttendanceDetailDrawer) ── */}
-      <AttendanceDetailDrawer
+      {/* ── Modal chi tiết bản ghi chấm công (AttendanceDetailModal) ── */}
+      <AttendanceDetailModal
         isOpen={Boolean(selectedRecord)}
         onClose={() => setSelectedRecord(null)}
         record={selectedRecord}

@@ -280,7 +280,7 @@ describe('Lịch Chấm công Cá nhân & Xuất Báo Cáo (TASK-WEB-012)', () =
       expect(await screen.findByTestId('attendance-day-detail-drawer')).toBeTruthy()
 
       // Bấm nút đóng
-      const closeBtn = screen.getByTestId('close-drawer-btn')
+      const closeBtn = screen.getByTestId('drawer-footer-close-btn')
       fireEvent.click(closeBtn)
 
       await waitFor(() => {
@@ -291,7 +291,7 @@ describe('Lịch Chấm công Cá nhân & Xuất Báo Cáo (TASK-WEB-012)', () =
       fireEvent.click(screen.getByTestId('calendar-day-cell-2026-10-14'))
       expect(await screen.findByTestId('attendance-day-detail-drawer')).toBeTruthy()
 
-      fireEvent.keyDown(window, { key: 'Escape' })
+      fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' })
       await waitFor(() => {
         expect(screen.queryByTestId('attendance-day-detail-drawer')).toBeNull()
       })

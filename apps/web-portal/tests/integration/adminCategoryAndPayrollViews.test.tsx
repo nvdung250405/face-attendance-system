@@ -270,8 +270,8 @@ describe('TASK-WEB-028: Màn Hình Quản Trị Danh Mục & Kỳ Công (UXD-WEB
         expect(screen.getByText('Vũ Minh Hằng')).toBeTruthy()
       })
 
-      // Kiểm tra tiêu đề cột Hành động có class sticky right-0
-      const actionHeader = screen.getByText('Hành động')
+      // Kiểm tra tiêu đề cột Thao tác có class sticky right-0
+      const actionHeader = screen.getByText('Thao tác')
       expect(actionHeader.className).toContain('sticky')
       expect(actionHeader.className).toContain('right-0')
     })
@@ -375,10 +375,15 @@ describe('TASK-WEB-028: Màn Hình Quản Trị Danh Mục & Kỳ Công (UXD-WEB
       renderEmployeeView()
 
       await waitFor(() => {
-        expect(screen.getByLabelText('Đặt lại thông tin đăng nhập cho Đỗ Hoàng Nam')).toBeTruthy()
+        expect(screen.getByTestId('employee-actions-menu-101')).toBeTruthy()
       })
 
-      fireEvent.click(screen.getByLabelText('Đặt lại thông tin đăng nhập cho Đỗ Hoàng Nam'))
+      fireEvent.pointerDown(screen.getByTestId('employee-actions-menu-101'), {
+        button: 0,
+        ctrlKey: false,
+      })
+      const resetBtn = await screen.findByTestId('employee-reset-btn-101')
+      fireEvent.click(resetBtn)
       fireEvent.click(screen.getByTestId('btn-confirm-action'))
 
       await waitFor(() => {
@@ -409,10 +414,15 @@ describe('TASK-WEB-028: Màn Hình Quản Trị Danh Mục & Kỳ Công (UXD-WEB
       renderEmployeeView()
 
       await waitFor(() => {
-        expect(screen.getByLabelText('Đình chỉ / Nghỉ việc: Đỗ Hoàng Nam')).toBeTruthy()
+        expect(screen.getByTestId('employee-actions-menu-101')).toBeTruthy()
       })
 
-      fireEvent.click(screen.getByLabelText('Đình chỉ / Nghỉ việc: Đỗ Hoàng Nam'))
+      fireEvent.pointerDown(screen.getByTestId('employee-actions-menu-101'), {
+        button: 0,
+        ctrlKey: false,
+      })
+      const toggleBtn = await screen.findByTestId('employee-toggle-btn-101')
+      fireEvent.click(toggleBtn)
       fireEvent.click(screen.getByTestId('btn-confirm-action'))
 
       await waitFor(() => {
@@ -703,7 +713,7 @@ describe('TASK-WEB-028: Màn Hình Quản Trị Danh Mục & Kỳ Công (UXD-WEB
         expect(screen.getByTestId('payroll-period-row-2')).toBeTruthy()
       })
 
-      const header = screen.getByText('Thao Tác Quản Trị')
+      const header = screen.getByText('Thao tác')
       expect(header.className).toContain('sticky')
       expect(header.className).toContain('right-0')
 
@@ -824,10 +834,15 @@ describe('TASK-WEB-028: Màn Hình Quản Trị Danh Mục & Kỳ Công (UXD-WEB
       renderPayrollPeriodView()
 
       await waitFor(() => {
-        expect(screen.getByTestId('export-period-btn-1')).toBeTruthy()
+        expect(screen.getByTestId('period-overflow-btn-1')).toBeTruthy()
       })
 
-      fireEvent.click(screen.getByTestId('export-period-btn-1'))
+      fireEvent.pointerDown(screen.getByTestId('period-overflow-btn-1'), {
+        button: 0,
+        ctrlKey: false,
+      })
+      const exportBtn = await screen.findByTestId('export-period-btn-1')
+      fireEvent.click(exportBtn)
 
       await waitFor(() => {
         expect(exportSpy).toHaveBeenCalledWith({
@@ -847,10 +862,15 @@ describe('TASK-WEB-028: Màn Hình Quản Trị Danh Mục & Kỳ Công (UXD-WEB
       renderPayrollPeriodView()
 
       await waitFor(() => {
-        expect(screen.getByTestId('export-period-btn-1')).toBeTruthy()
+        expect(screen.getByTestId('period-overflow-btn-1')).toBeTruthy()
       })
 
-      fireEvent.click(screen.getByTestId('export-period-btn-1'))
+      fireEvent.pointerDown(screen.getByTestId('period-overflow-btn-1'), {
+        button: 0,
+        ctrlKey: false,
+      })
+      const exportBtn = await screen.findByTestId('export-period-btn-1')
+      fireEvent.click(exportBtn)
 
       await waitFor(() => {
         expect(exportSpy).toHaveBeenCalledTimes(1)
@@ -951,7 +971,7 @@ describe('TASK-WEB-028: Màn Hình Quản Trị Danh Mục & Kỳ Công (UXD-WEB
         />
       )
 
-      fireEvent.focus(screen.getByTestId('leave-employee-select'))
+      fireEvent.click(screen.getByTestId('leave-employee-select'))
       fireEvent.mouseDown(screen.getByRole('option', { name: /Trần Văn B/ }))
       fireEvent.change(screen.getByTestId('leave-start-date-input'), {
         target: { value: '2026-11-20' },

@@ -5,20 +5,21 @@
  */
 
 import React, { useState, useEffect, useCallback, useMemo } from 'react'
-import { Building2, CheckCircle2, Edit2, Plus, XCircle } from 'lucide-react'
+import { Building2, CheckCircle2, Edit2, PauseCircle, Plus, XCircle } from 'lucide-react'
 import {
   Badge,
   Button,
+  DataTable,
   EmptyState,
+  EntityCell,
   FilterToolbar,
   InlineErrorBanner,
   PageHeader,
-  PaginationBar,
-  Switch,
-  TableSkeleton,
+  TableRowActions,
   toast,
+  type DataTableColumn,
 } from '@/components/ui'
-import { SiteFormDrawer } from '@/components/organization'
+import { SiteFormModal } from '@/components/organization'
 import { siteDepartmentService } from '@/services/siteDepartmentService'
 import { normalizeApiError } from '@/services/errorNormalizer'
 import { useUrlFilterState } from '@/hooks'
@@ -164,6 +165,42 @@ export const AdminSitesView: React.FC = () => {
     void fetchSites()
   }
 
+  const siteColumns: DataTableColumn<SiteItem>[] = [
+    {
+      key: 'site',
+      header: 'Cơ sở',
+      render: (site) => (
+        <EntityCell
+          primary={site.siteName}
+          secondary={site.siteCode}
+          onClick={() => handleOpenEdit(site)}
+          ariaLabel={`Chỉnh sửa cơ sở ${site.siteName}`}
+        />
+      ),
+    },
+    {
+      key: 'timezone',
+      header: 'Múi giờ',
+      render: (site) => (
+        <span className="font-mono text-xs text-text-secondary">{site.timezone}</span>
+      ),
+    },
+    {
+      key: 'status',
+      header: 'Trạng thái',
+      render: (site) =>
+        site.isActive ? (
+          <Badge variant="success" icon={<CheckCircle2 className="w-3.5 h-3.5" />}>
+            Đang hoạt động
+          </Badge>
+        ) : (
+          <Badge variant="neutral" icon={<XCircle className="w-3.5 h-3.5" />}>
+            Ngừng hoạt động
+          </Badge>
+        ),
+    },
+  ]
+
   return (
     <div className="space-y-6" data-testid="admin-sites-view">
       <PageHeader
@@ -226,124 +263,86 @@ export const AdminSitesView: React.FC = () => {
         />
       </FilterToolbar>
 
-      <div className="card-surface overflow-hidden">
-        <div className="overflow-x-auto">
-          <table data-testid="sites-table" className="w-full text-left border-collapse text-sm">
-            <thead>
-              <tr className="bg-slate-50/95 border-b border-slate-200 text-[11px] font-bold text-slate-500 uppercase tracking-wider">
-                <th scope="col" className="py-3 px-4">
-                  Mã cơ sở
-                </th>
-                <th scope="col" className="py-3 px-4">
-                  Tên cơ sở
-                </th>
-                <th scope="col" className="py-3 px-4">
-                  Múi giờ
-                </th>
-                <th scope="col" className="py-3 px-4">
-                  Trạng thái
-                </th>
-                <th scope="col" className="py-3 px-4 text-right">
-                  Hành động
-                </th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border-subtle">
-              {isLoading ? (
-                <TableSkeleton columns={5} rows={4} hasActionColumn ariaLabel="Đang tải danh sách cơ sở..." />
-              ) : paginatedSites.length === 0 ? (
-                <tr>
-                  <td colSpan={5} className="p-0">
-                    <EmptyState
-                      dataTestId="sites-empty-state"
-                      icon={<Building2 className="w-6 h-6" />}
-                      title="Chưa có cơ sở nào phù hợp"
-                      description={
-                        hasActiveFilters
-                          ? 'Không tìm thấy cơ sở nào khớp với từ khóa hoặc bộ lọc hiện tại.'
-                          : 'Hãy thêm cơ sở đầu tiên để bắt đầu gán phòng ban, nhân sự và trạm chấm công.'
-                      }
-                      action={
-                        hasActiveFilters ? (
-                          <Button type="button" variant="secondary" size="sm" onClick={handleResetFilters}>
-                            Đặt lại bộ lọc
-                          </Button>
-                        ) : (
-                          <Button type="button" variant="primary" size="sm" onClick={handleOpenCreate}>
-                            Thêm cơ sở
-                          </Button>
-                        )
-                      }
-                    />
-                  </td>
-                </tr>
+      <DataTable
+        tableTestId="sites-table"
+        columns={siteColumns}
+        data={paginatedSites}
+        rowKey={(site) => site.id}
+        rowTestId={(site) => `site-row-${site.id}`}
+        onRowClick={handleOpenEdit}
+        isLoading={isLoading}
+        skeletonRows={4}
+        loadingLabel="Đang tải danh sách cơ sở..."
+        emptyState={
+          <EmptyState
+            dataTestId="sites-empty-state"
+            icon={<Building2 className="w-6 h-6" />}
+            title="Chưa có cơ sở nào phù hợp"
+            description={
+              hasActiveFilters
+                ? 'Không tìm thấy cơ sở nào khớp với từ khóa hoặc bộ lọc hiện tại.'
+                : 'Hãy thêm cơ sở đầu tiên để bắt đầu gán phòng ban, nhân sự và trạm chấm công.'
+            }
+            action={
+              hasActiveFilters ? (
+                <Button type="button" variant="secondary" size="sm" onClick={handleResetFilters}>
+                  Đặt lại bộ lọc
+                </Button>
               ) : (
-                paginatedSites.map((site) => (
-                  <tr key={site.id} data-testid={`site-row-${site.id}`} className="table-row-hover">
-                    <td className="py-3 px-4 font-mono font-bold text-text-primary whitespace-nowrap">
-                      {site.siteCode}
-                    </td>
-                    <td className="py-3 px-4 font-medium text-text-primary">{site.siteName}</td>
-                    <td className="py-3 px-4 font-mono text-xs text-text-secondary">{site.timezone}</td>
-                    <td className="py-3 px-4">
-                      {site.isActive ? (
-                        <Badge
-                          variant="success"
-                          icon={<CheckCircle2 className="w-3.5 h-3.5" />}
-                        >
-                          Đang hoạt động
-                        </Badge>
-                      ) : (
-                        <Badge
-                          variant="neutral"
-                          icon={<XCircle className="w-3.5 h-3.5" />}
-                        >
-                          Ngừng hoạt động
-                        </Badge>
-                      )}
-                    </td>
-                    <td className="py-3 px-4 text-right whitespace-nowrap">
-                      <div className="inline-flex items-center gap-3">
-                        <Switch
-                          aria-label={`Chuyển trạng thái cơ sở ${site.siteName}`}
-                          checked={site.isActive}
-                          disabled={togglingId === site.id}
-                          onChange={() => void handleToggleActive(site)}
-                        />
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="sm"
-                          aria-label={`Chỉnh sửa cơ sở ${site.siteName}`}
-                          onClick={() => handleOpenEdit(site)}
-                          leftIcon={<Edit2 className="w-4 h-4" />}
-                        >
-                          Sửa
-                        </Button>
-                      </div>
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
-
-        <PaginationBar
-          page={safePage}
-          pageSize={pageSize}
-          totalElements={totalElements}
-          totalPages={totalPages}
-          onPageChange={setPage}
-          onPageSizeChange={(nextSize) => {
+                <Button type="button" variant="primary" size="sm" onClick={handleOpenCreate}>
+                  Thêm cơ sở
+                </Button>
+              )
+            }
+          />
+        }
+        renderRowActions={(site) => (
+          <TableRowActions
+            primaryActions={[
+              {
+                key: 'edit',
+                kind: 'icon',
+                label: 'Sửa',
+                title: 'Chỉnh sửa cơ sở',
+                ariaLabel: `Chỉnh sửa cơ sở ${site.siteName}`,
+                icon: <Edit2 className="w-4 h-4" />,
+                dataTestId: `site-edit-btn-${site.id}`,
+                onClick: () => handleOpenEdit(site),
+              },
+              {
+                key: 'toggle',
+                kind: 'icon',
+                label: site.isActive ? 'Tạm ngưng' : 'Kích hoạt',
+                title: site.isActive ? 'Tạm ngưng cơ sở' : 'Kích hoạt cơ sở',
+                ariaLabel: `${site.isActive ? 'Tạm ngưng' : 'Kích hoạt'} cơ sở ${site.siteName}`,
+                icon: site.isActive ? (
+                  <PauseCircle className="w-4 h-4" />
+                ) : (
+                  <CheckCircle2 className="w-4 h-4" />
+                ),
+                tone: site.isActive ? 'danger' : 'default',
+                disabled: togglingId === site.id,
+                dataTestId: `site-toggle-btn-${site.id}`,
+                onClick: () => void handleToggleActive(site),
+              },
+            ]}
+          />
+        )}
+        pagination={{
+          page: safePage,
+          pageSize,
+          totalElements,
+          totalPages,
+          onPageChange: setPage,
+          onPageSizeChange: (nextSize) => {
             setPageSize(nextSize)
             setPage(0)
-          }}
-          itemLabel="cơ sở"
-        />
-      </div>
+          },
+          itemLabel: 'cơ sở',
+        }}
+      />
 
-      <SiteFormDrawer
+      <SiteFormModal
         isOpen={isDrawerOpen}
         mode={drawerMode}
         initialData={selectedSite}

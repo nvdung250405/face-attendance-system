@@ -5,23 +5,15 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import { CalendarPlus, AlertTriangle, Lock, ShieldAlert } from 'lucide-react'
 import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-  DialogDescription,
-  DialogFooter,
-} from '@/components/ui/dialog'
-import {
   Button,
   Input,
   Label,
+  Modal,
   NativeSelect,
   SearchableCombobox,
   Textarea,
   toast,
 } from '@/components/ui'
-import { useDirtyFormGuard } from '@/hooks'
 import { useAuthStore } from '@/store/authStore'
 import { isDateInLockedPeriod, usePayrollPeriodStore } from '@/store/payrollPeriodStore'
 import { formatLocalDateISO } from '@/utils/date'
@@ -155,15 +147,6 @@ const LeaveRecordFormInner: React.FC<
 
   return (
     <form onSubmit={handleSubmit} className="space-y-4">
-      <DialogHeader>
-        <DialogTitle className="flex items-center gap-2 text-base font-bold text-text-primary">
-          <CalendarPlus className="w-5 h-5 text-brand-primary" />
-          <span>Ghi Nhận Nghỉ Phép</span>
-        </DialogTitle>
-        <DialogDescription className="text-xs text-text-secondary">
-          Tạo bản ghi nghỉ phép cho nhân viên khác (không thể tự ghi nhận cho chính mình).
-        </DialogDescription>
-      </DialogHeader>
 
       {errorMessage && (
         <div
@@ -310,7 +293,7 @@ const LeaveRecordFormInner: React.FC<
         </div>
       </div>
 
-      <DialogFooter>
+      <div className="flex items-center justify-end gap-2 pt-4 border-t border-border-subtle">
         <Button type="button" variant="secondary" size="sm" onClick={onClose} disabled={isSubmitting}>
           Hủy
         </Button>
@@ -324,7 +307,7 @@ const LeaveRecordFormInner: React.FC<
         >
           Ghi nhận nghỉ phép
         </Button>
-      </DialogFooter>
+      </div>
     </form>
   )
 }
@@ -337,31 +320,35 @@ export const LeaveRecordFormModal: React.FC<LeaveRecordFormModalProps> = ({
   onCreateLeaveRecord,
 }) => {
   const [isDirty, setIsDirty] = useState(false)
-  const { confirmClose } = useDirtyFormGuard({ isDirty, isOpen })
 
-  const handleGuardedClose = () => {
-    confirmClose(() => {
-      setIsDirty(false)
-      onClose()
-    })
+  const handleClose = () => {
+    setIsDirty(false)
+    onClose()
   }
 
   return (
-    <Dialog open={isOpen} onOpenChange={(open) => !open && handleGuardedClose()}>
-      <DialogContent className="sm:max-w-md" data-testid="leave-record-form-modal">
-        {isOpen && (
-          <LeaveRecordFormInner
-            onClose={handleGuardedClose}
-            employees={employees}
-            onCreateLeaveRecord={onCreateLeaveRecord}
-            onSuccess={() => {
-              setIsDirty(false)
-              onSuccess()
-            }}
-            onDirtyChange={setIsDirty}
-          />
-        )}
-      </DialogContent>
-    </Dialog>
+    <Modal
+      isOpen={isOpen}
+      onClose={handleClose}
+      size="md"
+      isDirty={isDirty}
+      dataTestId="leave-record-form-modal"
+      icon={<CalendarPlus className="w-5 h-5 text-brand-primary" />}
+      title="Ghi nhận nghỉ phép"
+      description="Tạo bản ghi nghỉ phép cho nhân viên khác (không thể tự ghi nhận cho chính mình)."
+    >
+      {isOpen && (
+        <LeaveRecordFormInner
+          onClose={handleClose}
+          employees={employees}
+          onCreateLeaveRecord={onCreateLeaveRecord}
+          onSuccess={() => {
+            setIsDirty(false)
+            onSuccess()
+          }}
+          onDirtyChange={setIsDirty}
+        />
+      )}
+    </Modal>
   )
 }

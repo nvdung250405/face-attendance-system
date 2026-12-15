@@ -260,7 +260,7 @@ describe('UI-05 Quản lý Cơ sở & UI-06 Quản lý Phòng ban Integration', 
       })
 
       // 2. Edit existing site
-      fireEvent.click(screen.getByLabelText(`Chỉnh sửa cơ sở ${mockSiteList[0].siteName}`))
+      fireEvent.click(screen.getByTestId(`site-edit-btn-${mockSiteList[0].id}`))
       await waitFor(() => {
         expect(screen.getByTestId('site-form-drawer')).toBeTruthy()
       })
@@ -273,8 +273,8 @@ describe('UI-05 Quản lý Cơ sở & UI-06 Quản lý Phòng ban Integration', 
         expect(putCalledWith).toMatchObject({ siteName: 'Trụ sở Chính Cập Nhật' })
       })
 
-      // 3. Toggle active status via Switch
-      fireEvent.click(screen.getByLabelText(`Chuyển trạng thái cơ sở ${mockSiteList[0].siteName}`))
+      // 3. Toggle active status via TableRowActions icon button
+      fireEvent.click(screen.getByTestId(`site-toggle-btn-${mockSiteList[0].id}`))
       await waitFor(() => {
         expect(patchCalledWith).toEqual({ isActive: !mockSiteList[0].isActive })
       })
@@ -442,7 +442,7 @@ describe('UI-05 Quản lý Cơ sở & UI-06 Quản lý Phòng ban Integration', 
 
       // 2. Edit department
       fireEvent.click(
-        screen.getByLabelText(`Chỉnh sửa phòng ban ${mockDepartmentList[0].departmentName}`)
+        screen.getByTestId(`department-edit-btn-${mockDepartmentList[0].id}`)
       )
       await waitFor(() => {
         expect(screen.getByTestId('department-form-drawer')).toBeTruthy()
@@ -458,7 +458,7 @@ describe('UI-05 Quản lý Cơ sở & UI-06 Quản lý Phòng ban Integration', 
 
       // 3. Toggle active status
       fireEvent.click(
-        screen.getByLabelText(`Chuyển trạng thái phòng ban ${mockDepartmentList[0].departmentName}`)
+        screen.getByTestId(`department-toggle-btn-${mockDepartmentList[0].id}`)
       )
       await waitFor(() => {
         expect(patchPayload).toEqual({ isActive: !mockDepartmentList[0].isActive })
@@ -631,12 +631,12 @@ describe('UI-05 Quản lý Cơ sở & UI-06 Quản lý Phòng ban Integration', 
       const siteCombobox = screen.getByTestId('departments-site-filter')
       expect(siteCombobox.className).toContain('h-9')
       expect(siteCombobox.className).toContain('rounded-lg')
-      fireEvent.focus(siteCombobox)
+      fireEvent.click(siteCombobox)
       const globalOption = await screen.findByRole('option', { name: 'Dùng chung toàn hệ thống' })
       fireEvent.mouseDown(globalOption)
 
       await waitFor(() => {
-        expect((siteCombobox as HTMLInputElement).value).toBe('Dùng chung toàn hệ thống')
+        expect(siteCombobox.textContent).toContain('Dùng chung toàn hệ thống')
       })
     })
   })

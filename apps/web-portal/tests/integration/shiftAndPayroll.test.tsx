@@ -464,8 +464,7 @@ describe('Module Ca kíp & Kỳ công (TASK-WEB-025)', () => {
 
       await waitFor(() => {
         expect(screen.getByText('Nguyễn Văn Nam')).toBeTruthy()
-        expect(screen.getByText('2026-10-01')).toBeTruthy()
-        expect(screen.getByText('2026-10-15')).toBeTruthy()
+        expect(screen.getByText(/2026-10-01\s*→\s*2026-10-15/)).toBeTruthy()
       })
     })
 

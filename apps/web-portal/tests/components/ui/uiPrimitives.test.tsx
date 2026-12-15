@@ -6,11 +6,6 @@ import {
   Input,
   NativeSelect,
   Modal,
-  Card,
-  CardHeader,
-  CardTitle,
-  CardContent,
-  CardFooter,
   FilterToolbar,
   PaginationBar,
   ConfettiEffect,
@@ -31,6 +26,9 @@ import {
   SheetContent,
   SheetTitle,
   ToastCard,
+  DataTable,
+  EntityCell,
+  TableRowActions,
 } from '@/components/ui'
 import * as Tabs from '@radix-ui/react-tabs'
 import { AttendanceStatusBadge } from '@/components/attendance'
@@ -207,74 +205,6 @@ describe('UI Primitives (Generic Subdomain UI Library)', () => {
       // Nhấn ESC
       fireEvent.keyDown(document, { key: 'Escape' })
       expect(handleClose).toHaveBeenCalledTimes(2)
-    })
-  })
-
-  describe('Card component (4 Trạng thái: Default, Loading, Error, Disabled)', () => {
-    it('1. Trạng thái Default: render cấu trúc card đầy đủ', () => {
-      render(
-        <Card>
-          <CardHeader>
-            <CardTitle>Thẻ thống kê</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <p>Dữ liệu chấm công hôm nay</p>
-          </CardContent>
-          <CardFooter>
-            <button>Chi tiết</button>
-          </CardFooter>
-        </Card>
-      )
-
-      expect(screen.getByText('Thẻ thống kê')).toBeDefined()
-      expect(screen.getByText('Dữ liệu chấm công hôm nay')).toBeDefined()
-      expect(screen.getByText('Chi tiết')).toBeDefined()
-    })
-
-    it('2. Trạng thái Loading: hiển thị overlay đang tải với spinner và aria-busy', () => {
-      render(
-        <Card isLoading loadingMessage="Đang tổng hợp ca làm việc...">
-          <CardContent>
-            <p>Nội dung ẩn dưới overlay</p>
-          </CardContent>
-        </Card>
-      )
-      const overlay = screen.getByTestId('card-loading-overlay')
-      expect(overlay).toBeDefined()
-      expect(screen.getByText('Đang tổng hợp ca làm việc...')).toBeDefined()
-      const card = overlay.parentElement as HTMLElement
-      expect(card.getAttribute('aria-busy')).toBe('true')
-    })
-
-    it('3. Trạng thái Error: hiển thị banner báo lỗi với role alert và nút Thử lại', () => {
-      const handleRetry = vi.fn()
-      render(
-        <Card error="Mất kết nối máy chủ dữ liệu ca" onRetry={handleRetry}>
-          <CardContent>
-            <p>Nội dung thẻ</p>
-          </CardContent>
-        </Card>
-      )
-      const banner = screen.getByTestId('card-error-banner')
-      expect(banner).toBeDefined()
-      expect(screen.getByText('Mất kết nối máy chủ dữ liệu ca')).toBeDefined()
-      const retryBtn = screen.getByRole('button', { name: /Thử lại/i })
-      fireEvent.click(retryBtn)
-      expect(handleRetry).toHaveBeenCalledTimes(1)
-    })
-
-    it('4. Trạng thái Disabled: vô hiệu hóa tương tác, mờ thẻ và có aria-disabled', () => {
-      render(
-        <Card disabled data-testid="disabled-card">
-          <CardContent>
-            <p>Thẻ đã vô hiệu hóa</p>
-          </CardContent>
-        </Card>
-      )
-      const card = screen.getByTestId('disabled-card')
-      expect(card.getAttribute('aria-disabled')).toBe('true')
-      expect(card.className).toContain('opacity-60')
-      expect(card.className).toContain('pointer-events-none')
     })
   })
 
@@ -599,9 +529,6 @@ describe('UI Primitives (Generic Subdomain UI Library)', () => {
             cancelId="btn-cancel-test"
             confirmId="btn-confirm-test"
           />
-          <Card isLoading data-testid="card-loading-test">
-            <CardContent>Test</CardContent>
-          </Card>
           <ToastCard
             toast={{
               id: 't1',
@@ -630,7 +557,6 @@ describe('UI Primitives (Generic Subdomain UI Library)', () => {
       expect(screen.getByTestId('in-app-confirm-cancel-btn').getAttribute('id')).toBe('btn-cancel-test')
       expect(screen.getByTestId('in-app-confirm-primary-btn').getAttribute('id')).toBe('btn-confirm-test')
 
-      expect(screen.getByTestId('card-loading-overlay').className).not.toContain('backdrop-blur')
       expect(screen.getByTestId('toast-info').className).not.toContain('backdrop-blur')
 
       const closeSheetBtn = screen.getByRole('button', { name: 'Đóng ngăn kéo', hidden: true })
@@ -694,6 +620,7 @@ describe('UI Primitives (Generic Subdomain UI Library)', () => {
       expect(comboClear.className).toContain('min-h-[24px]')
 
       const comboInput = screen.getByTestId('combo-kbd')
+      expect(comboInput.tagName).toBe('BUTTON')
       expect(comboInput.getAttribute('aria-haspopup')).toBe('listbox')
       fireEvent.keyDown(comboInput, { key: 'End' })
       expect(comboInput.getAttribute('aria-activedescendant')).toContain('opt-2')
@@ -701,6 +628,129 @@ describe('UI Primitives (Generic Subdomain UI Library)', () => {
       expect(comboInput.getAttribute('aria-activedescendant')).toContain('opt-0')
 
       expect(screen.getByRole('heading', { level: 2, name: 'Trống' })).toBeDefined()
+    })
+
+    it('Pha 0 Reconstruct: DataTable, EntityCell, TableRowActions, Dialog fixed precedence, Modal xl/badge/headerActions, Badge inline-flex và SearchableCombobox', () => {
+      const onRowAction = vi.fn()
+      const onOverflowAction = vi.fn()
+      const onEntityClick = vi.fn()
+
+      render(
+        <div>
+          <DataTable<{ id: number; name: string; code: string }>
+            tableTestId="test-data-table"
+            columns={[
+              {
+                key: 'entity',
+                header: 'Nhân sự',
+                render: (row) => (
+                  <EntityCell
+                    primary={row.name}
+                    secondary={row.code}
+                    onClick={onEntityClick}
+                    linkTestId={`entity-link-${row.id}`}
+                  />
+                ),
+              },
+            ]}
+            data={[{ id: 1, name: 'Nguyễn Văn A', code: 'NV-001' }]}
+            rowKey={(r) => r.id}
+            emptyState={<EmptyState title="Không có" />}
+            renderRowActions={(row) => (
+              <TableRowActions
+                primaryActions={[
+                  {
+                    key: 'edit',
+                    label: 'Sửa',
+                    kind: 'icon',
+                    icon: <span>E</span>,
+                    onClick: onRowAction,
+                    dataTestId: `edit-row-${row.id}`,
+                  },
+                ]}
+                overflowActions={[
+                  {
+                    key: 'more',
+                    label: 'Thao tác phụ',
+                    kind: 'button',
+                    onClick: onOverflowAction,
+                    dataTestId: `more-row-${row.id}`,
+                  },
+                ]}
+                overflowTriggerTestId={`overflow-trigger-${row.id}`}
+              />
+            )}
+          />
+
+          <Badge icon={<span data-testid="b-icon">I</span>} data-testid="b-inline">
+            Đang hoạt động
+          </Badge>
+
+          <SearchableCombobox
+            value="a"
+            onChange={() => {}}
+            searchable={false}
+            options={[{ value: 'a', label: 'Lựa chọn A' }]}
+            data-testid="combo-no-search"
+          />
+          <SearchableCombobox
+            value="a"
+            onChange={() => {}}
+            searchable={true}
+            options={[{ value: 'a', label: 'Lựa chọn A' }]}
+            data-testid="combo-with-search"
+          />
+
+          <Dialog open>
+            <DialogContent className="relative" data-testid="dialog-fixed-check">
+              <DialogTitle>Fixed Test</DialogTitle>
+            </DialogContent>
+          </Dialog>
+
+          <Modal
+            isOpen
+            onClose={() => {}}
+            size="xl"
+            title="Modal Chi tiết"
+            badge={<Badge>Mới</Badge>}
+            headerActions={<Button size="sm">Trước</Button>}
+            dataTestId="modal-xl-check"
+          >
+            Nội dung
+          </Modal>
+        </div>
+      )
+
+      const table = screen.getByTestId('test-data-table')
+      expect(table.textContent).toContain('Thao tác')
+      fireEvent.click(screen.getByTestId('entity-link-1'))
+      expect(onEntityClick).toHaveBeenCalledTimes(1)
+      fireEvent.click(screen.getByTestId('edit-row-1'))
+      expect(onRowAction).toHaveBeenCalledTimes(1)
+
+      const overflowTrigger = screen.getByTestId('overflow-trigger-1')
+      expect(overflowTrigger).toBeDefined()
+
+      const badgeTextSpan = screen.getByText('Đang hoạt động')
+      expect(badgeTextSpan.className).toContain('inline-flex')
+      expect(badgeTextSpan.className).toContain('items-center')
+
+      const comboNoSearch = screen.getByTestId('combo-no-search')
+      expect(comboNoSearch.textContent).toBe('Lựa chọn A')
+      fireEvent.click(comboNoSearch)
+      expect(screen.queryByTestId('combo-no-search-search')).toBeNull()
+
+      const comboWithSearch = screen.getByTestId('combo-with-search')
+      fireEvent.click(comboWithSearch)
+      expect(screen.getByTestId('combo-with-search-search')).toBeDefined()
+
+      const dialogFixed = screen.getByTestId('dialog-fixed-check')
+      expect(dialogFixed.className).toContain('fixed')
+
+      const modalXl = screen.getByTestId('modal-xl-check')
+      expect(modalXl.className).toContain('sm:max-w-2xl')
+      expect(modalXl.textContent).toContain('Trước')
+      expect(modalXl.textContent).toContain('Mới')
     })
   })
 })

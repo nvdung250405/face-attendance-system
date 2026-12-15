@@ -1,6 +1,13 @@
-import React from 'react'
+import React, { useMemo } from 'react'
 import { CheckCircle2, Clock } from 'lucide-react'
-import { Badge, Button, EmptyState, TableSkeleton, PaginationBar } from '@/components/ui'
+import {
+  Badge,
+  Button,
+  DataTable,
+  EmptyState,
+  EntityCell,
+  type DataTableColumn,
+} from '@/components/ui'
 import { formatDateTime } from '@/utils/date'
 import type { RetentionScheduleItem } from '@/types'
 
@@ -30,125 +37,110 @@ export const RetentionScheduleTable: React.FC<RetentionScheduleTableProps> = ({
   const effectiveTotal = totalElements ?? retentionItems.length
   const effectiveTotalPages = totalPages ?? Math.max(1, Math.ceil(effectiveTotal / pageSize))
 
+  const columns = useMemo<DataTableColumn<RetentionScheduleItem>[]>(
+    () => [
+      {
+        key: 'employee',
+        header: 'Nhân sự',
+        render: (item) => {
+          const pendingCount = item.pendingPurgeTemplatesCount ?? 0
+          return (
+            <EntityCell
+              primary={item.fullName}
+              secondary={`${item.employeeCode} • ${pendingCount} mẫu`}
+            />
+          )
+        },
+      },
+      {
+        key: 'terminatedDate',
+        header: 'Ngày nghỉ việc',
+        cellClassName: 'text-xs text-text-secondary whitespace-nowrap font-mono',
+        render: (item) => {
+          const terminatedDate = item.terminatedDate || item.resignedAt || ''
+          return terminatedDate ? formatDateTime(terminatedDate) : '—'
+        },
+      },
+      {
+        key: 'purgeDueDate',
+        header: 'Hạn xóa sinh trắc học (20 ngày)',
+        cellClassName: 'text-xs font-bold text-amber-700 whitespace-nowrap font-mono',
+        render: (item) => {
+          const purgeDueDate = item.purgeDueDate || item.scheduledDestructionDate || ''
+          return purgeDueDate ? formatDateTime(purgeDueDate) : '—'
+        },
+      },
+      {
+        key: 'status',
+        header: 'Trạng thái',
+        cellClassName: 'whitespace-nowrap',
+        render: (item) => {
+          const pendingCount = item.pendingPurgeTemplatesCount ?? 0
+          const isCompleted = pendingCount === 0 || item.status === 'COMPLETED'
+          return (
+            <Badge
+              variant={isCompleted ? 'success' : 'warning'}
+              icon={
+                isCompleted ? (
+                  <CheckCircle2 className="w-3 h-3 shrink-0" />
+                ) : (
+                  <Clock className="w-3 h-3 shrink-0" />
+                )
+              }
+            >
+              {isCompleted ? 'Đã xóa dữ liệu' : 'Đang chờ xóa'}
+            </Badge>
+          )
+        },
+      },
+    ],
+    []
+  )
+
   return (
     <div className="space-y-4">
-      <div className="card-surface overflow-hidden">
-        <div className="px-6 py-4 border-b border-border-subtle bg-slate-50/70">
-          <h2 className="text-sm font-bold text-slate-900">
-            Lịch Trình Tiêu Hủy Vector Sinh Trắc Học (20 Ngày)
-          </h2>
-          <p className="text-xs text-slate-500">
-            Theo dõi ngày nghỉ việc, hạn tiêu hủy và số lượng mẫu vector sinh trắc đang tồn tại
-          </p>
-        </div>
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-sm" data-testid="retention-schedule-table">
-            <thead>
-              <tr className="bg-slate-50/95 sticky top-0 z-10 border-b border-slate-200 text-[11px] font-bold text-slate-500 uppercase tracking-wider">
-                <th
-                  scope="col"
-                  className="py-3 px-4 sticky left-0 z-20 bg-slate-50/95 shadow-[4px_0_8px_-2px_rgba(0,0,0,0.04)]"
-                >
-                  Mã NV
-                </th>
-                <th scope="col" className="py-3 px-4">
-                  Họ và Tên
-                </th>
-                <th scope="col" className="py-3 px-4">
-                  Ngày Nghỉ Việc
-                </th>
-                <th scope="col" className="py-3 px-4">
-                  Hạn Tiêu Hủy 20 Ngày
-                </th>
-                <th scope="col" className="py-3 px-4">
-                  Mẫu Sinh Trắc Còn Lại
-                </th>
-                <th scope="col" className="py-3 px-4">
-                  Trạng Thái
-                </th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border-subtle">
-              {isRetentionLoading ? (
-                <TableSkeleton columns={6} rows={5} ariaLabel="Đang nạp lịch trình tiêu hủy..." />
-              ) : retentionItems.length === 0 ? (
-                <tr>
-                  <td colSpan={6} className="py-6">
-                    <EmptyState
-                      dataTestId="retention-empty-state"
-                      title="Hiện không có dữ liệu sinh trắc nào đang trong lịch tiêu hủy"
-                      description="Lịch trình tiêu hủy vector sinh trắc 20 ngày sau nghỉ việc sẽ hiển thị tại đây."
-                      action={
-                        <Button type="button" variant="outline" size="sm" onClick={onRefresh}>
-                          Tải lại dữ liệu
-                        </Button>
-                      }
-                    />
-                  </td>
-                </tr>
-              ) : (
-                retentionItems.map((item) => {
-                  const terminatedDate = item.terminatedDate || item.resignedAt || ''
-                  const purgeDueDate = item.purgeDueDate || item.scheduledDestructionDate || ''
-                  const pendingCount = item.pendingPurgeTemplatesCount ?? 0
-                  const isCompleted = pendingCount === 0 || item.status === 'COMPLETED'
-
-                  return (
-                    <tr
-                      key={item.userId}
-                      data-testid={`retention-row-${item.userId}`}
-                      className="hover:bg-slate-50/80 group transition-colors"
-                    >
-                      <td className="py-3 px-4 font-mono font-bold text-xs text-text-primary sticky left-0 z-10 bg-white group-hover:bg-slate-50 shadow-[4px_0_8px_-2px_rgba(0,0,0,0.04)] whitespace-nowrap">
-                        {item.employeeCode}
-                      </td>
-                      <td className="py-3 px-4 font-semibold text-xs text-text-primary">
-                        <span className="truncate max-w-[200px] block" title={item.fullName}>
-                          {item.fullName}
-                        </span>
-                      </td>
-                      <td className="py-3 px-4 text-xs text-text-secondary whitespace-nowrap font-mono">
-                        {terminatedDate ? formatDateTime(terminatedDate) : '—'}
-                      </td>
-                      <td className="py-3 px-4 text-xs font-bold text-amber-700 whitespace-nowrap font-mono">
-                        {purgeDueDate ? formatDateTime(purgeDueDate) : '—'}
-                      </td>
-                      <td className="py-3 px-4 text-xs font-mono font-bold text-slate-900">
-                        {pendingCount} mẫu
-                      </td>
-                      <td className="py-3 px-4 whitespace-nowrap">
-                        <Badge
-                          variant={isCompleted ? 'success' : 'warning'}
-                          icon={
-                            isCompleted ? (
-                              <CheckCircle2 className="w-3 h-3 shrink-0" />
-                            ) : (
-                              <Clock className="w-3 h-3 shrink-0" />
-                            )
-                          }
-                        >
-                          {isCompleted ? 'Đã xóa dữ liệu' : 'Đang chờ xóa'}
-                        </Badge>
-                      </td>
-                    </tr>
-                  )
-                })
-              )}
-            </tbody>
-          </table>
-        </div>
-
-        <PaginationBar
-          page={page}
-          pageSize={pageSize}
-          totalElements={effectiveTotal}
-          totalPages={effectiveTotalPages}
-          onPageChange={onPageChange ?? (() => {})}
-          onPageSizeChange={onPageSizeChange}
-          pageSizeOptions={[10, 20, 50, 100]}
-          itemLabel="bản ghi"
-        />
-      </div>
+      <DataTable
+        columns={columns}
+        data={retentionItems}
+        rowKey={(item) => item.userId}
+        rowTestId={(item) => `retention-row-${item.userId}`}
+        tableTestId="retention-schedule-table"
+        isLoading={isRetentionLoading}
+        skeletonRows={5}
+        loadingLabel="Đang nạp lịch trình tiêu hủy..."
+        headerSlot={
+          <div className="px-6 py-4 border-b border-border-subtle bg-slate-50/70">
+            <h2 className="text-sm font-bold text-slate-900">
+              Lịch trình tiêu hủy vector sinh trắc học (20 ngày)
+            </h2>
+            <p className="text-xs text-slate-500">
+              Theo dõi ngày nghỉ việc, hạn tiêu hủy và số lượng mẫu vector sinh trắc đang tồn tại
+            </p>
+          </div>
+        }
+        emptyState={
+          <EmptyState
+            dataTestId="retention-empty-state"
+            title="Hiện không có dữ liệu sinh trắc nào đang trong lịch tiêu hủy"
+            description="Lịch trình tiêu hủy vector sinh trắc 20 ngày sau nghỉ việc sẽ hiển thị tại đây."
+            action={
+              <Button type="button" variant="outline" size="sm" onClick={onRefresh}>
+                Tải lại dữ liệu
+              </Button>
+            }
+          />
+        }
+        pagination={{
+          page,
+          pageSize,
+          totalElements: effectiveTotal,
+          totalPages: effectiveTotalPages,
+          onPageChange: onPageChange ?? (() => {}),
+          onPageSizeChange,
+          pageSizeOptions: [10, 20, 50, 100],
+          itemLabel: 'bản ghi',
+        }}
+      />
     </div>
   )
 }

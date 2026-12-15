@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect, useId, useMemo } from 'react'
-import { ChevronDown, X } from 'lucide-react'
+import { ChevronDown, Search, X } from 'lucide-react'
 import { cn } from '@/utils/cn'
 
 export interface SearchableComboboxOption {
@@ -18,6 +18,7 @@ export interface SearchableComboboxProps {
   disabled?: boolean
   hasError?: boolean
   size?: 'sm' | 'md'
+  searchable?: boolean
   'aria-label'?: string
   'aria-invalid'?: boolean | 'true' | 'false'
   'aria-describedby'?: string
@@ -35,6 +36,7 @@ export const SearchableCombobox: React.FC<SearchableComboboxProps> = ({
   disabled = false,
   hasError = false,
   size = 'md',
+  searchable = true,
   'aria-label': ariaLabel,
   'aria-invalid': ariaInvalid,
   'aria-describedby': ariaDescribedBy,
@@ -55,8 +57,11 @@ export const SearchableCombobox: React.FC<SearchableComboboxProps> = ({
   const [activeIndex, setActiveIndex] = useState(0)
   const containerRef = useRef<HTMLDivElement>(null)
   const listboxRef = useRef<HTMLUListElement>(null)
+  const searchInputRef = useRef<HTMLInputElement>(null)
+  const triggerRef = useRef<HTMLButtonElement>(null)
 
   const filteredOptions = useMemo(() => {
+    if (!searchable) return options
     const q = query.trim().toLowerCase()
     if (!q) return options
     return options.filter(
@@ -64,7 +69,7 @@ export const SearchableCombobox: React.FC<SearchableComboboxProps> = ({
         opt.label.toLowerCase().includes(q) ||
         (opt.description && opt.description.toLowerCase().includes(q))
     )
-  }, [options, query])
+  }, [options, query, searchable])
 
   useEffect(() => {
     const handleOutsideClick = (event: MouseEvent) => {
@@ -85,15 +90,20 @@ export const SearchableCombobox: React.FC<SearchableComboboxProps> = ({
     activeEl?.scrollIntoView?.({ block: 'nearest' })
   }, [isOpen, activeIndex])
 
-  const displayValue = isOpen ? query : selectedOption?.label ?? ''
+  useEffect(() => {
+    if (isOpen && searchable) {
+      searchInputRef.current?.focus()
+    }
+  }, [isOpen, searchable])
 
   const handleSelectOption = (opt: SearchableComboboxOption) => {
     onChange(opt.value)
     setQuery('')
     setIsOpen(false)
+    triggerRef.current?.focus()
   }
 
-  const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLElement>) => {
     if (disabled) return
     if (e.key === 'ArrowDown') {
       e.preventDefault()
@@ -129,6 +139,7 @@ export const SearchableCombobox: React.FC<SearchableComboboxProps> = ({
       e.preventDefault()
       setIsOpen(false)
       setQuery('')
+      triggerRef.current?.focus()
     }
   }
 
@@ -140,47 +151,52 @@ export const SearchableCombobox: React.FC<SearchableComboboxProps> = ({
   return (
     <div ref={containerRef} className={cn('relative w-full', className)}>
       <div className="relative flex items-center">
-        <input
+        <button
+          ref={triggerRef}
           id={inputId}
-          type="text"
+          type="button"
           role="combobox"
           aria-haspopup="listbox"
           aria-expanded={isOpen}
           aria-controls={listboxId}
-          aria-autocomplete="list"
           aria-activedescendant={activeDescendantId}
           aria-label={ariaLabel ?? placeholder}
           aria-invalid={ariaInvalid ?? (hasError ? 'true' : undefined)}
           aria-describedby={ariaDescribedBy}
           data-testid={dataTestId}
           disabled={disabled}
-          value={displayValue}
-          placeholder={selectedOption ? selectedOption.label : placeholder}
-          onFocus={() => {
-            if (!disabled) {
-              setIsOpen(true)
-              setActiveIndex(0)
-            }
-          }}
-          onChange={(e) => {
-            setQuery(e.target.value)
-            setIsOpen(true)
-            setActiveIndex(0)
+          onClick={() => {
+            if (disabled) return
+            setIsOpen((prev) => {
+              const next = !prev
+              if (next) {
+                const selectedIdx = options.findIndex((o) => o.value === value)
+                setActiveIndex(selectedIdx >= 0 ? selectedIdx : 0)
+              } else {
+                setQuery('')
+              }
+              return next
+            })
           }}
           onKeyDown={handleKeyDown}
           className={cn(
-            'flex w-full border border-border-subtle bg-white transition-colors placeholder:text-slate-500 focus:outline-hidden focus:border-brand-primary focus:ring-2 focus:ring-brand-primary/20 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-400',
+            'flex w-full items-center justify-between text-left border border-border-subtle bg-white transition-colors focus:outline-hidden focus:border-brand-primary focus:ring-2 focus:ring-brand-primary/20 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-400 cursor-pointer',
             size === 'sm'
-              ? 'h-9 min-h-0 max-sm:min-h-[44px] rounded-lg pl-3 pr-12 py-1.5 text-xs font-medium text-slate-800 shadow-2xs'
-              : 'h-10 min-h-[44px] rounded-lg pl-3.5 pr-14 py-2 text-sm text-slate-900',
+              ? 'h-9 min-h-0 max-sm:min-h-[44px] rounded-lg pl-3 pr-12 py-1.5 text-xs font-medium shadow-2xs'
+              : 'h-10 min-h-[44px] rounded-lg pl-3.5 pr-14 py-2 text-sm',
+            selectedOption ? 'text-slate-900' : 'text-slate-500',
             hasError && 'border-status-danger focus:border-status-danger focus:ring-status-danger/20'
           )}
-        />
+        >
+          <span className="truncate">{selectedOption ? selectedOption.label : placeholder}</span>
+        </button>
+
         <div className="absolute right-2 flex items-center gap-1">
           {value && !disabled && (
             <button
               type="button"
-              onClick={() => {
+              onClick={(e) => {
+                e.stopPropagation()
                 onChange('')
                 setQuery('')
                 setIsOpen(false)
@@ -200,45 +216,69 @@ export const SearchableCombobox: React.FC<SearchableComboboxProps> = ({
       </div>
 
       {isOpen && !disabled && (
-        <ul
-          ref={listboxRef}
-          id={listboxId}
-          role="listbox"
-          data-testid={`${dataTestId}-listbox`}
-          className="absolute z-50 mt-1 max-h-60 w-full overflow-auto rounded-lg border border-border-subtle bg-white p-1 shadow-lg text-sm"
-        >
-          {filteredOptions.length === 0 ? (
-            <li className="px-3 py-2 text-xs text-slate-500">{emptyText}</li>
-          ) : (
-            filteredOptions.map((opt, idx) => {
-              const isSelected = opt.value === value
-              const isActive = idx === activeIndex
-              return (
-                <li
-                  key={opt.value}
-                  id={`${listboxId}-opt-${idx}`}
-                  data-option-index={idx}
-                  role="option"
-                  aria-selected={isSelected}
-                  onMouseDown={(e) => {
-                    e.preventDefault()
-                    handleSelectOption(opt)
-                  }}
-                  className={cn(
-                    'flex flex-col px-3 py-2 rounded-lg cursor-pointer transition-colors',
-                    isActive ? 'bg-brand-light text-brand-dark' : 'text-slate-800 hover:bg-slate-50',
-                    isSelected && 'font-semibold'
-                  )}
-                >
-                  <span>{opt.label}</span>
-                  {opt.description && (
-                    <span className="text-xs text-slate-500">{opt.description}</span>
-                  )}
-                </li>
-              )
-            })
+        <div className="absolute z-50 mt-1 w-full rounded-lg border border-border-subtle bg-white p-1 shadow-lg">
+          {searchable && (
+            <div className="relative mb-1 px-1 pt-1">
+              <Search
+                className="w-3.5 h-3.5 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 mt-0.5 pointer-events-none"
+                aria-hidden="true"
+              />
+              <input
+                ref={searchInputRef}
+                type="search"
+                value={query}
+                onChange={(e) => {
+                  setQuery(e.target.value)
+                  setActiveIndex(0)
+                }}
+                onKeyDown={handleKeyDown}
+                placeholder="Tìm kiếm..."
+                aria-label="Tìm kiếm trong danh sách"
+                data-testid={`${dataTestId}-search`}
+                className="w-full h-8 rounded-md border border-border-subtle bg-slate-50 pl-8 pr-2.5 text-xs text-slate-800 placeholder:text-slate-400 focus:outline-hidden focus:bg-white focus:border-brand-primary focus:ring-2 focus:ring-brand-primary/20"
+              />
+            </div>
           )}
-        </ul>
+          <ul
+            ref={listboxRef}
+            id={listboxId}
+            role="listbox"
+            data-testid={`${dataTestId}-listbox`}
+            className="max-h-60 w-full overflow-auto text-sm"
+          >
+            {filteredOptions.length === 0 ? (
+              <li className="px-3 py-2 text-xs text-slate-500">{emptyText}</li>
+            ) : (
+              filteredOptions.map((opt, idx) => {
+                const isSelected = opt.value === value
+                const isActive = idx === activeIndex
+                return (
+                  <li
+                    key={opt.value}
+                    id={`${listboxId}-opt-${idx}`}
+                    data-option-index={idx}
+                    role="option"
+                    aria-selected={isSelected}
+                    onMouseDown={(e) => {
+                      e.preventDefault()
+                      handleSelectOption(opt)
+                    }}
+                    className={cn(
+                      'flex flex-col px-3 py-2 rounded-lg cursor-pointer transition-colors text-xs',
+                      isActive ? 'bg-brand-light text-brand-dark' : 'text-slate-800 hover:bg-slate-50',
+                      isSelected && 'font-semibold'
+                    )}
+                  >
+                    <span>{opt.label}</span>
+                    {opt.description && (
+                      <span className="text-2xs text-slate-500">{opt.description}</span>
+                    )}
+                  </li>
+                )
+              })
+            )}
+          </ul>
+        </div>
       )}
     </div>
   )

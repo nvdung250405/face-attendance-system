@@ -383,7 +383,7 @@ describe('TASK-WEB-029: Force Change Password, PIN Management & Compliance', () 
       )
 
       await waitFor(() => {
-        expect(screen.getByText('Đặt Lại Mã PIN Bằng Mật Khẩu')).toBeTruthy()
+        expect(screen.getByText('Đặt lại mã PIN bằng mật khẩu')).toBeTruthy()
       })
       // Bước xác thực mật khẩu
       expect(screen.getByTestId('pin-verify-password-input')).toBeTruthy()
@@ -596,8 +596,12 @@ describe('TASK-WEB-029: Force Change Password, PIN Management & Compliance', () 
         expect(screen.getByTestId('kiosk-row-KSK-GATE-01')).toBeTruthy()
       })
 
-      // Bấm nút cấp lại token
-      fireEvent.click(screen.getByTestId('reissue-token-btn-KSK-GATE-01'))
+      // Mở menu thao tác trạm rồi bấm nút cấp lại token
+      fireEvent.pointerDown(screen.getByTestId('kiosk-actions-menu-KSK-GATE-01'), {
+        button: 0,
+        ctrlKey: false,
+      })
+      fireEvent.click(await screen.findByTestId('reissue-token-btn-KSK-GATE-01'))
       const confirmBtn = await screen.findByTestId('confirm-reissue-btn')
       fireEvent.click(confirmBtn)
 
@@ -677,7 +681,7 @@ describe('TASK-WEB-029: Force Change Password, PIN Management & Compliance', () 
 
       // Kiểm tra banner chỉ đọc
       expect(screen.getByTestId('read-only-compliance-banner')).toBeTruthy()
-      expect(screen.getByText('CHỈ ĐỌC')).toBeTruthy()
+      expect(screen.getByText('Chỉ đọc')).toBeTruthy()
 
       await waitFor(() => {
         expect(screen.getByTestId('audit-row-1001')).toBeTruthy()
@@ -720,12 +724,12 @@ describe('TASK-WEB-029: Force Change Password, PIN Management & Compliance', () 
   })
 
   describe('UXE-06, UXE-07 & UXE-13: Touch target, contrast & FR-23 password policy', () => {
-    it('ChangePasswordModal chặn mật khẩu >= 8 ký tự nhưng vi phạm FR-23 và nút đóng dùng text-slate-600', () => {
+    it('ChangePasswordModal chặn mật khẩu >= 8 ký tự nhưng vi phạm FR-23 và nút đóng dùng text-slate-500', () => {
       const { container } = render(<ChangePasswordModal isOpen={true} onClose={vi.fn()} />)
       const form = (container.querySelector('form') || document.querySelector('form'))!
 
       const closeBtn = screen.getByRole('button', { name: 'Đóng' })
-      expect(closeBtn.className).toContain('text-slate-600')
+      expect(closeBtn.className).toContain('text-slate-500')
       expect(closeBtn.className).not.toContain('text-slate-400')
 
       fireEvent.change(screen.getByTestId('input-old-password'), {
@@ -744,7 +748,7 @@ describe('TASK-WEB-029: Force Change Password, PIN Management & Compliance', () 
       )
     })
 
-    it('PinManagementModal có touch target >= 44px trên mobile cho nút chuyển chế độ và nút đóng dùng text-slate-600', async () => {
+    it('PinManagementModal có touch target >= 44px trên mobile cho nút chuyển chế độ và nút đóng dùng text-slate-500', async () => {
       render(
         <PinManagementModal
           isOpen={true}
@@ -771,7 +775,7 @@ describe('TASK-WEB-029: Force Change Password, PIN Management & Compliance', () 
       expect(resetBtn.className).toContain('max-sm:min-w-[44px]')
 
       const closeBtn = screen.getByRole('button', { name: 'Đóng' })
-      expect(closeBtn.className).toContain('text-slate-600')
+      expect(closeBtn.className).toContain('text-slate-500')
       expect(closeBtn.className).not.toContain('text-slate-400')
     })
   })

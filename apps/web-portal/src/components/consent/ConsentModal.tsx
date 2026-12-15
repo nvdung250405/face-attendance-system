@@ -14,13 +14,11 @@ import {
   ShieldCheck,
   CheckCircle2,
   Check,
-  X,
   FileText,
   AlertCircle,
   Loader2,
 } from 'lucide-react'
-import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/dialog'
-import { Badge, Button, Checkbox, ConfettiEffect, Input } from '@/components/ui'
+import { Badge, Button, Checkbox, ConfettiEffect, Input, Modal } from '@/components/ui'
 import {
   useConsentModalActions,
   useEnrollmentStatus,
@@ -118,7 +116,6 @@ const ConsentModalInner: React.FC<ConsentModalProps> = ({
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
 
   const termsContainerRef = useRef<HTMLDivElement>(null)
-  const modalCardRef = useRef<HTMLDivElement>(null)
   const lastScrollTimeRef = useRef(0)
   const successTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
@@ -241,83 +238,41 @@ const ConsentModalInner: React.FC<ConsentModalProps> = ({
     }
   }
 
-  useEffect(() => {
-    if (!isOpen) return
-
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !isSubmitting) {
-        onClose()
-      }
-    }
-
-    window.addEventListener('keydown', handleKeyDown)
-    return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [isOpen, isSubmitting, onClose])
-
   if (!isOpen) return null
 
+  const modalTitle =
+    currentStep === 'TERMS'
+      ? 'Chấp thuận Thu thập & Xử lý Dữ liệu Sinh trắc học (Luật 91/2025/QH15 & NĐ 356/2025/NĐ-CP)'
+      : currentStep === 'OTP_DISPLAY'
+        ? 'Mã xác nhận kích hoạt tại trạm chấm công'
+        : 'Kích hoạt Thành công'
+
+  const modalDescription =
+    currentStep === 'TERMS'
+      ? `Phiên bản ${CURRENT_CONSENT_VERSION} — Vui lòng chọn mục đích và đọc hết điều khoản trước khi ký`
+      : currentStep === 'OTP_DISPLAY'
+        ? 'Sử dụng mã xác nhận 6 chữ số tại trạm chấm công để đăng ký khuôn mặt'
+        : 'Hồ sơ sinh trắc học của bạn đã sẵn sàng hoạt động'
+
   return (
-    <Dialog
-      open={isOpen}
-      onOpenChange={(open: boolean) => {
-        if (!open && !isSubmitting) onClose()
+    <Modal
+      isOpen={isOpen}
+      onClose={() => {
+        if (!isSubmitting) onClose()
       }}
+      size="xl"
+      dataTestId="consent-modal"
+      icon={<ShieldCheck className="w-5 h-5 text-brand-600" />}
+      title={modalTitle}
+      description={modalDescription}
+      closeOnOverlayClick={!isSubmitting}
+      showCloseButton={!isSubmitting}
     >
-      <DialogContent
-        data-testid="consent-modal"
-        hideCloseButton
-        aria-labelledby="consent-modal-title"
-        aria-describedby="consent-modal-description"
-        className="p-0 sm:p-0 max-sm:p-0 max-w-2xl border-0 sm:border-0 max-sm:border-0 bg-transparent shadow-none"
-      >
-        <div
-          ref={modalCardRef}
-          className="relative w-full max-w-2xl bg-surface-card border border-border-subtle rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[92vh]"
-        >
-          {currentStep === 'SUCCESS' && <ConfettiEffect />}
+      <div className="relative">
+        {currentStep === 'SUCCESS' && <ConfettiEffect />}
 
-          {/* Header Modal */}
-          <div className="flex items-center justify-between px-6 py-4 border-b border-border-subtle bg-slate-50/50">
-            <div className="flex items-center gap-2.5">
-              <div className="p-2 rounded-lg bg-brand-50 text-brand-600">
-                <ShieldCheck className="w-5 h-5" />
-              </div>
-              <div>
-                <DialogTitle id="consent-modal-title" className="text-base font-bold text-text-primary">
-                  {currentStep === 'TERMS' &&
-                    'Chấp thuận Thu thập & Xử lý Dữ liệu Sinh trắc học (Luật 91/2025/QH15 & NĐ 356/2025/NĐ-CP)'}
-                  {currentStep === 'OTP_DISPLAY' && 'Mã xác nhận kích hoạt tại trạm chấm công'}
-                  {currentStep === 'SUCCESS' && 'Kích hoạt Thành công'}
-                </DialogTitle>
-                <DialogDescription id="consent-modal-description" className="text-xs text-text-secondary">
-                  {currentStep === 'TERMS' &&
-                    `Phiên bản ${CURRENT_CONSENT_VERSION} — Vui lòng chọn mục đích và đọc hết điều khoản trước khi ký`}
-                  {currentStep === 'OTP_DISPLAY' &&
-                    'Sử dụng mã xác nhận 6 chữ số tại trạm chấm công để đăng ký khuôn mặt'}
-                  {currentStep === 'SUCCESS' &&
-                    'Hồ sơ sinh trắc học của bạn đã sẵn sàng hoạt động'}
-                </DialogDescription>
-              </div>
-            </div>
-
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              disabled={isSubmitting}
-              onClick={() => {
-                if (!isSubmitting) onClose()
-              }}
-              aria-label="Đóng hộp thoại"
-              className="h-auto w-auto p-1.5 rounded-lg text-text-tertiary hover:text-text-primary hover:bg-slate-100 transition-colors"
-            >
-              <X className="w-5 h-5" />
-            </Button>
-          </div>
-
-          {/* Nội dung theo từng bước */}
-          <div className="p-6 overflow-y-auto flex-1">
-            {errorMessage && (
+        <div>
+          {errorMessage && (
               <div
                 role="alert"
                 className="mb-4 p-3.5 rounded-xl bg-rose-50 border border-rose-200 flex items-start gap-3 text-sm text-status-danger"
@@ -573,9 +528,8 @@ const ConsentModalInner: React.FC<ConsentModalProps> = ({
                 </Button>
               </div>
             )}
-          </div>
         </div>
-      </DialogContent>
-    </Dialog>
+      </div>
+    </Modal>
   )
 }

@@ -4,7 +4,7 @@
 
 import React, { useState } from 'react'
 import { AlertCircle } from 'lucide-react'
-import { DetailDrawer, Button, Input, Label, NativeSelect, Switch } from '@/components/ui'
+import { Modal, Button, Input, Label, NativeSelect, Switch } from '@/components/ui'
 import { useDirtyFormGuard } from '@/hooks/useDirtyFormGuard'
 import type { SiteItem, SitePayload } from '@/types'
 
@@ -17,7 +17,7 @@ const COMMON_TIMEZONES = [
   'UTC',
 ]
 
-export interface SiteFormDrawerProps {
+export interface SiteFormModalProps {
   isOpen: boolean
   mode: 'create' | 'edit'
   initialData?: SiteItem | null
@@ -25,6 +25,8 @@ export interface SiteFormDrawerProps {
   onSuccess: (site: SiteItem) => void
   onSaveSite?: (payload: SitePayload, editingId?: number) => Promise<SiteItem>
 }
+
+export type SiteFormDrawerProps = SiteFormModalProps
 
 interface SiteFormInnerProps {
   mode: 'create' | 'edit'
@@ -233,7 +235,7 @@ const SiteFormInner: React.FC<SiteFormInnerProps> = ({
   )
 }
 
-export const SiteFormDrawer: React.FC<SiteFormDrawerProps> = ({
+export const SiteFormModal: React.FC<SiteFormModalProps> = ({
   isOpen,
   mode,
   initialData,
@@ -254,7 +256,7 @@ export const SiteFormDrawer: React.FC<SiteFormDrawerProps> = ({
   }
 
   return (
-    <DetailDrawer
+    <Modal
       isOpen={isOpen}
       onClose={handleClose}
       isDirty={isDirty}
@@ -265,7 +267,7 @@ export const SiteFormDrawer: React.FC<SiteFormDrawerProps> = ({
           : `Mã cơ sở: ${initialData?.siteCode ?? ''}`
       }
       size="md"
-      data-testid="site-form-drawer"
+      dataTestId="site-form-drawer"
     >
       <SiteFormInner
         key={`${mode}-${initialData?.id ?? 'new'}`}
@@ -277,6 +279,8 @@ export const SiteFormDrawer: React.FC<SiteFormDrawerProps> = ({
         onSaveSite={onSaveSite}
         onDirtyChange={setIsDirty}
       />
-    </DetailDrawer>
+    </Modal>
   )
 }
+
+export const SiteFormDrawer = SiteFormModal

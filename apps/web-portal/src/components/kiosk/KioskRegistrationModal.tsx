@@ -4,10 +4,9 @@
  */
 
 import React, { useState, useRef, useEffect } from 'react'
-import { Monitor, X, AlertTriangle, Check, Copy } from 'lucide-react'
-import { useDirtyFormGuard } from '@/hooks'
+import { Monitor, AlertTriangle, Check, Copy } from 'lucide-react'
 import { useKioskRegistryStore } from '@/store/kioskRegistryStore'
-import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
+import { Modal } from '@/components/ui/modal'
 import { Button, Input, Label, NativeSelect } from '@/components/ui'
 import type {
   KioskItemResponse,
@@ -165,38 +164,25 @@ const KioskRegistrationModalContent: React.FC<
   }
 
   return (
-    <div className="relative w-full max-w-lg bg-surface-card rounded-2xl shadow-2xl border border-border-subtle overflow-hidden flex flex-col max-h-[90vh]">
-      {/* Header */}
-      <div className="flex items-center justify-between px-6 py-4 border-b border-border-subtle bg-slate-50/50">
-        <div className="flex items-center gap-2.5">
-          <div className="w-8 h-8 rounded-lg bg-indigo-100 text-brand-primary flex items-center justify-center">
-            <Monitor size={18} strokeWidth={2} />
-          </div>
-          <div>
-            <DialogTitle id="kiosk-registration-title" className="text-base font-bold text-text-primary">
-              {step === 'FORM' ? 'Đăng ký trạm chấm công mới' : 'Khóa kết nối trạm chấm công (Một lần)'}
-            </DialogTitle>
-            <p className="text-xs text-text-secondary">
-              {step === 'FORM'
-                ? 'Khởi tạo cấu hình kết nối trạm chấm công theo cơ sở'
-                : 'Khóa kết nối duy nhất — Chỉ hiển thị một lần'}
-            </p>
-          </div>
+    <Modal
+      isOpen
+      onClose={handleClose}
+      size="lg"
+      isDirty={isDirty}
+      dataTestId="kiosk-registration-modal"
+      icon={
+        <div className="w-8 h-8 rounded-lg bg-indigo-100 text-brand-primary flex items-center justify-center">
+          <Monitor size={18} strokeWidth={2} />
         </div>
-
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon"
-          onClick={handleClose}
-          aria-label="Đóng"
-        >
-          <X size={18} strokeWidth={2} />
-        </Button>
-      </div>
-
-      {/* Body */}
-      <div className="p-6 space-y-4 overflow-y-auto">
+      }
+      title={step === 'FORM' ? 'Đăng ký trạm chấm công mới' : 'Khóa kết nối trạm chấm công (Một lần)'}
+      description={
+        step === 'FORM'
+          ? 'Khởi tạo cấu hình kết nối trạm chấm công theo cơ sở'
+          : 'Khóa kết nối duy nhất — Chỉ hiển thị một lần'
+      }
+    >
+      <div className="space-y-4">
         {errorMessage && (
           <div
             role="alert"
@@ -332,8 +318,7 @@ const KioskRegistrationModalContent: React.FC<
         )}
       </div>
 
-      {/* Footer */}
-      <div className="px-6 py-4 border-t border-border-subtle bg-slate-50/50 flex items-center justify-end gap-3">
+      <div className="pt-4 mt-4 border-t border-border-subtle flex items-center justify-end gap-3">
         {step === 'FORM' ? (
           <>
             <Button
@@ -341,6 +326,7 @@ const KioskRegistrationModalContent: React.FC<
               variant="secondary"
               data-testid="cancel-kiosk-btn"
               onClick={handleClose}
+              disabled={isSubmitting}
             >
               Hủy
             </Button>
@@ -366,39 +352,18 @@ const KioskRegistrationModalContent: React.FC<
           </Button>
         )}
       </div>
-    </div>
+    </Modal>
   )
 }
 
 export const KioskRegistrationModal: React.FC<KioskRegistrationModalProps> = (props) => {
-  const [isDirty, setIsDirty] = useState(false)
-  const { confirmClose } = useDirtyFormGuard({ isDirty, isOpen: props.isOpen })
-
-  const handleGuardedClose = () => {
-    confirmClose(() => {
-      setIsDirty(false)
-      props.onClose()
-    })
-  }
+  if (!props.isOpen) return null
 
   return (
-    <Dialog
-      open={props.isOpen}
-      onOpenChange={(open) => {
-        if (!open) handleGuardedClose()
-      }}
-    >
-      <DialogContent
-        hideCloseButton
-        className="p-0 sm:p-0 max-sm:p-0 max-w-lg border-0 sm:border-0 max-sm:border-0 bg-transparent shadow-none"
-      >
-        <KioskRegistrationModalContent
-          key={props.isOpen ? 'open' : 'closed'}
-          {...props}
-          onClose={handleGuardedClose}
-          onDirtyChange={setIsDirty}
-        />
-      </DialogContent>
-    </Dialog>
+    <KioskRegistrationModalContent
+      key="open"
+      {...props}
+      onDirtyChange={() => {}}
+    />
   )
 }

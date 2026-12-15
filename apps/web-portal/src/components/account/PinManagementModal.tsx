@@ -15,18 +15,11 @@ import {
   RotateCcw,
   CheckCircle2,
   AlertTriangle,
-  X,
   ArrowRight,
   Clock,
 } from 'lucide-react'
 import { useAuthStore } from '@/store/authStore'
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-  DialogDescription,
-} from '@/components/ui/dialog'
+import { Modal } from '@/components/ui/modal'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { toast } from '@/components/ui'
@@ -329,42 +322,35 @@ const PinManagementDialog: React.FC<{
           : 'Bước 2: Nhập 6 số PIN mới'
         : 'Xác nhận lại 6 số PIN mới'
 
+  const modalTitle =
+    mode === 'reset_with_password'
+      ? 'Đặt lại mã PIN bằng mật khẩu'
+      : isConfigured
+        ? 'Đổi mã PIN dự phòng'
+        : 'Thiết lập mã PIN dự phòng'
+
+  const modalDescription =
+    mode === 'reset_with_password'
+      ? 'Xác thực mật khẩu tài khoản để đặt lại mã PIN 6 số mới'
+      : isConfigured
+        ? 'Nhập mã PIN hiện tại hoặc chuyển sang đặt lại bằng mật khẩu'
+        : 'Mã PIN 6 chữ số dùng để điểm danh tại trạm chấm công'
+
   return (
-    <div className="space-y-4">
-      <DialogHeader className="flex flex-row items-center justify-between pb-3 border-b border-border-subtle">
-        <div className="flex items-center gap-2.5">
-          <div className="w-9 h-9 rounded-xl bg-brand-50 text-brand-primary flex items-center justify-center shrink-0">
-            <Shield className="w-5 h-5 shrink-0" />
-          </div>
-          <div>
-            <DialogTitle className="text-sm font-bold text-slate-900">
-              {mode === 'reset_with_password'
-                ? 'Đặt Lại Mã PIN Bằng Mật Khẩu'
-                : isConfigured
-                  ? 'Đổi Mã PIN Dự Phòng'
-                  : 'Thiết Lập Mã PIN Dự Phòng'}
-            </DialogTitle>
-            <DialogDescription id="pin-modal-desc" className="text-xs text-slate-500 mt-0.5">
-              {mode === 'reset_with_password'
-                ? 'Xác thực mật khẩu tài khoản để đặt lại mã PIN 6 số mới'
-                : isConfigured
-                  ? 'Nhập mã PIN hiện tại hoặc chuyển sang đặt lại bằng mật khẩu'
-                  : 'Mã PIN 6 chữ số dùng để điểm danh tại trạm chấm công'}
-            </DialogDescription>
-          </div>
+    <Modal
+      isOpen
+      onClose={handleClose}
+      size="md"
+      dataTestId="pin-management-modal"
+      icon={
+        <div className="w-9 h-9 rounded-xl bg-brand-50 text-brand-primary flex items-center justify-center shrink-0">
+          <Shield className="w-5 h-5 shrink-0" />
         </div>
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon"
-          onClick={handleClose}
-          disabled={isLoading}
-          aria-label="Đóng"
-          className="w-11 h-11 min-w-[44px] min-h-[44px] rounded-xl text-slate-600 hover:text-slate-700 hover:bg-slate-100"
-        >
-          <X className="w-5 h-5 shrink-0" />
-        </Button>
-      </DialogHeader>
+      }
+      title={modalTitle}
+      description={modalDescription}
+    >
+      <div className="space-y-4">
 
       {/* Chọn chế độ nhanh khi đã có PIN */}
       {isConfigured && (
@@ -587,13 +573,14 @@ const PinManagementDialog: React.FC<{
                 isLoading={isLoading}
                 className="flex-1 py-2 text-xs min-h-[44px] shrink-0"
               >
-                Xác Nhận PIN
+                Xác nhận PIN
               </Button>
             </div>
           )}
         </div>
       )}
-    </div>
+      </div>
+    </Modal>
   )
 }
 
@@ -606,29 +593,17 @@ export const PinManagementModal: React.FC<PinManagementModalProps> = ({
   onSubmitPin,
   onResetPin,
 }) => {
+  if (!isOpen) return null
+
   return (
-    <Dialog
-      open={isOpen}
-      onOpenChange={(open) => {
-        if (!open) onClose()
-      }}
-    >
-      <DialogContent
-        data-testid="pin-management-modal"
-        hideCloseButton
-        aria-describedby="pin-modal-desc"
-        className="sm:max-w-sm sm:p-6"
-      >
-        <PinManagementDialog
-          key={isOpen ? `open-${initialMode}` : 'closed'}
-          onClose={onClose}
-          onSuccess={onSuccess}
-          initialMode={initialMode}
-          onLoadPinStatus={onLoadPinStatus}
-          onSubmitPin={onSubmitPin}
-          onResetPin={onResetPin}
-        />
-      </DialogContent>
-    </Dialog>
+    <PinManagementDialog
+      key={`open-${initialMode}`}
+      onClose={onClose}
+      onSuccess={onSuccess}
+      initialMode={initialMode}
+      onLoadPinStatus={onLoadPinStatus}
+      onSubmitPin={onSubmitPin}
+      onResetPin={onResetPin}
+    />
   )
 }

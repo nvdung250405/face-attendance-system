@@ -50,9 +50,9 @@ const DialogContent = React.forwardRef<
           ref={ref}
           className={cn(
             // Desktop: modal nổi giữa màn hình
-            "fixed z-50 w-full bg-white shadow-2xl",
+            "w-full bg-white shadow-2xl",
             "duration-200 data-[state=open]:animate-in data-[state=closed]:animate-out",
-            // Desktop ≥ sm (640px): căn giữa, bo góc 2 chiều, max-width 512px
+            // Desktop ≥ sm (640px): căn giữa, bo góc 2 chiều, max-width mặc định 512px
             "sm:left-[50%] sm:top-[50%] sm:max-w-lg sm:translate-x-[-50%] sm:translate-y-[-50%]",
             "sm:grid sm:gap-4 sm:rounded-2xl sm:border sm:border-slate-200 sm:p-6",
             "sm:max-h-[calc(100vh-4rem)] sm:overflow-y-auto",
@@ -80,6 +80,8 @@ const DialogContent = React.forwardRef<
             className,
             // Đảm bảo mobileSheet trên thiết bị di động (<sm) luôn tràn viền full width và không bị giới hạn max-width từ className
             mobileSheet && "max-sm:inset-x-0 max-sm:w-full max-sm:max-w-none",
+            // Khóa vị trí fixed ở cuối cùng để không bị caller truyền relative ghi đè làm tụt modal xuống đáy
+            "fixed z-50",
           )}
           {...props}
         >

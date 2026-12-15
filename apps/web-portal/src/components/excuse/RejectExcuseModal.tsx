@@ -1,16 +1,7 @@
 import React, { useState, useMemo } from 'react'
 import { ShieldAlert, X, Lock } from 'lucide-react'
-import { Button, Textarea } from '@/components/ui'
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-  DialogDescription,
-  DialogFooter,
-} from '@/components/ui/dialog'
+import { Button, Modal, Textarea } from '@/components/ui'
 import { useAuthStore } from '@/store/authStore'
-import { useDirtyFormGuard } from '@/hooks'
 import { normalizeApiError } from '@/services/errorNormalizer'
 import { isDateInLockedPeriod, usePayrollPeriodStore } from '@/store/payrollPeriodStore'
 import { formatDateTime } from '@/utils/date'
@@ -83,22 +74,8 @@ const RejectExcuseModalContent: React.FC<RejectExcuseModalContentProps> = ({
   const displayError = error || localError
 
   return (
-    <DialogContent className="sm:max-w-md">
-      <form onSubmit={handleSubmit}>
-        <DialogHeader>
-          <DialogTitle className="flex items-center gap-2 text-base font-bold text-status-danger">
-            <ShieldAlert className="w-5 h-5 text-status-danger" />
-            <span>Từ Chối Đơn Giải Trình #{target.id}</span>
-          </DialogTitle>
-          <DialogDescription className="text-xs text-text-secondary">
-            Nhân viên:{' '}
-            <span className="font-semibold text-text-primary">
-              {target.fullName} ({target.employeeCode})
-            </span>
-          </DialogDescription>
-        </DialogHeader>
-
-        <div className="space-y-3 py-3 text-xs">
+    <form onSubmit={handleSubmit} className="space-y-4">
+      <div className="space-y-3 text-xs">
           {displayError && (
             <div className="p-2.5 rounded-lg bg-rose-50 border border-rose-200 text-status-danger">
               {displayError}
@@ -167,31 +144,30 @@ const RejectExcuseModalContent: React.FC<RejectExcuseModalContentProps> = ({
           </div>
         </div>
 
-        <DialogFooter>
-          <Button
-            type="button"
-            variant="secondary"
-            size="sm"
-            onClick={onCancel}
-            disabled={isProcessing}
-          >
-            Hủy
-          </Button>
-          <Button
-            type="submit"
-            variant="destructive"
-            size="sm"
-            isLoading={isProcessing}
-            disabled={isSelfApproval || isPeriodLocked || isProcessing}
-            data-testid="confirm-reject-btn"
-            className="gap-1"
-          >
-            <X className="w-4 h-4" />
-            <span>Xác nhận từ chối</span>
-          </Button>
-        </DialogFooter>
-      </form>
-    </DialogContent>
+      <div className="flex items-center justify-end gap-2 pt-4 border-t border-border-subtle">
+        <Button
+          type="button"
+          variant="secondary"
+          size="sm"
+          onClick={onCancel}
+          disabled={isProcessing}
+        >
+          Hủy
+        </Button>
+        <Button
+          type="submit"
+          variant="destructive"
+          size="sm"
+          isLoading={isProcessing}
+          disabled={isSelfApproval || isPeriodLocked || isProcessing}
+          data-testid="confirm-reject-btn"
+          className="gap-1"
+        >
+          <X className="w-4 h-4" />
+          <span>Xác nhận từ chối</span>
+        </Button>
+      </div>
+    </form>
   )
 }
 
@@ -204,11 +180,31 @@ export const RejectExcuseModal: React.FC<RejectExcuseModalProps> = ({
   onCancel,
 }) => {
   const [isDirty, setIsDirty] = useState(false)
-  const { confirmClose } = useDirtyFormGuard({ isDirty, isOpen: Boolean(target) })
-  const handleRequestClose = () => confirmClose(onCancel)
+
+  const handleClose = () => {
+    setIsDirty(false)
+    onCancel()
+  }
 
   return (
-    <Dialog open={Boolean(target)} onOpenChange={(open) => !open && handleRequestClose()}>
+    <Modal
+      isOpen={Boolean(target)}
+      onClose={handleClose}
+      size="md"
+      isDirty={isDirty}
+      icon={<ShieldAlert className="w-5 h-5 text-status-danger" />}
+      title={target ? `Từ chối đơn giải trình #${target.id}` : 'Từ chối đơn giải trình'}
+      description={
+        target ? (
+          <>
+            Nhân viên:{' '}
+            <span className="font-semibold text-text-primary">
+              {target.fullName} ({target.employeeCode})
+            </span>
+          </>
+        ) : undefined
+      }
+    >
       {target && (
         <RejectExcuseModalContent
           key={target.id}
@@ -217,10 +213,10 @@ export const RejectExcuseModal: React.FC<RejectExcuseModalProps> = ({
           error={error}
           isLocked={isLocked}
           onConfirm={onConfirm}
-          onCancel={handleRequestClose}
+          onCancel={handleClose}
           onDirtyChange={setIsDirty}
         />
       )}
-    </Dialog>
+    </Modal>
   )
 }
