@@ -98,6 +98,7 @@ export const AuditLogTable: React.FC<AuditLogTableProps> = ({
           <SearchableCombobox
             id="filter-actor-id"
             data-testid="filter-actor-id-combobox"
+            size="sm"
             value={filterActorId}
             onChange={onChangeFilterActorId}
             options={actorOptions}
@@ -116,7 +117,7 @@ export const AuditLogTable: React.FC<AuditLogTableProps> = ({
             inputSize="sm"
             id="filter-entity-type"
             data-testid="filter-entity-type-input"
-            placeholder="VD: USER, KIOSK..."
+            placeholder="Nhập loại tài nguyên..."
             value={filterEntityType}
             maxLength={100}
             onChange={(e) => onChangeFilterEntityType(e.target.value)}
@@ -133,7 +134,7 @@ export const AuditLogTable: React.FC<AuditLogTableProps> = ({
             inputSize="sm"
             id="filter-entity-id"
             data-testid="filter-entity-id-input"
-            placeholder="VD: 101, KSK-01..."
+            placeholder="Nhập mã tài nguyên..."
             value={filterEntityId}
             maxLength={100}
             onChange={(e) => onChangeFilterEntityId(e.target.value)}
@@ -178,7 +179,7 @@ export const AuditLogTable: React.FC<AuditLogTableProps> = ({
             size="sm"
             data-testid="audit-search-btn"
             leftIcon={<Search className="w-3.5 h-3.5 shrink-0" />}
-            className="flex-1"
+            className="flex-1 h-9"
           >
             Tìm kiếm
           </Button>
@@ -189,6 +190,7 @@ export const AuditLogTable: React.FC<AuditLogTableProps> = ({
             data-testid="audit-reset-btn"
             onClick={onResetFilter}
             leftIcon={<RotateCcw className="w-3.5 h-3.5 shrink-0" />}
+            className="h-9"
           >
             Đặt lại
           </Button>

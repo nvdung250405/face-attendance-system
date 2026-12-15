@@ -15,7 +15,7 @@ import {
   ClipboardList,
   ShieldAlert,
 } from 'lucide-react'
-import { InlineErrorBanner } from '@/components/ui'
+import { InlineErrorBanner, PageHeader, TabBarList, TabBarTrigger } from '@/components/ui'
 import { useUrlFilterState } from '@/hooks'
 import { useAuthStore } from '@/store/authStore'
 import {
@@ -203,12 +203,10 @@ export const AdminAuditLogView: React.FC = () => {
   return (
     <div className="space-y-6" data-testid="admin-audit-log-view">
       {/* Tiêu đề trang */}
-      <div>
-        <h1 className="page-title">Kiểm toán &amp; Tuân thủ</h1>
-        <p className="page-subtitle">
-          Giám sát nhật ký kiểm toán, hồ sơ đồng thuận, lịch tiêu hủy và yêu cầu dữ liệu cá nhân.
-        </p>
-      </div>
+      <PageHeader
+        title="Kiểm toán & Tuân thủ"
+        subtitle="Giám sát nhật ký kiểm toán, hồ sơ đồng thuận, lịch tiêu hủy và yêu cầu dữ liệu cá nhân."
+      />
 
       {/* Chỉ hiển thị biểu ngữ chế độ chỉ đọc khi người dùng không có quyền xử lý yêu cầu dữ liệu */}
       {!canEditDataRequests && (
@@ -221,7 +219,7 @@ export const AdminAuditLogView: React.FC = () => {
             <ShieldCheck className="w-5 h-5 text-emerald-600 shrink-0" />
             <div>
               <span className="font-semibold text-text-primary">
-                Chế độ Kiểm toán &amp; Giám sát Chỉ Đọc
+                Chế độ kiểm toán &amp; giám sát chỉ đọc
               </span>
               <span className="hidden md:inline text-text-secondary text-xs ml-2">
                 — Toàn bộ nhật ký kiểm toán mang tính bất biến; thao tác xử lý yêu cầu dữ liệu thuộc thẩm quyền độc quyền của Cán bộ Bảo vệ Dữ liệu.
@@ -240,152 +238,71 @@ export const AdminAuditLogView: React.FC = () => {
         onValueChange={(val) => handleTabChange(val as ComplianceTab)}
         className="space-y-6"
       >
-        <Tabs.List
-          aria-label="Các danh mục kiểm toán và tuân thủ"
-          className="flex border-b border-border-subtle gap-6 overflow-x-auto"
-        >
+        <TabBarList aria-label="Các danh mục kiểm toán và tuân thủ">
           {canViewAuditLogs && (
-            <Tabs.Trigger
+            <TabBarTrigger
               value="AUDIT_LOGS"
-              data-testid="tab-audit-logs"
+              testId="tab-audit-logs"
               onClick={() => handleTabChange('AUDIT_LOGS')}
-              className={`pb-3 text-xs font-bold transition-all relative flex items-center gap-2 border-b-2 shrink-0 cursor-pointer focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-indigo-600 ${
-                activeTab === 'AUDIT_LOGS'
-                  ? 'border-indigo-600 text-indigo-600'
-                  : 'border-transparent text-slate-500 hover:text-slate-800'
-              }`}
-            >
-              <History className="w-4 h-4 shrink-0" />
-              <span>Nhật ký hệ thống</span>
-              <span
-                className={`px-2 py-0.5 rounded-full text-2xs font-bold ${
-                  activeTab === 'AUDIT_LOGS'
-                    ? 'bg-indigo-50 text-indigo-600'
-                    : 'bg-slate-100 text-slate-500'
-                }`}
-              >
-                {auditTotal}
-              </span>
-            </Tabs.Trigger>
+              isActive={activeTab === 'AUDIT_LOGS'}
+              icon={<History className="w-4 h-4" />}
+              label="Nhật ký hệ thống"
+              count={auditTotal}
+            />
           )}
 
           {canViewDpoAuditLogs && (
-            <Tabs.Trigger
+            <TabBarTrigger
               value="DPO_AUDIT_LOGS"
-              data-testid="tab-dpo-audit-logs"
+              testId="tab-dpo-audit-logs"
               onClick={() => handleTabChange('DPO_AUDIT_LOGS')}
-              className={`pb-3 text-xs font-bold transition-all relative flex items-center gap-2 border-b-2 shrink-0 cursor-pointer focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-indigo-600 ${
-                activeTab === 'DPO_AUDIT_LOGS'
-                  ? 'border-indigo-600 text-indigo-600'
-                  : 'border-transparent text-slate-500 hover:text-slate-800'
-              }`}
-            >
-              <ShieldAlert className="w-4 h-4 shrink-0" />
-              <span>Kiểm toán tuân thủ</span>
-              <span
-                className={`px-2 py-0.5 rounded-full text-2xs font-bold ${
-                  activeTab === 'DPO_AUDIT_LOGS'
-                    ? 'bg-indigo-50 text-indigo-600'
-                    : 'bg-slate-100 text-slate-500'
-                }`}
-              >
-                {dpoAuditTotal}
-              </span>
-            </Tabs.Trigger>
+              isActive={activeTab === 'DPO_AUDIT_LOGS'}
+              icon={<ShieldAlert className="w-4 h-4" />}
+              label="Kiểm toán tuân thủ"
+              count={dpoAuditTotal}
+            />
           )}
 
-          <Tabs.Trigger
+          <TabBarTrigger
             value="DPO_CONSENTS"
-            data-testid="tab-dpo-consents"
+            testId="tab-dpo-consents"
             onClick={() => handleTabChange('DPO_CONSENTS')}
-            className={`pb-3 text-xs font-bold transition-all relative flex items-center gap-2 border-b-2 shrink-0 cursor-pointer focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-indigo-600 ${
-              activeTab === 'DPO_CONSENTS'
-                ? 'border-indigo-600 text-indigo-600'
-                : 'border-transparent text-slate-500 hover:text-slate-800'
-            }`}
-          >
-            <FileText className="w-4 h-4 shrink-0" />
-            <span>Hồ sơ đồng thuận</span>
-            <span
-              className={`px-2 py-0.5 rounded-full text-2xs font-bold ${
-                activeTab === 'DPO_CONSENTS'
-                  ? 'bg-indigo-50 text-indigo-600'
-                  : 'bg-slate-100 text-slate-500'
-              }`}
-            >
-              {consentsTotal || dpoConsents.length}
-            </span>
-          </Tabs.Trigger>
+            isActive={activeTab === 'DPO_CONSENTS'}
+            icon={<FileText className="w-4 h-4" />}
+            label="Hồ sơ đồng thuận"
+            count={consentsTotal || dpoConsents.length}
+          />
 
-          <Tabs.Trigger
+          <TabBarTrigger
             value="RETENTION_SCHEDULE"
-            data-testid="tab-retention-schedule"
+            testId="tab-retention-schedule"
             onClick={() => handleTabChange('RETENTION_SCHEDULE')}
-            className={`pb-3 text-xs font-bold transition-all relative flex items-center gap-2 border-b-2 shrink-0 cursor-pointer focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-indigo-600 ${
-              activeTab === 'RETENTION_SCHEDULE'
-                ? 'border-indigo-600 text-indigo-600'
-                : 'border-transparent text-slate-500 hover:text-slate-800'
-            }`}
-          >
-            <Trash2 className="w-4 h-4 shrink-0" />
-            <span>Lịch tiêu hủy 20 ngày</span>
-            <span
-              className={`px-2 py-0.5 rounded-full text-2xs font-bold ${
-                activeTab === 'RETENTION_SCHEDULE'
-                  ? 'bg-indigo-50 text-indigo-600'
-                  : 'bg-slate-100 text-slate-500'
-              }`}
-            >
-              {retentionTotal || retentionItems.length}
-            </span>
-          </Tabs.Trigger>
+            isActive={activeTab === 'RETENTION_SCHEDULE'}
+            icon={<Trash2 className="w-4 h-4" />}
+            label="Lịch tiêu hủy 20 ngày"
+            count={retentionTotal || retentionItems.length}
+          />
 
-          <Tabs.Trigger
+          <TabBarTrigger
             value="DPO_WITHDRAWALS"
-            data-testid="tab-dpo-withdrawals"
+            testId="tab-dpo-withdrawals"
             onClick={() => handleTabChange('DPO_WITHDRAWALS')}
-            className={`pb-3 text-xs font-bold transition-all relative flex items-center gap-2 border-b-2 shrink-0 cursor-pointer focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-indigo-600 ${
-              activeTab === 'DPO_WITHDRAWALS'
-                ? 'border-indigo-600 text-indigo-600'
-                : 'border-transparent text-slate-500 hover:text-slate-800'
-            }`}
-          >
-            <UserX className="w-4 h-4 shrink-0" />
-            <span>Rút đồng thuận</span>
-            <span
-              className={`px-2 py-0.5 rounded-full text-2xs font-bold ${
-                activeTab === 'DPO_WITHDRAWALS'
-                  ? 'bg-indigo-50 text-indigo-600'
-                  : 'bg-slate-100 text-slate-500'
-              }`}
-            >
-              {withdrawalsTotal || dpoWithdrawals.length}
-            </span>
-          </Tabs.Trigger>
+            isActive={activeTab === 'DPO_WITHDRAWALS'}
+            icon={<UserX className="w-4 h-4" />}
+            label="Rút đồng thuận"
+            count={withdrawalsTotal || dpoWithdrawals.length}
+          />
 
-          <Tabs.Trigger
+          <TabBarTrigger
             value="DPO_DATA_REQUESTS"
-            data-testid="tab-dpo-data-requests"
+            testId="tab-dpo-data-requests"
             onClick={() => handleTabChange('DPO_DATA_REQUESTS')}
-            className={`pb-3 text-xs font-bold transition-all relative flex items-center gap-2 border-b-2 shrink-0 cursor-pointer focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-indigo-600 ${
-              activeTab === 'DPO_DATA_REQUESTS'
-                ? 'border-indigo-600 text-indigo-600'
-                : 'border-transparent text-slate-500 hover:text-slate-800'
-            }`}
-          >
-            <ClipboardList className="w-4 h-4 shrink-0" />
-            <span>Yêu cầu dữ liệu cá nhân</span>
-            <span
-              className={`px-2 py-0.5 rounded-full text-2xs font-bold ${
-                activeTab === 'DPO_DATA_REQUESTS'
-                  ? 'bg-indigo-50 text-indigo-600'
-                  : 'bg-slate-100 text-slate-500'
-              }`}
-            >
-              {dataRequestsTotal || dpoDataRequests.length}
-            </span>
-          </Tabs.Trigger>
-        </Tabs.List>
+            isActive={activeTab === 'DPO_DATA_REQUESTS'}
+            icon={<ClipboardList className="w-4 h-4" />}
+            label="Yêu cầu dữ liệu cá nhân"
+            count={dataRequestsTotal || dpoDataRequests.length}
+          />
+        </TabBarList>
 
         {errorMessage && (
           <InlineErrorBanner

@@ -39,14 +39,14 @@ export const ShiftCatalogTable: React.FC<ShiftCatalogTableProps> = ({
         <table className="w-full text-left border-collapse text-sm">
           <thead>
             <tr className="bg-slate-50/95 sticky top-0 z-10 border-b border-slate-200 text-[11px] font-bold text-slate-500 uppercase tracking-wider">
-              <th scope="col" className="py-3 px-4">Mã Ca</th>
-              <th scope="col" className="py-3 px-4">Tên Ca Làm Việc</th>
-              <th scope="col" className="py-3 px-4">Khung Giờ</th>
-              <th scope="col" className="py-3 px-4">Ngày Áp Dụng</th>
-              <th scope="col" className="py-3 px-4">Ân Hạn / Ghép Ca</th>
-              <th scope="col" className="py-3 px-4">Trạng Thái</th>
+              <th scope="col" className="py-3 px-4">Mã ca</th>
+              <th scope="col" className="py-3 px-4">Tên ca làm việc</th>
+              <th scope="col" className="py-3 px-4">Khung giờ</th>
+              <th scope="col" className="py-3 px-4">Ngày áp dụng</th>
+              <th scope="col" className="py-3 px-4">Ân hạn / Ghép ca</th>
+              <th scope="col" className="py-3 px-4">Trạng thái</th>
               <th scope="col" className="py-3 px-4 text-right sticky right-0 bg-slate-50/95 shadow-[-6px_0_10px_-4px_rgba(0,0,0,0.06)] z-20">
-                Thao Tác
+                Thao tác
               </th>
             </tr>
           </thead>
@@ -56,7 +56,7 @@ export const ShiftCatalogTable: React.FC<ShiftCatalogTableProps> = ({
             ) : shifts.length === 0 ? (
               <tr>
                 <td colSpan={7} className="py-8 text-center text-text-secondary">
-                  Chưa có ca làm việc nào. Bấm &ldquo;Thêm Ca Mới&rdquo; để thiết lập.
+                  Chưa có ca làm việc nào. Bấm &ldquo;Thêm ca mới&rdquo; để thiết lập.
                 </td>
               </tr>
             ) : (

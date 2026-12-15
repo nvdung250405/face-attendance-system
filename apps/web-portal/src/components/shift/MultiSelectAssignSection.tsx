@@ -51,7 +51,7 @@ export const MultiSelectAssignSection: React.FC<MultiSelectAssignSectionProps> =
           htmlFor="search-multi-employee-input"
           className="text-xs font-semibold text-text-secondary"
         >
-          Danh Sách Nhân Sự Áp Dụng <span className="text-status-danger">*</span>
+          Danh sách nhân sự áp dụng <span className="text-status-danger">*</span>
         </label>
         <span
           data-testid="multi-selected-count"
@@ -79,7 +79,7 @@ export const MultiSelectAssignSection: React.FC<MultiSelectAssignSectionProps> =
           value={deptFilter}
           onChange={(e) => setDeptFilter(e.target.value)}
           data-testid="filter-multi-dept-select"
-          className="h-8 sm:h-8 min-h-0 px-2.5 py-1.5 text-xs rounded-lg cursor-pointer"
+          className="h-9 min-h-0 max-sm:min-h-[44px] px-3 py-1.5 text-xs rounded-lg cursor-pointer"
         >
           <option value="">-- Tất cả phòng ban --</option>
           {departments.map((d) => (

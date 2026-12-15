@@ -253,6 +253,7 @@ export const DpoDataRequestsReviewTable: React.FC<DpoDataRequestsReviewTableProp
               onChange={(e) =>
                 onChangeFilterStatus?.(e.target.value as DataSubjectRequestStatus | '')
               }
+              className="h-9 min-h-0 max-sm:min-h-[44px] rounded-lg border-slate-200 px-3 text-xs font-medium text-slate-700 shadow-2xs"
             >
               <option value="">Tất cả trạng thái</option>
               <option value="RECEIVED">{getDsrStatusLabel('RECEIVED')}</option>
@@ -276,6 +277,7 @@ export const DpoDataRequestsReviewTable: React.FC<DpoDataRequestsReviewTableProp
               onChange={(e) =>
                 onChangeFilterRequestType?.(e.target.value as DataSubjectRequestType | '')
               }
+              className="h-9 min-h-0 max-sm:min-h-[44px] rounded-lg border-slate-200 px-3 text-xs font-medium text-slate-700 shadow-2xs"
             >
               <option value="">Tất cả loại yêu cầu</option>
               <option value="ACCESS">{getDsrTypeLabel('ACCESS')}</option>
@@ -301,7 +303,7 @@ export const DpoDataRequestsReviewTable: React.FC<DpoDataRequestsReviewTableProp
               size="sm"
               data-testid="dsr-search-btn"
               leftIcon={<Search className="w-3.5 h-3.5 shrink-0" />}
-              className="flex-1"
+              className="flex-1 h-9"
             >
               Tìm kiếm
             </Button>
@@ -312,6 +314,7 @@ export const DpoDataRequestsReviewTable: React.FC<DpoDataRequestsReviewTableProp
               data-testid="dsr-reset-btn"
               onClick={onResetFilter}
               leftIcon={<RotateCcw className="w-3.5 h-3.5 shrink-0" />}
+              className="h-9"
             >
               Đặt lại
             </Button>
@@ -340,25 +343,25 @@ export const DpoDataRequestsReviewTable: React.FC<DpoDataRequestsReviewTableProp
                   Mã NV
                 </th>
                 <th scope="col" className="py-3 px-4">
-                  Họ và Tên
+                  Họ và tên
                 </th>
                 <th scope="col" className="py-3 px-4">
-                  Loại Quyền Dữ Liệu
+                  Loại quyền dữ liệu
                 </th>
                 <th scope="col" className="py-3 px-4">
-                  Nội Dung Yêu Cầu
+                  Nội dung yêu cầu
                 </th>
                 <th scope="col" className="py-3 px-4">
                   Hạn xử lý 72 giờ
                 </th>
                 <th scope="col" className="py-3 px-4">
-                  Trạng Thái
+                  Trạng thái
                 </th>
                 <th scope="col" className="py-3 px-4">
-                  Ghi Chú Phản Hồi
+                  Ghi chú phản hồi
                 </th>
                 <th scope="col" className="py-3 px-4 text-center">
-                  Thao Tác
+                  Thao tác
                 </th>
               </tr>
             </thead>
@@ -494,7 +497,7 @@ export const DpoDataRequestsReviewTable: React.FC<DpoDataRequestsReviewTableProp
                   <ShieldAlert className="w-5 h-5 text-indigo-600 shrink-0" />
                   <div>
                     <DialogTitle className="text-base font-bold text-slate-900">
-                      Thẩm Tra Yêu Cầu #{selectedRequest.id}
+                      Thẩm tra yêu cầu #{selectedRequest.id}
                     </DialogTitle>
                     <DialogDescription className="text-xs text-slate-500 mt-0.5">
                       Cập nhật tiến độ xử lý và phản hồi cho chủ thể dữ liệu

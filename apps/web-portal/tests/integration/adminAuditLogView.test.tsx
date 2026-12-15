@@ -467,4 +467,44 @@ describe('AdminAuditLogView Integration (UI-13, WEB-EVAL-08, WEB-EVAL-19)', () =
       )
     })
   })
+
+  it('Phase 3 layout: TabBar, SearchableCombobox size="sm" (h-9 rounded-lg), nút lọc h-9 và bỏ placeholder kỹ thuật VD: USER, KIOSK...', async () => {
+    render(
+      <MemoryRouter>
+        <AdminAuditLogView />
+      </MemoryRouter>
+    )
+
+    // Tab Audit Logs (ADMIN)
+    const actorCombobox = await screen.findByTestId('filter-actor-id-combobox')
+    expect(actorCombobox.className).toContain('h-9')
+    expect(actorCombobox.className).toContain('rounded-lg')
+    expect(screen.getByTestId('tab-audit-logs').className).toContain('max-sm:min-h-[44px]')
+
+    const entityTypeInput = screen.getByTestId('filter-entity-type-input') as HTMLInputElement
+    const entityIdInput = screen.getByTestId('filter-entity-id-input') as HTMLInputElement
+    expect(entityTypeInput.placeholder).toBe('Nhập loại tài nguyên...')
+    expect(entityIdInput.placeholder).toBe('Nhập mã tài nguyên...')
+    expect(entityTypeInput.placeholder).not.toContain('VD:')
+    expect(entityIdInput.placeholder).not.toContain('VD:')
+
+    expect(screen.getByTestId('audit-search-btn').className).toContain('h-9')
+    expect(screen.getByTestId('audit-reset-btn').className).toContain('h-9')
+
+    // Tab DPO Audit Logs
+    fireEvent.click(screen.getByTestId('tab-dpo-audit-logs'))
+    await waitFor(() => {
+      expect(screen.getByTestId('dpo-audit-search-btn')).toBeTruthy()
+    })
+    expect(screen.getByTestId('dpo-audit-search-btn').className).toContain('h-9')
+    expect(screen.getByTestId('dpo-audit-reset-btn').className).toContain('h-9')
+
+    // Tab DPO Consents
+    fireEvent.click(screen.getByTestId('tab-dpo-consents'))
+    const consentsUserCombobox = await screen.findByTestId('consents-filter-user-id-combobox')
+    expect(consentsUserCombobox.className).toContain('h-9')
+    expect(consentsUserCombobox.className).toContain('rounded-lg')
+    expect(screen.getByTestId('consents-search-btn').className).toContain('h-9')
+    expect(screen.getByTestId('consents-reset-btn').className).toContain('h-9')
+  })
 })

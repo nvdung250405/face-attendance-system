@@ -168,7 +168,7 @@ const AssignShiftDrawerContent: React.FC<
           </div>
           <div>
             <DialogTitle className="font-bold text-base text-text-primary">
-              Phân Ca Nhân Sự Theo Khoảng Ngày
+              Phân ca nhân sự theo khoảng ngày
             </DialogTitle>
             <p className="text-xs text-text-secondary">
               Gán ca làm việc theo phòng ban, danh sách hàng loạt hoặc từng cá nhân
@@ -203,7 +203,7 @@ const AssignShiftDrawerContent: React.FC<
             }`}
           >
             <Building2 className="w-3.5 h-3.5" />
-            <span>Theo Phòng Ban</span>
+            <span>Theo phòng ban</span>
           </Button>
           <Button
             type="button"
@@ -218,7 +218,7 @@ const AssignShiftDrawerContent: React.FC<
             }`}
           >
             <CheckSquare className="w-3.5 h-3.5" />
-            <span>Chọn Hàng Loạt</span>
+            <span>Chọn hàng loạt</span>
           </Button>
           <Button
             type="button"
@@ -233,7 +233,7 @@ const AssignShiftDrawerContent: React.FC<
             }`}
           >
             <UserCheck className="w-3.5 h-3.5" />
-            <span>Từng Cá Nhân</span>
+            <span>Từng cá nhân</span>
           </Button>
         </div>
 
@@ -254,7 +254,7 @@ const AssignShiftDrawerContent: React.FC<
           >
             <div className="flex items-center gap-2 font-bold text-xs text-indigo-900">
               <Clock className="w-4 h-4 text-indigo-600" />
-              <span>Gợi Ý Khoảng Trống Khả Dụng Tiếp Theo</span>
+              <span>Gợi ý khoảng trống khả dụng tiếp theo</span>
             </div>
             <p className="text-2xs text-indigo-800 leading-relaxed">
               Hệ thống đã tự động tính toán khoảng thời gian trống không bị giao thoa cho nhân sự này:
@@ -274,7 +274,7 @@ const AssignShiftDrawerContent: React.FC<
                 className="w-full h-auto min-h-0 py-1.5 px-3 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-semibold text-xs"
               >
                 <Check className="w-3.5 h-3.5" />
-                <span>Áp Dụng Khoảng Trống Này</span>
+                <span>Áp dụng khoảng trống này</span>
               </Button>
             )}
           </div>
@@ -423,10 +423,10 @@ const AssignShiftDrawerContent: React.FC<
             ) : (
               <span>
                 {mode === 'department'
-                  ? `Phân Ca Cho Phòng Ban (${departmentEmployees.length})`
+                  ? `Phân ca cho phòng ban (${departmentEmployees.length})`
                   : mode === 'multi'
-                    ? `Phân Ca Hàng Loạt (${selectedEmployeeIds.length})`
-                    : 'Xác Nhận Phân Ca'}
+                    ? `Phân ca hàng loạt (${selectedEmployeeIds.length})`
+                    : 'Xác nhận phân ca'}
               </span>
             )}
           </Button>

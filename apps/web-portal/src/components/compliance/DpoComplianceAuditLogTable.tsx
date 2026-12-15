@@ -119,7 +119,7 @@ export const DpoComplianceAuditLogTable: React.FC<DpoComplianceAuditLogTableProp
             size="sm"
             data-testid="dpo-audit-search-btn"
             leftIcon={<Search className="w-3.5 h-3.5 shrink-0" />}
-            className="flex-1"
+            className="flex-1 h-9"
           >
             Tìm kiếm
           </Button>
@@ -130,6 +130,7 @@ export const DpoComplianceAuditLogTable: React.FC<DpoComplianceAuditLogTableProp
             data-testid="dpo-audit-reset-btn"
             onClick={onResetFilter}
             leftIcon={<RotateCcw className="w-3.5 h-3.5 shrink-0" />}
+            className="h-9"
           >
             Đặt lại
           </Button>
@@ -146,22 +147,22 @@ export const DpoComplianceAuditLogTable: React.FC<DpoComplianceAuditLogTableProp
                   Mã #
                 </th>
                 <th scope="col" className="py-3 px-4">
-                  Thời Điểm
+                  Thời điểm
                 </th>
                 <th scope="col" className="py-3 px-4">
-                  Hành Động
+                  Hành động
                 </th>
                 <th scope="col" className="py-3 px-4">
-                  Tác Nhân
+                  Tác nhân
                 </th>
                 <th scope="col" className="py-3 px-4">
-                  Đối Tượng
+                  Đối tượng
                 </th>
                 <th scope="col" className="py-3 px-4">
-                  Địa Chỉ IP
+                  Địa chỉ IP
                 </th>
                 <th scope="col" className="py-3 px-4 text-right">
-                  Chi Tiết
+                  Chi tiết
                 </th>
               </tr>
             </thead>
@@ -202,7 +203,7 @@ export const DpoComplianceAuditLogTable: React.FC<DpoComplianceAuditLogTableProp
                       </span>
                     </td>
                     <td className="py-3 px-4 text-xs text-text-primary font-medium">
-                      {log.actorEmail || (log.actorId != null ? `User #${log.actorId}` : 'Hệ thống')}
+                      {log.actorEmail || (log.actorId != null ? `Người dùng #${log.actorId}` : 'Hệ thống')}
                     </td>
                     <td className="py-3 px-4 text-xs font-mono text-text-secondary">
                       {log.entityType}

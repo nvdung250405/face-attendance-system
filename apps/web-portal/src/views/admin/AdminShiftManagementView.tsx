@@ -7,15 +7,11 @@ import * as Tabs from '@radix-ui/react-tabs'
 import { useUrlFilterState } from '@/hooks'
 import { Calendar, Clock, AlertTriangle } from 'lucide-react'
 import {
-  Button,
   Checkbox,
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-  DialogDescription,
-  DialogFooter,
+  InAppConfirmDialog,
   InlineErrorBanner,
+  TabBarList,
+  TabBarTrigger,
 } from '@/components/ui'
 import {
   WeeklyShiftScheduleView,
@@ -158,56 +154,26 @@ export const AdminShiftManagementView: React.FC = () => {
         onValueChange={(val) => setActiveTab(val as 'shifts' | 'assignments')}
         className="space-y-6"
       >
-        <Tabs.List
-          aria-label="Quản lý ca làm việc và phân ca"
-          className="border-b border-border-subtle flex items-center gap-6"
-        >
-          <Tabs.Trigger
+        <TabBarList aria-label="Quản lý ca làm việc và phân ca">
+          <TabBarTrigger
             value="shifts"
-            data-testid="tab-shifts-btn"
+            testId="tab-shifts-btn"
             onClick={() => setActiveTab('shifts')}
-            className={`pb-3 max-sm:min-h-[44px] max-sm:min-w-[44px] text-xs font-bold transition-all relative flex items-center gap-2 border-b-2 cursor-pointer focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-indigo-600 ${
-              activeTab === 'shifts'
-                ? 'text-indigo-600 border-indigo-600'
-                : 'border-transparent text-slate-500 hover:text-slate-800'
-            }`}
-          >
-            <Clock className="w-4 h-4" />
-            <span>Danh Mục Ca Làm Việc</span>
-            <span
-              className={`px-2 py-0.5 rounded-full text-2xs font-bold ${
-                activeTab === 'shifts'
-                  ? 'bg-indigo-50 text-indigo-600'
-                  : 'bg-slate-100 text-slate-500'
-              }`}
-            >
-              {shifts.length}
-            </span>
-          </Tabs.Trigger>
-
-          <Tabs.Trigger
+            isActive={activeTab === 'shifts'}
+            icon={<Clock className="w-4 h-4" />}
+            label="Danh mục ca làm việc"
+            count={shifts.length}
+          />
+          <TabBarTrigger
             value="assignments"
-            data-testid="tab-assignments-btn"
+            testId="tab-assignments-btn"
             onClick={() => setActiveTab('assignments')}
-            className={`pb-3 max-sm:min-h-[44px] max-sm:min-w-[44px] text-xs font-bold transition-all relative flex items-center gap-2 border-b-2 cursor-pointer focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-indigo-600 ${
-              activeTab === 'assignments'
-                ? 'text-indigo-600 border-indigo-600'
-                : 'border-transparent text-slate-500 hover:text-slate-800'
-            }`}
-          >
-            <Calendar className="w-4 h-4" />
-            <span>Lịch Phân Ca Nhân Sự</span>
-            <span
-              className={`px-2 py-0.5 rounded-full text-2xs font-bold ${
-                activeTab === 'assignments'
-                  ? 'bg-indigo-50 text-indigo-600'
-                  : 'bg-slate-100 text-slate-500'
-              }`}
-            >
-              {assignmentTotalElements}
-            </span>
-          </Tabs.Trigger>
-        </Tabs.List>
+            isActive={activeTab === 'assignments'}
+            icon={<Calendar className="w-4 h-4" />}
+            label="Lịch phân ca nhân sự"
+            count={assignmentTotalElements}
+          />
+        </TabBarList>
 
         {/* Tab 1: Danh mục Ca làm việc */}
         <Tabs.Content value="shifts" className="focus-visible:outline-hidden space-y-4">
@@ -357,47 +323,35 @@ export const AdminShiftManagementView: React.FC = () => {
         onSubmit={handleUpdateAssignmentEffectiveTo}
       />
 
-      {/* Dialog Xác nhận Hủy Phân Ca */}
-      <Dialog
-        open={!!assignmentToDelete}
-        onOpenChange={(open) => !open && setAssignmentToDelete(null)}
-      >
-        <DialogContent className="sm:max-w-md" data-testid="delete-assignment-confirm-dialog">
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2 text-base font-bold text-slate-900">
-              <AlertTriangle className="w-5 h-5 text-rose-500" />
-              <span>Xác nhận hủy phân ca</span>
-            </DialogTitle>
-            <DialogDescription className="text-xs text-slate-600 mt-1">
-              Bạn có chắc chắn muốn hủy phân ca{' '}
-              <span className="font-semibold text-slate-900">{assignmentToDelete?.shiftName}</span>{' '}
-              của nhân viên{' '}
-              <span className="font-semibold text-slate-900">{assignmentToDelete?.fullName}</span>?
-              Thao tác này sẽ gỡ nhân viên khỏi ca làm việc đã chọn.
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter className="mt-4 flex justify-end gap-2">
-            <Button
-              type="button"
-              variant="secondary"
-              size="sm"
-              onClick={() => setAssignmentToDelete(null)}
-            >
-              Hủy
-            </Button>
-            <Button
-              type="button"
-              variant="destructive"
-              size="sm"
-              isLoading={deletingAssignmentId === assignmentToDelete?.id}
-              data-testid="confirm-remove-assignment-btn"
-              onClick={confirmRemoveAssignment}
-            >
-              Hủy phân ca
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      {/* Dialog Xác nhận hủy phân ca */}
+      <InAppConfirmDialog
+        isOpen={!!assignmentToDelete}
+        onClose={() => setAssignmentToDelete(null)}
+        onConfirm={confirmRemoveAssignment}
+        title="Xác nhận hủy phân ca"
+        message={
+          <>
+            Bạn có chắc chắn muốn hủy phân ca{' '}
+            <span className="font-semibold text-slate-900">{assignmentToDelete?.shiftName}</span>{' '}
+            của nhân viên{' '}
+            <span className="font-semibold text-slate-900">{assignmentToDelete?.fullName}</span>?
+            Thao tác này sẽ gỡ nhân viên khỏi ca làm việc đã chọn.
+          </>
+        }
+        cancelLabel="Hủy"
+        confirmLabel="Hủy phân ca"
+        cancelVariant="secondary"
+        confirmVariant="destructive"
+        isLoading={deletingAssignmentId === assignmentToDelete?.id}
+        closeOnOverlayClick
+        dataTestId="delete-assignment-confirm-dialog"
+        confirmTestId="confirm-remove-assignment-btn"
+        icon={
+          <div className="w-10 h-10 rounded-full bg-rose-50 flex items-center justify-center text-rose-500">
+            <AlertTriangle className="w-5 h-5" aria-hidden="true" />
+          </div>
+        }
+      />
     </div>
   )
 }

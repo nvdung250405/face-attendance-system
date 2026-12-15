@@ -3,7 +3,7 @@
  * Hỗ trợ workingDays: Weekday[] và maxPairingWindowHours (8-20 giờ).
  */
 
-import React, { useState } from 'react'
+import React, { useEffect, useState } from 'react'
 import { Clock, X, AlertTriangle, Sparkles, ChevronDown } from 'lucide-react'
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
@@ -48,13 +48,23 @@ export const ShiftFormDrawer: React.FC<ShiftFormDrawerProps> = ({
   isSubmitting,
   onSubmit,
 }) => {
+  const [isDirty, setIsDirty] = useState(false)
+  const { confirmClose } = useDirtyFormGuard({ isDirty, isOpen })
+
+  const handleGuardedClose = () => {
+    confirmClose(() => {
+      setIsDirty(false)
+      onClose()
+    })
+  }
+
   return (
-    <Dialog open={isOpen} onOpenChange={() => {}}>
+    <Dialog open={isOpen} onOpenChange={(open) => !open && handleGuardedClose()}>
       {isOpen && (
         <ShiftFormDrawerInner
           key={editingShift?.id ?? 'new'}
           isOpen={isOpen}
-          onClose={onClose}
+          onClose={handleGuardedClose}
           editingShift={editingShift}
           formData={formData}
           onChangeFormData={onChangeFormData}
@@ -62,14 +72,16 @@ export const ShiftFormDrawer: React.FC<ShiftFormDrawerProps> = ({
           fieldErrors={fieldErrors}
           isSubmitting={isSubmitting}
           onSubmit={onSubmit}
+          onDirtyChange={setIsDirty}
         />
       )}
     </Dialog>
   )
 }
 
-const ShiftFormDrawerInner: React.FC<ShiftFormDrawerProps> = ({
-  isOpen,
+const ShiftFormDrawerInner: React.FC<
+  ShiftFormDrawerProps & { onDirtyChange: (dirty: boolean) => void }
+> = ({
   onClose,
   editingShift,
   formData,
@@ -78,11 +90,14 @@ const ShiftFormDrawerInner: React.FC<ShiftFormDrawerProps> = ({
   fieldErrors,
   isSubmitting,
   onSubmit,
+  onDirtyChange,
 }) => {
   const [initialSnapshot] = useState(() => JSON.stringify(formData))
   const isDirty = JSON.stringify(formData) !== initialSnapshot
-  const { confirmClose } = useDirtyFormGuard({ isDirty, isOpen })
-  const handleGuardedClose = () => confirmClose(onClose)
+
+  useEffect(() => {
+    onDirtyChange(isDirty)
+  }, [isDirty, onDirtyChange])
 
   const [customCodeExpanded, setCustomCodeExpanded] = useState(false)
   const isCustomCodeActive = customCodeExpanded || Boolean(formData.shiftCode)
@@ -109,22 +124,6 @@ const ShiftFormDrawerInner: React.FC<ShiftFormDrawerProps> = ({
       <DialogContent
         data-testid="shift-drawer"
         hideCloseButton
-        onEscapeKeyDown={(e) => {
-          if (isDirty) {
-            e.preventDefault()
-            handleGuardedClose()
-          } else {
-            onClose()
-          }
-        }}
-        onPointerDownOutside={(e) => {
-          if (isDirty) {
-            e.preventDefault()
-            handleGuardedClose()
-          } else {
-            onClose()
-          }
-        }}
         className="p-0 max-w-lg border-0 bg-transparent shadow-none"
       >
         <div className="relative w-full max-w-lg bg-surface-card rounded-2xl shadow-2xl border border-border-subtle overflow-hidden flex flex-col max-h-[90vh]">
@@ -136,7 +135,7 @@ const ShiftFormDrawerInner: React.FC<ShiftFormDrawerProps> = ({
               </div>
               <div>
                 <DialogTitle className="font-bold text-base text-text-primary">
-                  {editingShift ? 'Chỉnh Sửa Ca Làm Việc' : 'Tạo Mới Ca Làm Việc'}
+                  {editingShift ? 'Chỉnh sửa ca làm việc' : 'Tạo mới ca làm việc'}
                 </DialogTitle>
                 <p className="text-xs text-text-secondary">
                   {editingShift
@@ -149,7 +148,7 @@ const ShiftFormDrawerInner: React.FC<ShiftFormDrawerProps> = ({
               type="button"
               variant="ghost"
               size="icon"
-              onClick={handleGuardedClose}
+              onClick={onClose}
               disabled={isSubmitting}
               aria-label="Đóng"
             >
@@ -409,7 +408,7 @@ const ShiftFormDrawerInner: React.FC<ShiftFormDrawerProps> = ({
               type="button"
               variant="outline"
               size="sm"
-              onClick={handleGuardedClose}
+              onClick={onClose}
               disabled={isSubmitting}
             >
               Hủy
@@ -423,7 +422,7 @@ const ShiftFormDrawerInner: React.FC<ShiftFormDrawerProps> = ({
               disabled={isSubmitting}
               data-testid="submit-shift-btn"
             >
-              {editingShift ? 'Lưu Thay Đổi' : 'Tạo Ca'}
+              {editingShift ? 'Lưu thay đổi' : 'Tạo ca'}
             </Button>
           </div>
         </div>

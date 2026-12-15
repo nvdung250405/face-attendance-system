@@ -64,13 +64,13 @@ export const ShiftAssignmentTable: React.FC<ShiftAssignmentTableProps> = ({
         <table className="w-full text-left border-collapse text-sm">
           <thead>
             <tr className="bg-slate-50/95 sticky top-0 z-10 border-b border-slate-200 text-[11px] font-bold text-slate-500 uppercase tracking-wider">
-              <th scope="col" className="py-3 px-4">Nhân Sự</th>
-              <th scope="col" className="py-3 px-4">Ca Áp Dụng</th>
-              <th scope="col" className="py-3 px-4">Khung Giờ</th>
-              <th scope="col" className="py-3 px-4">Ngày Bắt Đầu</th>
-              <th scope="col" className="py-3 px-4">Ngày Kết Thúc</th>
+              <th scope="col" className="py-3 px-4">Nhân sự</th>
+              <th scope="col" className="py-3 px-4">Ca áp dụng</th>
+              <th scope="col" className="py-3 px-4">Khung giờ</th>
+              <th scope="col" className="py-3 px-4">Ngày bắt đầu</th>
+              <th scope="col" className="py-3 px-4">Ngày kết thúc</th>
               <th scope="col" className="py-3 px-4 text-right sticky right-0 bg-slate-50/95 shadow-[-6px_0_10px_-4px_rgba(0,0,0,0.06)] z-20">
-                Thao Tác
+                Thao tác
               </th>
             </tr>
           </thead>
@@ -80,7 +80,7 @@ export const ShiftAssignmentTable: React.FC<ShiftAssignmentTableProps> = ({
             ) : displayedAssignments.length === 0 ? (
               <tr>
                 <td colSpan={6} className="py-8 text-center text-text-secondary">
-                  Không có lịch phân ca nào phù hợp. Bấm &ldquo;Phân Ca Nhân Sự&rdquo; để tạo lịch mới.
+                  Không có lịch phân ca nào phù hợp. Bấm &ldquo;Phân ca nhân sự&rdquo; để tạo lịch mới.
                 </td>
               </tr>
             ) : (

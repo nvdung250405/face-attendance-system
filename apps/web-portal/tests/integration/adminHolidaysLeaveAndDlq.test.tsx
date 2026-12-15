@@ -497,6 +497,31 @@ describe('UI-08 Ngày Lễ & Nghỉ Phép + UI-10 Xung Đột DLQ Integration', 
         expect(opt?.textContent).not.toContain(item.type)
       }
     })
+
+    it('Phase 3 layout: PageHeader nút Làm mới size="md", TabBar và 3 SearchableCombobox đồng cỡ h-9 rounded-lg', async () => {
+      renderWithProviders(<AdminHolidaysLeaveView />)
+
+      await waitFor(() => {
+        expect(screen.getByTestId('refresh-holidays-leave-btn')).toBeTruthy()
+      })
+
+      expect(screen.getByTestId('refresh-holidays-leave-btn').className).toContain('h-10')
+      expect(screen.getByTestId('tab-holidays-btn').className).toContain('max-sm:min-h-[44px]')
+      expect(screen.getByTestId('tab-leave-btn').className).toContain('max-sm:min-h-[44px]')
+      expect(screen.getByTestId('holiday-site-filter').className).toContain('h-9')
+      expect(screen.getByTestId('holiday-site-filter').className).toContain('rounded-lg')
+
+      activateRadixTab(screen.getByTestId('tab-leave-btn'))
+      await waitFor(() => {
+        expect(screen.getByTestId('leave-site-filter')).toBeTruthy()
+        expect(screen.getByTestId('leave-employee-filter')).toBeTruthy()
+      })
+
+      expect(screen.getByTestId('leave-site-filter').className).toContain('h-9')
+      expect(screen.getByTestId('leave-site-filter').className).toContain('rounded-lg')
+      expect(screen.getByTestId('leave-employee-filter').className).toContain('h-9')
+      expect(screen.getByTestId('leave-employee-filter').className).toContain('rounded-lg')
+    })
   })
 
   describe('UI-10: AdminDlqConflictsView (RESOLVED_MANUAL / DISMISSED + ADR-0007 + PERIOD_LOCKED)', () => {

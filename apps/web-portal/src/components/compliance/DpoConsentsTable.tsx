@@ -11,6 +11,7 @@ import {
   type SearchableComboboxOption,
 } from '@/components/ui'
 import { formatDateTime } from '@/utils/date'
+import { getConsentPurposeLabel } from '@/constants/domainLabels'
 import type { DpoConsentAuditItem } from '@/types'
 
 interface DpoConsentsTableProps {
@@ -71,6 +72,7 @@ export const DpoConsentsTable: React.FC<DpoConsentsTableProps> = ({
             <SearchableCombobox
               id="consents-filter-user-id"
               data-testid="consents-filter-user-id-combobox"
+              size="sm"
               value={filterUserId}
               onChange={(val) => onChangeFilterUserId?.(val)}
               options={userOptions}
@@ -107,7 +109,7 @@ export const DpoConsentsTable: React.FC<DpoConsentsTableProps> = ({
               size="sm"
               data-testid="consents-search-btn"
               leftIcon={<Search className="w-3.5 h-3.5 shrink-0" />}
-              className="flex-1"
+              className="flex-1 h-9"
             >
               Tìm kiếm
             </Button>
@@ -118,6 +120,7 @@ export const DpoConsentsTable: React.FC<DpoConsentsTableProps> = ({
               data-testid="consents-reset-btn"
               onClick={onResetFilter}
               leftIcon={<RotateCcw className="w-3.5 h-3.5 shrink-0" />}
+              className="h-9"
             >
               Đặt lại
             </Button>
@@ -145,19 +148,19 @@ export const DpoConsentsTable: React.FC<DpoConsentsTableProps> = ({
                 Mã NV
               </th>
               <th scope="col" className="py-3 px-4">
-                Họ và Tên
+                Họ và tên
               </th>
               <th scope="col" className="py-3 px-4">
-                Mục Đích Phiên
+                Mục đích phiên
               </th>
               <th scope="col" className="py-3 px-4">
                 Phiên bản điều khoản
               </th>
               <th scope="col" className="py-3 px-4">
-                Thời Điểm Ký Điện Tử
+                Thời điểm ký điện tử
               </th>
               <th scope="col" className="py-3 px-4">
-                Địa Chỉ IP Ký
+                Địa chỉ IP ký
               </th>
             </tr>
           </thead>
@@ -206,7 +209,7 @@ export const DpoConsentsTable: React.FC<DpoConsentsTableProps> = ({
                         ) : (
                           <UserCheck className="w-3 h-3 shrink-0" />
                         )}
-                        <span>{isReEnroll ? 'Đăng ký lại' : 'Đăng ký mới'}</span>
+                        <span>{getConsentPurposeLabel(item.sessionPurpose)}</span>
                       </Badge>
                     </td>
                     <td className="py-3 px-4 font-mono text-xs text-text-secondary">

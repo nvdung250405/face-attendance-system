@@ -66,11 +66,11 @@ export const DpoConsentWithdrawalsTable: React.FC<DpoConsentWithdrawalsTableProp
                 <th scope="col" className="py-3 px-4 sticky left-0 z-20 bg-slate-50/95 shadow-[4px_0_8px_-2px_rgba(0,0,0,0.04)]">
                   Mã NV
                 </th>
-                <th scope="col" className="py-3 px-4">Họ và Tên</th>
-                <th scope="col" className="py-3 px-4">Thời Điểm Rút</th>
-                <th scope="col" className="py-3 px-4">Hạn Tiêu Hủy Sinh Trắc (7 ngày)</th>
-                <th scope="col" className="py-3 px-4">Lý Do Rút Cam Kết</th>
-                <th scope="col" className="py-3 px-4">Trạng Thái</th>
+                <th scope="col" className="py-3 px-4">Họ và tên</th>
+                <th scope="col" className="py-3 px-4">Thời điểm rút</th>
+                <th scope="col" className="py-3 px-4">Hạn tiêu hủy sinh trắc (7 ngày)</th>
+                <th scope="col" className="py-3 px-4">Lý do rút đồng thuận</th>
+                <th scope="col" className="py-3 px-4">Trạng thái</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-border-subtle">

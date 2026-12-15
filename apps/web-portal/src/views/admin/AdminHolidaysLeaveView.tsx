@@ -11,7 +11,10 @@ import {
   DestructiveConfirmDialog,
   FilterToolbar,
   InlineErrorBanner,
+  PageHeader,
   SearchableCombobox,
+  TabBarList,
+  TabBarTrigger,
   toast,
 } from '@/components/ui'
 import { useUrlFilterState } from '@/hooks'
@@ -193,57 +196,54 @@ export const AdminHolidaysLeaveView: React.FC = () => {
   return (
     <div className="space-y-6" data-testid="admin-holidays-leave-view">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h1 className="page-title">Ngày lễ &amp; Nghỉ phép</h1>
-          <p className="page-subtitle">
-            Quản lý lịch nghỉ lễ theo cơ sở và ghi nhận, hủy nghỉ phép nhân sự
-          </p>
-        </div>
-
-        <div className="flex items-center gap-2.5">
-          <Button
-            type="button"
-            variant="secondary"
-            size="sm"
-            onClick={() => {
-              if (activeTab === 'holidays') void loadHolidays()
-              else void loadLeaveRecords()
-            }}
-            data-testid="refresh-holidays-leave-btn"
-            leftIcon={<RotateCw className="w-4 h-4" />}
-          >
-            Làm mới
-          </Button>
-
-          {activeTab === 'holidays' ? (
+      <PageHeader
+        title="Ngày lễ & Nghỉ phép"
+        subtitle="Quản lý lịch nghỉ lễ theo cơ sở và ghi nhận, hủy nghỉ phép nhân sự"
+        actions={
+          <>
             <Button
               type="button"
-              variant="primary"
+              variant="secondary"
               size="md"
               onClick={() => {
-                setEditingHoliday(null)
-                setIsHolidayModalOpen(true)
+                if (activeTab === 'holidays') void loadHolidays()
+                else void loadLeaveRecords()
               }}
-              data-testid="open-create-holiday-btn"
-              leftIcon={<Plus className="w-4 h-4" />}
+              data-testid="refresh-holidays-leave-btn"
+              leftIcon={<RotateCw className="w-4 h-4" />}
             >
-              Thêm ngày lễ
+              Làm mới
             </Button>
-          ) : (
-            <Button
-              type="button"
-              variant="primary"
-              size="md"
-              onClick={() => setIsLeaveFormOpen(true)}
-              data-testid="open-create-leave-btn"
-              leftIcon={<Plus className="w-4 h-4" />}
-            >
-              Ghi nhận nghỉ phép
-            </Button>
-          )}
-        </div>
-      </div>
+
+            {activeTab === 'holidays' ? (
+              <Button
+                type="button"
+                variant="primary"
+                size="md"
+                onClick={() => {
+                  setEditingHoliday(null)
+                  setIsHolidayModalOpen(true)
+                }}
+                data-testid="open-create-holiday-btn"
+                leftIcon={<Plus className="w-4 h-4" />}
+              >
+                Thêm ngày lễ
+              </Button>
+            ) : (
+              <Button
+                type="button"
+                variant="primary"
+                size="md"
+                onClick={() => setIsLeaveFormOpen(true)}
+                data-testid="open-create-leave-btn"
+                leftIcon={<Plus className="w-4 h-4" />}
+              >
+                Ghi nhận nghỉ phép
+              </Button>
+            )}
+          </>
+        }
+      />
 
       {/* Tabs */}
       <Tabs.Root
@@ -251,42 +251,24 @@ export const AdminHolidaysLeaveView: React.FC = () => {
         onValueChange={(val) => setFilterValues({ tab: val })}
         className="space-y-5"
       >
-        <Tabs.List
-          aria-label="Ngày lễ và nghỉ phép"
-          className="border-b border-border-subtle flex items-center gap-6"
-        >
-          <Tabs.Trigger
+        <TabBarList aria-label="Ngày lễ và nghỉ phép">
+          <TabBarTrigger
             value="holidays"
-            data-testid="tab-holidays-btn"
-            className={`pb-3 text-xs font-bold transition-all flex items-center gap-2 border-b-2 cursor-pointer ${
-              activeTab === 'holidays'
-                ? 'text-indigo-600 border-indigo-600'
-                : 'border-transparent text-slate-500 hover:text-slate-800'
-            }`}
-          >
-            <Calendar className="w-4 h-4" />
-            <span>Ngày lễ</span>
-            <span className="px-2 py-0.5 rounded-full text-2xs font-bold bg-slate-100 text-slate-600">
-              {holidays.length}
-            </span>
-          </Tabs.Trigger>
-
-          <Tabs.Trigger
+            testId="tab-holidays-btn"
+            isActive={activeTab === 'holidays'}
+            icon={<Calendar className="w-4 h-4" />}
+            label="Ngày lễ"
+            count={holidays.length}
+          />
+          <TabBarTrigger
             value="leave"
-            data-testid="tab-leave-btn"
-            className={`pb-3 text-xs font-bold transition-all flex items-center gap-2 border-b-2 cursor-pointer ${
-              activeTab === 'leave'
-                ? 'text-indigo-600 border-indigo-600'
-                : 'border-transparent text-slate-500 hover:text-slate-800'
-            }`}
-          >
-            <CalendarOff className="w-4 h-4" />
-            <span>Nghỉ phép</span>
-            <span className="px-2 py-0.5 rounded-full text-2xs font-bold bg-slate-100 text-slate-600">
-              {leaveTotalElements}
-            </span>
-          </Tabs.Trigger>
-        </Tabs.List>
+            testId="tab-leave-btn"
+            isActive={activeTab === 'leave'}
+            icon={<CalendarOff className="w-4 h-4" />}
+            label="Nghỉ phép"
+            count={leaveTotalElements}
+          />
+        </TabBarList>
 
         {/* Tab 1: Ngày lễ */}
         <Tabs.Content value="holidays" className="space-y-4 focus-visible:outline-hidden">
@@ -305,6 +287,7 @@ export const AdminHolidaysLeaveView: React.FC = () => {
               <SearchableCombobox
                 id="holiday-site-filter"
                 data-testid="holiday-site-filter"
+                size="sm"
                 value={holidaySiteId}
                 onChange={setHolidaySiteId}
                 options={siteOptions}
@@ -357,6 +340,7 @@ export const AdminHolidaysLeaveView: React.FC = () => {
               <SearchableCombobox
                 id="leave-site-filter"
                 data-testid="leave-site-filter"
+                size="sm"
                 value={leaveSiteId}
                 onChange={(val) => {
                   setLeaveSiteId(val)
@@ -372,6 +356,7 @@ export const AdminHolidaysLeaveView: React.FC = () => {
               <SearchableCombobox
                 id="leave-employee-filter"
                 data-testid="leave-employee-filter"
+                size="sm"
                 value={leaveUserId}
                 onChange={(val) => {
                   setLeaveUserId(val)

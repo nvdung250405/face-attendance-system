@@ -100,7 +100,7 @@ describe('AdminShiftManagementView Integration', () => {
 
     // Mở drawer tạo ca mới
     fireEvent.click(screen.getByTestId('open-create-shift-drawer-btn'))
-    expect(screen.getByText('Tạo Mới Ca Làm Việc')).toBeDefined()
+    expect(screen.getByText('Tạo mới ca làm việc')).toBeDefined()
 
     // Đóng drawer
     fireEvent.click(screen.getByRole('button', { name: 'Đóng' }))
@@ -529,6 +529,106 @@ describe('AdminShiftManagementView Integration', () => {
           userId: 101,
         })
       )
+    })
+  })
+
+  it('Phase 3 layout: PageHeader nút size="md" Sentence case, TabBarList/TabBarTrigger Sentence case và thanh lọc đồng cỡ h-9', async () => {
+    render(
+      <MemoryRouter>
+        <AdminShiftManagementView />
+      </MemoryRouter>
+    )
+
+    await waitFor(() => {
+      expect(screen.getByText('Ca Sáng')).toBeDefined()
+    })
+
+    // Header buttons: đồng cỡ md (h-10) và Sentence case
+    const refreshBtn = screen.getByTestId('refresh-shifts-btn')
+    expect(refreshBtn.className).toContain('h-10')
+    const createBtn = screen.getByTestId('open-create-shift-drawer-btn')
+    expect(createBtn.textContent).toContain('Thêm ca mới')
+    expect(createBtn.textContent).not.toContain('Thêm Ca Mới')
+
+    // Tabs: Sentence case
+    const shiftsTab = screen.getByTestId('tab-shifts-btn')
+    const assignmentsTab = screen.getByTestId('tab-assignments-btn')
+    expect(shiftsTab.textContent).toContain('Danh mục ca làm việc')
+    expect(shiftsTab.textContent).not.toContain('Danh Mục Ca Làm Việc')
+    expect(assignmentsTab.textContent).toContain('Lịch phân ca nhân sự')
+    expect(assignmentsTab.textContent).not.toContain('Lịch Phân Ca Nhân Sự')
+
+    // Chuyển sang tab phân ca -> kiểm tra nút header Sentence case + toolbar đồng cỡ h-9
+    fireEvent.click(assignmentsTab)
+    await waitFor(() => {
+      expect(screen.getByTestId('open-assign-shift-drawer-btn')).toBeDefined()
+    })
+    const assignBtn = screen.getByTestId('open-assign-shift-drawer-btn')
+    expect(assignBtn.textContent).toContain('Phân ca nhân sự')
+    expect(assignBtn.textContent).not.toContain('Phân Ca Nhân Sự')
+
+    expect(screen.getByTestId('filter-assigned-user-select').className).toContain('h-9')
+    expect(screen.getByTestId('filter-assigned-user-select').className).toContain('rounded-lg')
+    expect(screen.getByTestId('filter-assigned-site-select').className).toContain('h-9')
+    expect(screen.getByTestId('filter-assigned-site-select').className).toContain('rounded-lg')
+    expect(screen.getByTestId('filter-assigned-shift-select').className).toContain('h-9')
+    expect(screen.getByTestId('filter-assigned-shift-select').className).toContain('max-sm:min-h-[44px]')
+  })
+
+  it('Final Polish: ShiftFormDrawer đóng bằng Esc, MultiSelectAssignSection đồng cỡ h-9 và delete-assignment-confirm-dialog dùng InAppConfirmDialog', async () => {
+    render(
+      <MemoryRouter>
+        <AdminShiftManagementView />
+      </MemoryRouter>
+    )
+
+    await waitFor(() => {
+      expect(screen.getByText('Ca Sáng')).toBeDefined()
+    })
+
+    // 1. ShiftFormDrawer đóng bằng phím Escape khi form chưa chỉnh sửa
+    fireEvent.click(screen.getByTestId('open-create-shift-drawer-btn'))
+    const shiftDrawer = screen.getByTestId('shift-drawer')
+    expect(shiftDrawer).toBeDefined()
+    fireEvent.keyDown(shiftDrawer, { key: 'Escape', code: 'Escape' })
+    await waitFor(() => {
+      expect(screen.queryByTestId('shift-drawer')).toBeNull()
+    })
+
+    // 2. MultiSelectAssignSection: dropdown lọc phòng ban đồng cỡ h-9 + nhãn Sentence case
+    fireEvent.click(screen.getByTestId('tab-assignments-btn'))
+    await waitFor(() => {
+      expect(screen.getByTestId('open-assign-shift-drawer-btn')).toBeDefined()
+    })
+    fireEvent.click(screen.getByTestId('open-assign-shift-drawer-btn'))
+    await waitFor(() => {
+      expect(screen.getByTestId('mode-multi-btn')).toBeDefined()
+    })
+    fireEvent.click(screen.getByTestId('mode-multi-btn'))
+    expect(screen.getByText('Danh sách nhân sự áp dụng')).toBeDefined()
+    const deptFilter = screen.getByTestId('filter-multi-dept-select')
+    expect(deptFilter.className).toContain('h-9')
+    expect(deptFilter.className).toContain('max-sm:min-h-[44px]')
+
+    // Đóng AssignShiftDrawer bằng nút Đóng
+    fireEvent.click(screen.getByRole('button', { name: 'Đóng' }))
+    await waitFor(() => {
+      expect(screen.queryByTestId('assign-shift-drawer')).toBeNull()
+    })
+
+    // 3. delete-assignment-confirm-dialog dùng InAppConfirmDialog
+    await waitFor(() => {
+      expect(screen.getByTestId('remove-assignment-btn-501')).toBeDefined()
+    })
+    fireEvent.click(screen.getByTestId('remove-assignment-btn-501'))
+    await waitFor(() => {
+      expect(screen.getByTestId('delete-assignment-confirm-dialog')).toBeDefined()
+    })
+    expect(screen.getByText('Xác nhận hủy phân ca')).toBeDefined()
+    expect(screen.getByTestId('confirm-remove-assignment-btn').textContent).toContain('Hủy phân ca')
+    fireEvent.click(screen.getByTestId('in-app-confirm-cancel-btn'))
+    await waitFor(() => {
+      expect(screen.queryByTestId('delete-assignment-confirm-dialog')).toBeNull()
     })
   })
 })

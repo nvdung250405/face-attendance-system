@@ -92,7 +92,7 @@ export const ShiftAssignmentToolbar: React.FC<ShiftAssignmentToolbarProps> = ({
             }`}
           >
             <List className="w-3.5 h-3.5 shrink-0" />
-            <span>Dạng Bảng</span>
+            <span>Dạng bảng</span>
           </Button>
           <Button
             type="button"
@@ -107,7 +107,7 @@ export const ShiftAssignmentToolbar: React.FC<ShiftAssignmentToolbarProps> = ({
             }`}
           >
             <CalendarDays className="w-3.5 h-3.5 shrink-0" />
-            <span>Lịch Tuần</span>
+            <span>Lịch tuần</span>
           </Button>
         </div>
 
@@ -151,6 +151,7 @@ export const ShiftAssignmentToolbar: React.FC<ShiftAssignmentToolbarProps> = ({
             <SearchableCombobox
               id="filter-assigned-user-select"
               data-testid="filter-assigned-user-select"
+              size="sm"
               value={filterUserId}
               onChange={onChangeFilterUserId}
               options={employeeOptions}
@@ -166,6 +167,7 @@ export const ShiftAssignmentToolbar: React.FC<ShiftAssignmentToolbarProps> = ({
             <SearchableCombobox
               id="filter-assigned-site-select"
               data-testid="filter-assigned-site-select"
+              size="sm"
               value={filterSiteId}
               onChange={onChangeFilterSiteId}
               options={siteOptions}
@@ -182,7 +184,7 @@ export const ShiftAssignmentToolbar: React.FC<ShiftAssignmentToolbarProps> = ({
             onChange={(e) => onChangeFilterShiftId(e.target.value)}
             data-testid="filter-assigned-shift-select"
             aria-label="Lọc theo ca làm việc"
-            className="h-8 sm:h-8 min-h-0 px-3 py-1.5 text-xs font-medium text-slate-700 rounded-lg shadow-2xs w-auto"
+            className="h-9 max-sm:min-h-[44px] px-3 py-1.5 text-xs font-medium text-slate-700 rounded-lg shadow-2xs w-auto"
           >
             <option value="">Tất cả ca làm việc</option>
             {shifts.map((s) => (
@@ -203,7 +205,7 @@ export const ShiftAssignmentToolbar: React.FC<ShiftAssignmentToolbarProps> = ({
             onClick={handleReset}
             data-testid="shift-assignment-reset-btn"
             leftIcon={<RotateCcw className="w-3.5 h-3.5 shrink-0" />}
-            className="text-xs font-semibold text-slate-700 hover:text-slate-900 border border-slate-200 shadow-2xs shrink-0 cursor-pointer"
+            className="h-9 text-xs font-semibold text-slate-700 hover:text-slate-900 border border-slate-200 shadow-2xs shrink-0 cursor-pointer"
           >
             Đặt lại
           </Button>
