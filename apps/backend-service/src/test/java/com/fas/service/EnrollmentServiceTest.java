@@ -351,10 +351,13 @@ class EnrollmentServiceTest {
                 });
 
                 List<Float> validVector = createValidVector512();
+                List<PoseTemplateDto> templates = List.of(
+                                new PoseTemplateDto("FRONTAL", validVector),
+                                new PoseTemplateDto("LEFT_TILT", validVector),
+                                new PoseTemplateDto("RIGHT_TILT", validVector));
                 KioskEnrollFaceRequest enrollRequest = new KioskEnrollFaceRequest(
-                                plainOtp,
                                 sessionToken,
-                                validVector);
+                                templates);
 
                 // 3. Thực thi enrollFace
                 EnrollmentResult result = enrollmentService.enrollFace("KIOSK-HN-01", enrollRequest);
@@ -373,8 +376,8 @@ class EnrollmentServiceTest {
 
                 // 5. Xác nhận lưu BiometricTemplate
                 ArgumentCaptor<BiometricTemplate> templateCaptor = ArgumentCaptor.forClass(BiometricTemplate.class);
-                verify(biometricTemplateRepository).save(templateCaptor.capture());
-                BiometricTemplate savedTemplate = templateCaptor.getValue();
+                verify(biometricTemplateRepository, org.mockito.Mockito.times(3)).save(templateCaptor.capture());
+                BiometricTemplate savedTemplate = templateCaptor.getAllValues().get(0);
                 assertThat(savedTemplate.getEncryptedVector()).isEqualTo(fakeCiphertext);
                 assertThat(savedTemplate.getEncryptionIv()).isEqualTo(fakeIv);
                 assertThat(savedTemplate.getAlgorithm()).isEqualTo("ARCFACE_512D");
@@ -396,10 +399,13 @@ class EnrollmentServiceTest {
         void testEnrollFace_WhenSessionTokenInvalid_ThrowsOtpInvalid() {
                 when(kioskRepository.findById("KIOSK-HN-01")).thenReturn(Optional.of(activeKiosk));
 
+                List<Float> validVector = createValidVector512();
                 KioskEnrollFaceRequest request = new KioskEnrollFaceRequest(
-                                "123456",
                                 "non-existent-token",
-                                createValidVector512());
+                                List.of(
+                                                new PoseTemplateDto("FRONTAL", validVector),
+                                                new PoseTemplateDto("LEFT_TILT", validVector),
+                                                new PoseTemplateDto("RIGHT_TILT", validVector)));
 
                 assertThatThrownBy(() -> enrollmentService.enrollFace("KIOSK-HN-01", request))
                                 .isInstanceOf(ApiException.class)
@@ -428,11 +434,14 @@ class EnrollmentServiceTest {
 
                 when(enrollmentSessionRepository.findById(30L)).thenReturn(Optional.of(session));
 
+                List<Float> validVector = createValidVector512();
                 List<Float> invalidVector = List.of(0.1f, 0.2f, 0.3f);
                 KioskEnrollFaceRequest request = new KioskEnrollFaceRequest(
-                                plainOtp,
                                 verifyResult.sessionToken(),
-                                invalidVector);
+                                List.of(
+                                                new PoseTemplateDto("FRONTAL", invalidVector),
+                                                new PoseTemplateDto("LEFT_TILT", validVector),
+                                                new PoseTemplateDto("RIGHT_TILT", validVector)));
 
                 assertThatThrownBy(() -> enrollmentService.enrollFace("KIOSK-HN-01", request))
                                 .isInstanceOf(ApiException.class)
@@ -555,10 +564,8 @@ class EnrollmentServiceTest {
                                 new PoseTemplateDto("RIGHT_TILT", validVector));
 
                 KioskEnrollFaceRequest enrollRequest = new KioskEnrollFaceRequest(
-                                plainOtp,
                                 sessionToken,
-                                templates,
-                                null);
+                                templates);
 
                 EnrollmentResult result = enrollmentService.enrollFace("KIOSK-HN-01", enrollRequest);
 
@@ -583,7 +590,7 @@ class EnrollmentServiceTest {
                                 any(),
                                 any(OffsetDateTime.class));
                 verify(stompEventBroadcaster).broadcastEnrollmentSuccess(
-                                eq(plainOtp),
+                                eq(null),
                                 eq(1042L),
                                 eq("NV-1042"),
                                 eq("Ngô Văn Dũng"),
@@ -605,10 +612,8 @@ class EnrollmentServiceTest {
                                 new PoseTemplateDto("LEFT_TILT", validVector));
 
                 KioskEnrollFaceRequest enrollRequest = new KioskEnrollFaceRequest(
-                                plainOtp,
                                 st.sessionToken(),
-                                templates,
-                                null);
+                                templates);
 
                 ApiException ex = org.junit.jupiter.api.Assertions.assertThrows(
                                 ApiException.class,
@@ -629,10 +634,8 @@ class EnrollmentServiceTest {
                                 new PoseTemplateDto("RIGHT_TILT", validVector));
 
                 KioskEnrollFaceRequest enrollRequest = new KioskEnrollFaceRequest(
-                                plainOtp,
                                 st.sessionToken(),
-                                templates,
-                                null);
+                                templates);
 
                 ApiException ex = org.junit.jupiter.api.Assertions.assertThrows(
                                 ApiException.class,
@@ -654,10 +657,8 @@ class EnrollmentServiceTest {
                                 new PoseTemplateDto("RIGHT_TILT", validVector));
 
                 KioskEnrollFaceRequest enrollRequest = new KioskEnrollFaceRequest(
-                                plainOtp,
                                 st.sessionToken(),
-                                templates,
-                                null);
+                                templates);
 
                 ApiException ex = org.junit.jupiter.api.Assertions.assertThrows(
                                 ApiException.class,
@@ -672,9 +673,7 @@ class EnrollmentServiceTest {
                 SessionAndToken st = setupSessionAndToken(plainOtp);
 
                 KioskEnrollFaceRequest enrollRequest = new KioskEnrollFaceRequest(
-                                plainOtp,
                                 st.sessionToken(),
-                                null,
                                 null);
 
                 ApiException ex = org.junit.jupiter.api.Assertions.assertThrows(
@@ -779,7 +778,7 @@ class EnrollmentServiceTest {
                 sampleUser.setBiometricStatus(BiometricStatus.ENROLLED);
                 when(userRepository.findById(1042L)).thenReturn(Optional.of(sampleUser));
                 ConsentRequest initialWhenEnrolled = new ConsentRequest(
-                                true, "v1.0-2026", EnrollmentPurpose.INITIAL_ENROLL, true);
+                                "v1.0-2026", EnrollmentPurpose.INITIAL_ENROLL, true);
                 assertThatThrownBy(() -> realCryptoService.createConsentSession(1042L, initialWhenEnrolled, "10.0.0.1"))
                                 .isInstanceOf(ApiException.class)
                                 .hasFieldOrPropertyWithValue("errorCode", ApiErrorCode.CONFLICT);
@@ -787,7 +786,7 @@ class EnrollmentServiceTest {
                 // 2. Validate RE_ENROLL rejected with 409 CONFLICT when NOT_CONSENTED
                 sampleUser.setBiometricStatus(BiometricStatus.NOT_CONSENTED);
                 ConsentRequest reEnrollWhenNotEnrolled = new ConsentRequest(
-                                true, "v1.0-2026", EnrollmentPurpose.RE_ENROLL, true);
+                                "v1.0-2026", EnrollmentPurpose.RE_ENROLL, true);
                 assertThatThrownBy(() -> realCryptoService.createConsentSession(1042L, reEnrollWhenNotEnrolled, "10.0.0.1"))
                                 .isInstanceOf(ApiException.class)
                                 .hasFieldOrPropertyWithValue("errorCode", ApiErrorCode.CONFLICT);
@@ -802,7 +801,7 @@ class EnrollmentServiceTest {
 
                 ConsentResult consentResult = realCryptoService.createConsentSession(
                                 1042L,
-                                new ConsentRequest(true, "v1.0-2026", EnrollmentPurpose.RE_ENROLL, true),
+                                new ConsentRequest("v1.0-2026", EnrollmentPurpose.RE_ENROLL, true),
                                 "10.0.0.1");
                 assertThat(consentResult.enrollmentSessionId()).isEqualTo(901L);
                 assertThat(consentResult.sessionPurpose()).isEqualTo(EnrollmentPurpose.RE_ENROLL);
@@ -841,7 +840,7 @@ class EnrollmentServiceTest {
 
                 EnrollmentResult enrollResult = realCryptoService.enrollFace(
                                 "KIOSK-HN-01",
-                                new KioskEnrollFaceRequest(consentResult.otp(), otpResult.sessionToken(), templates, null));
+                                new KioskEnrollFaceRequest(otpResult.sessionToken(), templates));
 
                 assertThat(enrollResult.templateCount()).isEqualTo(3);
                 assertThat(sampleUser.getBiometricStatus()).isEqualTo(BiometricStatus.ENROLLED);

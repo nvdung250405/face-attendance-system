@@ -15,6 +15,7 @@ import com.fas.data.entity.Site;
 import com.fas.data.entity.User;
 import com.fas.data.enums.AttendanceStatus;
 import com.fas.data.enums.CaptureSource;
+import com.fas.data.enums.ConflictResolution;
 import com.fas.data.enums.NotificationEventType;
 import com.fas.data.enums.OfflineSyncConflictStatus;
 import com.fas.data.enums.Role;
@@ -149,7 +150,7 @@ class OfflineSyncConflictServiceTest {
         when(conflictRepository.findById(77L)).thenReturn(Optional.of(openConflict));
 
         ResolveConflictRequest req = new ResolveConflictRequest(
-                OfflineSyncConflictStatus.DISMISSED, "Tự hủy bản ghi xung đột", null);
+                ConflictResolution.DISMISSED, "Tự hủy bản ghi xung đột", null);
 
         assertThatThrownBy(() -> service.resolveConflict(77L, req, 101L))
                 .isInstanceOf(ApiException.class)
@@ -175,7 +176,7 @@ class OfflineSyncConflictServiceTest {
         when(conflictRepository.save(any(OfflineSyncConflict.class))).thenAnswer(inv -> inv.getArgument(0));
 
         ResolveConflictRequest req = new ResolveConflictRequest(
-                OfflineSyncConflictStatus.RESOLVED_MANUAL, "HR xác nhận bổ sung thủ công", null);
+                ConflictResolution.RESOLVED_MANUAL, "HR xác nhận bổ sung thủ công", null);
 
         OfflineSyncConflictResponse res = service.resolveConflict(77L, req, 1L);
 
@@ -266,19 +267,15 @@ class OfflineSyncConflictServiceTest {
                 .isInstanceOf(ApiException.class)
                 .satisfies(ex -> assertThat(((ApiException) ex).getErrorCode()).isEqualTo(ApiErrorCode.VALIDATION_FAILED));
 
-        assertThatThrownBy(() -> service.resolveConflict(77L,
-                new ResolveConflictRequest(OfflineSyncConflictStatus.OPEN, "note text", null), 1L))
-                .isInstanceOf(ApiException.class)
-                .satisfies(ex -> assertThat(((ApiException) ex).getErrorCode()).isEqualTo(ApiErrorCode.VALIDATION_FAILED));
 
         assertThatThrownBy(() -> service.resolveConflict(77L,
-                new ResolveConflictRequest(OfflineSyncConflictStatus.DISMISSED, "   ", null), 1L))
+                new ResolveConflictRequest(ConflictResolution.DISMISSED, "   ", null), 1L))
                 .isInstanceOf(ApiException.class)
                 .satisfies(ex -> assertThat(((ApiException) ex).getErrorCode()).isEqualTo(ApiErrorCode.VALIDATION_FAILED));
 
         when(userRepository.findById(999L)).thenReturn(Optional.empty());
         ResolveConflictRequest validReq = new ResolveConflictRequest(
-                OfflineSyncConflictStatus.DISMISSED, "Valid resolution note", null);
+                ConflictResolution.DISMISSED, "Valid resolution note", null);
         assertThatThrownBy(() -> service.resolveConflict(77L, validReq, 999L))
                 .isInstanceOf(ApiException.class)
                 .satisfies(ex -> assertThat(((ApiException) ex).getErrorCode()).isEqualTo(ApiErrorCode.EMPLOYEE_NOT_FOUND));
@@ -305,7 +302,7 @@ class OfflineSyncConflictServiceTest {
         when(conflictRepository.save(any(OfflineSyncConflict.class))).thenAnswer(inv -> inv.getArgument(0));
 
         ResolveConflictRequest req = new ResolveConflictRequest(
-                OfflineSyncConflictStatus.DISMISSED, "  Bản ghi trùng nhiễu  ", null);
+                ConflictResolution.DISMISSED, "  Bản ghi trùng nhiễu  ", null);
         OfflineSyncConflictResponse response = service.resolveConflict(77L, req, 2L);
 
         assertThat(response.status()).isEqualTo(OfflineSyncConflictStatus.DISMISSED);
@@ -323,7 +320,7 @@ class OfflineSyncConflictServiceTest {
     void resolveConflict_OverrideTimestampLockedAndDuplicateLog() {
         OffsetDateTime overrideTime = OffsetDateTime.of(2026, 9, 15, 8, 5, 0, 0, ZoneOffset.ofHours(7));
         ResolveConflictRequest req = new ResolveConflictRequest(
-                OfflineSyncConflictStatus.RESOLVED_MANUAL, "Override time", overrideTime);
+                ConflictResolution.RESOLVED_MANUAL, "Override time", overrideTime);
 
         when(userRepository.findById(1L)).thenReturn(Optional.of(adminActor));
         when(conflictRepository.findById(77L)).thenReturn(Optional.of(openConflict));
@@ -385,7 +382,7 @@ class OfflineSyncConflictServiceTest {
                 null, null, timelineEngine, null, null, null, Clock.fixed(fixedNow, ZoneId.of("UTC")));
 
         OfflineSyncConflictResponse res = minimalService.resolveConflict(88L,
-                new ResolveConflictRequest(OfflineSyncConflictStatus.RESOLVED_MANUAL, "Fallback resolve", null), 1L);
+                new ResolveConflictRequest(ConflictResolution.RESOLVED_MANUAL, "Fallback resolve", null), 1L);
 
         assertThat(res.status()).isEqualTo(OfflineSyncConflictStatus.RESOLVED_MANUAL);
         ArgumentCaptor<AttendanceModificationHistory> historyCaptor =
@@ -404,7 +401,7 @@ class OfflineSyncConflictServiceTest {
         when(conflictRepository.save(any(OfflineSyncConflict.class))).thenAnswer(inv -> inv.getArgument(0));
 
         OfflineSyncConflictResponse res = service.resolveConflict(77L,
-                new ResolveConflictRequest(OfflineSyncConflictStatus.RESOLVED_MANUAL, "No user attached", null), 1L);
+                new ResolveConflictRequest(ConflictResolution.RESOLVED_MANUAL, "No user attached", null), 1L);
 
         assertThat(res.status()).isEqualTo(OfflineSyncConflictStatus.RESOLVED_MANUAL);
         verify(userAdvisoryLockService, never()).lockForUser(any());

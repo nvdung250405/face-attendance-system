@@ -16,6 +16,7 @@ import com.fas.data.entity.Shift;
 import com.fas.data.entity.User;
 import com.fas.data.enums.AttendanceStatus;
 import com.fas.data.enums.CaptureSource;
+import com.fas.data.enums.ConflictResolution;
 import com.fas.data.enums.NotificationEventType;
 import com.fas.data.enums.OfflineSyncConflictStatus;
 import com.fas.data.enums.PunchType;
@@ -157,11 +158,11 @@ public class OfflineSyncConflictService {
             Long conflictId,
             ResolveConflictRequest request,
             Long actorUserId) {
-        if (request == null || request.resolution() == null
-                || request.resolution() == OfflineSyncConflictStatus.OPEN) {
+        if (request == null || request.resolution() == null) {
             throw new ApiException(ApiErrorCode.VALIDATION_FAILED,
                     "resolution chỉ chấp nhận RESOLVED_MANUAL hoặc DISMISSED");
         }
+        OfflineSyncConflictStatus targetStatus = request.resolution().toConflictStatus();
         if (!StringUtils.hasText(request.resolutionNote())) {
             throw new ApiException(ApiErrorCode.VALIDATION_FAILED, "resolutionNote không được để trống");
         }
@@ -191,7 +192,7 @@ public class OfflineSyncConflictService {
 
         Map<String, Object> beforeState = mapToAuditState(conflict);
 
-        if (request.resolution() == OfflineSyncConflictStatus.RESOLVED_MANUAL && targetUser != null) {
+        if (targetStatus == OfflineSyncConflictStatus.RESOLVED_MANUAL && targetUser != null) {
             if (userAdvisoryLockService != null) {
                 userAdvisoryLockService.lockForUser(targetUser.getId());
             }
@@ -260,7 +261,7 @@ public class OfflineSyncConflictService {
             }
         }
 
-        conflict.setStatus(request.resolution());
+        conflict.setStatus(targetStatus);
         conflict.setResolvedBy(actor);
         conflict.setResolvedAt(clock.instant());
         conflict.setResolutionNote(request.resolutionNote().trim());

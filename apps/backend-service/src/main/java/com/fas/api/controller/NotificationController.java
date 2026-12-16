@@ -2,6 +2,7 @@ package com.fas.api.controller;
 
 import com.fas.api.dto.PageResponse;
 import com.fas.api.dto.response.NotificationResponse;
+import com.fas.api.dto.response.UnreadCountResponse;
 import com.fas.security.CurrentUserService;
 import com.fas.service.NotificationService;
 import org.springframework.data.domain.Page;
@@ -20,7 +21,6 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.security.Principal;
-import java.util.Map;
 
 /**
  * REST controller for personal in-app notifications.
@@ -62,10 +62,10 @@ public class NotificationController {
     @GetMapping("/unread-count")
     @ResponseStatus(HttpStatus.OK)
     @PreAuthorize("isAuthenticated()")
-    public Map<String, Long> getUnreadCount(Principal principal) {
+    public UnreadCountResponse getUnreadCount(Principal principal) {
         Long userId = currentUserService.getCurrentUserId(principal);
         long unreadCount = notificationService.getUnreadCount(userId);
-        return Map.of("unreadCount", unreadCount);
+        return new UnreadCountResponse(unreadCount);
     }
 
     /**

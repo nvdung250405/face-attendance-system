@@ -331,63 +331,51 @@ public class EnrollmentService {
         if (session.getExpiresAt().isBefore(now)) {
             throw new ApiException(ApiErrorCode.OTP_EXPIRED, "Mã OTP đã hết hạn");
         }
-        if (request.otp() != null
-                && !request.otp().isBlank()
-                && !passwordEncoder.matches(request.otp(), session.getOtpHash())) {
-            throw new ApiException(ApiErrorCode.OTP_INVALID, "Mã OTP không khớp với phiên xác minh");
-        }
 
         boolean hasTemplates = request.templates() != null && !request.templates().isEmpty();
-        boolean hasLegacyVector = request.vector512() != null && !request.vector512().isEmpty();
 
-        if (!hasTemplates && !hasLegacyVector) {
+        if (!hasTemplates) {
             throw new ApiException(ApiErrorCode.VALIDATION_FAILED,
-                    "Yêu cầu đăng ký phải chứa danh sách templates hoặc vector512 đơn");
+                    "Yêu cầu đăng ký phải chứa danh sách vectors gồm đúng 3 tư thế");
         }
 
         Map<PoseType, List<Float>> vectorMap = new EnumMap<>(PoseType.class);
 
-        if (hasTemplates) {
-            if (request.templates().size() != 3) {
+        if (request.templates().size() != 3) {
+            throw new ApiException(ApiErrorCode.INVALID_TEMPLATE_SET,
+                    "Bộ mẫu sinh trắc học bắt buộc phải gồm đúng 3 tư thế phân biệt: FRONTAL, LEFT_TILT, RIGHT_TILT");
+        }
+
+        Set<PoseType> poseTypes = EnumSet.noneOf(PoseType.class);
+        for (PoseTemplateDto templateDto : request.templates()) {
+            if (templateDto == null || templateDto.poseType() == null || templateDto.poseType().isBlank()) {
                 throw new ApiException(ApiErrorCode.INVALID_TEMPLATE_SET,
-                        "Bộ mẫu sinh trắc học bắt buộc phải gồm đúng 3 tư thế phân biệt: FRONTAL, LEFT_TILT, RIGHT_TILT");
+                        "Tư thế khuôn mặt không được để trống");
             }
 
-            Set<PoseType> poseTypes = EnumSet.noneOf(PoseType.class);
-            for (PoseTemplateDto templateDto : request.templates()) {
-                if (templateDto == null || templateDto.poseType() == null || templateDto.poseType().isBlank()) {
-                    throw new ApiException(ApiErrorCode.INVALID_TEMPLATE_SET,
-                            "Tư thế khuôn mặt không được để trống");
-                }
-
-                PoseType poseType;
-                try {
-                    poseType = PoseType.valueOf(templateDto.poseType().trim().toUpperCase(Locale.ROOT));
-                } catch (IllegalArgumentException ex) {
-                    throw new ApiException(ApiErrorCode.INVALID_TEMPLATE_SET,
-                            "Tư thế khuôn mặt không hợp lệ: " + templateDto.poseType());
-                }
-
-                if (!poseTypes.add(poseType)) {
-                    throw new ApiException(ApiErrorCode.INVALID_TEMPLATE_SET,
-                            "Bộ mẫu sinh trắc học chứa tư thế trùng lặp: " + poseType);
-                }
-
-                List<Float> vector = templateDto.vector512();
-                validateVectorDimensionAndNorm(vector, "tư thế " + poseType);
-                vectorMap.put(poseType, vector);
-            }
-
-            if (poseTypes.size() != 3 || !poseTypes.contains(PoseType.FRONTAL)
-                    || !poseTypes.contains(PoseType.LEFT_TILT)
-                    || !poseTypes.contains(PoseType.RIGHT_TILT)) {
+            PoseType poseType;
+            try {
+                poseType = PoseType.valueOf(templateDto.poseType().trim().toUpperCase(Locale.ROOT));
+            } catch (IllegalArgumentException ex) {
                 throw new ApiException(ApiErrorCode.INVALID_TEMPLATE_SET,
-                        "Bộ mẫu sinh trắc học bắt buộc phải gồm đúng 3 tư thế phân biệt: FRONTAL, LEFT_TILT, RIGHT_TILT");
+                        "Tư thế khuôn mặt không hợp lệ: " + templateDto.poseType());
             }
-        } else {
-            List<Float> legacyVector = request.vector512();
-            validateVectorDimensionAndNorm(legacyVector, "đơn");
-            vectorMap.put(PoseType.FRONTAL, legacyVector);
+
+            if (!poseTypes.add(poseType)) {
+                throw new ApiException(ApiErrorCode.INVALID_TEMPLATE_SET,
+                        "Bộ mẫu sinh trắc học chứa tư thế trùng lặp: " + poseType);
+            }
+
+            List<Float> vector = templateDto.vector512();
+            validateVectorDimensionAndNorm(vector, "tư thế " + poseType);
+            vectorMap.put(poseType, vector);
+        }
+
+        if (poseTypes.size() != 3 || !poseTypes.contains(PoseType.FRONTAL)
+                || !poseTypes.contains(PoseType.LEFT_TILT)
+                || !poseTypes.contains(PoseType.RIGHT_TILT)) {
+            throw new ApiException(ApiErrorCode.INVALID_TEMPLATE_SET,
+                    "Bộ mẫu sinh trắc học bắt buộc phải gồm đúng 3 tư thế phân biệt: FRONTAL, LEFT_TILT, RIGHT_TILT");
         }
 
         User user = session.getUser();
@@ -459,7 +447,7 @@ public class EnrollmentService {
 
         try {
             stompEventBroadcaster.broadcastEnrollmentSuccess(
-                    request.otp(),
+                    null,
                     user.getId(),
                     user.getEmployeeCode(),
                     user.getFullName(),

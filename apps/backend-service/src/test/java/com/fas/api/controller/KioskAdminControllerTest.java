@@ -153,58 +153,11 @@ class KioskAdminControllerTest {
 
             verify(kioskAdminService).listKiosks(1L, KioskStatus.ACTIVE_ONLINE);
         }
-
-        @Test
-        @DisplayName("Lấy chi tiết trạm Kiosk thành công -> trả về 200 OK")
-        void getKioskById_Success_Returns200() throws Exception {
-            KioskItemResponse item = new KioskItemResponse(
-                    "KIOSK-HN-01", "Cổng Chính Hà Nội", true, Instant.now(), Instant.now(), true
-            );
-
-            when(kioskAdminService.getKioskById("KIOSK-HN-01")).thenReturn(item);
-
-            mockMvc.perform(get("/api/v1/admin/kiosks/KIOSK-HN-01"))
-                    .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.id").value("KIOSK-HN-01"));
-
-            verify(kioskAdminService).getKioskById("KIOSK-HN-01");
-        }
-
-        @Test
-        @DisplayName("Không tìm thấy trạm Kiosk -> trả về 404 KIOSK_NOT_FOUND")
-        void getKioskById_NotFound_Returns404() throws Exception {
-            when(kioskAdminService.getKioskById("KIOSK-999"))
-                    .thenThrow(new ApiException(ApiErrorCode.KIOSK_NOT_FOUND, "Không tìm thấy trạm Kiosk"));
-
-            mockMvc.perform(get("/api/v1/admin/kiosks/KIOSK-999"))
-                    .andExpect(status().isNotFound())
-                    .andExpect(jsonPath("$.code").value("KIOSK_NOT_FOUND"));
-        }
     }
 
     @Nested
-    @DisplayName("3. Cập nhật, đổi Secret Token và theo dõi sức khỏe trạm Kiosk")
+    @DisplayName("3. Cập nhật và đổi Secret Token trạm Kiosk")
     class LifecycleKioskTests {
-
-        @Test
-        @DisplayName("Cập nhật thông tin trạm Kiosk thành công -> trả về 200 OK")
-        void updateKiosk_Success_Returns200() throws Exception {
-            UpdateKioskRequest request = new UpdateKioskRequest("Tầng 2 Tòa Nhà", false);
-            KioskItemResponse updated = new KioskItemResponse(
-                    "KIOSK-HN-01", "Tầng 2 Tòa Nhà", false, Instant.now(), Instant.now(), false
-            );
-
-            when(kioskAdminService.updateKiosk(eq("KIOSK-HN-01"), any(UpdateKioskRequest.class))).thenReturn(updated);
-
-            mockMvc.perform(patch("/api/v1/admin/kiosks/KIOSK-HN-01")
-                            .contentType(MediaType.APPLICATION_JSON)
-                            .content(objectMapper.writeValueAsString(request)))
-                    .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.locationName").value("Tầng 2 Tòa Nhà"))
-                    .andExpect(jsonPath("$.isActive").value(false));
-
-            verify(kioskAdminService).updateKiosk(eq("KIOSK-HN-01"), any(UpdateKioskRequest.class));
-        }
 
         @Test
         @DisplayName("Cập nhật thông tin trạm Kiosk qua PUT -> trả về 200 OK")
@@ -238,22 +191,6 @@ class KioskAdminControllerTest {
                     .andExpect(jsonPath("$.kioskSecret").value("new-secret-token-456"));
 
             verify(kioskAdminService).rotateSecretProvision("KIOSK-HN-01");
-        }
-
-        @Test
-        @DisplayName("Lấy trạng thái kết nối trạm Kiosk thành công -> trả về 200 OK")
-        void getKioskHealth_Success_Returns200() throws Exception {
-            KioskHealthResponse response = new KioskHealthResponse(
-                    "KIOSK-HN-01", "Cổng Chính Hà Nội", true, Instant.now(), true, null
-            );
-
-            when(kioskAdminService.getKioskHealth("KIOSK-HN-01")).thenReturn(response);
-
-            mockMvc.perform(get("/api/v1/admin/kiosks/KIOSK-HN-01/health"))
-                    .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.isHealthy").value(true));
-
-            verify(kioskAdminService).getKioskHealth("KIOSK-HN-01");
         }
     }
 }

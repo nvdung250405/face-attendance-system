@@ -91,14 +91,10 @@ public class ConsentWithdrawalController {
     @ResponseStatus(HttpStatus.OK)
     @PreAuthorize("hasAnyRole('DPO', 'ADMIN')")
     public PageResponse<ConsentWithdrawalResponse> getAllWithdrawals(
-            @RequestParam(required = false) String status,
             @RequestParam(required = false) Boolean pendingOnly,
             @PageableDefault(size = 20) Pageable pageable) {
-        String effectiveStatus = StringUtils.hasText(status)
-                ? status
-                : (Boolean.TRUE.equals(pendingOnly) ? "PENDING" : null);
-        Page<ConsentWithdrawalResponse> withdrawals = StringUtils.hasText(effectiveStatus)
-                ? consentWithdrawalService.getAllWithdrawals(effectiveStatus, pageable)
+        Page<ConsentWithdrawalResponse> withdrawals = Boolean.TRUE.equals(pendingOnly)
+                ? consentWithdrawalService.getAllWithdrawals("PENDING", pageable)
                 : consentWithdrawalService.getAllWithdrawals(pageable);
         return PageResponse.from(withdrawals);
     }

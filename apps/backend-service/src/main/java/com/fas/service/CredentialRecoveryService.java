@@ -57,6 +57,7 @@ public class CredentialRecoveryService {
     private final AuditService auditService;
     private final StompSessionRegistry stompSessionRegistry;
     private final TransactionTemplate transactionTemplate;
+    private final PasswordResetService passwordResetService;
     private final SecureRandom secureRandom = new SecureRandom();
 
     @Autowired
@@ -69,7 +70,8 @@ public class CredentialRecoveryService {
             BiometricCryptoService biometricCryptoService,
             AuditService auditService,
             @Autowired(required = false) StompSessionRegistry stompSessionRegistry,
-            @Autowired(required = false) PlatformTransactionManager transactionManager) {
+            @Autowired(required = false) PlatformTransactionManager transactionManager,
+            @Autowired(required = false) PasswordResetService passwordResetService) {
         this.userRepository = userRepository;
         this.sessionService = sessionService;
         this.pinService = pinService;
@@ -81,6 +83,22 @@ public class CredentialRecoveryService {
         this.transactionTemplate = transactionManager != null
                 ? new TransactionTemplate(transactionManager)
                 : null;
+        this.passwordResetService = passwordResetService;
+    }
+
+    public CredentialRecoveryService(
+            UserRepository userRepository,
+            SessionService sessionService,
+            PinService pinService,
+            PasswordEncoder passwordEncoder,
+            JwtAuthenticationFilter jwtAuthenticationFilter,
+            BiometricCryptoService biometricCryptoService,
+            AuditService auditService,
+            StompSessionRegistry stompSessionRegistry,
+            PlatformTransactionManager transactionManager) {
+        this(userRepository, sessionService, pinService, passwordEncoder,
+                jwtAuthenticationFilter, biometricCryptoService, auditService,
+                stompSessionRegistry, transactionManager, null);
     }
 
     public CredentialRecoveryService(
@@ -121,7 +139,7 @@ public class CredentialRecoveryService {
 
         ResetCredentialsRequest effectiveRequest = request != null
                 ? request
-                : new ResetCredentialsRequest(ResetCredentialsRequest.ResetType.PASSWORD, null, null);
+                : new ResetCredentialsRequest(ResetCredentialsRequest.ResetType.PASSWORD, null);
         if (effectiveRequest.resetType() == null) {
             throw new ApiException(ApiErrorCode.VALIDATION_FAILED, "Loại đặt lại thông tin xác thực không được để trống");
         }
@@ -168,23 +186,15 @@ public class CredentialRecoveryService {
 
         // 3. Pha tính toán mật mã (BCrypt & Argon2id) NGOÀI giao dịch cơ sở dữ liệu (ADR-0005)
         ResetCredentialsRequest.ResetType resetType = effectiveRequest.resetType();
-        String temporaryPassword = null;
+        boolean resetPassword = resetType == ResetCredentialsRequest.ResetType.PASSWORD
+                || resetType == ResetCredentialsRequest.ResetType.BOTH;
         String encodedNewPassword = null;
         DerivedPinMaterial derivedPinMaterial = null;
         boolean shouldClearPin = false;
 
-        if (resetType == ResetCredentialsRequest.ResetType.PASSWORD
-                || resetType == ResetCredentialsRequest.ResetType.BOTH) {
-            if (StringUtils.hasText(effectiveRequest.newPassword())) {
-                if (effectiveRequest.newPassword().length() < 8) {
-                    throw new ApiException(
-                            ApiErrorCode.VALIDATION_FAILED, "Mật khẩu mới phải có tối thiểu 8 ký tự");
-                }
-                encodedNewPassword = passwordEncoder.encode(effectiveRequest.newPassword());
-            } else {
-                temporaryPassword = generateTemporaryPassword();
-                encodedNewPassword = passwordEncoder.encode(temporaryPassword);
-            }
+        if (resetPassword) {
+            // FR-23: vô hiệu hóa mật khẩu cũ và xếp hàng email đặt lại mật khẩu một lần
+            encodedNewPassword = passwordEncoder.encode(generateTemporaryPassword());
         }
 
         if (resetType == ResetCredentialsRequest.ResetType.PIN
@@ -236,6 +246,10 @@ public class CredentialRecoveryService {
                 StompErrorPayload.CODE_SESSION_REVOKED,
                 "Thông tin xác thực tài khoản đã được đặt lại bởi quản trị viên");
 
+        if (resetPassword && passwordResetService != null && StringUtils.hasText(saved.getEmail())) {
+            passwordResetService.issueResetEmailForUser(saved);
+        }
+
         log.info("Đặt lại thông tin xác thực ({}) thành công cho nhân viên ID={}, thu hồi toàn bộ phiên cũ",
                 resetType, employeeId);
 
@@ -243,7 +257,7 @@ public class CredentialRecoveryService {
                 saved.getId(),
                 resetType.name(),
                 true,
-                temporaryPassword
+                resetPassword
         );
     }
 
@@ -256,7 +270,7 @@ public class CredentialRecoveryService {
     public ResetCredentialsResponse resetPassword(Long employeeId) {
         return resetCredentials(
                 employeeId,
-                new ResetCredentialsRequest(ResetCredentialsRequest.ResetType.PASSWORD, null, null),
+                new ResetCredentialsRequest(ResetCredentialsRequest.ResetType.PASSWORD, null),
                 null);
     }
 

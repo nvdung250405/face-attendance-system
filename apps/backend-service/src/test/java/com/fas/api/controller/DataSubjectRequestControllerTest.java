@@ -138,36 +138,6 @@ class DataSubjectRequestControllerTest {
     }
 
     @Test
-    @DisplayName("Nhân viên tra cứu chi tiết yêu cầu của chính mình -> trả về 200 OK")
-    void getMyRequestDetail_Success() throws Exception {
-        when(dataSubjectRequestService.getRequestByIdForUser(1L, 1042L)).thenReturn(sampleResponse);
-
-        when(currentUserService.getCurrentUserId(any())).thenReturn(employeeUser().getId());
-
-        mockMvc.perform(get("/api/v1/employee/data-requests/1")
-                        .principal(() -> "dung@company.com"))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.id").value(1));
-
-        verify(dataSubjectRequestService).getRequestByIdForUser(1L, 1042L);
-    }
-
-    @Test
-    @DisplayName("Nhân viên tra cứu yêu cầu của người khác -> trả về 404 RESOURCE_NOT_FOUND")
-    void getMyRequestDetail_OtherUsersRequest_Returns404() throws Exception {
-        when(dataSubjectRequestService.getRequestByIdForUser(1L, 1042L))
-                .thenThrow(new com.fas.common.error.ApiException(com.fas.common.error.ApiErrorCode.RESOURCE_NOT_FOUND,
-                        "Không tìm thấy yêu cầu ID=1"));
-
-        when(currentUserService.getCurrentUserId(any())).thenReturn(employeeUser().getId());
-
-        mockMvc.perform(get("/api/v1/employee/data-requests/1")
-                        .principal(() -> "dung@company.com"))
-                .andExpect(status().isNotFound())
-                .andExpect(jsonPath("$.code").value("RESOURCE_NOT_FOUND"));
-    }
-
-    @Test
     @DisplayName("DPO tra cứu danh sách yêu cầu -> trả về 200 OK")
     void getDpoRequests_Success() throws Exception {
         when(dataSubjectRequestService.getAllRequests(eq(DataSubjectRequestStatus.RECEIVED), any()))

@@ -129,8 +129,7 @@ class EmployeePinControllerTest {
         @DisplayName("Thiết lập mã PIN lần đầu thành công -> trả về 200 OK và hasPin: true")
         void setupPin_Success_Returns200() throws Exception {
             Map<String, String> body = Map.of(
-                    "pin", "123456",
-                    "confirmPin", "123456"
+                    "newPin", "123456"
             );
 
             when(currentUserService.getCurrentUserId(any())).thenReturn(sampleUser.getId());
@@ -153,8 +152,7 @@ class EmployeePinControllerTest {
         void changePin_Success_Returns200() throws Exception {
             Map<String, String> body = Map.of(
                     "currentPin", "123456",
-                    "newPin", "654321",
-                    "confirmPin", "654321"
+                    "newPin", "654321"
             );
 
             when(currentUserService.getCurrentUserId(any())).thenReturn(sampleUser.getId());
@@ -176,8 +174,7 @@ class EmployeePinControllerTest {
         void changePin_WrongCurrentPin_Returns400() throws Exception {
             Map<String, String> body = Map.of(
                     "currentPin", "000000",
-                    "newPin", "654321",
-                    "confirmPin", "654321"
+                    "newPin", "654321"
             );
 
             when(currentUserService.getCurrentUserId(any())).thenReturn(sampleUser.getId());
@@ -196,8 +193,7 @@ class EmployeePinControllerTest {
         @DisplayName("Thiết lập lại khi đã có PIN -> trả về 400 DATA_INTEGRITY_VIOLATION")
         void setupPin_AlreadyHasPin_Returns400() throws Exception {
             Map<String, String> body = Map.of(
-                    "pin", "123456",
-                    "confirmPin", "123456"
+                    "newPin", "123456"
             );
 
             when(currentUserService.getCurrentUserId(any())).thenReturn(sampleUser.getId());
@@ -213,16 +209,11 @@ class EmployeePinControllerTest {
         }
 
         @Test
-        @DisplayName("Mã PIN xác nhận không khớp -> trả về 400 VALIDATION_FAILED")
-        void setupPin_MismatchConfirm_Returns400() throws Exception {
+        @DisplayName("Định dạng newPin sai 6 chữ số -> trả về 400 VALIDATION_FAILED")
+        void setupPin_InvalidPinFormat_Returns400() throws Exception {
             Map<String, String> body = Map.of(
-                    "pin", "123456",
-                    "confirmPin", "654321"
+                    "newPin", "12ab56"
             );
-
-            when(currentUserService.getCurrentUserId(any())).thenReturn(sampleUser.getId());
-            when(pinService.setupPin(eq(1042L), eq("123456"), eq("654321")))
-                    .thenThrow(new ApiException(ApiErrorCode.VALIDATION_FAILED, "Mã PIN xác nhận không khớp."));
 
             mockMvc.perform(post("/api/v1/employee/pin")
                             .principal(mockPrincipal)
@@ -237,7 +228,7 @@ class EmployeePinControllerTest {
         void managePin_Unauthenticated_Returns403() throws Exception {
             when(currentUserService.getCurrentUserId(any()))
                     .thenThrow(new ApiException(ApiErrorCode.ACCESS_DENIED, "Người dùng chưa đăng nhập"));
-            Map<String, String> body = Map.of("pin", "123456", "confirmPin", "123456");
+            Map<String, String> body = Map.of("newPin", "123456");
 
             mockMvc.perform(post("/api/v1/employee/pin")
                             .contentType(MediaType.APPLICATION_JSON)

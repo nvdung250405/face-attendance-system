@@ -246,15 +246,13 @@ class EmployeeShiftControllerTest {
                     eq(1042L),
                     isNull(),
                     isNull(),
-                    eq(LocalDate.of(2026, 11, 1)),
-                    eq(LocalDate.of(2026, 11, 30)),
+                    isNull(),
+                    isNull(),
                     any(Pageable.class)
             )).thenReturn(PageResponse.from(new PageImpl<>(List.of(item1, item2))));
 
             mockMvc.perform(get("/api/v1/admin/employee-shifts")
-                            .param("userId", "1042")
-                            .param("fromDate", "2026-11-01")
-                            .param("toDate", "2026-11-30"))
+                            .param("userId", "1042"))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.content", hasSize(2)))
                     .andExpect(jsonPath("$.content[0].employeeCode").value("NV-1042"))

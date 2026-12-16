@@ -155,38 +155,4 @@ class AttendanceEmployeeControllerTest {
                     .andExpect(jsonPath("$.code").value("ACCESS_DENIED"));
         }
     }
-
-    @Nested
-    @DisplayName("2. Tra cứu Chi tiết Lượt Chấm công (GET /api/v1/employee/attendance/logs)")
-    class GetPersonalLogsTests {
-
-        @Test
-        @DisplayName("Tra cứu danh sách lượt chấm công phân trang thành công")
-        void getPersonalLogs_Success() throws Exception {
-            AttendanceLogItem item = new AttendanceLogItem(
-                    201L, 1042L, "NV-1042", "Ngô Văn Dũng", "Phòng Kỹ thuật",
-                    OffsetDateTime.parse("2026-10-08T08:25:00+07:00"),
-                    PunchType.CHECK_IN, VerificationMethod.VERIFICATION_FACE,
-                    AttendanceStatus.ON_TIME, 0, "KIOSK-HN-01"
-            );
-
-            Page<AttendanceLogItem> page = new PageImpl<>(List.of(item));
-
-            when(employeeAttendanceQueryService.getPersonalAttendanceLogs(eq(1042L), eq(2026), eq(10), any(Pageable.class)))
-                    .thenReturn(page);
-
-            Principal mockPrincipal = () -> "dung.nv@company.com";
-            when(currentUserService.getCurrentUserId(any())).thenReturn(sampleUser.getId());
-
-            mockMvc.perform(get("/api/v1/employee/attendance/logs")
-                            .principal(mockPrincipal)
-                            .param("year", "2026")
-                            .param("month", "10"))
-                    .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.content", hasSize(1)))
-                    .andExpect(jsonPath("$.content[0].recordId").value(201));
-
-            verify(employeeAttendanceQueryService).getPersonalAttendanceLogs(eq(1042L), eq(2026), eq(10), any(Pageable.class));
-        }
-    }
 }

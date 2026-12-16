@@ -11,6 +11,7 @@ import com.fas.api.dto.request.SubmitExcuseRequest;
 import com.fas.data.entity.OfflineSyncConflict;
 import com.fas.data.entity.Site;
 import com.fas.data.entity.User;
+import com.fas.data.enums.ConflictResolution;
 import com.fas.data.enums.EmployeeStatus;
 import com.fas.data.enums.EmploymentStatus;
 import com.fas.data.enums.ExcuseType;
@@ -138,7 +139,7 @@ class OfflineSyncDlqExcusePayrollIT extends AbstractPostgresIT {
         HttpResponse<String> resolveResp = postJson(
                 "/api/v1/admin/offline-sync-conflicts/" + conflict.getId() + "/resolve",
                 new ResolveConflictRequest(
-                        OfflineSyncConflictStatus.RESOLVED_MANUAL,
+                        ConflictResolution.RESOLVED_MANUAL,
                         "Corrected clock skew manually",
                         correctedTime),
                 adminJwt);

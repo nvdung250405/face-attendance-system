@@ -307,28 +307,7 @@ class AttendanceAdminControllerTest {
     }
 
     @Nested
-    @DisplayName("4. Legacy Stats Endpoint (GET /api/v1/admin/attendance/stats)")
-    class LegacyStatsTests {
-
-        @Test
-        @DisplayName("getAttendanceStats returns 200 OK with KPI metrics")
-        void getAttendanceStats_withDate_returns200() throws Exception {
-            LocalDate date = LocalDate.of(2026, 10, 10);
-            AttendanceStatsResponse stats = new AttendanceStatsResponse(50L, 42L, 38L, 4L, 8L);
-            when(attendanceService.getAttendanceStats(date)).thenReturn(stats);
-
-            mockMvc.perform(get("/api/v1/admin/attendance/stats").param("date", "2026-10-10"))
-                    .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.totalEmployees").value(50))
-                    .andExpect(jsonPath("$.presentCount").value(42))
-                    .andExpect(jsonPath("$.absentCount").value(8));
-
-            verify(attendanceService).getAttendanceStats(date);
-        }
-    }
-
-    @Nested
-    @DisplayName("5. Adjust Attendance (PATCH /api/v1/admin/attendance/{id})")
+    @DisplayName("4. Adjust Attendance (PATCH /api/v1/admin/attendance/{id})")
     class AdjustAttendanceTests {
 
         @Test

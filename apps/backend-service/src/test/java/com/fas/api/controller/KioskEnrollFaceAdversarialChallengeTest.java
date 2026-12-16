@@ -185,8 +185,8 @@ public class KioskEnrollFaceAdversarialChallengeTest {
                         List<PoseTemplateDto> templates = List.of(
                                         new PoseTemplateDto("FRONTAL", vec),
                                         new PoseTemplateDto("LEFT_TILT", vec));
-                        KioskEnrollFaceRequest request = new KioskEnrollFaceRequest(VALID_OTP, VALID_SESSION_TOKEN,
-                                        templates, null);
+                        KioskEnrollFaceRequest request = new KioskEnrollFaceRequest(VALID_SESSION_TOKEN,
+                                        templates);
 
                         when(kioskAuthService.authenticate(KIOSK_ID, KIOSK_SECRET)).thenReturn(activeKiosk);
                         when(mockEnrollmentService.enrollFace(eq(KIOSK_ID), any(KioskEnrollFaceRequest.class)))
@@ -209,7 +209,7 @@ public class KioskEnrollFaceAdversarialChallengeTest {
                         String token = setupVerifiedSessionAndGetToken(VALID_OTP);
                         List<Float> vec = createUnitVector512();
                         List<PoseTemplateDto> templates = List.of(new PoseTemplateDto("FRONTAL", vec));
-                        KioskEnrollFaceRequest request = new KioskEnrollFaceRequest(VALID_OTP, token, templates, null);
+                        KioskEnrollFaceRequest request = new KioskEnrollFaceRequest(token, templates);
 
                         assertThatThrownBy(() -> realEnrollmentService.enrollFace(KIOSK_ID, request))
                                         .isInstanceOf(ApiException.class)
@@ -229,7 +229,7 @@ public class KioskEnrollFaceAdversarialChallengeTest {
                         List<PoseTemplateDto> templates = List.of(
                                         new PoseTemplateDto("FRONTAL", vec),
                                         new PoseTemplateDto("LEFT_TILT", vec));
-                        KioskEnrollFaceRequest request = new KioskEnrollFaceRequest(VALID_OTP, token, templates, null);
+                        KioskEnrollFaceRequest request = new KioskEnrollFaceRequest(token, templates);
 
                         assertThatThrownBy(() -> realEnrollmentService.enrollFace(KIOSK_ID, request))
                                         .isInstanceOf(ApiException.class)
@@ -250,7 +250,7 @@ public class KioskEnrollFaceAdversarialChallengeTest {
                                         new PoseTemplateDto("LEFT_TILT", vec),
                                         new PoseTemplateDto("RIGHT_TILT", vec),
                                         new PoseTemplateDto("FRONTAL", vec));
-                        KioskEnrollFaceRequest request = new KioskEnrollFaceRequest(VALID_OTP, token, templates, null);
+                        KioskEnrollFaceRequest request = new KioskEnrollFaceRequest(token, templates);
 
                         assertThatThrownBy(() -> realEnrollmentService.enrollFace(KIOSK_ID, request))
                                         .isInstanceOf(ApiException.class)
@@ -266,7 +266,7 @@ public class KioskEnrollFaceAdversarialChallengeTest {
                 void testService_EmptyTemplatesAndNullVector_ThrowsValidationFailed() {
                         String token = setupVerifiedSessionAndGetToken(VALID_OTP);
                         KioskEnrollFaceRequest request = new KioskEnrollFaceRequest(
-                                        VALID_OTP, token, Collections.emptyList(), null);
+                                        token, Collections.emptyList());
 
                         assertThatThrownBy(() -> realEnrollmentService.enrollFace(KIOSK_ID, request))
                                         .isInstanceOf(ApiException.class)
@@ -294,7 +294,7 @@ public class KioskEnrollFaceAdversarialChallengeTest {
                                         new PoseTemplateDto("FRONTAL", vec),
                                         new PoseTemplateDto("FRONTAL", vec),
                                         new PoseTemplateDto("LEFT_TILT", vec));
-                        KioskEnrollFaceRequest request = new KioskEnrollFaceRequest(VALID_OTP, token, templates, null);
+                        KioskEnrollFaceRequest request = new KioskEnrollFaceRequest(token, templates);
 
                         assertThatThrownBy(() -> realEnrollmentService.enrollFace(KIOSK_ID, request))
                                         .isInstanceOf(ApiException.class)
@@ -315,7 +315,7 @@ public class KioskEnrollFaceAdversarialChallengeTest {
                                         new PoseTemplateDto("LEFT_TILT", vec),
                                         new PoseTemplateDto("LEFT_TILT", vec),
                                         new PoseTemplateDto("RIGHT_TILT", vec));
-                        KioskEnrollFaceRequest request = new KioskEnrollFaceRequest(VALID_OTP, token, templates, null);
+                        KioskEnrollFaceRequest request = new KioskEnrollFaceRequest(token, templates);
 
                         assertThatThrownBy(() -> realEnrollmentService.enrollFace(KIOSK_ID, request))
                                         .isInstanceOf(ApiException.class)
@@ -336,7 +336,7 @@ public class KioskEnrollFaceAdversarialChallengeTest {
                                         new PoseTemplateDto("RIGHT_TILT", vec),
                                         new PoseTemplateDto("RIGHT_TILT", vec),
                                         new PoseTemplateDto("RIGHT_TILT", vec));
-                        KioskEnrollFaceRequest request = new KioskEnrollFaceRequest(VALID_OTP, token, templates, null);
+                        KioskEnrollFaceRequest request = new KioskEnrollFaceRequest(token, templates);
 
                         assertThatThrownBy(() -> realEnrollmentService.enrollFace(KIOSK_ID, request))
                                         .isInstanceOf(ApiException.class)
@@ -363,8 +363,8 @@ public class KioskEnrollFaceAdversarialChallengeTest {
                                         new PoseTemplateDto("FRONTAL", vec),
                                         new PoseTemplateDto("LEFT_TILT", vec),
                                         new PoseTemplateDto("BACKWARD", vec));
-                        KioskEnrollFaceRequest request = new KioskEnrollFaceRequest(VALID_OTP, VALID_SESSION_TOKEN,
-                                        templates, null);
+                        KioskEnrollFaceRequest request = new KioskEnrollFaceRequest(VALID_SESSION_TOKEN,
+                                        templates);
 
                         MvcResult mvcResult = mockMvc.perform(post(ENROLL_URL)
                                         .header("X-Kiosk-Id", KIOSK_ID)
@@ -389,8 +389,8 @@ public class KioskEnrollFaceAdversarialChallengeTest {
                                         new PoseTemplateDto("frontal", vec),
                                         new PoseTemplateDto("LEFT_TILT", vec),
                                         new PoseTemplateDto("RIGHT_TILT", vec));
-                        KioskEnrollFaceRequest request = new KioskEnrollFaceRequest(VALID_OTP, VALID_SESSION_TOKEN,
-                                        templates, null);
+                        KioskEnrollFaceRequest request = new KioskEnrollFaceRequest(VALID_SESSION_TOKEN,
+                                        templates);
 
                         mockMvc.perform(post(ENROLL_URL)
                                         .header("X-Kiosk-Id", KIOSK_ID)
@@ -411,8 +411,8 @@ public class KioskEnrollFaceAdversarialChallengeTest {
                                         new PoseTemplateDto("", vec),
                                         new PoseTemplateDto("LEFT_TILT", vec),
                                         new PoseTemplateDto("RIGHT_TILT", vec));
-                        KioskEnrollFaceRequest request = new KioskEnrollFaceRequest(VALID_OTP, VALID_SESSION_TOKEN,
-                                        templates, null);
+                        KioskEnrollFaceRequest request = new KioskEnrollFaceRequest(VALID_SESSION_TOKEN,
+                                        templates);
 
                         mockMvc.perform(post(ENROLL_URL)
                                         .header("X-Kiosk-Id", KIOSK_ID)
@@ -434,7 +434,7 @@ public class KioskEnrollFaceAdversarialChallengeTest {
                                         new PoseTemplateDto("FRONTAL", vec),
                                         new PoseTemplateDto("LEFT_TILT", vec),
                                         new PoseTemplateDto("UPWARD_TILT", vec));
-                        KioskEnrollFaceRequest request = new KioskEnrollFaceRequest(VALID_OTP, token, templates, null);
+                        KioskEnrollFaceRequest request = new KioskEnrollFaceRequest(token, templates);
 
                         assertThatThrownBy(() -> realEnrollmentService.enrollFace(KIOSK_ID, request))
                                         .isInstanceOf(ApiException.class)
@@ -463,8 +463,8 @@ public class KioskEnrollFaceAdversarialChallengeTest {
                                         new PoseTemplateDto("FRONTAL", validVec),
                                         new PoseTemplateDto("LEFT_TILT", shortVec),
                                         new PoseTemplateDto("RIGHT_TILT", validVec));
-                        KioskEnrollFaceRequest request = new KioskEnrollFaceRequest(VALID_OTP, VALID_SESSION_TOKEN,
-                                        templates, null);
+                        KioskEnrollFaceRequest request = new KioskEnrollFaceRequest(VALID_SESSION_TOKEN,
+                                        templates);
 
                         mockMvc.perform(post(ENROLL_URL)
                                         .header("X-Kiosk-Id", KIOSK_ID)
@@ -488,8 +488,8 @@ public class KioskEnrollFaceAdversarialChallengeTest {
                                         new PoseTemplateDto("FRONTAL", validVec),
                                         new PoseTemplateDto("LEFT_TILT", longVec),
                                         new PoseTemplateDto("RIGHT_TILT", validVec));
-                        KioskEnrollFaceRequest request = new KioskEnrollFaceRequest(VALID_OTP, VALID_SESSION_TOKEN,
-                                        templates, null);
+                        KioskEnrollFaceRequest request = new KioskEnrollFaceRequest(VALID_SESSION_TOKEN,
+                                        templates);
 
                         mockMvc.perform(post(ENROLL_URL)
                                         .header("X-Kiosk-Id", KIOSK_ID)
@@ -512,8 +512,8 @@ public class KioskEnrollFaceAdversarialChallengeTest {
                                         new PoseTemplateDto("FRONTAL", validVec),
                                         new PoseTemplateDto("LEFT_TILT", zeroVec),
                                         new PoseTemplateDto("RIGHT_TILT", validVec));
-                        KioskEnrollFaceRequest request = new KioskEnrollFaceRequest(VALID_OTP, VALID_SESSION_TOKEN,
-                                        templates, null);
+                        KioskEnrollFaceRequest request = new KioskEnrollFaceRequest(VALID_SESSION_TOKEN,
+                                        templates);
 
                         mockMvc.perform(post(ENROLL_URL)
                                         .header("X-Kiosk-Id", KIOSK_ID)
@@ -537,8 +537,8 @@ public class KioskEnrollFaceAdversarialChallengeTest {
                                         new PoseTemplateDto("FRONTAL", validVec),
                                         new PoseTemplateDto("LEFT_TILT", offNormVec),
                                         new PoseTemplateDto("RIGHT_TILT", validVec));
-                        KioskEnrollFaceRequest request = new KioskEnrollFaceRequest(VALID_OTP, VALID_SESSION_TOKEN,
-                                        templates, null);
+                        KioskEnrollFaceRequest request = new KioskEnrollFaceRequest(VALID_SESSION_TOKEN,
+                                        templates);
 
                         mockMvc.perform(post(ENROLL_URL)
                                         .header("X-Kiosk-Id", KIOSK_ID)
@@ -562,7 +562,7 @@ public class KioskEnrollFaceAdversarialChallengeTest {
                                         new PoseTemplateDto("FRONTAL", validVec),
                                         new PoseTemplateDto("LEFT_TILT", invalidDimensionVec),
                                         new PoseTemplateDto("RIGHT_TILT", validVec));
-                        KioskEnrollFaceRequest request = new KioskEnrollFaceRequest(VALID_OTP, token, templates, null);
+                        KioskEnrollFaceRequest request = new KioskEnrollFaceRequest(token, templates);
 
                         assertThatThrownBy(() -> realEnrollmentService.enrollFace(KIOSK_ID, request))
                                         .isInstanceOf(ApiException.class)
@@ -586,7 +586,7 @@ public class KioskEnrollFaceAdversarialChallengeTest {
                                         new PoseTemplateDto("FRONTAL", validVec),
                                         new PoseTemplateDto("LEFT_TILT", norm2Vec),
                                         new PoseTemplateDto("RIGHT_TILT", validVec));
-                        KioskEnrollFaceRequest request = new KioskEnrollFaceRequest(VALID_OTP, token, templates, null);
+                        KioskEnrollFaceRequest request = new KioskEnrollFaceRequest(token, templates);
 
                         assertThatThrownBy(() -> realEnrollmentService.enrollFace(KIOSK_ID, request))
                                         .isInstanceOf(ApiException.class)
@@ -600,109 +600,7 @@ public class KioskEnrollFaceAdversarialChallengeTest {
         }
 
         // =========================================================================
-        // 5. Legacy Single-Vector Backward Compatibility
-        // =========================================================================
-        @Nested
-        @DisplayName("5. Legacy Single-Vector Enrollment Backward Compatibility")
-        class LegacySingleVectorTests {
-
-                @Test
-                @DisplayName("REST Controller: Legacy request with vector512 and no templates succeeds with 200 OK")
-                void testController_LegacyEnrollment_SucceedsWith200() throws Exception {
-                        List<Float> legacyVector = createUnitVector512();
-                        KioskEnrollFaceRequest request = new KioskEnrollFaceRequest(
-                                        VALID_OTP,
-                                        VALID_SESSION_TOKEN,
-                                        legacyVector);
-
-                        EnrollmentResult mockResult = new EnrollmentResult(
-                                        1042L,
-                                        77L,
-                                        EmployeeStatus.ACTIVE,
-                                        OffsetDateTime.now(),
-                                        "NV-1042",
-                                        1,
-                                        List.of("FRONTAL"));
-
-                        when(kioskAuthService.authenticate(KIOSK_ID, KIOSK_SECRET)).thenReturn(activeKiosk);
-                        when(mockEnrollmentService.enrollFace(eq(KIOSK_ID), any(KioskEnrollFaceRequest.class)))
-                                        .thenReturn(mockResult);
-
-                        mockMvc.perform(post(ENROLL_URL)
-                                        .header("X-Kiosk-Id", KIOSK_ID)
-                                        .header("X-Kiosk-Secret", KIOSK_SECRET)
-                                        .contentType(MediaType.APPLICATION_JSON)
-                                        .content(objectMapper.writeValueAsString(request)))
-                                        .andExpect(status().isOk())
-                                        .andExpect(jsonPath("$.employeeId").value(1042))
-                                        .andExpect(jsonPath("$.templateCount").value(1))
-                                        .andExpect(jsonPath("$.poses[0]").value("FRONTAL"));
-                }
-
-                @Test
-                @DisplayName("Service Layer: Legacy request saves template as FRONTAL and activates employee")
-                void testService_LegacyEnrollment_SavesAsFrontalAndActivatesUser() {
-                        String token = setupVerifiedSessionAndGetToken(VALID_OTP);
-                        List<Float> legacyVector = createUnitVector512();
-                        KioskEnrollFaceRequest request = new KioskEnrollFaceRequest(
-                                        VALID_OTP,
-                                        token,
-                                        legacyVector);
-
-                        byte[] fakeCiphertext = new byte[2064];
-                        byte[] fakeIv = new byte[12];
-                        when(biometricCryptoService.encryptVector(
-                                        any(float[].class),
-                                        org.mockito.ArgumentMatchers.anyLong(),
-                                        any(PoseType.class)))
-                                        .thenReturn(new BiometricCryptoService.EncryptedVector(fakeCiphertext, fakeIv));
-                        when(biometricTemplateRepository.deactivateAllByUserId(1042L)).thenReturn(0);
-                        when(biometricTemplateRepository.save(any(BiometricTemplate.class))).thenAnswer(inv -> {
-                                BiometricTemplate bt = inv.getArgument(0);
-                                bt.setId(101L);
-                                return bt;
-                        });
-
-                        EnrollmentResult result = realEnrollmentService.enrollFace(KIOSK_ID, request);
-
-                        assertThat(result).isNotNull();
-                        assertThat(result.employeeId()).isEqualTo(1042L);
-                        assertThat(result.templateCount()).isEqualTo(1);
-                        assertThat(result.poses()).containsExactly("FRONTAL");
-                        assertThat(result.status()).isEqualTo(EmployeeStatus.ACTIVE);
-
-                        verify(biometricTemplateRepository).deactivateAllByUserId(1042L);
-                        verify(biometricCryptoService, times(1)).encryptVector(
-                                        any(float[].class),
-                                        org.mockito.ArgumentMatchers.anyLong(),
-                                        any(PoseType.class));
-                        verify(biometricTemplateRepository, times(1))
-                                        .save(argThat(bt -> bt.getPoseType() == PoseType.FRONTAL));
-                }
-
-                @Test
-                @DisplayName("REST Controller: Legacy vector with wrong dimension is rejected with 400 VALIDATION_FAILED")
-                void testController_LegacyVectorWrongDimension_RejectedWith400() throws Exception {
-                        List<Float> shortVector = List.of(1.0f, 0.0f);
-                        KioskEnrollFaceRequest request = new KioskEnrollFaceRequest(
-                                        VALID_OTP,
-                                        VALID_SESSION_TOKEN,
-                                        shortVector);
-
-                        mockMvc.perform(post(ENROLL_URL)
-                                        .header("X-Kiosk-Id", KIOSK_ID)
-                                        .header("X-Kiosk-Secret", KIOSK_SECRET)
-                                        .contentType(MediaType.APPLICATION_JSON)
-                                        .content(objectMapper.writeValueAsString(request)))
-                                        .andExpect(status().isBadRequest())
-                                        .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
-
-                        verifyNoInteractions(mockEnrollmentService);
-                }
-        }
-
-        // =========================================================================
-        // 6. Security, Header Boundary & RFC 7807 ProblemDetails Contract
+        // 5. Security, Header Boundary & RFC 7807 ProblemDetails Contract
         // =========================================================================
         @Nested
         @DisplayName("6. Boundary Constraints & RFC 7807 ProblemDetails Structure")

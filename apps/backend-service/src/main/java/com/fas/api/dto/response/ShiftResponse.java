@@ -1,5 +1,7 @@
 package com.fas.api.dto.response;
 
+import io.swagger.v3.oas.annotations.media.Schema;
+
 import java.time.LocalTime;
 import java.util.List;
 
@@ -10,7 +12,9 @@ public record ShiftResponse(
         Long id,
         String shiftCode,
         String shiftName,
+        @Schema(type = "string", format = "time", example = "08:00:00")
         LocalTime startTime,
+        @Schema(type = "string", format = "time", example = "17:00:00")
         LocalTime endTime,
         Integer gracePeriodMinutes,
         Boolean isActive,

@@ -164,9 +164,12 @@ public class OpenApiConfig {
             operation.setResponses(responses);
         }
 
-        // Chuẩn hóa 200 / 201 media type từ */* sang application/json
-        replaceWildcardMediaType(responses.get("200"));
-        replaceWildcardMediaType(responses.get("201"));
+        // Chuẩn hóa media type các phản hồi 2xx từ */* sang application/json
+        responses.forEach((code, resp) -> {
+            if (code != null && code.startsWith("2")) {
+                replaceWildcardMediaType(resp);
+            }
+        });
 
         // RFC 9457 ProblemDetails cho các mã lỗi chuẩn
         enrichErrorResponse(responses, "400", "Dữ liệu không hợp lệ (RFC 9457 ProblemDetails / VALIDATION_FAILED)", problemContent);

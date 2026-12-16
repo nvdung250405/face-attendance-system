@@ -116,7 +116,7 @@ class AuthRbacSodIT extends AbstractPostgresIT {
         HttpResponse<String> suspendAdmin = patchJson(
                 "/api/v1/admin/employees/" + admin.getId() + "/status",
                 new UpdateEmployeeStatusRequest(
-                        EmploymentStatus.SUSPENDED, null, null, "Attempted SoD breach"),
+                        EmploymentStatus.SUSPENDED, null, "Attempted SoD breach"),
                 hrJwt);
         assertThat(suspendAdmin.statusCode()).isEqualTo(403);
         assertThat(objectMapper.readTree(suspendAdmin.body()).get("code").asText())

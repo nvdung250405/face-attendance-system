@@ -21,8 +21,10 @@ import com.fas.data.entity.Kiosk;
 import com.fas.data.entity.Site;
 import com.fas.data.entity.User;
 import com.fas.data.enums.KioskStatus;
+import com.fas.data.enums.OfflineSyncConflictStatus;
 import com.fas.data.repository.BiometricTemplateRepository;
 import com.fas.data.repository.KioskRepository;
+import com.fas.data.repository.OfflineSyncConflictRepository;
 import com.fas.data.repository.SiteRepository;
 import com.fas.data.repository.UserRepository;
 import com.fas.security.websocket.StompSessionRegistry;
@@ -71,6 +73,7 @@ public class KioskAdminService {
     private final BusinessCodeGenerator businessCodeGenerator;
     private final StompSessionRegistry stompSessionRegistry;
     private final StompEventBroadcaster stompEventBroadcaster;
+    private final OfflineSyncConflictRepository offlineSyncConflictRepository;
     private final SecureRandom secureRandom = new SecureRandom();
 
     @Autowired
@@ -82,10 +85,11 @@ public class KioskAdminService {
             PasswordEncoder passwordEncoder,
             BusinessCodeGenerator businessCodeGenerator,
             @Autowired(required = false) StompSessionRegistry stompSessionRegistry,
-            @Autowired(required = false) StompEventBroadcaster stompEventBroadcaster) {
+            @Autowired(required = false) StompEventBroadcaster stompEventBroadcaster,
+            @Autowired(required = false) OfflineSyncConflictRepository offlineSyncConflictRepository) {
         this(kioskRepository, siteRepository, biometricTemplateRepository, userRepository,
                 passwordEncoder, Clock.systemDefaultZone(), businessCodeGenerator,
-                stompSessionRegistry, stompEventBroadcaster);
+                stompSessionRegistry, stompEventBroadcaster, offlineSyncConflictRepository);
     }
 
     public KioskAdminService(
@@ -145,6 +149,22 @@ public class KioskAdminService {
             BusinessCodeGenerator businessCodeGenerator,
             StompSessionRegistry stompSessionRegistry,
             StompEventBroadcaster stompEventBroadcaster) {
+        this(kioskRepository, siteRepository, biometricTemplateRepository, userRepository,
+                passwordEncoder, clock, businessCodeGenerator, stompSessionRegistry,
+                stompEventBroadcaster, null);
+    }
+
+    public KioskAdminService(
+            KioskRepository kioskRepository,
+            SiteRepository siteRepository,
+            BiometricTemplateRepository biometricTemplateRepository,
+            UserRepository userRepository,
+            PasswordEncoder passwordEncoder,
+            Clock clock,
+            BusinessCodeGenerator businessCodeGenerator,
+            StompSessionRegistry stompSessionRegistry,
+            StompEventBroadcaster stompEventBroadcaster,
+            OfflineSyncConflictRepository offlineSyncConflictRepository) {
         this.kioskRepository = kioskRepository;
         this.siteRepository = siteRepository;
         this.biometricTemplateRepository = biometricTemplateRepository;
@@ -154,6 +174,7 @@ public class KioskAdminService {
         this.businessCodeGenerator = businessCodeGenerator;
         this.stompSessionRegistry = stompSessionRegistry;
         this.stompEventBroadcaster = stompEventBroadcaster;
+        this.offlineSyncConflictRepository = offlineSyncConflictRepository;
     }
 
     /**
@@ -230,8 +251,9 @@ public class KioskAdminService {
      */
     @Transactional(readOnly = true)
     public List<KioskItemResponse> listKiosks(Long siteId, KioskStatus status) {
+        Map<String, Integer> dlqCounts = loadOpenDlqCounts();
         return kioskRepository.findAll().stream()
-                .map(this::toKioskItem)
+                .map(kiosk -> toKioskItem(kiosk, dlqCounts.getOrDefault(kiosk.getId(), 0)))
                 .filter(item -> siteId == null || siteId.equals(item.siteId()))
                 .filter(item -> status == null || status == item.status())
                 .toList();
@@ -243,7 +265,8 @@ public class KioskAdminService {
     @Transactional(readOnly = true)
     public PageResponse<KioskItemResponse> listKiosks(Pageable pageable) {
         Page<Kiosk> page = kioskRepository.findAll(pageable);
-        return PageResponse.map(page, this::toKioskItem);
+        Map<String, Integer> dlqCounts = loadOpenDlqCounts();
+        return PageResponse.map(page, kiosk -> toKioskItem(kiosk, dlqCounts.getOrDefault(kiosk.getId(), 0)));
     }
 
     /**
@@ -251,8 +274,9 @@ public class KioskAdminService {
      */
     @Transactional(readOnly = true)
     public List<KioskItemResponse> listAllKiosks() {
+        Map<String, Integer> dlqCounts = loadOpenDlqCounts();
         return kioskRepository.findAll().stream()
-                .map(this::toKioskItem)
+                .map(kiosk -> toKioskItem(kiosk, dlqCounts.getOrDefault(kiosk.getId(), 0)))
                 .toList();
     }
 
@@ -494,6 +518,10 @@ public class KioskAdminService {
     }
 
     private KioskItemResponse toKioskItem(Kiosk kiosk) {
+        return toKioskItem(kiosk, countOpenDlqForKiosk(kiosk.getId()));
+    }
+
+    private KioskItemResponse toKioskItem(Kiosk kiosk, int dlqCount) {
         Instant now = clock.instant();
         boolean isOnline = Boolean.TRUE.equals(kiosk.getIsActive())
                 && kiosk.getLastPingAt() != null
@@ -515,9 +543,36 @@ public class KioskAdminService {
                 kiosk.getOfflineCacheTtlHours() != null
                         ? kiosk.getOfflineCacheTtlHours()
                         : DEFAULT_OFFLINE_CACHE_TTL_HOURS,
+                Math.max(0, dlqCount),
                 kiosk.getCreatedAt(),
                 isOnline
         );
+    }
+
+    private int countOpenDlqForKiosk(String kioskId) {
+        if (offlineSyncConflictRepository == null || !StringUtils.hasText(kioskId)) {
+            return 0;
+        }
+        return (int) offlineSyncConflictRepository.countByKioskIdAndStatus(
+                kioskId, OfflineSyncConflictStatus.OPEN);
+    }
+
+    private Map<String, Integer> loadOpenDlqCounts() {
+        if (offlineSyncConflictRepository == null) {
+            return Map.of();
+        }
+        List<Object[]> rows = offlineSyncConflictRepository
+                .countGroupedByKioskIdAndStatus(OfflineSyncConflictStatus.OPEN);
+        if (rows == null || rows.isEmpty()) {
+            return Map.of();
+        }
+        Map<String, Integer> counts = new LinkedHashMap<>();
+        for (Object[] row : rows) {
+            if (row != null && row.length >= 2 && row[0] != null && row[1] instanceof Number num) {
+                counts.put(String.valueOf(row[0]), num.intValue());
+            }
+        }
+        return counts;
     }
 
     private Map<String, Object> mapToAuditState(Kiosk kiosk) {

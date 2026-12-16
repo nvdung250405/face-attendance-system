@@ -90,7 +90,7 @@ class AdminEmployeeControllerTest {
         @DisplayName("Khởi tạo hồ sơ thành công trả về 201 Created với ACTIVE + NOT_CONSENTED")
         void createEmployee_Success_Returns201() throws Exception {
             CreateEmployeeRequest request = new CreateEmployeeRequest(
-                    "NV-1042", "Ngô Văn Dũng", "dung.nv@company.com", "Phòng Kỹ thuật", Role.EMPLOYEE
+                    "NV-1042", "Ngô Văn Dũng", "dung.nv@company.com", 1L, List.of(1L), 10L
             );
 
             CreateEmployeeResponse response = new CreateEmployeeResponse(
@@ -121,7 +121,7 @@ class AdminEmployeeControllerTest {
         @DisplayName("Tạo nhân viên khi không truyền employeeCode -> thành công 201 Created")
         void createEmployee_WithoutEmployeeCode_Returns201() throws Exception {
             CreateEmployeeRequest request = new CreateEmployeeRequest(
-                    null, "Ngô Văn Dũng", "dung.nv@company.com", "Phòng Kỹ thuật", Role.EMPLOYEE
+                    null, "Ngô Văn Dũng", "dung.nv@company.com", 1L, List.of(1L), 10L
             );
 
             CreateEmployeeResponse response = new CreateEmployeeResponse(
@@ -146,7 +146,7 @@ class AdminEmployeeControllerTest {
         @DisplayName("Trùng mã nhân viên hoặc email -> ném 409 Conflict EMPLOYEE_ALREADY_EXISTS")
         void createEmployee_Duplicate_Returns409() throws Exception {
             CreateEmployeeRequest request = new CreateEmployeeRequest(
-                    "NV-1042", "Ngô Văn Dũng", "dung.nv@company.com", "Phòng Kỹ thuật", Role.EMPLOYEE
+                    "NV-1042", "Ngô Văn Dũng", "dung.nv@company.com", 1L, List.of(1L), 10L
             );
 
             when(accountManagementService.createEmployee(any(CreateEmployeeRequest.class)))
@@ -164,7 +164,7 @@ class AdminEmployeeControllerTest {
         @DisplayName("Dữ liệu đầu vào không hợp lệ (mã hoặc họ tên trống, sai định dạng email) -> trả về 400 Bad Request")
         void createEmployee_InvalidInput_Returns400() throws Exception {
             CreateEmployeeRequest request = new CreateEmployeeRequest(
-                    "", "", "invalid-email-format", null, null
+                    "", "", "invalid-email-format", null, null, null
             );
 
             mockMvc.perform(post("/api/v1/admin/employees")
@@ -185,7 +185,7 @@ class AdminEmployeeControllerTest {
         @DisplayName("Cập nhật hồ sơ thành công trả về 200 OK và EmployeeItem")
         void updateEmployeeProfile_Success_Returns200() throws Exception {
             UpdateEmployeeRequest request = new UpdateEmployeeRequest(
-                    "Ngô Văn Dũng (Mới)", "dung.new@company.com", "Phòng R&D", Role.HR_MANAGER
+                    "Ngô Văn Dũng (Mới)", "dung.new@company.com", 1L, List.of(1L), 10L
             );
 
             EmployeeItem response = new EmployeeItem(
@@ -213,7 +213,7 @@ class AdminEmployeeControllerTest {
         @DisplayName("Không tìm thấy nhân viên khi cập nhật -> trả về 404 Not Found EMPLOYEE_NOT_FOUND")
         void updateEmployeeProfile_NotFound_Returns404() throws Exception {
             UpdateEmployeeRequest request = new UpdateEmployeeRequest(
-                    "Ngô Văn Dũng", null, null, null
+                    "Ngô Văn Dũng", null, null, null, null
             );
 
             when(accountManagementService.updateEmployeeProfile(eq(9999L), any(UpdateEmployeeRequest.class)))
@@ -230,7 +230,7 @@ class AdminEmployeeControllerTest {
         @DisplayName("Email mới trùng lặp với tài khoản khác -> trả về 409 Conflict EMPLOYEE_ALREADY_EXISTS")
         void updateEmployeeProfile_DuplicateEmail_Returns409() throws Exception {
             UpdateEmployeeRequest request = new UpdateEmployeeRequest(
-                    null, "existing@company.com", null, null
+                    null, "existing@company.com", null, null, null
             );
 
             when(accountManagementService.updateEmployeeProfile(eq(1042L), any(UpdateEmployeeRequest.class)))
@@ -247,7 +247,7 @@ class AdminEmployeeControllerTest {
         @DisplayName("Email sai định dạng khi cập nhật -> trả về 400 Bad Request VALIDATION_FAILED")
         void updateEmployeeProfile_InvalidEmail_Returns400() throws Exception {
             UpdateEmployeeRequest request = new UpdateEmployeeRequest(
-                    null, "not-an-email", null, null
+                    null, "not-an-email", null, null, null
             );
 
             mockMvc.perform(put("/api/v1/admin/employees/1042")
@@ -268,7 +268,7 @@ class AdminEmployeeControllerTest {
         @DisplayName("Vô hiệu hóa nhân sự (status = TERMINATED) thành công trả về 200 OK")
         void updateEmployeeStatus_Terminate_Returns200() throws Exception {
             UpdateEmployeeStatusRequest request = new UpdateEmployeeStatusRequest(
-                    EmployeeStatus.TERMINATED, "Thôi việc theo nguyện vọng cá nhân"
+                    EmploymentStatus.TERMINATED, LocalDate.of(2026, 10, 15), "Thôi việc theo nguyện vọng cá nhân"
             );
 
             EmployeeItem response = new EmployeeItem(
@@ -294,7 +294,7 @@ class AdminEmployeeControllerTest {
         @DisplayName("Không tìm thấy nhân viên khi cập nhật trạng thái -> trả về 404 Not Found")
         void updateEmployeeStatus_NotFound_Returns404() throws Exception {
             UpdateEmployeeStatusRequest request = new UpdateEmployeeStatusRequest(
-                    EmployeeStatus.TERMINATED, "Lý do hợp lệ"
+                    EmploymentStatus.TERMINATED, LocalDate.of(2026, 10, 15), "Lý do hợp lệ"
             );
 
             when(accountManagementService.updateEmployeeStatus(eq(9999L), any(UpdateEmployeeStatusRequest.class)))
@@ -311,7 +311,7 @@ class AdminEmployeeControllerTest {
         @DisplayName("Trạng thái để trống khi gọi cập nhật -> trả về 400 Bad Request VALIDATION_FAILED")
         void updateEmployeeStatus_NullStatus_Returns400() throws Exception {
             UpdateEmployeeStatusRequest request = new UpdateEmployeeStatusRequest(
-                    (EmployeeStatus) null, "Thiếu trạng thái"
+                    null, null, "Thiếu trạng thái"
             );
 
             mockMvc.perform(patch("/api/v1/admin/employees/1042/status")
@@ -370,7 +370,7 @@ class AdminEmployeeControllerTest {
         @DisplayName("PUT /api/v1/admin/employees/{id} trả về 200 OK")
         void putEmployeeProfile_Returns200() throws Exception {
             UpdateEmployeeRequest request = new UpdateEmployeeRequest(
-                    "Ngô Văn Dũng", "dung.nv@company.com", "Kỹ thuật", Role.EMPLOYEE
+                    "Ngô Văn Dũng", "dung.nv@company.com", 1L, List.of(1L), 10L
             );
             EmployeeItem response = new EmployeeItem(
                     1042L, "NV-1042", "Ngô Văn Dũng", "dung.nv@company.com",

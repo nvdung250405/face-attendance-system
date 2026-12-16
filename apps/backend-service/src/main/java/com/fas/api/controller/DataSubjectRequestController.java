@@ -65,17 +65,6 @@ public class DataSubjectRequestController {
         return PageResponse.from(requests);
     }
 
-    @Deprecated(forRemoval = true)
-    @GetMapping("/employee/data-requests/{id}")
-    @ResponseStatus(HttpStatus.OK)
-    @PreAuthorize("isAuthenticated()")
-    public DataSubjectRequestResponse getMyRequestDetail(
-            @PathVariable("id") Long id,
-            Principal principal) {
-        Long userId = currentUserService.getCurrentUserId(principal);
-        return dataSubjectRequestService.getRequestByIdForUser(id, userId);
-    }
-
     @GetMapping("/dpo/data-requests")
     @ResponseStatus(HttpStatus.OK)
     @PreAuthorize("hasAnyRole('DPO', 'ADMIN')")

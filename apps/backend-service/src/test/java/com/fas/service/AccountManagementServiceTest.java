@@ -146,10 +146,7 @@ class AccountManagementServiceTest {
                     "nguyenvana@company.com",
                     1L,
                     List.of(1L),
-                    10L,
-                    null,
-                    Role.EMPLOYEE,
-                    null);
+                    10L);
 
             when(departmentRepository.findById(10L)).thenReturn(Optional.of(dept));
             when(siteRepository.findById(1L)).thenReturn(Optional.of(site));
@@ -205,40 +202,18 @@ class AccountManagementServiceTest {
         }
 
         @Test
-        @DisplayName("Tạo nhân viên với initialPassword tùy chọn: sử dụng initialPassword và không trả temporaryPassword")
-        void createEmployee_WithInitialPassword_Success() {
-            CreateEmployeeRequest request = new CreateEmployeeRequest(
-                    "NV-1009", "Trần Văn D", "tranvand@company.com",
-                    null, null, null, "Kỹ thuật", Role.EMPLOYEE, "Initial@123");
-
-            when(userRepository.existsByEmployeeCode("NV-1009")).thenReturn(false);
-            when(userRepository.existsByEmail("tranvand@company.com")).thenReturn(false);
-            when(passwordEncoder.encode("Initial@123")).thenReturn("$2a$12$encodedInitial");
-            when(userRepository.save(any(User.class))).thenAnswer(inv -> {
-                User u = inv.getArgument(0);
-                u.setId(9L);
-                u.setCreatedAt(NOW);
-                return u;
-            });
-
-            CreateEmployeeResponse response = accountManagementService.createEmployee(request);
-
-            assertThat(response.temporaryPassword()).isNull();
-            assertThat(response.employmentStatus()).isEqualTo(EmploymentStatus.ACTIVE);
-            assertThat(response.biometricStatus()).isEqualTo(BiometricStatus.NOT_CONSENTED);
-            verify(passwordEncoder).encode("Initial@123");
-        }
-
-        @Test
         @DisplayName("Tạo nhân viên khi employeeCode null: tự động sinh mã nhân viên ngữ nghĩa")
         void createEmployee_BlankEmployeeCode_AutoGeneratesCode() {
+            Department dept = Department.builder().id(10L).departmentCode("ENG").departmentName("Kỹ thuật").build();
             CreateEmployeeRequest request = new CreateEmployeeRequest(
                     null,
                     "Nguyễn Văn A",
                     "nguyenvana@company.com",
-                    "Kỹ thuật",
-                    Role.EMPLOYEE);
+                    null,
+                    null,
+                    10L);
 
+            when(departmentRepository.findById(10L)).thenReturn(Optional.of(dept));
             when(userRepository.findTopByEmployeeCodeStartingWithOrderByEmployeeCodeDesc("EMP-ENG-26")).thenReturn(Optional.empty());
             when(userRepository.existsByEmail("nguyenvana@company.com")).thenReturn(false);
             when(passwordEncoder.encode(anyString())).thenReturn("$2a$12$hashedTemporaryPassword");
@@ -273,8 +248,9 @@ class AccountManagementServiceTest {
                     "NV-1001",
                     "Nguyễn Văn A",
                     "nguyenvana@company.com",
-                    "Kỹ thuật",
-                    Role.EMPLOYEE);
+                    null,
+                    null,
+                    null);
 
             when(userRepository.existsByEmployeeCode("NV-1001")).thenReturn(true);
 
@@ -295,8 +271,9 @@ class AccountManagementServiceTest {
                     "NV-1001",
                     "Nguyễn Văn A",
                     "nguyenvana@company.com",
-                    "Kỹ thuật",
-                    Role.EMPLOYEE);
+                    null,
+                    null,
+                    null);
 
             when(userRepository.existsByEmployeeCode("NV-1001")).thenReturn(false);
             when(userRepository.existsByEmail("nguyenvana@company.com")).thenReturn(true);
@@ -348,7 +325,9 @@ class AccountManagementServiceTest {
         @Test
         @DisplayName("Cập nhật hồ sơ thành công khi thay đổi thông tin hợp lệ")
         void updateEmployeeProfile_Success() {
+            Department financeDept = Department.builder().id(20L).departmentCode("FIN").departmentName("Tài chính").build();
             when(userRepository.findById(2L)).thenReturn(Optional.of(existingUser));
+            when(departmentRepository.findById(20L)).thenReturn(Optional.of(financeDept));
             when(userRepository.existsByEmail("new.email@company.com")).thenReturn(false);
             when(userRepository.save(any(User.class))).thenAnswer(i -> i.getArgument(0));
             when(biometricTemplateRepository.existsByUserIdAndIsActiveTrue(2L)).thenReturn(false);
@@ -356,15 +335,16 @@ class AccountManagementServiceTest {
             UpdateEmployeeRequest request = new UpdateEmployeeRequest(
                     "Trần Thị Bích",
                     "new.email@company.com",
-                    "Tài chính",
-                    Role.HR_MANAGER);
+                    null,
+                    null,
+                    20L);
 
             EmployeeItem result = accountManagementService.updateEmployeeProfile(2L, request);
 
             assertThat(result.fullName()).isEqualTo("Trần Thị Bích");
             assertThat(result.email()).isEqualTo("new.email@company.com");
             assertThat(result.department()).isEqualTo("Tài chính");
-            assertThat(result.role()).isEqualTo(Role.HR_MANAGER);
+            assertThat(result.role()).isEqualTo(Role.EMPLOYEE);
             assertThat(result.hasBiometric()).isFalse();
             assertThat(result.hasPin()).isFalse();
         }
@@ -379,8 +359,9 @@ class AccountManagementServiceTest {
             UpdateEmployeeRequest request = new UpdateEmployeeRequest(
                     "Trần Thị B",
                     "tranthib@company.com", // cùng email
-                    "Kế toán",
-                    Role.EMPLOYEE);
+                    null,
+                    null,
+                    null);
 
             EmployeeItem result = accountManagementService.updateEmployeeProfile(2L, request);
 
@@ -398,6 +379,7 @@ class AccountManagementServiceTest {
                     null,
                     "other@company.com",
                     null,
+                    null,
                     null);
 
             assertThatThrownBy(() -> accountManagementService.updateEmployeeProfile(2L, request))
@@ -413,7 +395,7 @@ class AccountManagementServiceTest {
         void updateEmployeeProfile_NotFound_ThrowsException() {
             when(userRepository.findById(999L)).thenReturn(Optional.empty());
 
-            UpdateEmployeeRequest request = new UpdateEmployeeRequest("Tên mới", null, null, null);
+            UpdateEmployeeRequest request = new UpdateEmployeeRequest("Tên mới", null, null, null, null);
 
             assertThatThrownBy(() -> accountManagementService.updateEmployeeProfile(999L, request))
                     .isInstanceOf(ApiException.class)
@@ -421,65 +403,6 @@ class AccountManagementServiceTest {
                         ApiException apiEx = (ApiException) ex;
                         assertThat(apiEx.getErrorCode()).isEqualTo(ApiErrorCode.EMPLOYEE_NOT_FOUND);
                     });
-        }
-
-        @Test
-        @DisplayName("Hạ cấp ADMIN thất bại khi là ADMIN đang hoạt động cuối cùng -> 409 Conflict")
-        void updateEmployeeProfile_DemoteLastAdmin_ThrowsConflict() {
-            User lastAdmin = User.builder()
-                    .id(1L)
-                    .role(Role.ADMIN)
-                    .status(EmployeeStatus.ACTIVE)
-                    .build();
-            when(userRepository.findById(1L)).thenReturn(Optional.of(lastAdmin));
-            when(userRepository.findByRoleAndStatusForUpdate(Role.ADMIN, EmployeeStatus.ACTIVE))
-                    .thenReturn(List.of(lastAdmin));
-
-            UpdateEmployeeRequest request = new UpdateEmployeeRequest(
-                    "Admin Name",
-                    null,
-                    null,
-                    Role.EMPLOYEE);
-
-            assertThatThrownBy(() -> accountManagementService.updateEmployeeProfile(1L, request))
-                    .isInstanceOf(ApiException.class)
-                    .satisfies(ex -> {
-                        ApiException apiEx = (ApiException) ex;
-                        assertThat(apiEx.getErrorCode()).isEqualTo(ApiErrorCode.LAST_ADMIN_CANNOT_BE_DEMOTED);
-                    });
-        }
-
-        @Test
-        @DisplayName("Hạ cấp ADMIN thành công khi hệ thống còn ADMIN đang hoạt động khác")
-        void updateEmployeeProfile_DemoteAdminWhenMultipleAdminsExist_Success() {
-            User adminToDemote = User.builder()
-                    .id(1L)
-                    .role(Role.ADMIN)
-                    .status(EmployeeStatus.ACTIVE)
-                    .fullName("Admin One")
-                    .email("admin1@company.com")
-                    .createdAt(NOW)
-                    .build();
-            User secondAdmin = User.builder()
-                    .id(2L)
-                    .role(Role.ADMIN)
-                    .status(EmployeeStatus.ACTIVE)
-                    .build();
-
-            when(userRepository.findById(1L)).thenReturn(Optional.of(adminToDemote));
-            when(userRepository.findByRoleAndStatusForUpdate(Role.ADMIN, EmployeeStatus.ACTIVE))
-                    .thenReturn(List.of(adminToDemote, secondAdmin));
-            when(userRepository.save(any(User.class))).thenAnswer(i -> i.getArgument(0));
-            when(biometricTemplateRepository.existsByUserIdAndIsActiveTrue(1L)).thenReturn(false);
-
-            UpdateEmployeeRequest request = new UpdateEmployeeRequest(
-                    "Admin One",
-                    null,
-                    null,
-                    Role.EMPLOYEE);
-
-            EmployeeItem result = accountManagementService.updateEmployeeProfile(1L, request);
-            assertThat(result.role()).isEqualTo(Role.EMPLOYEE);
         }
     }
 
@@ -516,7 +439,8 @@ class AccountManagementServiceTest {
             when(refreshTokenRepository.findByUserIdAndRevokedAtIsNull(3L)).thenReturn(List.of(token1, token2));
 
             UpdateEmployeeStatusRequest request = new UpdateEmployeeStatusRequest(
-                    EmployeeStatus.TERMINATED,
+                    EmploymentStatus.TERMINATED,
+                    null,
                     "Nghỉ việc theo nguyện vọng");
 
             EmployeeItem result = accountManagementService.updateEmployeeStatus(3L, request);
@@ -549,7 +473,8 @@ class AccountManagementServiceTest {
                     .thenReturn(List.of(adminUser));
 
             UpdateEmployeeStatusRequest request = new UpdateEmployeeStatusRequest(
-                    EmployeeStatus.TERMINATED,
+                    EmploymentStatus.TERMINATED,
+                    null,
                     "Vô hiệu hóa admin cuối cùng");
 
             assertThatThrownBy(() -> accountManagementService.updateEmployeeStatus(3L, request))
@@ -570,7 +495,8 @@ class AccountManagementServiceTest {
             when(userRepository.save(any(User.class))).thenAnswer(i -> i.getArgument(0));
 
             UpdateEmployeeStatusRequest request = new UpdateEmployeeStatusRequest(
-                    EmployeeStatus.ACTIVE,
+                    EmploymentStatus.ACTIVE,
+                    null,
                     "Quay lại làm việc");
 
             EmployeeItem result = accountManagementService.updateEmployeeStatus(3L, request);
@@ -586,11 +512,10 @@ class AccountManagementServiceTest {
             adminUser.setTerminatedDate(LocalDate.now(fixedClock).minusDays(5));
             when(userRepository.findById(3L)).thenReturn(Optional.of(adminUser));
 
-            for (EmployeeStatus target : List.of(
-                    EmployeeStatus.ACTIVE,
-                    EmployeeStatus.SUSPENDED,
-                    EmployeeStatus.PENDING_CONSENT)) {
-                UpdateEmployeeStatusRequest request = new UpdateEmployeeStatusRequest(target, "Thử khôi phục");
+            for (EmploymentStatus target : List.of(
+                    EmploymentStatus.ACTIVE,
+                    EmploymentStatus.SUSPENDED)) {
+                UpdateEmployeeStatusRequest request = new UpdateEmployeeStatusRequest(target, null, "Thử khôi phục");
 
                 assertThatThrownBy(() -> accountManagementService.updateEmployeeStatus(3L, request))
                         .isInstanceOf(ApiException.class)
@@ -601,10 +526,10 @@ class AccountManagementServiceTest {
         }
 
         @Test
-        @DisplayName("Từ chối chuyển từ ACTIVE hoặc SUSPENDED về PENDING_CONSENT -> 400 VALIDATION_FAILED")
-        void updateEmployeeStatus_BackToPendingConsent_ThrowsValidationFailed() {
+        @DisplayName("Từ chối khi employmentStatus null -> 400 VALIDATION_FAILED")
+        void updateEmployeeStatus_NullStatus_ThrowsValidationFailed() {
             assertThatThrownBy(() -> accountManagementService.updateEmployeeStatus(
-                    3L, new UpdateEmployeeStatusRequest(EmployeeStatus.PENDING_CONSENT, "Lý do")))
+                    3L, new UpdateEmployeeStatusRequest(null, null, "Lý do")))
                     .isInstanceOf(ApiException.class)
                     .satisfies(ex -> assertThat(((ApiException) ex).getErrorCode())
                             .isEqualTo(ApiErrorCode.VALIDATION_FAILED));
@@ -618,7 +543,7 @@ class AccountManagementServiceTest {
             when(userRepository.findById(3L)).thenReturn(Optional.of(adminUser));
 
             assertThatThrownBy(() -> accountManagementService.updateEmployeeStatus(
-                    3L, new UpdateEmployeeStatusRequest(EmployeeStatus.SUSPENDED, "Self"), 3L))
+                    3L, new UpdateEmployeeStatusRequest(EmploymentStatus.SUSPENDED, null, "Self"), 3L))
                     .isInstanceOf(ApiException.class)
                     .satisfies(ex -> assertThat(((ApiException) ex).getErrorCode())
                             .isEqualTo(ApiErrorCode.SELF_APPROVAL_FORBIDDEN));
@@ -633,7 +558,7 @@ class AccountManagementServiceTest {
             when(userRepository.findById(3L)).thenReturn(Optional.of(adminUser));
 
             assertThatThrownBy(() -> accountManagementService.updateEmployeeStatus(
-                    3L, new UpdateEmployeeStatusRequest(EmployeeStatus.SUSPENDED, "Lock"), 10L))
+                    3L, new UpdateEmployeeStatusRequest(EmploymentStatus.SUSPENDED, null, "Lock"), 10L))
                     .isInstanceOf(ApiException.class)
                     .satisfies(ex -> assertThat(((ApiException) ex).getErrorCode())
                             .isEqualTo(ApiErrorCode.SOD_VIOLATION));
@@ -713,7 +638,8 @@ class AccountManagementServiceTest {
             when(refreshTokenRepository.findByUserIdAndRevokedAtIsNull(3L)).thenReturn(List.of(token));
 
             UpdateEmployeeStatusRequest request = new UpdateEmployeeStatusRequest(
-                    EmployeeStatus.SUSPENDED,
+                    EmploymentStatus.SUSPENDED,
+                    null,
                     "Đang kiểm tra kỷ luật");
 
             EmployeeItem result = accountManagementService.updateEmployeeStatus(3L, request);

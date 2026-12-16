@@ -1,6 +1,7 @@
 package com.fas.api.controller;
 
 import com.fas.api.dto.request.CreateShiftRequest;
+import com.fas.api.dto.request.PatchShiftRequest;
 import com.fas.api.dto.request.UpdateShiftRequest;
 import com.fas.api.dto.response.ShiftResponse;
 import com.fas.service.ShiftManagementService;
@@ -61,8 +62,8 @@ public class ShiftController {
     @ResponseStatus(HttpStatus.OK)
     public ShiftResponse updateShift(
             @PathVariable("id") Long id,
-            @Valid @RequestBody UpdateShiftRequest request) {
-        return shiftManagementService.updateShift(id, request);
+            @Valid @RequestBody PatchShiftRequest request) {
+        return shiftManagementService.patchShift(id, request);
     }
 
     /**
@@ -73,35 +74,5 @@ public class ShiftController {
     public List<ShiftResponse> getAllShifts(
             @RequestParam(name = "activeOnly", required = false) Boolean activeOnly) {
         return shiftManagementService.getAllShifts(activeOnly);
-    }
-
-    /**
-     * Retrieves a single shift definition ({@code GET /api/v1/admin/shifts/{id}}).
-     */
-    @Deprecated(forRemoval = true)
-    @GetMapping("/{id}")
-    @ResponseStatus(HttpStatus.OK)
-    public ShiftResponse getShiftById(@PathVariable("id") Long id) {
-        return shiftManagementService.getShift(id);
-    }
-
-    /**
-     * Deactivates a shift if not currently assigned ({@code POST /api/v1/admin/shifts/{id}/deactivate}).
-     */
-    @Deprecated(forRemoval = true)
-    @PostMapping("/{id}/deactivate")
-    @ResponseStatus(HttpStatus.OK)
-    public ShiftResponse deactivateShift(@PathVariable("id") Long id) {
-        return shiftManagementService.deactivateShift(id);
-    }
-
-    /**
-     * Re-activates a shift ({@code POST /api/v1/admin/shifts/{id}/activate}).
-     */
-    @Deprecated(forRemoval = true)
-    @PostMapping("/{id}/activate")
-    @ResponseStatus(HttpStatus.OK)
-    public ShiftResponse activateShift(@PathVariable("id") Long id) {
-        return shiftManagementService.activateShift(id);
     }
 }

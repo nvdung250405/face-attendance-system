@@ -38,6 +38,10 @@ public interface OfflineSyncConflictRepository extends JpaRepository<OfflineSync
 
     long countByKioskIdAndStatus(String kioskId, OfflineSyncConflictStatus status);
 
+    @Query("SELECT c.kiosk.id, COUNT(c) FROM OfflineSyncConflict c "
+            + "WHERE c.status = :status GROUP BY c.kiosk.id")
+    List<Object[]> countGroupedByKioskIdAndStatus(@Param("status") OfflineSyncConflictStatus status);
+
     @Query("SELECT COUNT(c) FROM OfflineSyncConflict c WHERE c.status = :status "
             + "AND c.punchTimestamp >= :startInstant AND c.punchTimestamp < :endInstant")
     long countByStatusAndPunchTimestampRange(

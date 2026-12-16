@@ -202,28 +202,15 @@ class ConsentWithdrawalControllerTest {
     }
 
     @Test
-    @DisplayName("DPO tra cứu với status=PROCESSED -> ưu tiên status tường minh")
-    void getAllWithdrawals_explicitStatus_delegatesExplicitStatus() throws Exception {
-        when(consentWithdrawalService.getAllWithdrawals(eq("PROCESSED"), any(Pageable.class)))
+    @DisplayName("DPO tra cứu với pendingOnly=false -> ủy quyền phân trang không lọc")
+    void getAllWithdrawals_pendingOnlyFalse_delegatesUnfiltered() throws Exception {
+        when(consentWithdrawalService.getAllWithdrawals(any(Pageable.class)))
                 .thenReturn(new PageImpl<>(List.of(sampleResponse), PageRequest.of(0, 20), 1));
 
-        mockMvc.perform(get("/api/v1/dpo/consent-withdrawals")
-                        .param("status", "PROCESSED")
-                        .param("pendingOnly", "true"))
+        mockMvc.perform(get("/api/v1/dpo/consent-withdrawals").param("pendingOnly", "false"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.content[0].employeeCode").value("NV-1042"));
 
-        verify(consentWithdrawalService).getAllWithdrawals(eq("PROCESSED"), any(Pageable.class));
-    }
-
-    @Test
-    @DisplayName("DPO tra cứu với status không hợp lệ -> trả về 400 VALIDATION_FAILED")
-    void getAllWithdrawals_invalidStatus_returns400() throws Exception {
-        when(consentWithdrawalService.getAllWithdrawals(eq("BAD"), any(Pageable.class)))
-                .thenThrow(new ApiException(ApiErrorCode.VALIDATION_FAILED, "Trạng thái không hợp lệ"));
-
-        mockMvc.perform(get("/api/v1/dpo/consent-withdrawals").param("status", "BAD"))
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
+        verify(consentWithdrawalService).getAllWithdrawals(any(Pageable.class));
     }
 }

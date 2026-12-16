@@ -35,6 +35,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
@@ -115,13 +116,13 @@ class CredentialRecoveryServiceTest {
         when(userRepository.save(any(User.class))).thenAnswer(inv -> inv.getArgument(0));
 
         ResetCredentialsResponse response = credentialRecoveryService.resetCredentials(
-                employeeId, new ResetCredentialsRequest(ResetCredentialsRequest.ResetType.PASSWORD, null, null), 10L);
+                employeeId, new ResetCredentialsRequest(ResetCredentialsRequest.ResetType.PASSWORD, null), 10L);
 
         assertThat(response).isNotNull();
         assertThat(response.userId()).isEqualTo(employeeId);
         assertThat(response.resetType()).isEqualTo("PASSWORD");
         assertThat(response.sessionsRevoked()).isTrue();
-        assertThat(response.temporaryPassword()).isNotBlank().hasSize(12);
+        assertThat(response.passwordResetEmailQueued()).isTrue();
 
         ArgumentCaptor<User> captor = ArgumentCaptor.forClass(User.class);
         verify(userRepository).save(captor.capture());
@@ -155,7 +156,7 @@ class CredentialRecoveryServiceTest {
 
         when(userRepository.findById(employeeId)).thenReturn(Optional.of(user));
         when(userRepository.findById(1L)).thenReturn(Optional.of(adminActor));
-        when(passwordEncoder.encode("NewPass@123")).thenReturn("$2a$12$encodedPass");
+        when(passwordEncoder.encode(anyString())).thenReturn("$2a$12$encodedTempPass");
         when(passwordEncoder.encode("654321")).thenReturn("$2a$12$encodedPin");
         when(biometricCryptoService.generateRandomBytes(16)).thenReturn(new byte[16]);
         when(biometricCryptoService.derivePinBaseKdf(any(), any())).thenReturn(new byte[32]);
@@ -167,12 +168,12 @@ class CredentialRecoveryServiceTest {
 
         ResetCredentialsResponse response = credentialRecoveryService.resetCredentials(
                 employeeId,
-                new ResetCredentialsRequest(ResetCredentialsRequest.ResetType.BOTH, "NewPass@123", "654321"),
+                new ResetCredentialsRequest(ResetCredentialsRequest.ResetType.BOTH, "654321"),
                 1L);
 
         // Xác minh BCrypt và Argon2id (derivePinBaseKdf) chạy NGOÀI TransactionTemplate (ADR-0005)
         InOrder order = inOrder(passwordEncoder, biometricCryptoService, transactionManager, userRepository);
-        order.verify(passwordEncoder).encode("NewPass@123");
+        order.verify(passwordEncoder).encode(argThat(raw -> !"654321".equals(raw)));
         order.verify(passwordEncoder).encode("654321");
         order.verify(biometricCryptoService).derivePinBaseKdf(any(), any());
         order.verify(transactionManager).getTransaction(any(TransactionDefinition.class));
@@ -181,7 +182,7 @@ class CredentialRecoveryServiceTest {
         assertThat(response.userId()).isEqualTo(100L);
         assertThat(response.resetType()).isEqualTo("BOTH");
         assertThat(response.sessionsRevoked()).isTrue();
-        assertThat(response.temporaryPassword()).isNull();
+        assertThat(response.passwordResetEmailQueued()).isTrue();
         assertThat(user.getTokenVersion()).isEqualTo(4);
         verify(stompSessionRegistry).disconnectUserSessions(
                 eq(100L), eq(StompErrorPayload.CODE_SESSION_REVOKED), anyString());
@@ -196,7 +197,7 @@ class CredentialRecoveryServiceTest {
         when(userRepository.findById(1L)).thenReturn(Optional.of(adminActor));
 
         assertThatThrownBy(() -> credentialRecoveryService.resetCredentials(
-                1L, new ResetCredentialsRequest(ResetCredentialsRequest.ResetType.PASSWORD, null, null), 1L))
+                1L, new ResetCredentialsRequest(ResetCredentialsRequest.ResetType.PASSWORD, null), 1L))
                 .isInstanceOf(ApiException.class)
                 .satisfies(ex -> assertThat(((ApiException) ex).getErrorCode())
                         .isEqualTo(ApiErrorCode.SELF_APPROVAL_FORBIDDEN));
@@ -213,7 +214,7 @@ class CredentialRecoveryServiceTest {
         when(userRepository.findById(10L)).thenReturn(Optional.of(hrActor));
 
         assertThatThrownBy(() -> credentialRecoveryService.resetCredentials(
-                20L, new ResetCredentialsRequest(ResetCredentialsRequest.ResetType.PASSWORD, null, null), 10L))
+                20L, new ResetCredentialsRequest(ResetCredentialsRequest.ResetType.PASSWORD, null), 10L))
                 .isInstanceOf(ApiException.class)
                 .satisfies(ex -> assertThat(((ApiException) ex).getErrorCode())
                         .isEqualTo(ApiErrorCode.SOD_VIOLATION));

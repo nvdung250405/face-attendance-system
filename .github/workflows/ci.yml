@@ -233,7 +233,7 @@ jobs:
       - name: Backend OpenAPI Contract Parity Gate
         run: |
           pip install pyyaml
-          python scripts/check_backend_openapi_parity.py
+          python scripts/check_backend_openapi_parity.py --strict-allowlist
 
       - name: Publish Backend Test Results (JUnit)
         uses: dorny/test-reporter@v1

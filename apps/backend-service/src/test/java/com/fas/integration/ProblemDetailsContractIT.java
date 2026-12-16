@@ -178,7 +178,7 @@ class ProblemDetailsContractIT extends AbstractPostgresIT {
     }
 
     @Test
-    @DisplayName("Vector sai kích thước bị từ chối kèm chi tiết trường vector512")
+    @DisplayName("Vector sai kích thước bị từ chối kèm chi tiết trường vectors")
     void enrollFaceWithWrongVectorDimensionShouldReturn400() throws Exception {
         String payload = enrollFacePayload(vectorOf(10, unitVectorComponent()));
 
@@ -192,12 +192,12 @@ class ProblemDetailsContractIT extends AbstractPostgresIT {
 
         JsonNode body = objectMapper.readTree(result.getResponse().getContentAsString());
         assertThat(body.path("code").asText()).isEqualTo("VALIDATION_FAILED");
-        assertThat(invalidParamFields(body)).contains("vector512");
-        assertThat(reasonsFor(body, "vector512")).contains("vector512 phải có đúng 512 phần tử");
+        assertThat(invalidParamFields(body)).contains("vectors[0].vector");
+        assertThat(reasonsFor(body, "vectors[0].vector")).contains("vector phải có đúng 512 phần tử");
     }
 
     @Test
-    @DisplayName("Vector 512D chưa chuẩn hóa L2 bị từ chối kèm chi tiết trường vector512")
+    @DisplayName("Vector 512D chưa chuẩn hóa L2 bị từ chối kèm chi tiết trường vectors")
     void enrollFaceWithNonNormalizedVectorShouldReturn400() throws Exception {
         String payload = enrollFacePayload(vectorOf(512, 0.1f));
 
@@ -211,7 +211,7 @@ class ProblemDetailsContractIT extends AbstractPostgresIT {
 
         JsonNode body = objectMapper.readTree(result.getResponse().getContentAsString());
         assertThat(body.path("code").asText()).isEqualTo("VALIDATION_FAILED");
-        assertThat(reasonsFor(body, "vector512")).contains("Vector 512D phải được chuẩn hóa L2 = 1.0 ± 1e-4");
+        assertThat(reasonsFor(body, "vectors[0].vector")).contains("Vector 512D phải được chuẩn hóa L2 = 1.0 ± 1e-4");
     }
 
     @Test
@@ -367,10 +367,12 @@ class ProblemDetailsContractIT extends AbstractPostgresIT {
     }
 
     private String enrollFacePayload(List<Float> vector512) throws Exception {
-        return objectMapper.writeValueAsString(new KioskEnrollFaceRequest(
-                "839201",
+        return objectMapper.writeValueAsString(new com.fas.api.dto.request.KioskEnrollFaceRequest(
                 "tmp_sess_9a8b7c6d5e4f3a2b1c0d",
-                vector512));
+                List.of(
+                        new com.fas.api.dto.request.PoseTemplateDto("FRONTAL", vector512),
+                        new com.fas.api.dto.request.PoseTemplateDto("LEFT_TILT", vector512),
+                        new com.fas.api.dto.request.PoseTemplateDto("RIGHT_TILT", vector512))));
     }
 
     private List<Float> vectorOf(int dimension, float component) {

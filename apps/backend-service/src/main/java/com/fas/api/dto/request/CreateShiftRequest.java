@@ -1,5 +1,6 @@
 package com.fas.api.dto.request;
 
+import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
@@ -21,9 +22,11 @@ public record CreateShiftRequest(
         String shiftName,
 
         @NotNull(message = "Giờ bắt đầu không được để trống")
+        @Schema(type = "string", format = "time", example = "08:00:00")
         LocalTime startTime,
 
         @NotNull(message = "Giờ kết thúc không được để trống")
+        @Schema(type = "string", format = "time", example = "17:00:00")
         LocalTime endTime,
 
         @Min(value = 0, message = "Thời gian ân hạn tối thiểu là 0 phút")

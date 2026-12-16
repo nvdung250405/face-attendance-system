@@ -8,7 +8,6 @@ import com.fas.api.dto.request.AdjustAttendanceRequest;
 import com.fas.api.dto.request.AttendanceSearchCriteria;
 import com.fas.api.dto.request.EmployeeSearchCriteria;
 import com.fas.api.dto.response.AttendanceLogItem;
-import com.fas.api.dto.response.AttendanceStatsResponse;
 import com.fas.api.dto.response.EmployeeItem;
 import com.fas.security.CurrentUserService;
 import com.fas.service.AccountManagementService;
@@ -102,18 +101,6 @@ public class AttendanceAdminController {
             Principal principal) {
         Long actorUserId = resolveActorUserIdIfPresent(principal);
         return attendanceService.createManualAttendance(request, actorUserId);
-    }
-
-    /**
-     * Legacy KPI stats endpoint ({@code GET /api/v1/admin/attendance/stats}).
-     */
-    @Deprecated(forRemoval = true)
-    @GetMapping("/attendance/stats")
-    @ResponseStatus(HttpStatus.OK)
-    public AttendanceStatsResponse getAttendanceStats(
-            @RequestParam(value = "date", required = false)
-            @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date) {
-        return attendanceService.getAttendanceStats(date);
     }
 
     /**

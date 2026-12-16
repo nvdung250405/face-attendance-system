@@ -3,7 +3,7 @@ package com.fas.api.dto.request;
 import com.fas.data.enums.EmployeeStatus;
 import com.fas.data.enums.EmploymentStatus;
 import com.fasterxml.jackson.annotation.JsonIgnore;
-import jakarta.validation.constraints.AssertTrue;
+import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 
 import java.time.LocalDate;
@@ -13,14 +13,12 @@ import java.time.LocalDate;
  * ({@code PATCH /api/v1/admin/employees/{id}/status}).
  *
  * @param employmentStatus trạng thái công tác độc lập mới (ACTIVE, SUSPENDED, TERMINATED)
- * @param status           trạng thái kế thừa tương thích ngược
  * @param terminatedDate   ngày thôi việc khi chuyển TERMINATED
  * @param reason           lý do thay đổi trạng thái (phục vụ nhật ký kiểm toán)
  */
 public record UpdateEmployeeStatusRequest(
+        @NotNull(message = "Trạng thái công tác không được để trống")
         EmploymentStatus employmentStatus,
-
-        EmployeeStatus status,
 
         LocalDate terminatedDate,
 
@@ -28,53 +26,19 @@ public record UpdateEmployeeStatusRequest(
         String reason
 ) {
 
-    @AssertTrue(message = "Trạng thái công tác không được để trống")
+    /**
+     * Resolves the requested employment status.
+     */
     @JsonIgnore
-    public boolean isStatusProvided() {
-        return employmentStatus != null || status != null;
-    }
-
-    public UpdateEmployeeStatusRequest(EmployeeStatus status, String reason) {
-        this(toEmploymentStatus(status), status, null, reason);
-    }
-
-    public UpdateEmployeeStatusRequest(EmploymentStatus employmentStatus, LocalDate terminatedDate, String reason) {
-        this(employmentStatus, toLegacyStatus(employmentStatus), terminatedDate, reason);
-    }
-
-    /**
-     * Resolves the requested employment status from either {@code employmentStatus} or legacy {@code status}.
-     */
     public EmploymentStatus resolvedEmploymentStatus() {
-        if (employmentStatus != null) {
-            return employmentStatus;
-        }
-        return toEmploymentStatus(status);
+        return employmentStatus;
     }
 
     /**
-     * Resolves the legacy {@link EmployeeStatus} representation for validation/synchronization.
+     * Resolves the legacy {@link EmployeeStatus} representation for synchronization.
      */
+    @JsonIgnore
     public EmployeeStatus resolvedLegacyStatus() {
-        if (status != null) {
-            return status;
-        }
-        return toLegacyStatus(employmentStatus);
-    }
-
-    private static EmploymentStatus toEmploymentStatus(EmployeeStatus status) {
-        if (status == null) {
-            return null;
-        }
-        return switch (status) {
-            case ACTIVE -> EmploymentStatus.ACTIVE;
-            case SUSPENDED -> EmploymentStatus.SUSPENDED;
-            case TERMINATED -> EmploymentStatus.TERMINATED;
-            case PENDING_CONSENT -> null;
-        };
-    }
-
-    private static EmployeeStatus toLegacyStatus(EmploymentStatus employmentStatus) {
         if (employmentStatus == null) {
             return null;
         }

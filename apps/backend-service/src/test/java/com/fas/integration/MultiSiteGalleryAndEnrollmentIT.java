@@ -197,11 +197,14 @@ class MultiSiteGalleryAndEnrollmentIT extends AbstractPostgresIT {
             throws Exception {
         HttpResponse<String> resp = postJson("/api/v1/admin/employees",
                 new CreateEmployeeRequest(
-                        code, "Name " + code, email, siteId, allowedSiteIds,
-                        null, "Engineering", Role.EMPLOYEE, RAW_PASSWORD),
+                        code, "Name " + code, email, siteId, allowedSiteIds, null),
                 adminJwt);
         assertThat(resp.statusCode()).isEqualTo(201);
-        return objectMapper.readTree(resp.body()).get("id").asLong();
+        long id = objectMapper.readTree(resp.body()).get("id").asLong();
+        User created = userRepository.findById(id).orElseThrow();
+        created.setPasswordHash(passwordEncoder.encode(RAW_PASSWORD));
+        userRepository.saveAndFlush(created);
+        return id;
     }
 
     private String enroll3Poses(
@@ -211,7 +214,7 @@ class MultiSiteGalleryAndEnrollmentIT extends AbstractPostgresIT {
             EnrollmentPurpose purpose,
             int basisIndex) throws Exception {
         HttpResponse<String> consentResp = postJson("/api/v1/employee/consent",
-                new ConsentRequest(true, "v2.0", purpose, true),
+                new ConsentRequest("v2.0", purpose, true),
                 empJwt);
         assertThat(consentResp.statusCode()).isEqualTo(201);
         String otp = objectMapper.readTree(consentResp.body()).get("otp").asText();
@@ -228,7 +231,7 @@ class MultiSiteGalleryAndEnrollmentIT extends AbstractPostgresIT {
                 new PoseTemplateDto("RIGHT_TILT", unitVec));
 
         HttpResponse<String> enrollResp = postKioskJson("/api/v1/kiosk/enroll-face",
-                new KioskEnrollFaceRequest(otp, sessionToken, templates, null),
+                new KioskEnrollFaceRequest(sessionToken, templates),
                 kioskId, kioskSecret);
         assertThat(enrollResp.statusCode()).isEqualTo(200);
         return otp;
