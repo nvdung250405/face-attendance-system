@@ -102,6 +102,26 @@ class DataSubjectRequestControllerTest {
     }
 
     @Test
+    @DisplayName("OpenAPI Contract: nhận trường description và chặn thiếu description (400)")
+    void createRequest_ContractDescriptionField() throws Exception {
+        when(dataSubjectRequestService.createRequest(eq(1042L), any())).thenReturn(sampleResponse);
+        when(currentUserService.getCurrentUserId(any())).thenReturn(employeeUser().getId());
+
+        mockMvc.perform(post("/api/v1/employee/data-requests")
+                        .principal(() -> "dung@company.com")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"requestType\":\"ACCESS\",\"description\":\"Xin trích xuất dữ liệu\"}"))
+                .andExpect(status().isCreated());
+
+        mockMvc.perform(post("/api/v1/employee/data-requests")
+                        .principal(() -> "dung@company.com")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"requestType\":\"ACCESS\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
+    }
+
+    @Test
     @DisplayName("Nhân viên tra cứu các yêu cầu của mình -> trả về 200 OK")
     void getMyRequests_Success() throws Exception {
         when(dataSubjectRequestService.getRequestsByUser(eq(1042L), any()))

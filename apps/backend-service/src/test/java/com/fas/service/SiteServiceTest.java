@@ -170,4 +170,37 @@ class SiteServiceTest {
                 .satisfies(ex -> assertThat(((ApiException) ex).getErrorCode())
                         .isEqualTo(ApiErrorCode.RESOURCE_NOT_FOUND));
     }
+
+    @Test
+    @DisplayName("createSite auto-generates SITE-[SLUG]-01 when siteCode is null or blank")
+    void createSite_NullCode_AutoGeneratesSiteCode() {
+        when(siteRepository.findTopBySiteCodeStartingWithOrderBySiteCodeDesc("SITE-DN-"))
+                .thenReturn(Optional.empty());
+        when(siteRepository.existsBySiteCode("SITE-DN-01")).thenReturn(false);
+        when(siteRepository.save(any(Site.class))).thenAnswer(inv -> {
+            Site s = inv.getArgument(0);
+            s.setId(5L);
+            return s;
+        });
+
+        SiteResponse response = siteService.createSite(
+                new SiteRequest(null, "Chi nhánh Đà Nẵng", "Asia/Ho_Chi_Minh", true));
+
+        assertThat(response.siteCode()).isEqualTo("SITE-DN-01");
+    }
+
+    @Test
+    @DisplayName("updateSite retains existing siteCode when request siteCode is null")
+    void updateSite_NullCode_RetainsExistingSiteCode() {
+        Site existing = Site.builder().id(1L).siteCode("SITE-HQ").siteName("Trụ sở")
+                .timezone("Asia/Ho_Chi_Minh").isActive(true).build();
+        when(siteRepository.findById(1L)).thenReturn(Optional.of(existing));
+        when(siteRepository.save(any(Site.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        SiteResponse response = siteService.updateSite(
+                1L, new SiteRequest(null, "Trụ sở mới", "Asia/Ho_Chi_Minh", true));
+
+        assertThat(response.siteCode()).isEqualTo("SITE-HQ");
+        assertThat(response.siteName()).isEqualTo("Trụ sở mới");
+    }
 }

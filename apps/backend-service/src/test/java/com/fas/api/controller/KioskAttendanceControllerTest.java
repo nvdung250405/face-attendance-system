@@ -47,6 +47,7 @@ import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
@@ -748,6 +749,70 @@ class KioskAttendanceControllerTest {
                             .content(objectMapper.writeValueAsString(request)))
                     .andExpect(status().isBadRequest())
                     .andExpect(jsonPath("$.code").value("INVALID_TEMPLATE_SET"));
+        }
+
+        @Test
+        @DisplayName("OpenAPI Contract: enroll-face không bắt buộc otp trong request body")
+        void enrollFace_WithoutOtp_Returns200() throws Exception {
+            List<Float> vector = new ArrayList<>(Collections.nCopies(512, 0.0f));
+            vector.set(0, 1.0f);
+            List<PoseTemplateDto> templates = List.of(
+                    new PoseTemplateDto("FRONTAL", vector),
+                    new PoseTemplateDto("LEFT_TILT", vector),
+                    new PoseTemplateDto("RIGHT_TILT", vector)
+            );
+            EnrollmentResult result = new EnrollmentResult(
+                    1042L,
+                    55L,
+                    EmployeeStatus.ACTIVE,
+                    OffsetDateTime.now(),
+                    "NV-1042",
+                    3,
+                    List.of("FRONTAL", "LEFT_TILT", "RIGHT_TILT")
+            );
+            String contractPayload = objectMapper.writeValueAsString(
+                    Map.of("sessionToken", "tmp_session_token", "vectors", templates));
+
+            when(kioskAuthService.authenticate("KIOSK-HN-01", KIOSK_SECRET)).thenReturn(activeKiosk);
+            when(enrollmentService.enrollFace(eq("KIOSK-HN-01"), any(KioskEnrollFaceRequest.class)))
+                    .thenReturn(result);
+
+            mockMvc.perform(post("/api/v1/kiosk/enroll-face")
+                            .header("X-Kiosk-Id", "KIOSK-HN-01")
+                            .header("X-Kiosk-Secret", KIOSK_SECRET)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(contractPayload))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.employeeId").value(1042));
+        }
+
+        @Test
+        @DisplayName("OpenAPI Contract: kiosk punch nhận userId, captureSource, similarityScore")
+        void recordPunch_ContractFieldNames_Returns200() throws Exception {
+            OffsetDateTime punchTime = OffsetDateTime.parse("2026-10-08T08:30:15+07:00");
+            PunchResult result = new PunchResult(
+                    9812L, 1042L, "NV-1042", "Ngô Văn Dũng",
+                    PunchType.CHECK_IN, punchTime, AttendanceStatus.ON_TIME, 0, "Phòng Kỹ thuật");
+            String contractJson = """
+                    {
+                      "userId": 1042,
+                      "punchTimestamp": "2026-10-08T08:30:15+07:00",
+                      "captureSource": "KIOSK_FACE",
+                      "similarityScore": 0.91
+                    }
+                    """;
+
+            when(kioskAuthService.authenticate("KIOSK-HN-01", KIOSK_SECRET)).thenReturn(activeKiosk);
+            when(attendanceService.recordPunch(eq("KIOSK-HN-01"), any(KioskPunchRequest.class)))
+                    .thenReturn(result);
+
+            mockMvc.perform(post("/api/v1/kiosk/punch")
+                            .header("X-Kiosk-Id", "KIOSK-HN-01")
+                            .header("X-Kiosk-Secret", KIOSK_SECRET)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(contractJson))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.employeeId").value(1042));
         }
     }
 }

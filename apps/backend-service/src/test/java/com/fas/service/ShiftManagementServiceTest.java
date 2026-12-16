@@ -3,6 +3,7 @@ package com.fas.service;
 import com.fas.api.dto.request.AssignShiftRequest;
 import com.fas.api.dto.request.BatchAssignShiftRequest;
 import com.fas.api.dto.request.CreateShiftRequest;
+import com.fas.api.dto.request.UpdateEmployeeShiftRequest;
 import com.fas.api.dto.request.UpdateShiftRequest;
 import com.fas.api.dto.response.EmployeeShiftResponse;
 import com.fas.api.dto.response.ShiftEvaluationResult;
@@ -818,6 +819,97 @@ class ShiftManagementServiceTest {
 
             assertThat(resolved).isPresent();
             assertThat(resolved.get().getShiftCode()).isEqualTo("CA-DEM");
+        }
+    }
+
+    @Nested
+    @DisplayName("6. Cập nhật ngày kết thúc phân ca (updateEmployeeShift)")
+    class UpdateEmployeeShiftTests {
+
+        @Test
+        @DisplayName("Cập nhật effectiveTo hợp lệ -> trả về EmployeeShiftResponse đã cập nhật")
+        void updateEmployeeShift_ValidEndDate_UpdatesAndReturns() {
+            EmployeeShift existing = EmployeeShift.builder()
+                    .id(501L)
+                    .user(sampleUser)
+                    .shift(sampleShift)
+                    .effectiveFrom(LocalDate.of(2026, 11, 1))
+                    .effectiveTo(LocalDate.of(2026, 11, 30))
+                    .build();
+            when(employeeShiftRepository.findById(501L)).thenReturn(Optional.of(existing));
+            when(employeeShiftRepository.findByUserId(1042L)).thenReturn(List.of(existing));
+            when(employeeShiftRepository.save(any(EmployeeShift.class))).thenAnswer(inv -> inv.getArgument(0));
+
+            EmployeeShiftResponse response = shiftService.updateEmployeeShift(
+                    501L, new UpdateEmployeeShiftRequest(LocalDate.of(2026, 12, 15)));
+
+            assertThat(response.effectiveTo()).isEqualTo(LocalDate.of(2026, 12, 15));
+        }
+
+        @Test
+        @DisplayName("Truyền effectiveTo=null -> mở lại phân ca vô thời hạn")
+        void updateEmployeeShift_NullEndDate_ClearsEffectiveTo() {
+            EmployeeShift existing = EmployeeShift.builder()
+                    .id(501L)
+                    .user(sampleUser)
+                    .shift(sampleShift)
+                    .effectiveFrom(LocalDate.of(2026, 11, 1))
+                    .effectiveTo(LocalDate.of(2026, 11, 30))
+                    .build();
+            when(employeeShiftRepository.findById(501L)).thenReturn(Optional.of(existing));
+            when(employeeShiftRepository.findByUserId(1042L)).thenReturn(List.of(existing));
+            when(employeeShiftRepository.save(any(EmployeeShift.class))).thenAnswer(inv -> inv.getArgument(0));
+
+            EmployeeShiftResponse response = shiftService.updateEmployeeShift(
+                    501L, new UpdateEmployeeShiftRequest(null));
+
+            assertThat(response.effectiveTo()).isNull();
+        }
+
+        @Test
+        @DisplayName("effectiveTo < effectiveFrom -> ném VALIDATION_FAILED")
+        void updateEmployeeShift_EndBeforeStart_ThrowsValidationFailed() {
+            EmployeeShift existing = EmployeeShift.builder()
+                    .id(501L)
+                    .user(sampleUser)
+                    .shift(sampleShift)
+                    .effectiveFrom(LocalDate.of(2026, 11, 10))
+                    .effectiveTo(LocalDate.of(2026, 11, 30))
+                    .build();
+            when(employeeShiftRepository.findById(501L)).thenReturn(Optional.of(existing));
+
+            assertThatThrownBy(() -> shiftService.updateEmployeeShift(
+                    501L, new UpdateEmployeeShiftRequest(LocalDate.of(2026, 11, 5))))
+                    .isInstanceOf(ApiException.class)
+                    .satisfies(ex -> assertThat(((ApiException) ex).getErrorCode())
+                            .isEqualTo(ApiErrorCode.VALIDATION_FAILED));
+        }
+
+        @Test
+        @DisplayName("Mở rộng effectiveTo chồng chéo phân ca khác -> ném SHIFT_OVERLAPPING")
+        void updateEmployeeShift_OverlapsOtherAssignment_ThrowsShiftOverlapping() {
+            EmployeeShift target = EmployeeShift.builder()
+                    .id(501L)
+                    .user(sampleUser)
+                    .shift(sampleShift)
+                    .effectiveFrom(LocalDate.of(2026, 11, 1))
+                    .effectiveTo(LocalDate.of(2026, 11, 15))
+                    .build();
+            EmployeeShift other = EmployeeShift.builder()
+                    .id(502L)
+                    .user(sampleUser)
+                    .shift(sampleShift)
+                    .effectiveFrom(LocalDate.of(2026, 11, 20))
+                    .effectiveTo(LocalDate.of(2026, 11, 30))
+                    .build();
+            when(employeeShiftRepository.findById(501L)).thenReturn(Optional.of(target));
+            when(employeeShiftRepository.findByUserId(1042L)).thenReturn(List.of(target, other));
+
+            assertThatThrownBy(() -> shiftService.updateEmployeeShift(
+                    501L, new UpdateEmployeeShiftRequest(LocalDate.of(2026, 11, 25))))
+                    .isInstanceOf(ApiException.class)
+                    .satisfies(ex -> assertThat(((ApiException) ex).getErrorCode())
+                            .isEqualTo(ApiErrorCode.SHIFT_OVERLAPPING));
         }
     }
 }

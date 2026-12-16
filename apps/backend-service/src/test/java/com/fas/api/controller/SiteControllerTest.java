@@ -105,4 +105,17 @@ class SiteControllerTest {
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.code").value("RESOURCE_NOT_FOUND"));
     }
+
+    @Test
+    @DisplayName("POST /api/v1/admin/sites without siteCode passes validation and returns 201")
+    void createSite_WithoutSiteCode_Returns201() throws Exception {
+        when(siteService.createSite(any(SiteRequest.class)))
+                .thenReturn(new SiteResponse(3L, "SITE-DN-01", "Chi nhánh Đà Nẵng", "Asia/Ho_Chi_Minh", true));
+
+        mockMvc.perform(post("/api/v1/admin/sites")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"siteName\":\"Chi nhánh Đà Nẵng\",\"timezone\":\"Asia/Ho_Chi_Minh\"}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.siteCode").value("SITE-DN-01"));
+    }
 }

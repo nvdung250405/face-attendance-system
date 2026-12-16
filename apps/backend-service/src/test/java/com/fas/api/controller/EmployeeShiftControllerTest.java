@@ -3,6 +3,7 @@ package com.fas.api.controller;
 import com.fas.api.dto.PageResponse;
 import com.fas.api.dto.request.AssignShiftRequest;
 import com.fas.api.dto.request.BatchAssignShiftRequest;
+import com.fas.api.dto.request.UpdateEmployeeShiftRequest;
 import com.fas.api.dto.response.EmployeeShiftResponse;
 import com.fas.common.error.ApiErrorCode;
 import com.fas.common.error.ApiException;
@@ -315,6 +316,43 @@ class EmployeeShiftControllerTest {
                     .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
 
             verify(shiftManagementService, never()).assignShiftBatchAtomic(any());
+        }
+    }
+
+    @Nested
+    @DisplayName("5. Cập nhật ngày kết thúc phân ca (PATCH /api/v1/admin/employee-shifts/{id})")
+    class UpdateEmployeeShiftControllerTests {
+
+        @Test
+        @DisplayName("Cập nhật effectiveTo thành công -> trả về 200 OK")
+        void updateEmployeeShift_Success_Returns200() throws Exception {
+            EmployeeShiftResponse updated = new EmployeeShiftResponse(
+                    501L, 1042L, "NV-1042", "Ngô Văn Dũng", 1L, "CA-SANG", "Ca sáng",
+                    LocalDate.of(2026, 11, 1), LocalDate.of(2026, 12, 31));
+            when(shiftManagementService.updateEmployeeShift(eq(501L), any(UpdateEmployeeShiftRequest.class)))
+                    .thenReturn(updated);
+
+            mockMvc.perform(patch("/api/v1/admin/employee-shifts/501")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"effectiveTo\":\"2026-12-31\"}"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.effectiveTo").value("2026-12-31"));
+        }
+
+        @Test
+        @DisplayName("Truyền effectiveTo=null -> mở lại vô thời hạn và trả về 200 OK")
+        void updateEmployeeShift_NullEffectiveTo_Returns200() throws Exception {
+            EmployeeShiftResponse updated = new EmployeeShiftResponse(
+                    501L, 1042L, "NV-1042", "Ngô Văn Dũng", 1L, "CA-SANG", "Ca sáng",
+                    LocalDate.of(2026, 11, 1), null);
+            when(shiftManagementService.updateEmployeeShift(eq(501L), any(UpdateEmployeeShiftRequest.class)))
+                    .thenReturn(updated);
+
+            mockMvc.perform(patch("/api/v1/admin/employee-shifts/501")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"effectiveTo\":null}"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.id").value(501L));
         }
     }
 }

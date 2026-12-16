@@ -1,10 +1,14 @@
 package com.fas.common.generator;
 
+import com.fas.data.entity.Department;
 import com.fas.data.entity.Kiosk;
 import com.fas.data.entity.Shift;
+import com.fas.data.entity.Site;
 import com.fas.data.entity.User;
+import com.fas.data.repository.DepartmentRepository;
 import com.fas.data.repository.KioskRepository;
 import com.fas.data.repository.ShiftRepository;
+import com.fas.data.repository.SiteRepository;
 import com.fas.data.repository.UserRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -36,6 +40,12 @@ class BusinessCodeGeneratorTest {
     @Mock
     private UserRepository userRepository;
 
+    @Mock
+    private SiteRepository siteRepository;
+
+    @Mock
+    private DepartmentRepository departmentRepository;
+
     private BusinessCodeGenerator generator;
 
     private static final Instant FIXED_INSTANT = Instant.parse("2026-11-19T10:00:00Z");
@@ -44,7 +54,9 @@ class BusinessCodeGeneratorTest {
     @BeforeEach
     void setUp() {
         Clock fixedClock = Clock.fixed(FIXED_INSTANT, FIXED_ZONE);
-        generator = new BusinessCodeGenerator(shiftRepository, kioskRepository, userRepository, fixedClock);
+        generator = new BusinessCodeGenerator(
+                shiftRepository, kioskRepository, userRepository,
+                siteRepository, departmentRepository, fixedClock);
     }
 
     @Nested
@@ -264,6 +276,52 @@ class BusinessCodeGeneratorTest {
             String code = generator.generateEmployeeCode("");
 
             assertThat(code).isEqualTo("EMP-GEN-260001");
+        }
+    }
+
+    @Nested
+    @DisplayName("4. Sinh mã cơ sở vật lý (generateSiteCode)")
+    class GenerateSiteCodeTests {
+
+        @Test
+        @DisplayName("Cơ sở Hà Nội chưa tồn tại sinh mã SITE-HN-01")
+        void generateSiteCode_HanoiFirst() {
+            when(siteRepository.findTopBySiteCodeStartingWithOrderBySiteCodeDesc("SITE-HN-"))
+                    .thenReturn(Optional.empty());
+
+            assertThat(generator.generateSiteCode("Cơ sở Hà Nội")).isEqualTo("SITE-HN-01");
+        }
+
+        @Test
+        @DisplayName("Trùng mã cơ sở -> tự động tăng SITE-HN-01 sang SITE-HN-02")
+        void generateSiteCode_DuplicateIncrements() {
+            when(siteRepository.findTopBySiteCodeStartingWithOrderBySiteCodeDesc("SITE-HN-"))
+                    .thenReturn(Optional.of(Site.builder().siteCode("SITE-HN-01").build()));
+
+            assertThat(generator.generateSiteCode("Cơ sở Hà Nội")).isEqualTo("SITE-HN-02");
+        }
+    }
+
+    @Nested
+    @DisplayName("5. Sinh mã phòng ban (generateDepartmentCode)")
+    class GenerateDepartmentCodeTests {
+
+        @Test
+        @DisplayName("Phòng Kỹ thuật chưa tồn tại sinh mã DEPT-ENG-01")
+        void generateDepartmentCode_EngineeringFirst() {
+            when(departmentRepository.findTopByDepartmentCodeStartingWithOrderByDepartmentCodeDesc("DEPT-ENG-"))
+                    .thenReturn(Optional.empty());
+
+            assertThat(generator.generateDepartmentCode("Phòng Kỹ thuật")).isEqualTo("DEPT-ENG-01");
+        }
+
+        @Test
+        @DisplayName("Trùng mã phòng ban -> tự động tăng DEPT-ENG-01 sang DEPT-ENG-02")
+        void generateDepartmentCode_DuplicateIncrements() {
+            when(departmentRepository.findTopByDepartmentCodeStartingWithOrderByDepartmentCodeDesc("DEPT-ENG-"))
+                    .thenReturn(Optional.of(Department.builder().departmentCode("DEPT-ENG-01").build()));
+
+            assertThat(generator.generateDepartmentCode("Phòng Kỹ thuật")).isEqualTo("DEPT-ENG-02");
         }
     }
 }
