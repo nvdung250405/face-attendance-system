@@ -225,6 +225,16 @@ jobs:
         working-directory: apps/backend-service
         run: ./mvnw clean verify -B
 
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Backend OpenAPI Contract Parity Gate
+        run: |
+          pip install pyyaml
+          python scripts/check_backend_openapi_parity.py
+
       - name: Publish Backend Test Results (JUnit)
         uses: dorny/test-reporter@v1
         if: always()
