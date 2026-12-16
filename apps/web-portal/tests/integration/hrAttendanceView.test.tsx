@@ -533,7 +533,10 @@ describe('Bảng Chấm Công HR Trực Tiếp (TASK-WEB-019)', () => {
       expect(screen.getByTestId('create-manual-attendance-modal')).toBeTruthy()
     })
 
-    const userSelect = screen.getByTestId('manual-user-select')
+    const userSelect = screen.getByTestId('manual-user-select') as HTMLButtonElement
+    await waitFor(() => {
+      expect(userSelect.disabled).toBe(false)
+    })
     fireEvent.click(userSelect)
     await waitFor(() => {
       expect(screen.getByTestId('manual-user-select-listbox')).toBeTruthy()
@@ -640,7 +643,10 @@ describe('Bảng Chấm Công HR Trực Tiếp (TASK-WEB-019)', () => {
       expect(screen.getByTestId('create-manual-attendance-modal')).toBeTruthy()
     })
 
-    const userSelect = screen.getByTestId('manual-user-select')
+    const userSelect = screen.getByTestId('manual-user-select') as HTMLButtonElement
+    await waitFor(() => {
+      expect(userSelect.disabled).toBe(false)
+    })
     fireEvent.click(userSelect)
     await waitFor(() => {
       expect(screen.getByTestId('manual-user-select-listbox')).toBeTruthy()

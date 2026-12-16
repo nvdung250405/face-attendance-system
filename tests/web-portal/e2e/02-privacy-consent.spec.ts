@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, type Page } from '@playwright/test';
 import { setupMockApi } from '../fixtures/mockApi';
 
 /**
@@ -9,6 +9,19 @@ import { setupMockApi } from '../fixtures/mockApi';
 
 const PASSWORD = 'Staging@FAS2026!';
 const isCI = !!process.env.CI;
+
+async function navigateViaSidebar(page: Page, href: string) {
+  const sidebar = page.locator('[data-testid="sidebar"]');
+  await sidebar.waitFor({ state: 'attached', timeout: 5000 });
+  if ((await sidebar.getAttribute('data-collapsed')) === 'true') {
+    const mobileMenuBtn = page.locator('#header-mobile-menu');
+    if (await mobileMenuBtn.isVisible()) {
+      await mobileMenuBtn.click();
+      await expect(sidebar).toHaveAttribute('data-collapsed', 'false');
+    }
+  }
+  await page.locator(`aside a[href="${href}"]`).click();
+}
 
 test.describe('FAS — Privacy & Informed Consent Compliance', () => {
   test.beforeEach(async ({ page }) => {
@@ -46,7 +59,7 @@ test.describe('FAS — Privacy & Informed Consent Compliance', () => {
       await page.waitForURL(/.*\/employee\/.*/, { timeout: 10000 });
 
       // Navigate to /employee/consent via SPA sidebar to preserve RAM-only session
-      await page.locator('aside a[href="/employee/consent"]').click();
+      await navigateViaSidebar(page, '/employee/consent');
       await page.waitForURL(/.*\/employee\/consent/, { timeout: 10000 });
 
       // Verify page title and Law 91/2025/QH15 + Decree 356/2025/ND-CP legal notice banner
@@ -152,7 +165,7 @@ test.describe('FAS — Privacy & Informed Consent Compliance', () => {
       await page.waitForURL(/.*\/employee\/.*/, { timeout: 10000 });
 
       // Navigate to /employee/consent via SPA sidebar
-      await page.locator('aside a[href="/employee/consent"]').click();
+      await navigateViaSidebar(page, '/employee/consent');
       await page.waitForURL(/.*\/employee\/consent/, { timeout: 10000 });
 
       // Verify biometric status card shows Chưa đồng thuận (domainLabels NOT_CONSENTED)
@@ -207,7 +220,7 @@ test.describe('FAS — Privacy & Informed Consent Compliance', () => {
       await page.waitForURL(/.*\/admin\/.*/, { timeout: 10000 });
 
       // Navigate to /admin/compliance via SPA sidebar
-      await page.locator('aside a[href="/admin/compliance"]').click();
+      await navigateViaSidebar(page, '/admin/compliance');
       await page.waitForURL(/.*\/admin\/compliance/, { timeout: 10000 });
 
       await expect(page.getByRole('heading', { name: /kiểm toán & tuân thủ/i })).toBeVisible();
