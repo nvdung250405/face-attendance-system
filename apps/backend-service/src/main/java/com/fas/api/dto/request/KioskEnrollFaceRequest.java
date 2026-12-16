@@ -19,7 +19,6 @@ import java.util.List;
  * @param vector512    mảng số thực 512 chiều (fallback tương thích ngược cho trạm Kiosk phiên bản cũ)
  */
 public record KioskEnrollFaceRequest(
-        @NotBlank(message = "Mã OTP không được để trống")
         @Pattern(regexp = "\\d{6}", message = "Mã OTP phải gồm đúng 6 chữ số")
         String otp,
 

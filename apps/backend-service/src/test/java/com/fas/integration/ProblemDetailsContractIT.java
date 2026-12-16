@@ -104,9 +104,9 @@ class ProblemDetailsContractIT extends AbstractPostgresIT {
     void invalidPunchBodyShouldReturn400WithInvalidParams() throws Exception {
         String payload = """
                 {
-                  "employeeId": 0,
-                  "verificationMethod": "PIN_CODE",
-                  "confidenceScore": 1.5
+                  "userId": 0,
+                  "captureSource": "PIN_CODE",
+                  "similarityScore": 1.5
                 }
                 """;
 
@@ -130,10 +130,10 @@ class ProblemDetailsContractIT extends AbstractPostgresIT {
         assertThat(body.path("timestamp").asText()).matches(ISO_8601_VN_PATTERN);
 
         assertThat(invalidParamFields(body))
-                .containsExactlyInAnyOrder("employeeId", "punchTimestamp", "verificationMethod", "confidenceScore");
-        assertThat(reasonsFor(body, "employeeId")).containsExactly("employeeId phải là số nguyên dương");
-        assertThat(reasonsFor(body, "verificationMethod"))
-                .containsExactly("verificationMethod chỉ chấp nhận VERIFICATION_FACE, VERIFICATION_PIN, KIOSK_FACE hoặc KIOSK_PIN");
+                .containsExactlyInAnyOrder("userId", "punchTimestamp", "captureSource", "similarityScore");
+        assertThat(reasonsFor(body, "userId")).containsExactly("userId phải là số nguyên dương");
+        assertThat(reasonsFor(body, "captureSource"))
+                .containsExactly("captureSource chỉ chấp nhận KIOSK_FACE, KIOSK_PIN, VERIFICATION_FACE hoặc VERIFICATION_PIN");
     }
 
     @Test

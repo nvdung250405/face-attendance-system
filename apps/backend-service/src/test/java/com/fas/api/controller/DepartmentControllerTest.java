@@ -104,4 +104,17 @@ class DepartmentControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.isActive").value(false));
     }
+
+    @Test
+    @DisplayName("POST /api/v1/admin/departments without departmentCode passes validation and returns 201")
+    void createDepartment_WithoutCode_Returns201() throws Exception {
+        when(departmentService.createDepartment(any(DepartmentRequest.class)))
+                .thenReturn(new DepartmentResponse(12L, "DEPT-ENG-01", "Phòng Kỹ thuật", 1L, true));
+
+        mockMvc.perform(post("/api/v1/admin/departments")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"departmentName\":\"Phòng Kỹ thuật\",\"siteId\":1}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.departmentCode").value("DEPT-ENG-01"));
+    }
 }

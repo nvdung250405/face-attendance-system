@@ -95,6 +95,14 @@ public class ConsentWithdrawalService {
      */
     @Transactional
     public ConsentWithdrawalResponse withdrawConsent(Long userId, String clientIp) {
+        return withdrawConsent(userId, clientIp, null);
+    }
+
+    /**
+     * Nhân viên rút lại cam kết Informed Consent kèm lý do tùy chọn.
+     */
+    @Transactional
+    public ConsentWithdrawalResponse withdrawConsent(Long userId, String clientIp, String reason) {
         User user = userRepository.findById(userId)
                 .orElseThrow(() -> new ApiException(ApiErrorCode.EMPLOYEE_NOT_FOUND,
                         "Không tìm thấy nhân viên ID=" + userId));
@@ -161,6 +169,11 @@ public class ConsentWithdrawalService {
                 String.valueOf(saved.getId())
         );
 
+        String trimmedReason = StringUtils.hasText(reason) ? reason.trim() : null;
+        String safeReasonJson = trimmedReason != null
+                ? ",\"reason\":\"" + escapeJson(trimmedReason) + "\""
+                : "";
+
         AuditLog auditLog = AuditLog.builder()
                 .actor(user)
                 .actorEmail(user.getEmail())
@@ -169,12 +182,21 @@ public class ConsentWithdrawalService {
                 .entityId(String.valueOf(saved.getId()))
                 .beforeState("{\"consentActive\":true}")
                 .afterState("{\"consentActive\":false,\"biometricStatus\":\"WITHDRAWN\",\"disposalDueAt\":\""
-                        + disposalDueAt + "\"}")
+                        + disposalDueAt + "\"" + safeReasonJson + "}")
                 .build();
         auditLogRepository.save(auditLog);
 
         log.info("Nhân viên ID={} đã rút Consent thành công: ID={}, Hạn tiêu hủy={}", userId, saved.getId(), disposalDueAt);
         return ConsentWithdrawalResponse.fromEntity(saved);
+    }
+
+    private static String escapeJson(String value) {
+        return value
+                .replace("\\", "\\\\")
+                .replace("\"", "\\\"")
+                .replace("\n", "\\n")
+                .replace("\r", "\\r")
+                .replace("\t", "\\t");
     }
 
     /**

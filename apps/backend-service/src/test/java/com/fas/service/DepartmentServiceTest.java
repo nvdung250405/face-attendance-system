@@ -278,4 +278,38 @@ class DepartmentServiceTest {
                 .isInstanceOf(ApiException.class)
                 .satisfies(ex -> assertThat(((ApiException) ex).getErrorCode()).isEqualTo(ApiErrorCode.CONFLICT));
     }
+
+    @Test
+    @DisplayName("createDepartment auto-generates DEPT-[SLUG]-01 when departmentCode is null")
+    void createDepartment_nullCode_autoGeneratesDepartmentCode() {
+        when(departmentRepository.findTopByDepartmentCodeStartingWithOrderByDepartmentCodeDesc("DEPT-ENG-"))
+                .thenReturn(Optional.empty());
+        when(departmentRepository.existsByDepartmentCode("DEPT-ENG-01")).thenReturn(false);
+        when(departmentRepository.save(any(Department.class))).thenAnswer(inv -> {
+            Department d = inv.getArgument(0);
+            d.setId(30L);
+            return d;
+        });
+
+        DepartmentResponse response = departmentService.createDepartment(
+                new DepartmentRequest(null, "Phòng Kỹ thuật", null, true));
+
+        assertThat(response.departmentCode()).isEqualTo("DEPT-ENG-01");
+    }
+
+    @Test
+    @DisplayName("updateDepartment retains existing departmentCode when request departmentCode is null")
+    void updateDepartment_nullCode_retainsExistingDepartmentCode() {
+        Department existing = Department.builder().id(10L).departmentCode("DEPT-ENG-01")
+                .departmentName("Engineering").site(hqSite).isActive(true).build();
+        when(departmentRepository.findById(10L)).thenReturn(Optional.of(existing));
+        when(siteRepository.findById(1L)).thenReturn(Optional.of(hqSite));
+        when(departmentRepository.save(any(Department.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        DepartmentResponse response = departmentService.updateDepartment(
+                10L, new DepartmentRequest(null, "Kỹ thuật mới", 1L, true));
+
+        assertThat(response.departmentCode()).isEqualTo("DEPT-ENG-01");
+        assertThat(response.departmentName()).isEqualTo("Kỹ thuật mới");
+    }
 }

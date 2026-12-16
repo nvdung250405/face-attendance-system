@@ -3,6 +3,7 @@ package com.fas.api.controller;
 import com.fas.api.dto.PageResponse;
 import com.fas.api.dto.request.AssignShiftRequest;
 import com.fas.api.dto.request.BatchAssignShiftRequest;
+import com.fas.api.dto.request.UpdateEmployeeShiftRequest;
 import com.fas.api.dto.response.EmployeeShiftResponse;
 import com.fas.service.ShiftManagementService;
 import jakarta.validation.Valid;
@@ -13,6 +14,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -55,6 +57,18 @@ public class EmployeeShiftController {
     public List<EmployeeShiftResponse> assignShiftBatch(
             @Valid @RequestBody BatchAssignShiftRequest request) {
         return shiftManagementService.assignShiftBatchAtomic(request);
+    }
+
+    /**
+     * Updates the end date ({@code effectiveTo}) of an employee shift assignment
+     * ({@code PATCH /api/v1/admin/employee-shifts/{id}}).
+     */
+    @PatchMapping("/{id}")
+    @ResponseStatus(HttpStatus.OK)
+    public EmployeeShiftResponse updateEmployeeShift(
+            @PathVariable("id") Long id,
+            @Valid @RequestBody UpdateEmployeeShiftRequest request) {
+        return shiftManagementService.updateEmployeeShift(id, request);
     }
 
     /**

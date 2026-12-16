@@ -1,11 +1,15 @@
 package com.fas.common.generator;
 
 import com.fas.common.util.VietnameseStringUtils;
+import com.fas.data.entity.Department;
 import com.fas.data.entity.Kiosk;
 import com.fas.data.entity.Shift;
+import com.fas.data.entity.Site;
 import com.fas.data.entity.User;
+import com.fas.data.repository.DepartmentRepository;
 import com.fas.data.repository.KioskRepository;
 import com.fas.data.repository.ShiftRepository;
+import com.fas.data.repository.SiteRepository;
 import com.fas.data.repository.UserRepository;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
@@ -30,15 +34,28 @@ public class BusinessCodeGenerator {
     private final ShiftRepository shiftRepository;
     private final KioskRepository kioskRepository;
     private final UserRepository userRepository;
+    private final SiteRepository siteRepository;
+    private final DepartmentRepository departmentRepository;
     private final Clock clock;
 
     @Autowired
     public BusinessCodeGenerator(
             ShiftRepository shiftRepository,
             KioskRepository kioskRepository,
+            UserRepository userRepository,
+            SiteRepository siteRepository,
+            DepartmentRepository departmentRepository
+    ) {
+        this(shiftRepository, kioskRepository, userRepository, siteRepository, departmentRepository,
+                Clock.systemDefaultZone());
+    }
+
+    public BusinessCodeGenerator(
+            ShiftRepository shiftRepository,
+            KioskRepository kioskRepository,
             UserRepository userRepository
     ) {
-        this(shiftRepository, kioskRepository, userRepository, Clock.systemDefaultZone());
+        this(shiftRepository, kioskRepository, userRepository, null, null, Clock.systemDefaultZone());
     }
 
     public BusinessCodeGenerator(
@@ -47,9 +64,22 @@ public class BusinessCodeGenerator {
             UserRepository userRepository,
             Clock clock
     ) {
+        this(shiftRepository, kioskRepository, userRepository, null, null, clock);
+    }
+
+    public BusinessCodeGenerator(
+            ShiftRepository shiftRepository,
+            KioskRepository kioskRepository,
+            UserRepository userRepository,
+            SiteRepository siteRepository,
+            DepartmentRepository departmentRepository,
+            Clock clock
+    ) {
         this.shiftRepository = shiftRepository;
         this.kioskRepository = kioskRepository;
         this.userRepository = userRepository;
+        this.siteRepository = siteRepository;
+        this.departmentRepository = departmentRepository;
         this.clock = clock != null ? clock : Clock.systemDefaultZone();
     }
 
@@ -159,6 +189,59 @@ public class BusinessCodeGenerator {
         while (userRepository != null && userRepository.existsByEmployeeCode(candidate)) {
             seq++;
             candidate = String.format("EMP-%s-%s%04d", deptSlug, yy, seq);
+        }
+        return candidate;
+    }
+
+    /**
+     * Sinh mã cơ sở duy nhất theo chuẩn SITE-[SLUG]-[STT]
+     * (ví dụ: SITE-HN-01, SITE-HN-02).
+     *
+     * @param siteName tên cơ sở vật lý
+     * @return mã cơ sở duy nhất
+     */
+    public String generateSiteCode(String siteName) {
+        String siteSlug = VietnameseStringUtils.extractSiteSlug(siteName);
+        String prefix = String.format("SITE-%s-", siteSlug);
+
+        int seq = 1;
+        if (siteRepository != null) {
+            Optional<Site> topSite = siteRepository.findTopBySiteCodeStartingWithOrderBySiteCodeDesc(prefix);
+            if (topSite.isPresent()) {
+                seq = extractNumericSuffix(topSite.get().getSiteCode(), prefix, 0) + 1;
+            }
+        }
+        String candidate = String.format("SITE-%s-%02d", siteSlug, seq);
+        while (siteRepository != null && siteRepository.existsBySiteCode(candidate)) {
+            seq++;
+            candidate = String.format("SITE-%s-%02d", siteSlug, seq);
+        }
+        return candidate;
+    }
+
+    /**
+     * Sinh mã phòng ban duy nhất theo chuẩn DEPT-[SLUG]-[STT]
+     * (ví dụ: DEPT-ENG-01, DEPT-ENG-02).
+     *
+     * @param departmentName tên phòng ban
+     * @return mã phòng ban duy nhất
+     */
+    public String generateDepartmentCode(String departmentName) {
+        String deptSlug = VietnameseStringUtils.extractDepartmentSlug(departmentName);
+        String prefix = String.format("DEPT-%s-", deptSlug);
+
+        int seq = 1;
+        if (departmentRepository != null) {
+            Optional<Department> topDepartment =
+                    departmentRepository.findTopByDepartmentCodeStartingWithOrderByDepartmentCodeDesc(prefix);
+            if (topDepartment.isPresent()) {
+                seq = extractNumericSuffix(topDepartment.get().getDepartmentCode(), prefix, 0) + 1;
+            }
+        }
+        String candidate = String.format("DEPT-%s-%02d", deptSlug, seq);
+        while (departmentRepository != null && departmentRepository.existsByDepartmentCode(candidate)) {
+            seq++;
+            candidate = String.format("DEPT-%s-%02d", deptSlug, seq);
         }
         return candidate;
     }

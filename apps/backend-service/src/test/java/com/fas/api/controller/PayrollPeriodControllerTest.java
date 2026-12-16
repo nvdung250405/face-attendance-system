@@ -137,6 +137,27 @@ class PayrollPeriodControllerTest {
     }
 
     @Test
+    @DisplayName("OpenAPI Contract: mở lại kỳ công nhận unlockReason")
+    void unlockPeriod_ContractUnlockReasonField_Returns200() throws Exception {
+        PayrollPeriodResponse openResponse = new PayrollPeriodResponse(
+                1L, 2026, 10, PayrollPeriodStatus.OPEN,
+                null, null, null,
+                100L, "Admin User", Instant.now(), "Mở kỳ công để bổ sung giải trình",
+                Instant.now(), Instant.now()
+        );
+        when(payrollPeriodService.unlockPeriod(2026, 10, 100L, "Mở kỳ công để bổ sung giải trình"))
+                .thenReturn(openResponse);
+        when(currentUserService.getCurrentUserId(any())).thenReturn(adminUser().getId());
+
+        mockMvc.perform(post("/api/v1/admin/payroll-periods/2026-10/unlock")
+                        .principal(() -> "admin@company.com")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"unlockReason\":\"Mở kỳ công để bổ sung giải trình\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("OPEN"));
+    }
+
+    @Test
     @DisplayName("Chốt kỳ công khi còn mục tồn đọng -> trả về 409 PAYROLL_PERIOD_UNRESOLVED_ITEMS kèm bộ đếm")
     void lockPeriod_UnresolvedItems_Returns409WithExtensions() throws Exception {
         when(currentUserService.getCurrentUserId(any())).thenReturn(adminUser().getId());

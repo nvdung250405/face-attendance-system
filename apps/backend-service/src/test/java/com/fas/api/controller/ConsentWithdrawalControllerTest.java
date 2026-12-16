@@ -18,6 +18,7 @@ import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.web.PageableHandlerMethodArgumentResolver;
+import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
@@ -76,7 +77,7 @@ class ConsentWithdrawalControllerTest {
     @DisplayName("withdrawConsent extracts first IP from X-Forwarded-For header and returns 200 OK")
     void withdrawConsent_withXForwardedFor_usesFirstForwardedIp() throws Exception {
         when(currentUserService.getCurrentUserId(any())).thenReturn(employeeUser().getId());
-        when(consentWithdrawalService.withdrawConsent(1042L, "203.0.113.10")).thenReturn(sampleResponse);
+        when(consentWithdrawalService.withdrawConsent(1042L, "203.0.113.10", null)).thenReturn(sampleResponse);
 
         mockMvc.perform(post("/api/v1/employee/consent/withdraw")
                         .principal(() -> "dung@company.com")
@@ -84,14 +85,31 @@ class ConsentWithdrawalControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.employeeCode").value("NV-1042"));
 
-        verify(consentWithdrawalService).withdrawConsent(1042L, "203.0.113.10");
+        verify(consentWithdrawalService).withdrawConsent(1042L, "203.0.113.10", null);
+    }
+
+    @Test
+    @DisplayName("withdrawConsent forwards optional reason from JSON body")
+    void withdrawConsent_withReasonBody_forwardsReason() throws Exception {
+        when(currentUserService.getCurrentUserId(any())).thenReturn(employeeUser().getId());
+        when(consentWithdrawalService.withdrawConsent(1042L, "127.0.0.1", "Ngưng sử dụng"))
+                .thenReturn(sampleResponse);
+
+        mockMvc.perform(post("/api/v1/employee/consent/withdraw")
+                        .principal(() -> "dung@company.com")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"reason\":\"Ngưng sử dụng\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.employeeCode").value("NV-1042"));
+
+        verify(consentWithdrawalService).withdrawConsent(1042L, "127.0.0.1", "Ngưng sử dụng");
     }
 
     @Test
     @DisplayName("withdrawConsent falls back to remoteAddr when X-Forwarded-For is absent")
     void withdrawConsent_withoutXForwardedFor_usesRemoteAddr() throws Exception {
         when(currentUserService.getCurrentUserId(any())).thenReturn(employeeUser().getId());
-        when(consentWithdrawalService.withdrawConsent(eq(1042L), any())).thenReturn(sampleResponse);
+        when(consentWithdrawalService.withdrawConsent(eq(1042L), any(), eq(null))).thenReturn(sampleResponse);
 
         mockMvc.perform(post("/api/v1/employee/consent/withdraw")
                         .principal(() -> "dung@company.com")
@@ -102,26 +120,27 @@ class ConsentWithdrawalControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.employeeCode").value("NV-1042"));
 
-        verify(consentWithdrawalService).withdrawConsent(1042L, "198.51.100.7");
+        verify(consentWithdrawalService).withdrawConsent(1042L, "198.51.100.7", null);
     }
 
     @Test
     @DisplayName("withdrawConsent with null HttpServletRequest defaults clientIp to 127.0.0.1")
     void withdrawConsent_nullRequest_defaultsClientIpToLoopback() {
         when(currentUserService.getCurrentUserId(any())).thenReturn(1042L);
-        when(consentWithdrawalService.withdrawConsent(1042L, "127.0.0.1")).thenReturn(sampleResponse);
+        when(consentWithdrawalService.withdrawConsent(1042L, "127.0.0.1", null)).thenReturn(sampleResponse);
 
-        ConsentWithdrawalResponse result = consentWithdrawalController.withdrawConsent(() -> "dung@company.com", null);
+        ConsentWithdrawalResponse result = consentWithdrawalController.withdrawConsent(
+                null, () -> "dung@company.com", null);
 
         assertThat(result.employeeCode()).isEqualTo("NV-1042");
-        verify(consentWithdrawalService).withdrawConsent(1042L, "127.0.0.1");
+        verify(consentWithdrawalService).withdrawConsent(1042L, "127.0.0.1", null);
     }
 
     @Test
     @DisplayName("withdrawConsent maps CONFLICT ApiException to 409 ProblemDetail")
     void withdrawConsent_alreadyWithdrawn_returns409Conflict() throws Exception {
         when(currentUserService.getCurrentUserId(any())).thenReturn(1042L);
-        when(consentWithdrawalService.withdrawConsent(eq(1042L), any()))
+        when(consentWithdrawalService.withdrawConsent(eq(1042L), any(), eq(null)))
                 .thenThrow(new ApiException(ApiErrorCode.CONFLICT, "Đã rút chấp thuận"));
 
         mockMvc.perform(post("/api/v1/employee/consent/withdraw")

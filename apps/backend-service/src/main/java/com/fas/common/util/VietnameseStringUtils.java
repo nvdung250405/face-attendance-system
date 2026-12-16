@@ -14,6 +14,8 @@ public final class VietnameseStringUtils {
     private static final Pattern DIACRITICS_PATTERN = Pattern.compile("\\p{InCombiningDiacriticalMarks}+");
     private static final Pattern CA_WORD_PATTERN = Pattern.compile("(?i)\\bca\\b");
     private static final Pattern PHONG_BAN_PATTERN = Pattern.compile("(?i)\\b(?:phong|ban)\\b");
+    private static final Pattern SITE_PREFIX_PATTERN =
+            Pattern.compile("(?i)\\b(?:co so|chi nhanh|van phong|tru so)\\b");
     private static final Pattern NON_ALPHANUM_SPACE_PATTERN = Pattern.compile("[^a-z0-9\\s]");
     private static final Pattern NON_ALPHA_SPACE_PATTERN = Pattern.compile("[^a-z\\s]");
     private static final Pattern MULTI_SPACE_PATTERN = Pattern.compile("\\s+");
@@ -276,6 +278,45 @@ public final class VietnameseStringUtils {
         if (words.length == 1 && words[0].length() >= 2) {
             String single = words[0].toUpperCase();
             return single.length() > 4 ? single.substring(0, 4) : single;
+        }
+
+        return "GEN";
+    }
+
+    /**
+     * Bóc tách slug ngữ nghĩa cơ sở từ tên cơ sở vật lý.
+     *
+     * @param siteName tên cơ sở
+     * @return slug cơ sở (ví dụ: HN, HCM, DN, GEN, ...) tối đa 6 ký tự
+     */
+    public static String extractSiteSlug(String siteName) {
+        if (siteName == null || siteName.isBlank()) {
+            return "GEN";
+        }
+        String locSlug = extractLocationSlug(siteName);
+        if (!"GEN".equals(locSlug)) {
+            return locSlug.length() > 6 ? locSlug.substring(0, 6) : locSlug;
+        }
+
+        String normalized = removeDiacritics(siteName.trim()).toLowerCase();
+        String cleaned = SITE_PREFIX_PATTERN.matcher(normalized).replaceAll(" ");
+        cleaned = NON_ALPHANUM_SPACE_PATTERN.matcher(cleaned).replaceAll(" ").trim();
+        String[] words = Arrays.stream(MULTI_SPACE_PATTERN.split(cleaned))
+                .filter(s -> !s.isBlank())
+                .toArray(String[]::new);
+
+        if (words.length > 1) {
+            StringBuilder sb = new StringBuilder();
+            for (String w : words) {
+                if (!w.isEmpty()) {
+                    sb.append(Character.toUpperCase(w.charAt(0)));
+                }
+            }
+            return sb.length() > 6 ? sb.substring(0, 6) : sb.toString();
+        }
+        if (words.length == 1 && words[0].length() >= 2) {
+            String single = words[0].toUpperCase();
+            return single.length() > 6 ? single.substring(0, 6) : single;
         }
 
         return "GEN";
