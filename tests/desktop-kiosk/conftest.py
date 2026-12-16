@@ -12,7 +12,7 @@ import pytest
 def pytest_unconfigure(config: pytest.Config) -> None:
     """Dọn dẹp .pytest_cache tại repository root nếu phát sinh."""
     root_cache = config.rootpath / ".pytest_cache"
-    kiosk_cache = config.rootpath / "app" / "kiosk-app" / ".pytest_cache"
+    kiosk_cache = config.rootpath / "apps" / "kiosk-app" / ".pytest_cache"
     if root_cache.exists():
         if not kiosk_cache.exists():
             shutil.copytree(root_cache, kiosk_cache, dirs_exist_ok=True)
