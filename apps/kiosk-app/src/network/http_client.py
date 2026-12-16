@@ -17,7 +17,7 @@ import httpx
 import numpy as np
 
 from config.logger import get_logger
-from config.settings import settings, validate_https_backend_url
+from config.settings import _normalize_backend_api_url, settings, validate_https_backend_url
 
 logger = get_logger("http_client")
 
@@ -318,7 +318,7 @@ class KioskHttpClient:
         retry_backoff_base: float = 0.2,
     ) -> None:
         """Khởi tạo KioskHttpClient với tùy chọn tiêm `clock` và `monotonic_fn`."""
-        self.base_url: str = (base_url or settings.backend_url).rstrip("/")
+        self.base_url: str = _normalize_backend_api_url(base_url or settings.backend_url)
         validate_https_backend_url(self.base_url, settings.is_production)
         self.kiosk_id: str = kiosk_id or settings.kiosk_id
         self.secret_token: str = secret_token or settings.kiosk_secret_token
@@ -555,6 +555,7 @@ class KioskHttpClient:
         result.setdefault("offlineCacheTtlHours", settings.offline_cache_ttl_hours)
         result["resolvedLocalIds"] = resolved_ids
         result["nextDlqCursor"] = next_cursor
+        result.pop("nextCursor", None)
         return result
 
     def fetch_gallery(self) -> dict[str, Any]:
@@ -666,7 +667,6 @@ class KioskHttpClient:
         return {
             "resolvedLocalIds": resolved_ids,
             "nextDlqCursor": next_cursor,
-            "nextCursor": next_cursor,
         }
 
     def send_punch(

@@ -17,7 +17,7 @@ import httpx
 from PySide6.QtCore import QObject, QThread, Signal
 
 from config.logger import get_logger
-from config.settings import settings, validate_https_backend_url
+from config.settings import _normalize_backend_api_url, settings, validate_https_backend_url
 from core.offline.sqlite_manager import SQLiteQueueManager
 from network.http_client import (
     KioskHttpClient,
@@ -87,7 +87,7 @@ class OfflineSyncWorker(QThread):
         """Khởi tạo OfflineSyncWorker với tùy chọn tiêm `clock` và `monotonic_fn`."""
         super().__init__(parent)
         self.queue_manager: SQLiteQueueManager = queue_manager or SQLiteQueueManager()
-        self.backend_url: str = (backend_url or settings.backend_url).rstrip("/")
+        self.backend_url: str = _normalize_backend_api_url(backend_url or settings.backend_url)
         validate_https_backend_url(self.backend_url, settings.is_production)
         self.kiosk_id: str = kiosk_id or settings.kiosk_id
         self.secret_token: str = secret_token or settings.kiosk_secret_token
@@ -394,12 +394,10 @@ class OfflineSyncWorker(QThread):
                     mapped_records.append(
                         {
                             "userId": uid,
-                            "employeeId": uid,
                             "employeeCode": tmpl.get("employeeCode", f"NV-{uid}"),
                             "fullName": tmpl.get("fullName", ""),
                             "poseType": tmpl.get("poseType", "FRONTAL"),
                             "vector": tmpl.get("vector") or [],
-                            "vector512": tmpl.get("vector") or [],
                         }
                     )
                 self.gallery_matcher.load_gallery(
@@ -428,12 +426,12 @@ class OfflineSyncWorker(QThread):
                 if hasattr(self.queue_manager, "get_dlq_resolution_cursor")
                 else None
             )
-            dlq_resp = self._http_client.fetch_dlq_resolutions(since=cursor)
+            dlq_resp = self._http_client.fetch_dlq_resolutions(dlq_resolution_cursor=cursor)
             resolved_ids = dlq_resp.get("resolvedLocalIds") or []
             if resolved_ids and hasattr(self.queue_manager, "resolve_dlq_records"):
                 self.queue_manager.resolve_dlq_records(resolved_ids)
 
-            next_cursor = dlq_resp.get("nextDlqCursor") or dlq_resp.get("nextCursor")
+            next_cursor = dlq_resp.get("nextDlqCursor")
             if next_cursor is not None and hasattr(self.queue_manager, "set_dlq_resolution_cursor"):
                 self.queue_manager.set_dlq_resolution_cursor(str(next_cursor))
 

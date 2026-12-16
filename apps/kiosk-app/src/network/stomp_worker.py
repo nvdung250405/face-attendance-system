@@ -212,7 +212,7 @@ class KioskStompWorker(QThread):
             meta = {
                 "name": data.get("fullName", ""),
                 "code": data.get("employeeCode", f"NV-{user_id}"),
-                "dept": data.get("department", ""),
+                "dept": data.get("departmentName") or data.get("department") or "",
             }
 
             templates = data.get("templates")
@@ -237,7 +237,6 @@ class KioskStompWorker(QThread):
                                 tmpl.get("poseType") or tmpl.get("pose_type") or "FRONTAL"
                             ).upper(),
                             "vector": arr.tolist(),
-                            "vector512": arr.tolist(),
                         }
                     )
 
