@@ -16,7 +16,7 @@ test.describe('FAS — Vận Hành Ca Làm Việc & Phân Ca Nhân Sự (Shift O
     await page.waitForLoadState('networkidle');
 
     await expect(page.locator('[data-testid="admin-shift-management-view"]')).toBeVisible({ timeout: 10000 });
-    await expect(page.getByRole('heading', { name: /quản lý ca làm việc/i })).toBeVisible();
+    await expect(page.getByRole('heading', { name: /ca & phân ca|quản lý ca làm việc/i })).toBeVisible();
 
     // Verify configured shifts
     await expect(page.getByText(/SHIFT-OFFICE|Ca Hành Chính/i).first()).toBeVisible();
