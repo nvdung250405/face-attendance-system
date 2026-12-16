@@ -17,6 +17,8 @@ public interface DepartmentRepository extends JpaRepository<Department, Long> {
 
     Optional<Department> findByDepartmentCode(String departmentCode);
 
+    Optional<Department> findTopByDepartmentCodeStartingWithOrderByDepartmentCodeDesc(String prefix);
+
     boolean existsByDepartmentCode(String departmentCode);
 
     List<Department> findBySiteIdAndIsActiveTrueOrderByDepartmentCodeAsc(Long siteId);

@@ -5,6 +5,7 @@ import com.fas.api.dto.site.SiteRequest;
 import com.fas.api.dto.site.SiteResponse;
 import com.fas.common.error.ApiErrorCode;
 import com.fas.common.error.ApiException;
+import com.fas.common.generator.BusinessCodeGenerator;
 import com.fas.data.entity.Site;
 import com.fas.data.enums.EmploymentStatus;
 import com.fas.data.repository.KioskRepository;
@@ -17,6 +18,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
+import java.time.Clock;
 import java.time.DateTimeException;
 import java.time.ZoneId;
 import java.util.LinkedHashMap;
@@ -34,25 +36,38 @@ public class SiteService {
     private final KioskRepository kioskRepository;
     private final UserRepository userRepository;
     private final AuditService auditService;
+    private final BusinessCodeGenerator businessCodeGenerator;
 
     @Autowired
     public SiteService(
             SiteRepository siteRepository,
             KioskRepository kioskRepository,
             UserRepository userRepository,
-            AuditService auditService) {
+            AuditService auditService,
+            BusinessCodeGenerator businessCodeGenerator) {
         this.siteRepository = siteRepository;
         this.kioskRepository = kioskRepository;
         this.userRepository = userRepository;
         this.auditService = auditService;
+        this.businessCodeGenerator = businessCodeGenerator != null
+                ? businessCodeGenerator
+                : new BusinessCodeGenerator(null, null, null, siteRepository, null, Clock.systemDefaultZone());
+    }
+
+    public SiteService(
+            SiteRepository siteRepository,
+            KioskRepository kioskRepository,
+            UserRepository userRepository,
+            AuditService auditService) {
+        this(siteRepository, kioskRepository, userRepository, auditService, null);
     }
 
     public SiteService(SiteRepository siteRepository, AuditService auditService) {
-        this(siteRepository, null, null, auditService);
+        this(siteRepository, null, null, auditService, null);
     }
 
     public SiteService(SiteRepository siteRepository) {
-        this(siteRepository, null, null, null);
+        this(siteRepository, null, null, null, null);
     }
 
     /**
@@ -71,7 +86,9 @@ public class SiteService {
      */
     @Transactional
     public SiteResponse createSite(SiteRequest request) {
-        String siteCode = normalizeCode(request.siteCode());
+        String siteCode = StringUtils.hasText(request.siteCode())
+                ? normalizeCode(request.siteCode())
+                : businessCodeGenerator.generateSiteCode(request.siteName());
         if (siteRepository.existsBySiteCode(siteCode)) {
             throw new ApiException(ApiErrorCode.CONFLICT, "Mã cơ sở đã tồn tại: " + siteCode);
         }
@@ -98,7 +115,9 @@ public class SiteService {
         Site site = findSiteById(id);
         Map<String, Object> beforeState = toAuditState(site);
 
-        String newCode = normalizeCode(request.siteCode());
+        String newCode = StringUtils.hasText(request.siteCode())
+                ? normalizeCode(request.siteCode())
+                : site.getSiteCode();
         if (!newCode.equalsIgnoreCase(site.getSiteCode()) && siteRepository.existsBySiteCode(newCode)) {
             throw new ApiException(ApiErrorCode.CONFLICT, "Mã cơ sở đã tồn tại: " + newCode);
         }

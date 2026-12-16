@@ -5,6 +5,7 @@ import com.fas.api.dto.department.DepartmentRequest;
 import com.fas.api.dto.department.DepartmentResponse;
 import com.fas.common.error.ApiErrorCode;
 import com.fas.common.error.ApiException;
+import com.fas.common.generator.BusinessCodeGenerator;
 import com.fas.data.entity.Department;
 import com.fas.data.entity.Site;
 import com.fas.data.enums.EmploymentStatus;
@@ -18,6 +19,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
+import java.time.Clock;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -33,28 +35,42 @@ public class DepartmentService {
     private final SiteRepository siteRepository;
     private final UserRepository userRepository;
     private final AuditService auditService;
+    private final BusinessCodeGenerator businessCodeGenerator;
 
     @Autowired
     public DepartmentService(
             DepartmentRepository departmentRepository,
             SiteRepository siteRepository,
             UserRepository userRepository,
-            AuditService auditService) {
+            AuditService auditService,
+            BusinessCodeGenerator businessCodeGenerator) {
         this.departmentRepository = departmentRepository;
         this.siteRepository = siteRepository;
         this.userRepository = userRepository;
         this.auditService = auditService;
+        this.businessCodeGenerator = businessCodeGenerator != null
+                ? businessCodeGenerator
+                : new BusinessCodeGenerator(null, null, null, siteRepository, departmentRepository,
+                        Clock.systemDefaultZone());
+    }
+
+    public DepartmentService(
+            DepartmentRepository departmentRepository,
+            SiteRepository siteRepository,
+            UserRepository userRepository,
+            AuditService auditService) {
+        this(departmentRepository, siteRepository, userRepository, auditService, null);
     }
 
     public DepartmentService(
             DepartmentRepository departmentRepository,
             SiteRepository siteRepository,
             AuditService auditService) {
-        this(departmentRepository, siteRepository, null, auditService);
+        this(departmentRepository, siteRepository, null, auditService, null);
     }
 
     public DepartmentService(DepartmentRepository departmentRepository, SiteRepository siteRepository) {
-        this(departmentRepository, siteRepository, null, null);
+        this(departmentRepository, siteRepository, null, null, null);
     }
 
     /**
@@ -74,7 +90,9 @@ public class DepartmentService {
      */
     @Transactional
     public DepartmentResponse createDepartment(DepartmentRequest request) {
-        String code = normalizeCode(request.departmentCode());
+        String code = StringUtils.hasText(request.departmentCode())
+                ? normalizeCode(request.departmentCode())
+                : businessCodeGenerator.generateDepartmentCode(request.departmentName());
         if (departmentRepository.existsByDepartmentCode(code)) {
             throw new ApiException(ApiErrorCode.CONFLICT, "Mã phòng ban đã tồn tại: " + code);
         }
@@ -102,7 +120,9 @@ public class DepartmentService {
         Department department = findDepartmentById(id);
         Map<String, Object> beforeState = toAuditState(department);
 
-        String newCode = normalizeCode(request.departmentCode());
+        String newCode = StringUtils.hasText(request.departmentCode())
+                ? normalizeCode(request.departmentCode())
+                : department.getDepartmentCode();
         if (!newCode.equalsIgnoreCase(department.getDepartmentCode())
                 && departmentRepository.existsByDepartmentCode(newCode)) {
             throw new ApiException(ApiErrorCode.CONFLICT, "Mã phòng ban đã tồn tại: " + newCode);

@@ -17,6 +17,8 @@ public interface SiteRepository extends JpaRepository<Site, Long> {
 
     Optional<Site> findBySiteCode(String siteCode);
 
+    Optional<Site> findTopBySiteCodeStartingWithOrderBySiteCodeDesc(String prefix);
+
     boolean existsBySiteCode(String siteCode);
 
     List<Site> findByIsActiveTrueOrderBySiteCodeAsc();
