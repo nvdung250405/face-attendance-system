@@ -34,8 +34,8 @@ services:
       SPRING_DATASOURCE_USERNAME: fas_e2e
       SPRING_DATASOURCE_PASSWORD: E2ePostgresPassword_2026!
       SERVER_PORT: "8080"
-      APP_ENV: dev
-      SPRING_PROFILES_ACTIVE: dev
+      APP_ENV: staging
+      SPRING_PROFILES_ACTIVE: staging
       JWT_SECRET: E2eJwtSecretKeyForFullStackTestsAtLeast64CharactersLong2026FAS0123456789
       ENCRYPTION_MASTER_KEY: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
       KIOSK_SECRET_TOKEN: Kiosk_E2E_Internal_Secret_Token_2026
@@ -58,6 +58,10 @@ services:
     build:
       context: ./apps/web-portal
       dockerfile: Dockerfile
+      args:
+        VITE_API_BASE_URL: /api/v1
+        VITE_WS_BASE_URL: /ws-attendance
+        VITE_ENABLE_MOCK: "false"
     container_name: fas-web-e2e
     depends_on:
       fas-backend:
@@ -83,6 +87,10 @@ services:
     volumes:
       - ./tests/system-api:/tests/system-api:ro
     environment:
+      APP_ENV: staging
+      KIOSK_BACKEND_URL: http://fas-backend:8080/api/v1
+      KIOSK_WS_URL: ws://fas-backend:8080/ws
+      KIOSK_SECRET_TOKEN: Kiosk_E2E_Internal_Secret_Token_2026
       E2E_BACKEND_URL: http://fas-backend:8080
       E2E_WEB_URL: http://fas-web
       E2E_WS_URL: ws://fas-backend:8080/ws

@@ -3,6 +3,9 @@ dist
 dist-ssr
 .git
 .github
+.env
+.env.*
+!.env.example
 *.local
 npm-debug.log*
 yarn-debug.log*

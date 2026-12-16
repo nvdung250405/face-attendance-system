@@ -18,6 +18,15 @@ RUN npm ci
 # Sao chép toàn bộ mã nguồn
 COPY . .
 
+# Khai báo build-time variables chuẩn Same-Origin cho Nginx Reverse Proxy
+ARG VITE_API_BASE_URL=/api/v1
+ARG VITE_WS_BASE_URL=/ws-attendance
+ARG VITE_ENABLE_MOCK=false
+
+ENV VITE_API_BASE_URL=${VITE_API_BASE_URL} \
+    VITE_WS_BASE_URL=${VITE_WS_BASE_URL} \
+    VITE_ENABLE_MOCK=${VITE_ENABLE_MOCK}
+
 # Biên dịch ứng dụng React SPA sang thư mục dist
 RUN npm run build
 
