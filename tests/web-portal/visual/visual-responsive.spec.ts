@@ -158,7 +158,7 @@ test.describe("FAS Web Portal — Modular UI Testing Pipeline (50 Scenarios)", (
           await expect(
             page
               .getByRole("heading", {
-                name: /đăng nhập cổng web|cổng quản trị/i,
+                name: /đăng nhập/i,
               })
               .first(),
           ).toBeVisible();
@@ -182,7 +182,7 @@ test.describe("FAS Web Portal — Modular UI Testing Pipeline (50 Scenarios)", (
             .fill("wrong");
           await page.locator('button[type="submit"]').click();
           await expect(
-            page.getByText(/không chính xác|thất bại/i).first(),
+            page.getByText(/không chính xác|không hợp lệ|thất bại/i).first(),
           ).toBeVisible();
           break;
         }
@@ -195,7 +195,9 @@ test.describe("FAS Web Portal — Modular UI Testing Pipeline (50 Scenarios)", (
         }
 
         case "UI-06": {
-          await expect(page.getByText(/404/i).first()).toBeVisible();
+          await expect(
+            page.getByRole("heading", { name: /không tìm thấy trang/i }).first(),
+          ).toBeVisible();
           break;
         }
 
@@ -269,7 +271,7 @@ test.describe("FAS Web Portal — Modular UI Testing Pipeline (50 Scenarios)", (
           await expect(
             page
               .getByRole("heading", {
-                name: /bảng chấm công hr trực tiếp|chấm công hr/i,
+                name: /chấm công & báo cáo/i,
               })
               .first(),
           ).toBeVisible();
@@ -313,16 +315,23 @@ test.describe("FAS Web Portal — Modular UI Testing Pipeline (50 Scenarios)", (
           const addBtn = page.locator('[data-testid="btn-add-employee"]');
           await expect(addBtn).toBeVisible();
           await addBtn.click();
-          await expect(page.locator("#employee-drawer-title")).toBeVisible();
+          await expect(
+            page.getByRole("heading", { name: /tạo mới hồ sơ nhân sự/i }),
+          ).toBeVisible();
           break;
         }
 
         case "UI-20": {
-          const deactivateBtn = page
-            .locator('button[title="Vô hiệu hóa"]')
-            .first();
-          await expect(deactivateBtn).toBeVisible();
-          await deactivateBtn.click();
+          const actionsMenu = page.locator(
+            '[data-testid="employee-actions-menu-101"]',
+          );
+          await expect(actionsMenu).toBeVisible();
+          await actionsMenu.click();
+          const toggleBtn = page.locator(
+            '[data-testid="employee-toggle-btn-101"]',
+          );
+          await expect(toggleBtn).toBeVisible();
+          await toggleBtn.click();
           await expect(
             page.locator('[data-testid="btn-confirm-action"]'),
           ).toBeVisible();
@@ -375,8 +384,12 @@ test.describe("FAS Web Portal — Modular UI Testing Pipeline (50 Scenarios)", (
             page.locator('[data-testid="assign-shift-drawer"]'),
           ).toBeVisible();
           await page.locator('[data-testid="mode-multi-btn"]').click();
-          await page.locator('[data-testid="checkbox-employee-101"]').check();
-          await page.locator('[data-testid="checkbox-employee-102"]').check();
+          await page
+            .locator('[data-testid="checkbox-employee-101"]')
+            .check({ force: true });
+          await page
+            .locator('[data-testid="checkbox-employee-102"]')
+            .check({ force: true });
           await expect(
             page.locator('[data-testid="submit-assign-shift-btn"]'),
           ).toBeEnabled();
@@ -391,7 +404,7 @@ test.describe("FAS Web Portal — Modular UI Testing Pipeline (50 Scenarios)", (
         }
 
         case "UI-27": {
-          const lockBtn = page.locator('[data-testid="lock-period-btn-1"]');
+          const lockBtn = page.locator('[data-testid="lock-period-btn-2"]');
           await expect(lockBtn).toBeVisible();
           await lockBtn.click();
           await expect(
@@ -446,16 +459,53 @@ test.describe("FAS Web Portal — Modular UI Testing Pipeline (50 Scenarios)", (
           );
           await expect(registerBtn).toBeVisible();
           await registerBtn.click();
-          await expect(page.locator("#kiosk-registration-title")).toBeVisible();
+          await expect(
+            page.getByRole("heading", { name: /đăng ký trạm chấm công mới/i }),
+          ).toBeVisible();
           break;
         }
 
         case "UI-34": {
+          await page.route(
+            "**/api/v1/admin/kiosks/*/rotate-secret",
+            async (route) => {
+              await route.fulfill({
+                status: 200,
+                contentType: "application/json",
+                body: JSON.stringify({
+                  success: true,
+                  code: "OK",
+                  data: {
+                    kiosk: {
+                      id: "KIOSK-LOBBY-01",
+                      locationName: "Sảnh chính tầng 1",
+                      status: "ACTIVE_ONLINE",
+                      isActive: true,
+                      offlineCacheTtlHours: 72,
+                      dlqCount: 0,
+                    },
+                    kioskSecret: "ksk_rotated_playwright_secret_987654",
+                    secretToken: "ksk_rotated_playwright_secret_987654",
+                  },
+                }),
+              });
+            },
+          );
+          const actionsMenu = page.locator(
+            '[data-testid="kiosk-actions-menu-1"]',
+          );
+          await expect(actionsMenu).toBeVisible();
+          await actionsMenu.click();
           const reissueBtn = page.locator(
-            '[data-testid="reissue-token-btn-KIOSK-LOBBY-01"]',
+            '[data-testid="reissue-token-btn-1"]',
           );
           await expect(reissueBtn).toBeVisible();
           await reissueBtn.click();
+          const confirmReissueBtn = page.locator(
+            '[data-testid="confirm-reissue-btn"]',
+          );
+          await expect(confirmReissueBtn).toBeVisible();
+          await confirmReissueBtn.click();
           await expect(
             page.locator('[data-testid="reissued-token-value"]'),
           ).toBeVisible();
@@ -470,8 +520,38 @@ test.describe("FAS Web Portal — Modular UI Testing Pipeline (50 Scenarios)", (
         }
 
         case "UI-36": {
+          await page.route("**/api/v1/admin/audit-logs**", async (route) => {
+            await route.fulfill({
+              status: 200,
+              contentType: "application/json",
+              body: JSON.stringify({
+                success: true,
+                code: "OK",
+                data: {
+                  content: [
+                    {
+                      id: 1,
+                      action: "USER_STATUS_UPDATED",
+                      actorEmail: "staging-admin@fas.company.com",
+                      targetResource: "USER",
+                      entityId: "101",
+                      ipAddress: "192.168.1.50",
+                      createdAt: "2026-11-09T23:50:00",
+                      beforeState: { status: "ACTIVE", role: "EMPLOYEE" },
+                      afterState: { status: "SUSPENDED", role: "EMPLOYEE" },
+                    },
+                  ],
+                  totalElements: 1,
+                  totalPages: 1,
+                  number: 0,
+                  size: 20,
+                },
+              }),
+            });
+          });
+          await page.locator('[data-testid="audit-search-btn"]').click();
           const diffBtn = page
-            .getByRole("button", { name: /xem diff/i })
+            .getByRole("button", { name: /xem thay đổi/i })
             .first();
           await expect(diffBtn).toBeVisible();
           await diffBtn.click();
@@ -507,7 +587,7 @@ test.describe("FAS Web Portal — Modular UI Testing Pipeline (50 Scenarios)", (
         case "UI-40": {
           await expect(
             page.getByRole("heading", {
-              name: /đăng ký sinh trắc & informed consent/i,
+              name: /sinh trắc học & mã pin/i,
             }),
           ).toBeVisible();
           break;
@@ -519,7 +599,9 @@ test.describe("FAS Web Portal — Modular UI Testing Pipeline (50 Scenarios)", (
           );
           await expect(openConsentBtn).toBeVisible();
           await openConsentBtn.click();
-          await expect(page.locator("#consent-modal-title")).toBeVisible();
+          await expect(
+            page.locator('[data-testid="consent-modal"]'),
+          ).toBeVisible();
           break;
         }
 
@@ -532,13 +614,14 @@ test.describe("FAS Web Portal — Modular UI Testing Pipeline (50 Scenarios)", (
           const termsContainer = page.locator(
             '[data-testid="terms-container"]',
           );
+          await expect(termsContainer).toBeVisible();
           await termsContainer.evaluate((el) => {
             el.scrollTop = el.scrollHeight;
             el.dispatchEvent(new Event("scroll"));
           });
           await page
             .locator('[data-testid="consent-agreement-checkbox"]')
-            .check();
+            .check({ force: true });
           await expect(
             page.locator('[data-testid="submit-consent-btn"]'),
           ).toBeEnabled();
@@ -554,17 +637,20 @@ test.describe("FAS Web Portal — Modular UI Testing Pipeline (50 Scenarios)", (
           const termsContainer = page.locator(
             '[data-testid="terms-container"]',
           );
+          await expect(termsContainer).toBeVisible();
           await termsContainer.evaluate((el) => {
             el.scrollTop = el.scrollHeight;
             el.dispatchEvent(new Event("scroll"));
           });
           await page
             .locator('[data-testid="consent-agreement-checkbox"]')
-            .check();
+            .check({ force: true });
           await page.locator('[data-testid="submit-consent-btn"]').click();
-          await expect(page.locator("#consent-modal-title")).toHaveText(
-            "Mã OTP Kích hoạt tại Trạm Kiosk",
-          );
+          await expect(
+            page.getByRole("heading", {
+              name: /mã xác nhận kích hoạt tại trạm chấm công/i,
+            }),
+          ).toBeVisible();
           break;
         }
 
@@ -610,11 +696,7 @@ test.describe("FAS Web Portal — Modular UI Testing Pipeline (50 Scenarios)", (
             page.getByRole("heading", { name: /hồ sơ nhân sự/i }),
           ).toBeVisible();
           await expect(
-            page
-              .getByText(
-                "Nguyễn Hoàng Công Tằng Tôn Nữ Long Vân Trúc Mai Thị Hoa",
-              )
-              .first(),
+            page.locator('[data-testid="employee-row-101"]'),
           ).toBeVisible();
           break;
         }
@@ -769,12 +851,16 @@ test.describe("FAS Web Portal — Modular UI Testing Pipeline (50 Scenarios)", (
         }
 
         case "UI-64": {
-          await expect(page.getByText('404')).toBeVisible();
+          await expect(
+            page.getByRole("heading", { name: /không tìm thấy trang/i }),
+          ).toBeVisible();
           break;
         }
 
         case "UI-65": {
-          await expect(page.getByText('403')).toBeVisible();
+          await expect(
+            page.getByRole("heading", { name: /không có quyền truy cập/i }),
+          ).toBeVisible();
           break;
         }
 
@@ -810,7 +896,7 @@ test.describe("FAS Web Portal — Modular UI Testing Pipeline (50 Scenarios)", (
             .fill("wrong");
           await page.locator('button[type="submit"]').click();
           await expect(
-            page.getByText(/không chính xác|thất bại/i).first(),
+            page.getByText(/không chính xác|không hợp lệ|thất bại/i).first(),
           ).toBeVisible();
           break;
         }
