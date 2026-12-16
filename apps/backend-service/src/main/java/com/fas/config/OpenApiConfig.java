@@ -8,7 +8,6 @@ import io.swagger.v3.oas.models.info.Contact;
 import io.swagger.v3.oas.models.info.Info;
 import io.swagger.v3.oas.models.info.License;
 import io.swagger.v3.oas.models.media.ArraySchema;
-import io.swagger.v3.oas.models.media.BooleanSchema;
 import io.swagger.v3.oas.models.media.Content;
 import io.swagger.v3.oas.models.media.IntegerSchema;
 import io.swagger.v3.oas.models.media.MediaType;
@@ -233,32 +232,33 @@ public class OpenApiConfig {
                 }
 
                 if (ref != null && ref.endsWith("/EmployeeSearchCriteria")) {
-                    flattened.add(new QueryParameter().name("keyword").description("Từ khóa tìm kiếm theo họ tên hoặc mã nhân viên").schema(new StringSchema()));
+                    flattened.add(new QueryParameter().name("search").description("Từ khóa tìm kiếm theo tên, mã nhân viên hoặc email").schema(new StringSchema()));
+                    flattened.add(new QueryParameter().name("siteId").description("Lọc theo ID cơ sở").schema(new IntegerSchema().format("int64")));
                     flattened.add(new QueryParameter().name("departmentId").description("Lọc theo ID phòng ban").schema(new IntegerSchema().format("int64")));
-                    flattened.add(new QueryParameter().name("status").description("Lọc theo trạng thái tài khoản (ACTIVE, INACTIVE, SUSPENDED)").schema(new StringSchema()));
-                    flattened.add(new QueryParameter().name("hasBiometric").description("Lọc theo trạng thái đã đăng ký khuôn mặt").schema(new BooleanSchema()));
-                    flattened.add(new QueryParameter().name("shiftId").description("Lọc theo ID ca làm việc").schema(new IntegerSchema().format("int64")));
+                    flattened.add(new QueryParameter().name("employmentStatus").description("Lọc theo trạng thái công tác (ACTIVE, SUSPENDED, TERMINATED)").schema(new StringSchema()));
+                    flattened.add(new QueryParameter().name("biometricStatus").description("Lọc theo trạng thái sinh trắc học (NOT_CONSENTED, PENDING_ENROLLMENT, ENROLLED, WITHDRAWN)").schema(new StringSchema()));
+                    flattened.add(new QueryParameter().name("role").description("Lọc theo vai trò hệ thống (EMPLOYEE, HR_MANAGER, ADMIN, DPO)").schema(new StringSchema()));
                     continue;
                 }
 
                 if (ref != null && ref.endsWith("/AttendanceSearchCriteria")) {
-                    flattened.add(new QueryParameter().name("keyword").description("Từ khóa tìm kiếm theo họ tên hoặc mã nhân viên").schema(new StringSchema()));
+                    flattened.add(new QueryParameter().name("siteId").description("Lọc theo ID cơ sở").schema(new IntegerSchema().format("int64")));
                     flattened.add(new QueryParameter().name("departmentId").description("Lọc theo ID phòng ban").schema(new IntegerSchema().format("int64")));
-                    flattened.add(new QueryParameter().name("date").description("Lọc theo ngày cụ thể (YYYY-MM-DD)").schema(new StringSchema().format("date")));
-                    flattened.add(new QueryParameter().name("startDate").description("Lọc từ ngày (YYYY-MM-DD)").schema(new StringSchema().format("date")));
-                    flattened.add(new QueryParameter().name("endDate").description("Lọc đến ngày (YYYY-MM-DD)").schema(new StringSchema().format("date")));
-                    flattened.add(new QueryParameter().name("status").description("Lọc theo trạng thái chấm công (ON_TIME, LATE, EARLY_LEAVE, ABSENT)").schema(new StringSchema()));
-                    flattened.add(new QueryParameter().name("punchType").description("Lọc theo loại chấm công (CHECK_IN, CHECK_OUT)").schema(new StringSchema()));
+                    flattened.add(new QueryParameter().name("userId").description("Lọc theo ID nhân viên").schema(new IntegerSchema().format("int64")));
+                    flattened.add(new QueryParameter().name("status").description("Lọc theo trạng thái chấm công").schema(new StringSchema()));
+                    flattened.add(new QueryParameter().name("captureSource").description("Lọc theo nguồn ghi nhận (KIOSK_FACE, KIOSK_PIN, HR_MANUAL)").schema(new StringSchema()));
+                    flattened.add(new QueryParameter().name("fromDate").description("Lọc từ ngày (YYYY-MM-DD)").schema(new StringSchema().format("date")));
+                    flattened.add(new QueryParameter().name("toDate").description("Lọc đến ngày (YYYY-MM-DD)").schema(new StringSchema().format("date")));
                     continue;
                 }
 
                 if (ref != null && ref.endsWith("/AuditLogFilterCriteria")) {
-                    flattened.add(new QueryParameter().name("userId").description("Lọc theo ID người dùng thực hiện").schema(new IntegerSchema().format("int64")));
+                    flattened.add(new QueryParameter().name("actorId").description("Lọc theo ID tác nhân thực hiện").schema(new IntegerSchema().format("int64")));
                     flattened.add(new QueryParameter().name("action").description("Lọc theo hành động thực hiện").schema(new StringSchema()));
-                    flattened.add(new QueryParameter().name("status").description("Lọc theo trạng thái kết quả (SUCCESS, FAILURE)").schema(new StringSchema()));
-                    flattened.add(new QueryParameter().name("startDate").description("Mốc thời gian bắt đầu (ISO-8601)").schema(new StringSchema().format("date-time")));
-                    flattened.add(new QueryParameter().name("endDate").description("Mốc thời gian kết thúc (ISO-8601)").schema(new StringSchema().format("date-time")));
-                    flattened.add(new QueryParameter().name("keyword").description("Từ khóa tìm kiếm trong mô tả hoặc chi tiết log").schema(new StringSchema()));
+                    flattened.add(new QueryParameter().name("entityType").description("Lọc theo loại thực thể (USER, SHIFT, KIOSK, ...)").schema(new StringSchema()));
+                    flattened.add(new QueryParameter().name("entityId").description("Lọc theo định danh thực thể").schema(new StringSchema()));
+                    flattened.add(new QueryParameter().name("from").description("Mốc thời gian bắt đầu (ISO-8601)").schema(new StringSchema().format("date-time")));
+                    flattened.add(new QueryParameter().name("to").description("Mốc thời gian kết thúc (ISO-8601)").schema(new StringSchema().format("date-time")));
                     continue;
                 }
             }

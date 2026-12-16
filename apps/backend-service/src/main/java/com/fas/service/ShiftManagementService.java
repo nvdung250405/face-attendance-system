@@ -4,6 +4,7 @@ import com.fas.api.dto.PageResponse;
 import com.fas.api.dto.request.AssignShiftRequest;
 import com.fas.api.dto.request.BatchAssignShiftRequest;
 import com.fas.api.dto.request.CreateShiftRequest;
+import com.fas.api.dto.request.UpdateEmployeeShiftRequest;
 import com.fas.api.dto.request.UpdateShiftRequest;
 import com.fas.api.dto.response.EmployeeShiftResponse;
 import com.fas.api.dto.response.ShiftEvaluationResult;
@@ -372,6 +373,33 @@ public class ShiftManagementService {
     }
 
     /**
+     * Updates the {@code effectiveTo} end date of an employee shift assignment, checking
+     * date order, payroll period locks, and overlap with other assignments of the same user.
+     */
+    @Transactional(rollbackFor = Exception.class, isolation = Isolation.READ_COMMITTED)
+    public EmployeeShiftResponse updateEmployeeShift(Long employeeShiftId, UpdateEmployeeShiftRequest request) {
+        EmployeeShift employeeShift = employeeShiftRepository.findById(employeeShiftId)
+                .orElseThrow(() -> new ApiException(ApiErrorCode.RESOURCE_NOT_FOUND,
+                        "Không tìm thấy bản ghi phân ca với ID: " + employeeShiftId));
+
+        LocalDate from = employeeShift.getEffectiveFrom();
+        LocalDate newTo = request != null ? request.effectiveTo() : null;
+        if (newTo != null && newTo.isBefore(from)) {
+            throw new ApiException(ApiErrorCode.VALIDATION_FAILED,
+                    "Ngày kết thúc hiệu lực phải lớn hơn hoặc bằng ngày bắt đầu.");
+        }
+
+        assertAssignmentRangeNotLocked(from, employeeShift.getEffectiveTo());
+        assertAssignmentRangeNotLocked(from, newTo);
+        assertNoOverlap(employeeShift.getUser(), from, newTo, employeeShiftId);
+
+        employeeShift.setEffectiveTo(newTo);
+        EmployeeShift saved = employeeShiftRepository.save(employeeShift);
+        logger.info("Updated employee shift assignment ID={}, effectiveTo={}", employeeShiftId, newTo);
+        return toEmployeeShiftResponse(saved);
+    }
+
+    /**
      * Deletes an employee shift assignment, blocking if it touches a locked payroll period.
      */
     @Transactional(rollbackFor = Exception.class, isolation = Isolation.READ_COMMITTED)
@@ -553,8 +581,15 @@ public class ShiftManagementService {
     }
 
     private void assertNoOverlap(User user, LocalDate from, LocalDate to) {
+        assertNoOverlap(user, from, to, null);
+    }
+
+    private void assertNoOverlap(User user, LocalDate from, LocalDate to, Long excludeAssignmentId) {
         List<EmployeeShift> existingAssignments = employeeShiftRepository.findByUserId(user.getId());
         for (EmployeeShift existing : existingAssignments) {
+            if (excludeAssignmentId != null && excludeAssignmentId.equals(existing.getId())) {
+                continue;
+            }
             if (isOverlapping(from, to, existing.getEffectiveFrom(), existing.getEffectiveTo())) {
                 String existingRange = existing.getEffectiveFrom() + " đến "
                         + (existing.getEffectiveTo() != null ? existing.getEffectiveTo() : "vô thời hạn");

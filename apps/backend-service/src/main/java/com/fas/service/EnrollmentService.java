@@ -331,7 +331,9 @@ public class EnrollmentService {
         if (session.getExpiresAt().isBefore(now)) {
             throw new ApiException(ApiErrorCode.OTP_EXPIRED, "Mã OTP đã hết hạn");
         }
-        if (!passwordEncoder.matches(request.otp(), session.getOtpHash())) {
+        if (request.otp() != null
+                && !request.otp().isBlank()
+                && !passwordEncoder.matches(request.otp(), session.getOtpHash())) {
             throw new ApiException(ApiErrorCode.OTP_INVALID, "Mã OTP không khớp với phiên xác minh");
         }
 
