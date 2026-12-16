@@ -11,7 +11,7 @@
     "test:e2e": "node ../../tests/web-portal/runner-e2e.mjs --config tests/web-portal/playwright.config.ts",
     "test:ui": "node ../../tests/web-portal/visual/runner.mjs",
     "test:ui:quick": "node ../../tests/web-portal/visual/runner.mjs --filter",
-    "test:staging:global": "node ../../tests/web-portal/runner-e2e.mjs --config tests/web-portal/playwright.staging.config.ts",
+    "test:staging:global": "node ../../tests/web-portal/runner-e2e.mjs --config tests/web-portal/playwright.live.config.ts",
     "test:staging:visual": "node ../../tests/web-portal/visual/runner.mjs --port 3000 --filter global-ui",
     "preview": "vite preview"
   },
