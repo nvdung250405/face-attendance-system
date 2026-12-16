@@ -71,7 +71,7 @@ const PinManagementDialog: React.FC<{
   const fallbackConfigured = Boolean(user?.hasPin)
 
   const [pinStatus, setPinStatus] = useState<PinStatusPayload | null>(null)
-  const [isLoadingStatus, setIsLoadingStatus] = useState(true)
+  const [isLoadingStatus, setIsLoadingStatus] = useState(() => Boolean(onLoadPinStatus))
 
   const isConfigured = Boolean(pinStatus?.pinConfigured ?? pinStatus?.hasPin ?? fallbackConfigured)
 
@@ -99,16 +99,14 @@ const PinManagementDialog: React.FC<{
   const [successMessage, setSuccessMessage] = useState<string | null>(null)
 
   const stepTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const hasLoadedStatusRef = useRef(false)
+  const userSwitchedModeRef = useRef(false)
 
   useEffect(() => {
-    if (hasLoadedStatusRef.current) return
-    hasLoadedStatusRef.current = true
+    if (!onLoadPinStatus) return
     let ignore = false
     const loadStatus = async () => {
       setIsLoadingStatus(true)
       try {
-        if (!onLoadPinStatus) return
         const status = await onLoadPinStatus()
         if (ignore) return
         setPinStatus(status)
@@ -124,15 +122,17 @@ const PinManagementDialog: React.FC<{
           setLockCountdownSeconds(1)
         }
 
-        if (initialMode === 'reset') {
-          setMode('reset_with_password')
-          setStep('password')
-        } else if (status.pinConfigured ?? status.hasPin) {
-          setMode('change_with_pin')
-          setStep('current_pin')
-        } else {
-          setMode('set_new')
-          setStep('enter_pin')
+        if (!userSwitchedModeRef.current) {
+          if (initialMode === 'reset') {
+            setMode('reset_with_password')
+            setStep('password')
+          } else if (status.pinConfigured ?? status.hasPin) {
+            setMode('change_with_pin')
+            setStep('current_pin')
+          } else {
+            setMode('set_new')
+            setStep('enter_pin')
+          }
         }
       } catch {
         // Fallback giữ nguyên trạng thái từ AuthStore nếu GET /employee/pin tạm lỗi
@@ -167,6 +167,7 @@ const PinManagementDialog: React.FC<{
   }
 
   const switchMode = useCallback((nextMode: PinFlowMode) => {
+    userSwitchedModeRef.current = true
     setErrorMessage(null)
     setCurrentPin('')
     setPin('')
@@ -350,7 +351,7 @@ const PinManagementDialog: React.FC<{
       title={modalTitle}
       description={modalDescription}
     >
-      <div className="space-y-4">
+      <div className="space-y-4" aria-busy={isLoadingStatus || undefined}>
 
       {/* Chọn chế độ nhanh khi đã có PIN */}
       {isConfigured && (
@@ -359,7 +360,7 @@ const PinManagementDialog: React.FC<{
             type="button"
             variant="ghost"
             size="sm"
-            disabled={isLoading || isLoadingStatus}
+            disabled={isLoading}
             onClick={() => switchMode('change_with_pin')}
             data-testid="pin-mode-change-btn"
             className={`h-auto min-h-0 max-sm:min-h-[44px] max-sm:min-w-[44px] py-1.5 px-2 rounded-lg font-semibold ${
@@ -374,7 +375,7 @@ const PinManagementDialog: React.FC<{
             type="button"
             variant="ghost"
             size="sm"
-            disabled={isLoading || isLoadingStatus}
+            disabled={isLoading}
             onClick={() => switchMode('reset_with_password')}
             data-testid="pin-mode-reset-btn"
             className={`h-auto min-h-0 max-sm:min-h-[44px] max-sm:min-w-[44px] py-1.5 px-2 rounded-lg font-semibold ${

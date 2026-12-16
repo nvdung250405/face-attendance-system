@@ -11,6 +11,7 @@ import type MockAdapter from 'axios-mock-adapter'
 import { createQueryClient } from '@/services/queryClient'
 import { AdminAttendanceView } from '@/views/admin/AdminAttendanceView'
 import { AttendanceKpiStrip } from '@/components/attendance'
+import { TooltipProvider } from '@/components/ui'
 import { apiClient } from '@/services/apiClient'
 import { useAuthStore } from '@/store/authStore'
 import { attendanceService } from '@/services/attendanceService'
@@ -24,9 +25,11 @@ const renderAdminAttendance = () => {
   const qc = createQueryClient()
   return render(
     <QueryClientProvider client={qc}>
-      <MemoryRouter>
-        <AdminAttendanceView />
-      </MemoryRouter>
+      <TooltipProvider>
+        <MemoryRouter>
+          <AdminAttendanceView />
+        </MemoryRouter>
+      </TooltipProvider>
     </QueryClientProvider>
   )
 }
@@ -739,5 +742,36 @@ describe('Bảng Chấm Công HR Trực Tiếp (TASK-WEB-019)', () => {
       <AttendanceKpiStrip summary={null} totalElements={0} faceRecognitionRatio="0%" isLoading={true} />
     )
     expect(container.querySelectorAll('.animate-pulse').length).toBe(4)
+  })
+
+  it('16. Tooltip nút Chỉnh sửa hàng loạt bị khóa khi chọn dòng của chính mình', async () => {
+    vi.spyOn(attendanceService, 'getAdminAttendance').mockResolvedValue({
+      ...mockPageResponse,
+      content: [
+        { ...mockRecords[0], userId: 1, employeeId: 1 },
+        mockRecords[1],
+      ],
+    })
+    renderAdminAttendance()
+
+    await waitFor(() => {
+      expect(screen.getByText('Hoàng Kim Chi')).toBeTruthy()
+    })
+
+    // Tích chọn dòng của chính người dùng đang đăng nhập (userId: 1 -> record id: 201)
+    fireEvent.click(screen.getByTestId('select-record-checkbox-201'))
+
+    const trigger = await screen.findByTestId('bulk-adjust-disabled-tooltip-trigger')
+    expect(trigger.getAttribute('tabindex')).toBe('0')
+    const bulkBtn = screen.getByTestId('bulk-adjust-trigger-btn') as HTMLButtonElement
+    expect(bulkBtn.disabled).toBe(true)
+
+    fireEvent.focus(trigger)
+    const tooltips = await screen.findAllByRole('tooltip')
+    expect(
+      tooltips.some((el) =>
+        el.textContent?.includes('Không thể tự điều chỉnh bản ghi của chính mình')
+      )
+    ).toBe(true)
   })
 })

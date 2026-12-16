@@ -858,8 +858,9 @@ describe('UI Primitives (Generic Subdomain UI Library)', () => {
       expect(combo.getAttribute('aria-controls')).toBeTruthy()
       expect(combo.getAttribute('aria-activedescendant')).toContain('opt-0')
       const listbox = screen.getByTestId('combo-portal-check-listbox')
-      expect(listbox.parentElement?.style.position).toBe('fixed')
-      expect(listbox.parentElement?.style.zIndex).toBe('70')
+      expect(document.body.contains(listbox)).toBe(true)
+      expect(listbox.parentElement?.className).toContain('z-70')
+      expect(listbox.parentElement?.className).toContain('pointer-events-auto')
 
       // DataTable scope="col", indeterminate, sticky border & selected bg
       const dt = screen.getByTestId('dt-p0')
@@ -891,6 +892,60 @@ describe('UI Primitives (Generic Subdomain UI Library)', () => {
       expect(screen.getByTestId('es-icon').parentElement?.getAttribute('aria-hidden')).toBe('true')
       expect(screen.getByTestId('es-icon').parentElement?.className).toContain('text-slate-500')
       expect(screen.getByTestId('toast-info').className).toContain('border-brand-200')
+    })
+
+    it('SearchableCombobox trong <Modal> (searchable=false & searchable=true) chọn được mục mà không đóng Modal, icon ChevronDown không chặn click', () => {
+      const onModalClose = vi.fn()
+      const onSelectSimple = vi.fn()
+      const onSelectSearchable = vi.fn()
+
+      render(
+        <Modal isOpen={true} onClose={onModalClose} title="Modal chứa Combobox">
+          <div className="space-y-4">
+            <SearchableCombobox
+              value="OPT_1"
+              onChange={onSelectSimple}
+              searchable={false}
+              clearable={true}
+              options={[
+                { value: 'OPT_1', label: 'Lựa chọn một' },
+                { value: 'OPT_2', label: 'Lựa chọn hai' },
+              ]}
+              data-testid="modal-combo-simple"
+            />
+            <SearchableCombobox
+              value=""
+              onChange={onSelectSearchable}
+              searchable={true}
+              options={[
+                { value: 'R1', label: 'Quên chấm công' },
+                { value: 'R2', label: 'Lỗi nhận diện' },
+              ]}
+              data-testid="modal-combo-searchable"
+            />
+          </div>
+        </Modal>
+      )
+
+      const simpleTrigger = screen.getByTestId('modal-combo-simple')
+      const simpleClear = screen.getByTestId('modal-combo-simple-clear')
+      expect(simpleClear.className).toContain('pointer-events-auto')
+      expect(simpleClear.parentElement?.className).toContain('pointer-events-none')
+
+      fireEvent.click(simpleTrigger)
+      const simpleListbox = screen.getByTestId('modal-combo-simple-listbox')
+      fireEvent.click(simpleListbox.querySelectorAll('[role="option"]')[1])
+      expect(onSelectSimple).toHaveBeenCalledWith('OPT_2')
+      expect(onModalClose).not.toHaveBeenCalled()
+
+      const searchableTrigger = screen.getByTestId('modal-combo-searchable')
+      fireEvent.click(searchableTrigger)
+      const searchInput = screen.getByTestId('modal-combo-searchable-search')
+      fireEvent.change(searchInput, { target: { value: 'Lỗi' } })
+      const searchableListbox = screen.getByTestId('modal-combo-searchable-listbox')
+      fireEvent.mouseDown(searchableListbox.querySelectorAll('[role="option"]')[0])
+      expect(onSelectSearchable).toHaveBeenCalledWith('R2')
+      expect(onModalClose).not.toHaveBeenCalled()
     })
   })
 })

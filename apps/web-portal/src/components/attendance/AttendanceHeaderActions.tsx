@@ -8,7 +8,7 @@ import {
   Users,
   PlusCircle,
 } from 'lucide-react'
-import { Button, PageHeader } from '@/components/ui'
+import { Button, PageHeader, Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui'
 
 export interface AttendanceHeaderActionsProps {
   isConnected: boolean
@@ -45,6 +45,13 @@ export const AttendanceHeaderActions: React.FC<AttendanceHeaderActionsProps> = (
   onExport,
   onOpenExportModal,
 }) => {
+  const bulkDisabledReason =
+    selectedSelfCount > 0
+      ? 'Không thể tự điều chỉnh bản ghi của chính mình. Hãy bỏ chọn dòng của bạn.'
+      : selectedLockedCount > 0
+        ? `Có ${selectedLockedCount} bản ghi thuộc kỳ công đã chốt. Hãy bỏ chọn trước khi chỉnh sửa hàng loạt.`
+        : undefined
+
   return (
     <PageHeader
       title={
@@ -103,27 +110,44 @@ export const AttendanceHeaderActions: React.FC<AttendanceHeaderActionsProps> = (
             Bổ sung công
           </Button>
 
-          {selectedCount > 0 && (
-            <Button
-              type="button"
-              onClick={onOpenBulkAdjustModal}
-              disabled={selectedLockedCount > 0 || selectedSelfCount > 0}
-              title={
-                selectedSelfCount > 0
-                  ? 'Không thể tự điều chỉnh bản ghi của chính mình'
-                  : selectedLockedCount > 0
-                    ? `Có ${selectedLockedCount} bản ghi thuộc kỳ công đã chốt`
-                    : undefined
-              }
-              data-testid="bulk-adjust-trigger-btn"
-              variant="primary"
-              size="md"
-              leftIcon={<Users className="w-3.5 h-3.5 shrink-0" />}
-              className="bg-indigo-600 hover:bg-indigo-700 text-white"
-            >
-              Chỉnh sửa hàng loạt ({selectedCount})
-            </Button>
-          )}
+          {selectedCount > 0 &&
+            (bulkDisabledReason ? (
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <span
+                    className="inline-flex"
+                    tabIndex={0}
+                    data-testid="bulk-adjust-disabled-tooltip-trigger"
+                  >
+                    <Button
+                      type="button"
+                      onClick={onOpenBulkAdjustModal}
+                      disabled
+                      data-testid="bulk-adjust-trigger-btn"
+                      variant="primary"
+                      size="md"
+                      leftIcon={<Users className="w-3.5 h-3.5 shrink-0" />}
+                      className="bg-indigo-600 hover:bg-indigo-700 text-white"
+                    >
+                      Chỉnh sửa hàng loạt ({selectedCount})
+                    </Button>
+                  </span>
+                </TooltipTrigger>
+                <TooltipContent>{bulkDisabledReason}</TooltipContent>
+              </Tooltip>
+            ) : (
+              <Button
+                type="button"
+                onClick={onOpenBulkAdjustModal}
+                data-testid="bulk-adjust-trigger-btn"
+                variant="primary"
+                size="md"
+                leftIcon={<Users className="w-3.5 h-3.5 shrink-0" />}
+                className="bg-indigo-600 hover:bg-indigo-700 text-white"
+              >
+                Chỉnh sửa hàng loạt ({selectedCount})
+              </Button>
+            ))}
 
           <Button
             type="button"
