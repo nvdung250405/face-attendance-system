@@ -277,6 +277,12 @@ export const SearchableCombobox: React.FC<SearchableComboboxProps> = ({
                       }
                       handleSelectOption(opt)
                     }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault()
+                        handleSelectOption(opt)
+                      }
+                    }}
                     className={cn(
                       'flex flex-col px-3 py-2 rounded-lg cursor-pointer transition-colors text-xs',
                       isActive ? 'bg-brand-light text-brand-dark' : 'text-slate-800 hover:bg-slate-50',

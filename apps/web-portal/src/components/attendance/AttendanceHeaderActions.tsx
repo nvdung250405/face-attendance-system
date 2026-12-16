@@ -114,11 +114,8 @@ export const AttendanceHeaderActions: React.FC<AttendanceHeaderActionsProps> = (
             (bulkDisabledReason ? (
               <Tooltip>
                 <TooltipTrigger asChild>
-                  <span
-                    className="inline-flex"
-                    tabIndex={0}
-                    data-testid="bulk-adjust-disabled-tooltip-trigger"
-                  >
+                  {/* eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- Radix Tooltip cần wrapper nhận focus bàn phím khi nút Chỉnh sửa hàng loạt bị disabled */}
+                  <span tabIndex={0} className="inline-flex" data-testid="bulk-adjust-disabled-tooltip-trigger">
                     <Button
                       type="button"
                       onClick={onOpenBulkAdjustModal}

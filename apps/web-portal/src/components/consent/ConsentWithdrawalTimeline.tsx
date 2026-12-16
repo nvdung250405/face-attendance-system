@@ -155,7 +155,6 @@ export const ConsentWithdrawalTimeline: React.FC<ConsentWithdrawalTimelineProps>
 
   return (
     <section
-      role="region"
       aria-label="Lộ trình rút chấp thuận và tiêu hủy sinh trắc học"
       data-testid="consent-withdrawal-timeline"
       className={`card-surface p-6 space-y-6 ${className}`}
@@ -193,10 +192,9 @@ export const ConsentWithdrawalTimeline: React.FC<ConsentWithdrawalTimelineProps>
       </div>
 
       <ol
-        role="list"
         className="relative border-l-2 border-indigo-200 ml-4 space-y-6 pl-6 text-left"
       >
-        <li role="listitem" className="relative group">
+        <li className="relative group">
           <span
             className="absolute -left-[33px] top-0.5 flex h-6 w-6 items-center justify-center rounded-full bg-emerald-100 text-emerald-600 ring-4 ring-white"
             aria-hidden="true"
@@ -229,7 +227,7 @@ export const ConsentWithdrawalTimeline: React.FC<ConsentWithdrawalTimelineProps>
           </div>
         </li>
 
-        <li role="listitem" className="relative group">
+        <li className="relative group">
           <span
             className="absolute -left-[33px] top-0.5 flex h-6 w-6 items-center justify-center rounded-full bg-indigo-100 text-brand-primary ring-4 ring-white"
             aria-hidden="true"
@@ -253,7 +251,7 @@ export const ConsentWithdrawalTimeline: React.FC<ConsentWithdrawalTimelineProps>
           </div>
         </li>
 
-        <li role="listitem" className="relative group">
+        <li className="relative group">
           <span
             className={`absolute -left-[33px] top-0.5 flex h-6 w-6 items-center justify-center rounded-full ring-4 ring-white ${
               isDisposed

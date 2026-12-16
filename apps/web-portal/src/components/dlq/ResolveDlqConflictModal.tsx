@@ -173,20 +173,22 @@ const ResolveDlqConflictInner: React.FC<
       )}
 
       <div className="space-y-3 text-xs">
-        <div className="space-y-1.5">
-          <Label className="font-semibold text-slate-800">
+        <fieldset className="space-y-1.5">
+          <legend className="font-semibold text-slate-800 mb-1.5">
             Phương án giải tỏa <span className="text-status-danger">*</span>
-          </Label>
+          </legend>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
             <label
+              htmlFor="dlq-resolution-manual"
               className={`p-2.5 rounded-xl border cursor-pointer flex items-start gap-2 ${
                 resolution === 'RESOLVED_MANUAL'
                   ? 'border-indigo-500 bg-indigo-50/70'
                   : 'border-slate-200 hover:bg-slate-50'
               }`}
             >
-              <div className="shrink-0 mt-0.5">
+              <span className="shrink-0 mt-0.5 block">
                 <Input
+                  id="dlq-resolution-manual"
                   type="radio"
                   name="dlqResolution"
                   value="RESOLVED_MANUAL"
@@ -197,24 +199,26 @@ const ResolveDlqConflictInner: React.FC<
                   inputSize="sm"
                   className="w-4 h-4 min-h-0 h-4 p-0 border-0 shadow-none"
                 />
-              </div>
-              <div>
-                <div className="font-bold text-slate-900">
+              </span>
+              <span className="block">
+                <span className="font-bold text-slate-900 block">
                   {getConflictResolutionLabel('RESOLVED_MANUAL')}
-                </div>
-                <div className="text-2xs text-slate-500">Ghi nhận lượt công hợp lệ</div>
-              </div>
+                </span>
+                Ghi nhận lượt công hợp lệ
+              </span>
             </label>
 
             <label
+              htmlFor="dlq-resolution-dismissed"
               className={`p-2.5 rounded-xl border cursor-pointer flex items-start gap-2 ${
                 resolution === 'DISMISSED'
                   ? 'border-rose-500 bg-rose-50/70'
                   : 'border-slate-200 hover:bg-slate-50'
               }`}
             >
-              <div className="shrink-0 mt-0.5">
+              <span className="shrink-0 mt-0.5 block">
                 <Input
+                  id="dlq-resolution-dismissed"
                   type="radio"
                   name="dlqResolution"
                   value="DISMISSED"
@@ -225,16 +229,16 @@ const ResolveDlqConflictInner: React.FC<
                   inputSize="sm"
                   className="w-4 h-4 min-h-0 h-4 p-0 border-0 shadow-none"
                 />
-              </div>
-              <div>
-                <div className="font-bold text-slate-900">
+              </span>
+              <span className="block">
+                <span className="font-bold text-slate-900 block">
                   {getConflictResolutionLabel('DISMISSED')}
-                </div>
-                <div className="text-2xs text-slate-500">Loại bỏ bản ghi xung đột</div>
-              </div>
+                </span>
+                Loại bỏ bản ghi xung đột
+              </span>
             </label>
           </div>
-        </div>
+        </fieldset>
 
         {resolution === 'RESOLVED_MANUAL' && (
           <Input

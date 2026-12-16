@@ -335,14 +335,16 @@ const ConsentModalInner: React.FC<ConsentModalProps> = ({
                   </legend>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                     <label
+                      htmlFor="purpose-initial-enroll"
                       className={`p-3 rounded-xl border text-xs cursor-pointer transition-colors flex items-start gap-2.5 ${
                         sessionPurpose === 'INITIAL_ENROLL'
                           ? 'border-brand-primary bg-brand-50/50 text-text-primary'
                           : 'border-border-subtle bg-white text-text-secondary hover:bg-slate-50'
                       }`}
                     >
-                      <div className="shrink-0 mt-0.5 w-4">
+                      <span className="shrink-0 mt-0.5 w-4 block">
                         <Input
+                          id="purpose-initial-enroll"
                           type="radio"
                           name="sessionPurpose"
                           value="INITIAL_ENROLL"
@@ -351,26 +353,26 @@ const ConsentModalInner: React.FC<ConsentModalProps> = ({
                           onChange={() => setSessionPurpose('INITIAL_ENROLL')}
                           className="h-4 w-4 min-h-0 p-0 text-brand-primary focus:ring-brand-primary"
                         />
-                      </div>
-                      <div>
+                      </span>
+                      <span className="block">
                         <span className="font-bold block text-text-primary">
                           {getConsentPurposeLabel('INITIAL_ENROLL')}
                         </span>
-                        <span className="text-2xs text-text-secondary">
-                          Chưa có mẫu khuôn mặt trên hệ thống hoặc đăng ký lại sau khi rút cam kết.
-                        </span>
-                      </div>
+                        Chưa có mẫu khuôn mặt trên hệ thống hoặc đăng ký lại sau khi rút cam kết.
+                      </span>
                     </label>
 
                     <label
+                      htmlFor="purpose-re-enroll"
                       className={`p-3 rounded-xl border text-xs cursor-pointer transition-colors flex items-start gap-2.5 ${
                         sessionPurpose === 'RE_ENROLL'
                           ? 'border-brand-primary bg-brand-50/50 text-text-primary'
                           : 'border-border-subtle bg-white text-text-secondary hover:bg-slate-50'
                       }`}
                     >
-                      <div className="shrink-0 mt-0.5 w-4">
+                      <span className="shrink-0 mt-0.5 w-4 block">
                         <Input
+                          id="purpose-re-enroll"
                           type="radio"
                           name="sessionPurpose"
                           value="RE_ENROLL"
@@ -379,23 +381,19 @@ const ConsentModalInner: React.FC<ConsentModalProps> = ({
                           onChange={() => setSessionPurpose('RE_ENROLL')}
                           className="h-4 w-4 min-h-0 p-0 text-brand-primary focus:ring-brand-primary"
                         />
-                      </div>
-                      <div>
+                      </span>
+                      <span className="block">
                         <span className="font-bold block text-text-primary">
                           {getConsentPurposeLabel('RE_ENROLL')}
                         </span>
-                        <span className="text-2xs text-text-secondary">
-                          Thay thế dữ liệu khuôn mặt hiện tại bằng mẫu mới tại trạm chấm công.
-                        </span>
-                      </div>
+                        Thay thế dữ liệu khuôn mặt hiện tại bằng mẫu mới tại trạm chấm công.
+                      </span>
                     </label>
                   </div>
                 </fieldset>
 
-                <div
-                  ref={handleTermsContainerRef}
-                  onScroll={handleTermsScroll}
-                  tabIndex={0}
+                {/* eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- Vùng điều khoản có thanh cuộn cần tabIndex=0 để người dùng bàn phím cuộn đọc theo WCAG 2.1.1 */}
+                <div tabIndex={0} ref={handleTermsContainerRef} onScroll={handleTermsScroll}
                   role="region"
                   aria-label="Văn bản điều khoản cam kết"
                   className="p-4 rounded-xl border border-border-subtle bg-slate-50 text-sm text-slate-700 space-y-3.5 max-h-60 sm:max-h-64 overflow-y-auto focus:outline-none focus:ring-2 focus:ring-brand-500/20"

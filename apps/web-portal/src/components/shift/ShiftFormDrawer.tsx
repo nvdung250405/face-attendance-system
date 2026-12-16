@@ -8,7 +8,6 @@ import { Clock, AlertTriangle, Sparkles } from 'lucide-react'
 import { Modal } from '@/components/ui/modal'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Switch } from '@/components/ui/switch'
 import { previewShiftCode } from '@/utils/codePreview'
@@ -245,10 +244,10 @@ const ShiftFormModalInner: React.FC<
             </div>
 
             {/* Ngày làm việc trong tuần (workingDays) */}
-            <div className="space-y-1.5">
-              <Label className="text-xs font-semibold text-text-secondary">
+            <fieldset className="space-y-1.5">
+              <legend className="text-xs font-semibold text-text-secondary mb-1.5">
                 Ngày làm việc trong tuần <span className="text-status-danger">*</span>
-              </Label>
+              </legend>
               <div className="flex flex-wrap gap-1.5" data-testid="shift-working-days-group">
                 {WEEKDAY_OPTIONS.map((day) => {
                   const selected = formData.workingDays.includes(day.value)
@@ -277,7 +276,7 @@ const ShiftFormModalInner: React.FC<
                   {fieldErrors.workingDays}
                 </p>
               )}
-            </div>
+            </fieldset>
 
             {/* Ân hạn & Cửa sổ ghép cặp công */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">

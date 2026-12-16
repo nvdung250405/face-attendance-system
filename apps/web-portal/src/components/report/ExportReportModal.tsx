@@ -239,12 +239,13 @@ export const ExportReportModal: React.FC<ExportReportModalProps> = ({
 
         <form id="export-report-form" onSubmit={handleConfirm} className="space-y-4">
           {/* Chọn định dạng */}
-          <div className="space-y-1.5">
-            <label className="text-xs font-semibold text-text-secondary">
+          <fieldset className="space-y-1.5">
+            <legend className="text-xs font-semibold text-text-secondary">
               Định dạng tệp xuất <span className="text-status-danger">*</span>
-            </label>
+            </legend>
             <div className="grid grid-cols-2 gap-3">
               <label
+                htmlFor="export-format-xlsx"
                 data-testid="format-option-xlsx"
                 className={`p-3 rounded-2xl border cursor-pointer flex items-center gap-3 transition-all ${
                   format === 'xlsx'
@@ -254,6 +255,7 @@ export const ExportReportModal: React.FC<ExportReportModalProps> = ({
               >
                 <span className="sr-only">
                   <Input
+                    id="export-format-xlsx"
                     type="radio"
                     name="exportFormat"
                     value="xlsx"
@@ -272,6 +274,7 @@ export const ExportReportModal: React.FC<ExportReportModalProps> = ({
               </label>
 
               <label
+                htmlFor="export-format-pdf"
                 data-testid="format-option-pdf"
                 className={`p-3 rounded-2xl border cursor-pointer flex items-center gap-3 transition-all ${
                   format === 'pdf'
@@ -281,6 +284,7 @@ export const ExportReportModal: React.FC<ExportReportModalProps> = ({
               >
                 <span className="sr-only">
                   <Input
+                    id="export-format-pdf"
                     type="radio"
                     name="exportFormat"
                     value="pdf"
@@ -298,7 +302,7 @@ export const ExportReportModal: React.FC<ExportReportModalProps> = ({
                 </div>
               </label>
             </div>
-          </div>
+          </fieldset>
 
           {/* Khoảng ngày lọc */}
           <div className="grid grid-cols-2 gap-3">

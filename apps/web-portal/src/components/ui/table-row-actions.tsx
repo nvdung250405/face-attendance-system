@@ -70,7 +70,8 @@ export const TableRowActions: React.FC<TableRowActionsProps> = ({
             <Tooltip key={action.key}>
               <TooltipTrigger asChild>
                 {action.disabled ? (
-                  <span className="inline-flex" tabIndex={0}>
+                  /* eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- Radix Tooltip cần wrapper nhận focus bàn phím khi nút thao tác bị disabled */
+                  <span tabIndex={0} className="inline-flex">
                     {iconButton}
                   </span>
                 ) : (
