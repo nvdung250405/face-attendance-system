@@ -178,6 +178,11 @@ export const DestructiveConfirmDialog: React.FC<DestructiveConfirmDialogProps> =
             placeholder={normalizedPhrase}
             disabled={isLoading}
             autoComplete="off"
+            error={
+              requiresPhrase && typedPhrase.length > 0 && !isPhraseMatched
+                ? `Cụm từ chưa khớp. Vui lòng nhập chính xác: ${normalizedPhrase}`
+                : undefined
+            }
             data-testid={`${dataTestId}-phrase-input`}
           />
         )}

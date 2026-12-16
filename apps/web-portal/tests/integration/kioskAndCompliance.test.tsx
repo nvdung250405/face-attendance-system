@@ -6,6 +6,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
+import { TooltipProvider } from '@/components/ui/tooltip'
 import type MockAdapter from 'axios-mock-adapter'
 import { KioskRegistrationModal } from '@/components/kiosk/KioskRegistrationModal'
 import { ReissuedTokenDialog } from '@/components/kiosk/ReissuedTokenDialog'
@@ -32,6 +33,8 @@ import type {
   DataSubjectRequestItem,
   PageResponse,
 } from '@/types'
+
+const renderUi = (ui: React.ReactElement) => render(<TooltipProvider>{ui}</TooltipProvider>)
 
 const toPaginatedArray = <T,>(items: T[]): T[] & PageResponse<T> =>
   Object.assign([...items], {
@@ -346,7 +349,7 @@ describe('Module Quản trị Trạm Kiosk & Tuân thủ DPO (TASK-WEB-027)', ()
     })
 
     it('hiển thị form nhập thông tin Kiosk theo id/siteId/locationName/offlineCacheTtlHours', () => {
-      render(
+      renderUi(
         <KioskRegistrationModal
           isOpen={true}
           sites={mockSiteList}
@@ -389,7 +392,7 @@ describe('Module Quản trị Trạm Kiosk & Tuân thủ DPO (TASK-WEB-027)', ()
       })
 
       const onSuccessMock = vi.fn()
-      render(
+      renderUi(
         <KioskRegistrationModal
           isOpen={true}
           sites={mockSiteList}
@@ -406,9 +409,12 @@ describe('Module Quản trị Trạm Kiosk & Tuân thủ DPO (TASK-WEB-027)', ()
       fireEvent.change(screen.getByTestId('kiosk-id-input'), {
         target: { value: 'ksk-test-01' },
       })
-      fireEvent.change(screen.getByTestId('kiosk-site-select'), {
-        target: { value: String(mockSiteList[0].id) },
-      })
+      fireEvent.click(screen.getByTestId('kiosk-site-select'))
+      fireEvent.mouseDown(
+        screen.getByRole('option', {
+          name: `${mockSiteList[0].siteName} (${mockSiteList[0].siteCode})`,
+        })
+      )
       fireEvent.change(screen.getByTestId('kiosk-location-input'), {
         target: { value: 'Phòng Lab QA' },
       })
@@ -450,7 +456,7 @@ describe('Module Quản trị Trạm Kiosk & Tuân thủ DPO (TASK-WEB-027)', ()
 
     it('nút Hủy gọi callback onClose', async () => {
       const handleClose = vi.fn()
-      render(
+      renderUi(
         <KioskRegistrationModal
           isOpen={true}
           sites={mockSiteList}
@@ -476,7 +482,7 @@ describe('Module Quản trị Trạm Kiosk & Tuân thủ DPO (TASK-WEB-027)', ()
         },
       })
 
-      render(
+      renderUi(
         <KioskRegistrationModal
           isOpen={true}
           sites={mockSiteList}
@@ -524,7 +530,7 @@ describe('Module Quản trị Trạm Kiosk & Tuân thủ DPO (TASK-WEB-027)', ()
   // ────────────────────────────────────────────────────────────────────────────
   describe('2. AdminKioskManagementView (Màn hình Quản lý Trạm Kiosk)', () => {
     it('render danh sách trạm Kiosk và thẻ KPI tổng quan', async () => {
-      render(
+      renderUi(
         <MemoryRouter>
           <AdminKioskManagementView />
         </MemoryRouter>
@@ -550,7 +556,7 @@ describe('Module Quản trị Trạm Kiosk & Tuân thủ DPO (TASK-WEB-027)', ()
 
     it('hiển thị cảnh báo mất kết nối thời gian thực khi STOMP ngắt kết nối', async () => {
       mockStompConnected = false
-      render(
+      renderUi(
         <MemoryRouter>
           <AdminKioskManagementView />
         </MemoryRouter>
@@ -562,7 +568,7 @@ describe('Module Quản trị Trạm Kiosk & Tuân thủ DPO (TASK-WEB-027)', ()
     })
 
     it('phát hiện và cảnh báo trạm Kiosk mất Ping quá 5 phút theo DD-WEB-019', async () => {
-      render(
+      renderUi(
         <MemoryRouter>
           <AdminKioskManagementView />
         </MemoryRouter>
@@ -585,7 +591,7 @@ describe('Module Quản trị Trạm Kiosk & Tuân thủ DPO (TASK-WEB-027)', ()
     })
 
     it('vai trò ADMIN: hiển thị nút Đăng ký mới và nút Xoay vòng Token', async () => {
-      render(
+      renderUi(
         <MemoryRouter>
           <AdminKioskManagementView />
         </MemoryRouter>
@@ -614,7 +620,7 @@ describe('Module Quản trị Trạm Kiosk & Tuân thủ DPO (TASK-WEB-027)', ()
         secretToken: mockRotatedToken,
       })
 
-      render(
+      renderUi(
         <MemoryRouter>
           <AdminKioskManagementView />
         </MemoryRouter>
@@ -662,7 +668,7 @@ describe('Module Quản trị Trạm Kiosk & Tuân thủ DPO (TASK-WEB-027)', ()
     })
 
     it('mở KioskDetailDrawer khi click vào thẻ/dòng trạm Kiosk và hiển thị thông tin cấu hình & Offline Cache TTL', async () => {
-      render(
+      renderUi(
         <MemoryRouter>
           <AdminKioskManagementView />
         </MemoryRouter>
@@ -690,7 +696,7 @@ describe('Module Quản trị Trạm Kiosk & Tuân thủ DPO (TASK-WEB-027)', ()
     })
 
     it('cập nhật trạng thái trạm Kiosk tức thời trong RAM qua STOMP topic /topic/kiosk-status', async () => {
-      render(
+      renderUi(
         <MemoryRouter>
           <AdminKioskManagementView />
         </MemoryRouter>
@@ -731,7 +737,7 @@ describe('Module Quản trị Trạm Kiosk & Tuân thủ DPO (TASK-WEB-027)', ()
         }
       })
 
-      render(
+      renderUi(
         <MemoryRouter>
           <AdminKioskManagementView />
         </MemoryRouter>
@@ -770,7 +776,7 @@ describe('Module Quản trị Trạm Kiosk & Tuân thủ DPO (TASK-WEB-027)', ()
     it('mở KioskConfigModal, gửi PUT /admin/kiosks/{id} và cập nhật dòng trạm Kiosk trên bảng', async () => {
       const updateSpy = vi.spyOn(complianceAdminService, 'updateKiosk')
 
-      render(
+      renderUi(
         <MemoryRouter>
           <AdminKioskManagementView />
         </MemoryRouter>
@@ -836,7 +842,7 @@ describe('Module Quản trị Trạm Kiosk & Tuân thủ DPO (TASK-WEB-027)', ()
   // ────────────────────────────────────────────────────────────────────────────
   describe('3. AdminAuditLogView (Tra cứu Kiểm toán & Tuân thủ DPO)', () => {
     it('hiển thị nhãn Chế độ Chỉ đọc và đủ 6 Tab chức năng cho ADMIN', async () => {
-      render(
+      renderUi(
         <MemoryRouter>
           <AdminAuditLogView />
         </MemoryRouter>
@@ -862,7 +868,7 @@ describe('Module Quản trị Trạm Kiosk & Tuân thủ DPO (TASK-WEB-027)', ()
     })
 
     it('Tab 1: hiển thị bộ lọc kiểm toán và tải danh sách Audit Logs', async () => {
-      render(
+      renderUi(
         <MemoryRouter>
           <AdminAuditLogView />
         </MemoryRouter>
@@ -902,7 +908,7 @@ describe('Module Quản trị Trạm Kiosk & Tuân thủ DPO (TASK-WEB-027)', ()
     })
 
     it('Tab 1: xem chi tiết diff thay đổi JSON khi bấm Xem thay đổi', async () => {
-      render(
+      renderUi(
         <MemoryRouter>
           <AdminAuditLogView />
         </MemoryRouter>
@@ -925,7 +931,7 @@ describe('Module Quản trị Trạm Kiosk & Tuân thủ DPO (TASK-WEB-027)', ()
     })
 
     it('Tab 2: chuyển sang tab DPO Consents và hiển thị bảng hồ sơ cam kết', async () => {
-      render(
+      renderUi(
         <MemoryRouter>
           <AdminAuditLogView />
         </MemoryRouter>
@@ -950,7 +956,7 @@ describe('Module Quản trị Trạm Kiosk & Tuân thủ DPO (TASK-WEB-027)', ()
     })
 
     it('Tab 3: chuyển sang tab Retention Schedule và hiển thị lịch tiêu hủy 20 ngày theo NĐ 356/2025', async () => {
-      render(
+      renderUi(
         <MemoryRouter>
           <AdminAuditLogView />
         </MemoryRouter>
@@ -975,7 +981,7 @@ describe('Module Quản trị Trạm Kiosk & Tuân thủ DPO (TASK-WEB-027)', ()
     })
 
     it('Tab 4: chuyển sang tab DPO Withdrawals và hiển thị bảng rút cam kết với hạn tiêu hủy 7 ngày', async () => {
-      render(
+      renderUi(
         <MemoryRouter>
           <AdminAuditLogView />
         </MemoryRouter>
@@ -1006,7 +1012,7 @@ describe('Module Quản trị Trạm Kiosk & Tuân thủ DPO (TASK-WEB-027)', ()
         isAuthenticated: true,
       })
 
-      render(
+      renderUi(
         <MemoryRouter>
           <AdminAuditLogView />
         </MemoryRouter>
@@ -1028,7 +1034,7 @@ describe('Module Quản trị Trạm Kiosk & Tuân thủ DPO (TASK-WEB-027)', ()
         isAuthenticated: true,
       })
 
-      render(
+      renderUi(
         <MemoryRouter>
           <AdminAuditLogView />
         </MemoryRouter>
@@ -1066,9 +1072,8 @@ describe('Module Quản trị Trạm Kiosk & Tuân thủ DPO (TASK-WEB-027)', ()
         screen.getByText('Yêu cầu trích xuất toàn bộ dữ liệu điểm danh tháng 09/2026.')
       ).toBeTruthy()
 
-      fireEvent.change(screen.getByTestId('request-status-select'), {
-        target: { value: 'FULFILLED' },
-      })
+      fireEvent.click(screen.getByTestId('request-status-select'))
+      fireEvent.mouseDown(screen.getByRole('option', { name: 'Đã hoàn tất' }))
       fireEvent.change(screen.getByTestId('request-response-input'), {
         target: { value: 'Đã xuất file điểm danh gửi qua email.' },
       })
@@ -1097,7 +1102,7 @@ describe('Module Quản trị Trạm Kiosk & Tuân thủ DPO (TASK-WEB-027)', ()
         isAuthenticated: true,
       })
 
-      render(
+      renderUi(
         <MemoryRouter>
           <AdminAuditLogView />
         </MemoryRouter>
@@ -1124,7 +1129,7 @@ describe('Module Quản trị Trạm Kiosk & Tuân thủ DPO (TASK-WEB-027)', ()
 
     it('UXE-31: ReissuedTokenDialog không đóng khi click overlay bên ngoài', () => {
       const onClose = vi.fn()
-      render(
+      renderUi(
         <ReissuedTokenDialog
           reissuedTokenKiosk={{ kioskId: 'KSK-01', token: 'secret-123' }}
           onClose={onClose}
@@ -1137,7 +1142,7 @@ describe('Module Quản trị Trạm Kiosk & Tuân thủ DPO (TASK-WEB-027)', ()
     })
 
     it('DpoComplianceAuditLogTable hiển thị Người dùng # thay cho User # khi thiếu email', () => {
-      render(
+      renderUi(
         <DpoComplianceAuditLogTable
           logs={[
             {

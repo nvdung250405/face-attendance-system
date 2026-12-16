@@ -3,8 +3,9 @@
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { render, screen, fireEvent, waitFor } from '@testing-library/react'
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
+import { TooltipProvider } from '@/components/ui/tooltip'
 import { EmployeeManagementView } from '@/views/admin/EmployeeManagementView'
 import { EmployeeTable, EmployeeDetailDrawer, EmployeeDrawer } from '@/components/account'
 import { adminEmployeeService } from '@/services/adminEmployeeService'
@@ -48,6 +49,8 @@ const mockEmployees: EmployeeItem[] = [
   },
 ]
 
+const renderUi = (ui: React.ReactElement) => render(<TooltipProvider>{ui}</TooltipProvider>)
+
 describe('EmployeeManagementView Integration', () => {
   beforeEach(() => {
     vi.clearAllMocks()
@@ -82,7 +85,7 @@ describe('EmployeeManagementView Integration', () => {
   })
 
   it('hiển thị danh sách nhân sự, mở chi tiết, drawer tạo mới và modal nhập hàng loạt', async () => {
-    render(
+    renderUi(
       <MemoryRouter>
         <EmployeeManagementView />
       </MemoryRouter>
@@ -123,7 +126,7 @@ describe('EmployeeManagementView Integration', () => {
         last: true,
       })
 
-    render(
+    renderUi(
       <MemoryRouter>
         <EmployeeManagementView />
       </MemoryRouter>
@@ -167,7 +170,7 @@ describe('EmployeeManagementView Integration', () => {
         }
       })
 
-    render(
+    renderUi(
       <MemoryRouter>
         <EmployeeManagementView />
       </MemoryRouter>
@@ -201,7 +204,7 @@ describe('EmployeeManagementView Integration', () => {
       passwordResetEmailQueued: true,
     })
 
-    render(
+    renderUi(
       <MemoryRouter>
         <EmployeeManagementView />
       </MemoryRouter>
@@ -218,7 +221,8 @@ describe('EmployeeManagementView Integration', () => {
     expect(screen.queryByTestId('reset-new-password-input')).toBeNull()
     expect(screen.getByTestId('reset-password-email-notice')).toBeDefined()
 
-    fireEvent.change(screen.getByTestId('reset-type-select'), { target: { value: 'BOTH' } })
+    fireEvent.click(screen.getByTestId('reset-type-select'))
+    fireEvent.mouseDown(screen.getByRole('option', { name: 'Đặt lại cả mật khẩu và mã PIN' }))
     fireEvent.change(screen.getByTestId('reset-new-pin-input'), { target: { value: '654321' } })
     fireEvent.click(screen.getByTestId('btn-confirm-action'))
 
@@ -238,7 +242,7 @@ describe('EmployeeManagementView Integration', () => {
   })
 
   it('UXE-01 & UXE-06 & UXE-07: mở EmployeeDetailDrawer qua nút link ở cột Mã NV, touch target & contrast đạt chuẩn', async () => {
-    render(
+    renderUi(
       <MemoryRouter>
         <EmployeeManagementView />
       </MemoryRouter>
@@ -301,7 +305,7 @@ describe('EmployeeManagementView Integration', () => {
       }
     })
 
-    render(
+    renderUi(
       <MemoryRouter>
         <EmployeeManagementView />
       </MemoryRouter>
@@ -321,7 +325,7 @@ describe('EmployeeManagementView Integration', () => {
 
   it('UXE-13: EmployeeTable EmptyState hiển thị nút Thêm nhân sự khi không có bộ lọc và có onCreate', () => {
     const onCreate = vi.fn()
-    render(
+    renderUi(
       <EmployeeTable
         employees={[]}
         sites={mockSites}
@@ -355,7 +359,7 @@ describe('EmployeeManagementView Integration', () => {
       },
     })
 
-    render(
+    renderUi(
       <EmployeeDrawer
         isOpen={true}
         mode="create"
@@ -386,7 +390,7 @@ describe('EmployeeManagementView Integration', () => {
   })
 
   it('UXE-07: EmployeeDetailDrawer fallback khi không có employee dùng text-slate-600', () => {
-    render(
+    renderUi(
       <EmployeeDetailDrawer
         isOpen={true}
         employee={null}
@@ -401,7 +405,7 @@ describe('EmployeeManagementView Integration', () => {
   })
 
   it('UXE-27: EmployeeTable cột thao tác bên phải dùng md:sticky md:right-0 thay vì sticky right-0', async () => {
-    const { container } = render(
+    const { container } = renderUi(
       <MemoryRouter>
         <EmployeeManagementView />
       </MemoryRouter>
@@ -433,7 +437,7 @@ describe('EmployeeManagementView Integration', () => {
       last: true,
     })
 
-    render(
+    renderUi(
       <MemoryRouter>
         <EmployeeManagementView />
       </MemoryRouter>
@@ -449,7 +453,7 @@ describe('EmployeeManagementView Integration', () => {
   it('UXE-10: EmployeeManagementView đồng bộ tham số status từ URL khi khởi tạo', async () => {
     const getSpy = vi.spyOn(adminEmployeeService, 'getEmployees')
 
-    render(
+    renderUi(
       <MemoryRouter initialEntries={['/admin/employees?status=TERMINATED']}>
         <EmployeeManagementView />
       </MemoryRouter>
@@ -467,7 +471,7 @@ describe('EmployeeManagementView Integration', () => {
   it('UI-04: SearchableCombobox lọc theo cơ sở (focus + mouseDown trên role="option") gửi siteId', async () => {
     const getSpy = vi.spyOn(adminEmployeeService, 'getEmployees')
 
-    render(
+    renderUi(
       <MemoryRouter>
         <EmployeeManagementView />
       </MemoryRouter>
@@ -495,7 +499,7 @@ describe('EmployeeManagementView Integration', () => {
   })
 
   it('Phase 2: EmployeeFilterToolbar dùng SearchableCombobox size="sm" và nhãn domainLabels (không lộ raw enum)', async () => {
-    render(
+    renderUi(
       <MemoryRouter>
         <EmployeeManagementView />
       </MemoryRouter>
@@ -509,8 +513,18 @@ describe('EmployeeManagementView Integration', () => {
     expect(siteCombobox.className).toContain('h-9')
     expect(siteCombobox.className).toContain('rounded-lg')
 
-    const roleSelect = screen.getByTestId('filter-role') as HTMLSelectElement
-    const roleLabels = Array.from(roleSelect.options).map((o) => o.textContent)
+    const getComboboxOptionLabels = (testId: string) => {
+      const trigger = screen.getByTestId(testId)
+      fireEvent.click(trigger)
+      const listbox = screen.getByTestId(`${testId}-listbox`)
+      const labels = within(listbox)
+        .getAllByRole('option')
+        .map((o) => o.textContent)
+      fireEvent.click(trigger)
+      return labels
+    }
+
+    const roleLabels = getComboboxOptionLabels('filter-role')
     expect(roleLabels).toContain('Nhân viên')
     expect(roleLabels).toContain('Quản lý nhân sự')
     expect(roleLabels).toContain('Quản trị hệ thống')
@@ -520,14 +534,12 @@ describe('EmployeeManagementView Integration', () => {
     expect(roleLabels).not.toContain('ADMIN')
     expect(roleLabels).not.toContain('DPO')
 
-    const statusSelect = screen.getByTestId('filter-status') as HTMLSelectElement
-    const statusLabels = Array.from(statusSelect.options).map((o) => o.textContent)
+    const statusLabels = getComboboxOptionLabels('filter-status')
     expect(statusLabels).toContain('Đang làm việc')
     expect(statusLabels).toContain('Tạm khóa')
     expect(statusLabels).toContain('Đã nghỉ việc')
 
-    const bioSelect = screen.getByTestId('filter-biometric-select') as HTMLSelectElement
-    const bioLabels = Array.from(bioSelect.options).map((o) => o.textContent)
+    const bioLabels = getComboboxOptionLabels('filter-biometric-select')
     expect(bioLabels).toContain('Chưa đồng thuận')
     expect(bioLabels).toContain('Chờ đăng ký khuôn mặt')
     expect(bioLabels).toContain('Đã đăng ký khuôn mặt')

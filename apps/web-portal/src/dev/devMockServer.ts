@@ -1065,6 +1065,25 @@ export function initDevMockServer(
 
     for (let d = 1; d <= daysInMonth; d++) {
       const dateStr = `${year}-${String(month).padStart(2, '0')}-${String(d).padStart(2, '0')}`
+      const holiday = holidays.find(
+        (h) =>
+          h.isActive &&
+          h.holidayDate === dateStr &&
+          (h.siteId === null || h.siteId === currentUser.siteId)
+      )
+      if (holiday) {
+        days.push({
+          workDate: dateStr,
+          dayStatus: 'HOLIDAY',
+          holidayName: holiday.name,
+          checkInAt: null,
+          checkOutAt: null,
+          lateMinutes: 0,
+          overtimeMinutes: 0,
+        })
+        continue
+      }
+
       const dow = new Date(year, month - 1, d).getDay()
       if (dow === 0 || dow === 6) {
         days.push({
@@ -1075,7 +1094,30 @@ export function initDevMockServer(
           lateMinutes: 0,
           overtimeMinutes: 0,
         })
-      } else if (d === 15) {
+        continue
+      }
+
+      const activeLeave = leaveRecords.find(
+        (l) =>
+          l.userId === currentUser.id &&
+          l.status === 'ACTIVE' &&
+          l.startDate <= dateStr &&
+          dateStr <= l.endDate
+      )
+      if (activeLeave) {
+        days.push({
+          workDate: dateStr,
+          dayStatus: 'ON_LEAVE',
+          leaveType: activeLeave.leaveType,
+          checkInAt: null,
+          checkOutAt: null,
+          lateMinutes: 0,
+          overtimeMinutes: 0,
+        })
+        continue
+      }
+
+      if (d === 15) {
         days.push({
           workDate: dateStr,
           dayStatus: 'LATE',

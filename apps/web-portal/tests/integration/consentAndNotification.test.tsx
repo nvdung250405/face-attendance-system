@@ -570,9 +570,8 @@ describe('Module Rút Consent & Trung tâm Thông báo (TASK-WEB-026)', () => {
       fireEvent.click(screen.getByTestId('open-create-dsr-modal-btn'))
 
       // Chọn loại yêu cầu và nhập nội dung
-      fireEvent.change(screen.getByTestId('dsr-type-select'), {
-        target: { value: 'CORRECTION' },
-      })
+      fireEvent.click(screen.getByTestId('dsr-type-select'))
+      fireEvent.mouseDown(screen.getByRole('option', { name: 'Chỉnh sửa thông tin cá nhân' }))
       fireEvent.change(screen.getByTestId('dsr-description-input'), {
         target: { value: 'Đính chính số điện thoại liên hệ' },
       })

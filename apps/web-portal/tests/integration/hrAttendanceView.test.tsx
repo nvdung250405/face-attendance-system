@@ -420,8 +420,8 @@ describe('Bảng Chấm Công HR Trực Tiếp (TASK-WEB-019)', () => {
     })
 
     // Lọc theo nguồn chấm công KIOSK_FACE
-    const methodSelect = screen.getByTestId('filter-method-select')
-    fireEvent.change(methodSelect, { target: { value: 'KIOSK_FACE' } })
+    fireEvent.click(screen.getByTestId('filter-method-select'))
+    fireEvent.mouseDown(screen.getByRole('option', { name: 'Khuôn mặt tại trạm' }))
 
     await waitFor(() => {
       expect(attendanceService.getAdminAttendance).toHaveBeenCalledWith(
@@ -433,7 +433,8 @@ describe('Bảng Chấm Công HR Trực Tiếp (TASK-WEB-019)', () => {
     })
 
     // Đổi sang lọc KIOSK_PIN
-    fireEvent.change(methodSelect, { target: { value: 'KIOSK_PIN' } })
+    fireEvent.click(screen.getByTestId('filter-method-select'))
+    fireEvent.mouseDown(screen.getByRole('option', { name: 'Mã PIN tại trạm' }))
     await waitFor(() => {
       expect(attendanceService.getAdminAttendance).toHaveBeenCalledWith(
         expect.objectContaining({ captureSource: 'KIOSK_PIN' })

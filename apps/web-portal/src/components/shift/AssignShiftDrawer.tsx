@@ -18,7 +18,7 @@ import { Modal } from '@/components/ui/modal'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { NativeSelect } from '@/components/ui/native-select'
+import { SearchableCombobox } from '@/components/ui/searchable-combobox'
 import type { AssignShiftRequest, EmployeeItem, OverlapConflictInfo, ShiftItem } from '@/types'
 import { DepartmentAssignSection } from './DepartmentAssignSection'
 import { MultiSelectAssignSection } from './MultiSelectAssignSection'
@@ -289,23 +289,23 @@ const AssignShiftModalContent: React.FC<
           <Label htmlFor="select-assign-shift" className="text-xs font-semibold text-text-secondary">
             Chọn ca làm việc <span className="text-status-danger">*</span>
           </Label>
-          <NativeSelect
+          <SearchableCombobox
             id="select-assign-shift"
-            value={formData.shiftId}
-            onChange={(e) =>
-              onChangeFormData((prev) => ({ ...prev, shiftId: Number(e.target.value) }))
-            }
             data-testid="select-assign-shift"
+            size="md"
+            searchable={activeShifts.length > 15}
+            clearable={false}
+            value={formData.shiftId > 0 ? String(formData.shiftId) : ''}
+            onChange={(val) =>
+              onChangeFormData((prev) => ({ ...prev, shiftId: val ? Number(val) : 0 }))
+            }
+            options={activeShifts.map((s) => ({
+              value: String(s.id),
+              label: `${s.shiftName || s.name} (${s.shiftCode}) [${s.startTime} - ${s.endTime}]`,
+            }))}
+            placeholder="-- Chọn ca làm việc --"
             hasError={Boolean(fieldErrors?.shiftId)}
-            className="text-xs rounded-xl cursor-pointer"
-          >
-            <option value={0}>-- Chọn ca làm việc --</option>
-            {activeShifts.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.shiftName || s.name} ({s.shiftCode}) [{s.startTime} - {s.endTime}]
-              </option>
-            ))}
-          </NativeSelect>
+          />
           {fieldErrors?.shiftId && (
             <p className="text-2xs text-status-danger">{fieldErrors.shiftId}</p>
           )}

@@ -15,6 +15,7 @@ import { render, screen, fireEvent, waitFor, act } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { QueryClientProvider } from '@tanstack/react-query'
 import { createQueryClient } from '@/services/queryClient'
+import { TooltipProvider } from '@/components/ui'
 import { AppRoutes } from '@/routes/AppRoutes'
 import { useAuthStore } from '@/store/authStore'
 import { usePayrollPeriodStore } from '@/store/payrollPeriodStore'
@@ -255,9 +256,11 @@ const renderAppAt = (initialRoute: string) => {
   const qc = createQueryClient()
   return render(
     <QueryClientProvider client={qc}>
-      <MemoryRouter initialEntries={[initialRoute]}>
-        <AppRoutes />
-      </MemoryRouter>
+      <TooltipProvider>
+        <MemoryRouter initialEntries={[initialRoute]}>
+          <AppRoutes />
+        </MemoryRouter>
+      </TooltipProvider>
     </QueryClientProvider>
   )
 }

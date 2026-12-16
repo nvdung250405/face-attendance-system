@@ -7,7 +7,7 @@ import React, { useState, useRef, useEffect } from 'react'
 import { Monitor, AlertTriangle, Check, Copy } from 'lucide-react'
 import { useKioskRegistryStore } from '@/store/kioskRegistryStore'
 import { Modal } from '@/components/ui/modal'
-import { Button, Input, Label, NativeSelect } from '@/components/ui'
+import { Button, Input, Label, SearchableCombobox } from '@/components/ui'
 import type {
   KioskItemResponse,
   RegisterKioskRequest,
@@ -218,21 +218,20 @@ const KioskRegistrationModalContent: React.FC<
               <Label htmlFor="kiosk-site-select" className="font-semibold text-text-primary">
                 Cơ sở <span className="text-status-danger">*</span>
               </Label>
-              <NativeSelect
+              <SearchableCombobox
                 id="kiosk-site-select"
                 data-testid="kiosk-site-select"
                 value={siteId}
-                onChange={(e) => setSiteId(e.target.value)}
-                required
+                onChange={(val) => setSiteId(val)}
+                options={sites.map((s) => ({
+                  value: String(s.id),
+                  label: `${s.siteName} (${s.siteCode})`,
+                }))}
+                placeholder="-- Chọn cơ sở --"
+                searchable={sites.length > 15}
+                clearable={false}
                 className="text-xs rounded-xl"
-              >
-                <option value="">-- Chọn cơ sở --</option>
-                {sites.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.siteName} ({s.siteCode})
-                  </option>
-                ))}
-              </NativeSelect>
+              />
             </div>
 
             <Input

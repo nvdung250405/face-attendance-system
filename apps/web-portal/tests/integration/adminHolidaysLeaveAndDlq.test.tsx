@@ -8,8 +8,10 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react'
 import { MemoryRouter, useLocation } from 'react-router-dom'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { TooltipProvider } from '@/components/ui/tooltip'
 import type MockAdapter from 'axios-mock-adapter'
 import { DirtyConfirmDialogHost } from '@/components/ui/dirty-confirm-dialog-host'
+import { getConflictStatusLabel } from '@/constants/domainLabels'
 import { AdminHolidaysLeaveView } from '@/views/admin/AdminHolidaysLeaveView'
 import { AdminDlqConflictsView } from '@/views/admin/AdminDlqConflictsView'
 import { apiClient } from '@/services/apiClient'
@@ -46,11 +48,13 @@ function renderWithProviders(ui: React.ReactElement, initialEntries: string[] = 
   })
   return render(
     <QueryClientProvider client={queryClient}>
-      <MemoryRouter initialEntries={initialEntries}>
-        {ui}
-        <DirtyConfirmDialogHost />
-        <LocationSearchProbe />
-      </MemoryRouter>
+      <TooltipProvider>
+        <MemoryRouter initialEntries={initialEntries}>
+          {ui}
+          <DirtyConfirmDialogHost />
+          <LocationSearchProbe />
+        </MemoryRouter>
+      </TooltipProvider>
     </QueryClientProvider>
   )
 }
@@ -486,14 +490,14 @@ describe('UI-08 Ngày Lễ & Nghỉ Phép + UI-10 Xung Đột DLQ Integration', 
       await waitFor(() => {
         expect(screen.getByTestId('leave-type-select')).toBeTruthy()
       })
-      const selectEl = screen.getByTestId('leave-type-select') as HTMLSelectElement
-      expect(selectEl.value).toBe('ANNUAL_LEAVE')
-      const options = Array.from(selectEl.options)
+      const selectEl = screen.getByTestId('leave-type-select')
+      expect(selectEl.textContent).toContain('Nghỉ phép năm')
+      fireEvent.click(selectEl)
+      const options = await screen.findAllByRole('option')
       expect(options).toHaveLength(6)
       for (const item of allSixLeaveTypes) {
-        const opt = options.find((o) => o.value === item.type)
+        const opt = options.find((o) => o.textContent === item.label)
         expect(opt).toBeDefined()
-        expect(opt?.textContent).toBe(item.label)
         expect(opt?.textContent).not.toContain(item.type)
       }
     })
@@ -861,9 +865,11 @@ describe('UI-08 Ngày Lễ & Nghỉ Phép + UI-10 Xung Đột DLQ Integration', 
       })
 
       // Đổi status sang DISMISSED -> đồng bộ lên URL
-      fireEvent.change(screen.getByTestId('dlq-status-filter'), {
-        target: { value: 'DISMISSED' },
+      fireEvent.click(screen.getByTestId('dlq-status-filter'))
+      const dismissedOption = await screen.findByRole('option', {
+        name: getConflictStatusLabel('DISMISSED'),
       })
+      fireEvent.mouseDown(dismissedOption)
 
       await waitFor(() => {
         expect(screen.getByTestId('location-search-probe').textContent).toContain('status=DISMISSED')

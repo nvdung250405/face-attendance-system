@@ -5,7 +5,7 @@
 
 import React, { useState } from 'react'
 import { FileCheck2, Send, AlertCircle, Clock } from 'lucide-react'
-import { Button, Label, Modal, NativeSelect, Textarea, toast } from '@/components/ui'
+import { Button, Label, Modal, SearchableCombobox, Textarea, toast } from '@/components/ui'
 import { useCreateDsr } from '@/hooks/useConsentAndDsrActions'
 import { getDsrTypeLabel } from '@/constants/domainLabels'
 import type { DataSubjectRequestItem, DataSubjectRequestType } from '@/types'
@@ -113,20 +113,20 @@ const CreateDsrModalContent: React.FC<{
         <Label htmlFor="dsr-request-type" className="text-xs font-semibold text-slate-800">
           Loại yêu cầu dữ liệu <span className="text-status-danger">*</span>
         </Label>
-        <NativeSelect
+        <SearchableCombobox
           id="dsr-request-type"
           data-testid="dsr-type-select"
+          size="md"
+          searchable={false}
+          clearable={false}
           value={requestType}
           disabled={isSubmitting}
-          onChange={(e) => setRequestType(e.target.value as DataSubjectRequestType)}
-          className="border-slate-200 text-slate-900"
-        >
-          {(Object.keys(DSR_TYPE_OPTIONS) as DataSubjectRequestType[]).map((type) => (
-            <option key={type} value={type}>
-              {DSR_TYPE_OPTIONS[type].label}
-            </option>
-          ))}
-        </NativeSelect>
+          onChange={(val) => setRequestType(val as DataSubjectRequestType)}
+          options={(Object.keys(DSR_TYPE_OPTIONS) as DataSubjectRequestType[]).map((type) => ({
+            value: type,
+            label: DSR_TYPE_OPTIONS[type].label,
+          }))}
+        />
         <p className="text-xs text-slate-500">{DSR_TYPE_OPTIONS[requestType].description}</p>
       </div>
 

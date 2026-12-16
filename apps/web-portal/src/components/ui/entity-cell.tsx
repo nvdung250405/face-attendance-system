@@ -34,14 +34,18 @@ export const EntityCell: React.FC<EntityCellProps> = ({
               e.stopPropagation()
               onClick()
             }}
+            title={typeof primary === 'string' ? primary : undefined}
             aria-label={ariaLabel}
             data-testid={linkTestId}
             className="h-auto min-h-0 p-0 text-xs font-semibold text-slate-900 hover:text-brand-primary justify-start truncate max-w-[220px]"
           >
-            {primary}
+            <span className="truncate block">{primary}</span>
           </Button>
         ) : (
-          <span className="text-xs font-semibold text-slate-900 truncate max-w-[220px]">
+          <span
+            title={typeof primary === 'string' ? primary : undefined}
+            className="text-xs font-semibold text-slate-900 truncate max-w-[220px]"
+          >
             {primary}
           </span>
         )}
@@ -49,6 +53,7 @@ export const EntityCell: React.FC<EntityCellProps> = ({
       </div>
       {secondary !== undefined && secondary !== null && secondary !== '' && (
         <span
+          title={typeof secondary === 'string' ? secondary : undefined}
           className={cn(
             'text-2xs text-slate-500 truncate max-w-[240px]',
             secondaryMono && 'font-mono'

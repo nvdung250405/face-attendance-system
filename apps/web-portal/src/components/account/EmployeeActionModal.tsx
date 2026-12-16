@@ -9,7 +9,7 @@
 
 import React, { useState } from 'react'
 import { KeyRound, CheckCircle2, Ban, AlertCircle } from 'lucide-react'
-import { Button, Input, Label, Modal, NativeSelect } from '@/components/ui'
+import { Button, Input, Label, Modal, SearchableCombobox } from '@/components/ui'
 import { useAuthStore } from '@/store/authStore'
 import { formatLocalDateISO } from '@/utils/date'
 import type { PendingConfirmAction } from '@/views/admin/hooks/useEmployeeManagement'
@@ -226,17 +226,20 @@ const ActionModalInner: React.FC<ActionModalInnerProps> = ({
               <Label htmlFor="reset-type-select" className="text-xs font-semibold text-slate-700">
                 Loại thông tin cần đặt lại
               </Label>
-              <NativeSelect
+              <SearchableCombobox
                 id="reset-type-select"
                 data-testid="reset-type-select"
                 value={resetType}
+                onChange={(val) => setResetType(val as CredentialResetType)}
+                options={[
+                  { value: 'PASSWORD', label: 'Chỉ đặt lại mật khẩu' },
+                  { value: 'PIN', label: 'Chỉ đặt lại mã PIN' },
+                  { value: 'BOTH', label: 'Đặt lại cả mật khẩu và mã PIN' },
+                ]}
+                searchable={false}
+                clearable={false}
                 disabled={sodBlockedForHr || Boolean(actionLoadingId)}
-                onChange={(e) => setResetType(e.target.value as CredentialResetType)}
-              >
-                <option value="PASSWORD">Chỉ đặt lại mật khẩu</option>
-                <option value="PIN">Chỉ đặt lại mã PIN</option>
-                <option value="BOTH">Đặt lại cả mật khẩu và mã PIN</option>
-              </NativeSelect>
+              />
             </div>
 
             {(resetType === 'PASSWORD' || resetType === 'BOTH') && (
@@ -303,18 +306,19 @@ const ActionModalInner: React.FC<ActionModalInnerProps> = ({
               >
                 Trạng thái mục tiêu
               </Label>
-              <NativeSelect
+              <SearchableCombobox
                 id="deactivation-status-select"
                 data-testid="deactivation-status-select"
                 value={targetStatus}
+                onChange={(val) => setTargetStatus(val as 'SUSPENDED' | 'TERMINATED')}
+                options={[
+                  { value: 'SUSPENDED', label: 'Tạm đình chỉ (SUSPENDED — có thể mở lại)' },
+                  { value: 'TERMINATED', label: 'Nghỉ việc (TERMINATED — hủy mẫu sinh trắc sau 20 ngày)' },
+                ]}
+                searchable={false}
+                clearable={false}
                 disabled={isActionBlocked || Boolean(actionLoadingId)}
-                onChange={(e) =>
-                  setTargetStatus(e.target.value as 'SUSPENDED' | 'TERMINATED')
-                }
-              >
-                <option value="SUSPENDED">Tạm đình chỉ (SUSPENDED — có thể mở lại)</option>
-                <option value="TERMINATED">Nghỉ việc (TERMINATED — hủy mẫu sinh trắc sau 20 ngày)</option>
-              </NativeSelect>
+              />
             </div>
 
             {targetStatus === 'TERMINATED' && (

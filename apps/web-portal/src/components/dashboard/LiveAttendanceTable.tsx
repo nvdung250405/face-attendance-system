@@ -9,7 +9,7 @@ import {
   EmptyState,
   EntityCell,
   Input,
-  NativeSelect,
+  SearchableCombobox,
   TableRowActions,
   type DataTableColumn,
 } from '@/components/ui'
@@ -276,37 +276,43 @@ export const LiveAttendanceTable: React.FC<LiveAttendanceTableProps> = ({
           </div>
 
           {departments.length > 0 && (
-            <NativeSelect
-              data-testid="live-filter-department"
-              aria-label="Lọc theo phòng ban"
-              value={filterDepartment}
-              onChange={(e) => setFilterDepartment(e.target.value)}
-              className="w-auto h-9 min-h-0 max-sm:min-h-[44px] px-3 py-1.5 text-xs text-slate-700 border-slate-200"
-            >
-              <option value="">Tất cả phòng ban</option>
-              {departments.map((dept) => (
-                <option key={dept} value={dept}>
-                  {dept}
-                </option>
-              ))}
-            </NativeSelect>
+            <div className="w-full sm:w-auto min-w-[160px]">
+              <SearchableCombobox
+                data-testid="live-filter-department"
+                aria-label="Lọc theo phòng ban"
+                size="sm"
+                searchable={false}
+                clearable={false}
+                value={filterDepartment}
+                onChange={setFilterDepartment}
+                options={[
+                  { value: '', label: 'Tất cả phòng ban' },
+                  ...departments.map((dept) => ({ value: dept, label: dept })),
+                ]}
+              />
+            </div>
           )}
 
-          <NativeSelect
-            data-testid="live-filter-status"
-            aria-label="Lọc theo trạng thái điểm danh"
-            value={filterStatus}
-            onChange={(e) => setFilterStatus(e.target.value)}
-            className="w-auto h-9 min-h-0 max-sm:min-h-[44px] px-3 py-1.5 text-xs text-slate-700 border-slate-200"
-          >
-            <option value="">Tất cả trạng thái</option>
-            <option value="ON_TIME">{getAttendanceStatusLabel('ON_TIME')}</option>
-            <option value="LATE">{getAttendanceStatusLabel('LATE')}</option>
-            <option value="EARLY_LEAVE">{getAttendanceStatusLabel('EARLY_LEAVE')}</option>
-            <option value="OVERTIME">{getAttendanceStatusLabel('OVERTIME')}</option>
-            <option value="INCOMPLETE">{getAttendanceStatusLabel('INCOMPLETE')}</option>
-            <option value="ANOMALOUS">{getAttendanceStatusLabel('ANOMALOUS')}</option>
-          </NativeSelect>
+          <div className="w-full sm:w-auto min-w-[160px]">
+            <SearchableCombobox
+              data-testid="live-filter-status"
+              aria-label="Lọc theo trạng thái điểm danh"
+              size="sm"
+              searchable={false}
+              clearable={false}
+              value={filterStatus}
+              onChange={setFilterStatus}
+              options={[
+                { value: '', label: 'Tất cả trạng thái' },
+                { value: 'ON_TIME', label: getAttendanceStatusLabel('ON_TIME') },
+                { value: 'LATE', label: getAttendanceStatusLabel('LATE') },
+                { value: 'EARLY_LEAVE', label: getAttendanceStatusLabel('EARLY_LEAVE') },
+                { value: 'OVERTIME', label: getAttendanceStatusLabel('OVERTIME') },
+                { value: 'INCOMPLETE', label: getAttendanceStatusLabel('INCOMPLETE') },
+                { value: 'ANOMALOUS', label: getAttendanceStatusLabel('ANOMALOUS') },
+              ]}
+            />
+          </div>
 
           {(filterKeyword || filterDepartment || filterStatus) && (
             <Button

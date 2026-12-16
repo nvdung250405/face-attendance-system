@@ -6,7 +6,7 @@
  */
 
 import React, { useState, useRef, useEffect, useMemo } from 'react'
-import { Button, Input, Label, Modal, NativeSelect, Textarea } from '@/components/ui'
+import { Button, Input, Label, Modal, SearchableCombobox, Textarea } from '@/components/ui'
 import { normalizeApiError } from '@/services/errorNormalizer'
 import { getExcuseTypeLabel, getPunchTypeLabel } from '@/constants/domainLabels'
 import {
@@ -299,19 +299,18 @@ const SubmitExcuseModalInner: React.FC<
               <Label htmlFor="excuse-punch-select" className="text-xs font-semibold text-slate-800">
                 Lượt chấm công cần điều chỉnh <span className="text-status-danger">*</span>
               </Label>
-              <NativeSelect
+              <SearchableCombobox
                 id="excuse-punch-select"
                 data-testid="excuse-punch-select"
-                value={effectiveLogId ?? ''}
-                onChange={(e) => setSelectedLogId(Number(e.target.value))}
-                className="text-xs rounded-xl border-slate-200 p-2.5 text-slate-900"
-              >
-                {punchOptions.map((opt) => (
-                  <option key={opt.logId} value={opt.logId}>
-                    {opt.label}
-                  </option>
-                ))}
-              </NativeSelect>
+                value={effectiveLogId != null ? String(effectiveLogId) : ''}
+                onChange={(val) => setSelectedLogId(Number(val))}
+                searchable={false}
+                clearable={false}
+                options={punchOptions.map((opt) => ({
+                  value: String(opt.logId),
+                  label: opt.label,
+                }))}
+              />
             </div>
           )}
 
@@ -333,17 +332,19 @@ const SubmitExcuseModalInner: React.FC<
               <Label htmlFor="excuse-punch-type" className="text-xs font-semibold text-slate-800">
                 Loại lượt chấm công <span className="text-status-danger">*</span>
               </Label>
-              <NativeSelect
+              <SearchableCombobox
                 id="excuse-punch-type"
                 data-testid="excuse-punch-type-select"
                 value={effectivePunchType}
                 disabled={excuseType === 'ADJUST_PUNCH' && Boolean(selectedOption?.punchType)}
-                onChange={(e) => setPunchType(e.target.value as PunchType)}
-                className="h-10 text-xs rounded-xl border-slate-200 px-3 text-slate-900"
-              >
-                <option value="CHECK_IN">{getPunchTypeLabel('CHECK_IN')}</option>
-                <option value="CHECK_OUT">{getPunchTypeLabel('CHECK_OUT')}</option>
-              </NativeSelect>
+                onChange={(val) => setPunchType(val as PunchType)}
+                searchable={false}
+                clearable={false}
+                options={[
+                  { value: 'CHECK_IN', label: getPunchTypeLabel('CHECK_IN') },
+                  { value: 'CHECK_OUT', label: getPunchTypeLabel('CHECK_OUT') },
+                ]}
+              />
             </div>
           </div>
 

@@ -68,7 +68,7 @@ describe('AdjustAttendanceModal Component (API-BE-048, API-WEB-021)', () => {
     expect(screen.getByText('Điều Chỉnh Giờ Công #101')).toBeTruthy()
     expect(screen.getByText('Nguyễn Văn A')).toBeTruthy()
     expect(screen.getByText('NV-001')).toBeTruthy()
-    expect((screen.getByTestId('adjust-status-select') as HTMLSelectElement).value).toBe('LATE')
+    expect(screen.getByTestId('adjust-status-select').textContent).toContain('Đi muộn')
     expect((screen.getByTestId('late-minutes-input') as HTMLInputElement).value).toBe('15')
 
     // UXE-14: Không rò rỉ raw enum/DTO string trong nhãn hiển thị
@@ -113,9 +113,8 @@ describe('AdjustAttendanceModal Component (API-BE-048, API-WEB-021)', () => {
     )
 
     // Đổi trạng thái sang ON_TIME
-    fireEvent.change(screen.getByTestId('adjust-status-select'), {
-      target: { value: 'ON_TIME' },
-    })
+    fireEvent.click(screen.getByTestId('adjust-status-select'))
+    fireEvent.mouseDown(screen.getByRole('option', { name: 'Đúng giờ' }))
 
     // Nhập lý do điều chỉnh
     fireEvent.change(screen.getByTestId('adjust-reason-input'), {

@@ -6,7 +6,7 @@
 
 import React, { useState } from 'react'
 import { AlertCircle, Shield } from 'lucide-react'
-import { Button, Label, Modal, NativeSelect } from '@/components/ui'
+import { Button, Label, Modal, SearchableCombobox } from '@/components/ui'
 import { useAuthStore } from '@/store/authStore'
 import { getUserRoleLabel } from '@/constants/domainLabels'
 import type { EmployeeItem, UserRole } from '@/types'
@@ -156,23 +156,19 @@ const ChangeRoleInner: React.FC<ChangeRoleInnerProps> = ({
         <Label htmlFor="change-role-select" className="block text-xs font-semibold text-slate-700">
           Vai trò mới <span className="text-status-danger">*</span>
         </Label>
-        <NativeSelect
+        <SearchableCombobox
           id="change-role-select"
           data-testid="change-role-select"
           value={selectedRole}
-          disabled={!isAdminActor || isSelf || isSubmitting}
-          onChange={(e) => setSelectedRole(e.target.value as UserRole)}
-        >
-          {ROLE_OPTIONS.map((opt) => (
-            <option
-              key={opt.value}
-              value={opt.value}
-              disabled={isLastActiveAdmin && opt.value !== 'ADMIN'}
-            >
-              {opt.label}
-            </option>
-          ))}
-        </NativeSelect>
+          onChange={(val) => setSelectedRole(val as UserRole)}
+          options={ROLE_OPTIONS.map((opt) => ({
+            value: opt.value,
+            label: opt.label,
+          }))}
+          searchable={false}
+          clearable={false}
+          disabled={!isAdminActor || isSelf || isLastActiveAdmin || isSubmitting}
+        />
         {selectedMeta && <p className="text-slate-600 leading-relaxed">{selectedMeta.description}</p>}
       </div>
 

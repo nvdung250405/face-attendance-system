@@ -4,7 +4,7 @@ import {
   Button,
   DestructiveConfirmDialog,
   Modal,
-  NativeSelect,
+  SearchableCombobox,
   Textarea,
 } from '@/components/ui'
 import { DsrSlaWarningBadge } from './DsrSlaWarningBadge'
@@ -209,20 +209,24 @@ const DsrReviewModalInner: React.FC<DsrReviewModalProps> = ({
                 >
                   Trạng thái xử lý <span className="text-rose-500">*</span>
                 </label>
-                <NativeSelect
+                <SearchableCombobox
                   id="review-status-select"
                   data-testid="request-status-select"
+                  size="md"
+                  searchable={false}
+                  clearable={false}
                   value={reviewStatus}
                   disabled={isTerminalSelected || isSubmitting}
-                  onChange={(e) =>
-                    setReviewStatus(e.target.value as DataSubjectRequestStatus)
+                  onChange={(val) =>
+                    setReviewStatus(val as DataSubjectRequestStatus)
                   }
-                >
-                  <option value="IN_PROGRESS">{getDsrStatusLabel('IN_PROGRESS')}</option>
-                  <option value="FULFILLED">{getDsrStatusLabel('FULFILLED')}</option>
-                  <option value="REJECTED">{getDsrStatusLabel('REJECTED')}</option>
-                  <option value="RECEIVED">{getDsrStatusLabel('RECEIVED')}</option>
-                </NativeSelect>
+                  options={[
+                    { value: 'IN_PROGRESS', label: getDsrStatusLabel('IN_PROGRESS') },
+                    { value: 'FULFILLED', label: getDsrStatusLabel('FULFILLED') },
+                    { value: 'REJECTED', label: getDsrStatusLabel('REJECTED') },
+                    { value: 'RECEIVED', label: getDsrStatusLabel('RECEIVED') },
+                  ]}
+                />
               </div>
 
               <div>

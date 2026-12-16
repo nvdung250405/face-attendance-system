@@ -1,5 +1,5 @@
 import React, { useState } from 'react'
-import { Button, Input, Badge, Checkbox, Switch, NativeSelect } from '@/components/ui'
+import { Button, Input, Badge, Checkbox, Switch, SearchableCombobox } from '@/components/ui'
 import { Tooltip, TooltipTrigger, TooltipContent, TooltipProvider } from '@/components/ui/tooltip'
 import {
   Sparkles,
@@ -16,6 +16,7 @@ export const DesignSystemShowcaseView: React.FC = () => {
   const [checkboxChecked, setCheckboxChecked] = useState(true)
   const [switchChecked, setSwitchChecked] = useState(true)
   const [selectedRole, setSelectedRole] = useState('ADMIN')
+  const [selectedSite, setSelectedSite] = useState('HQ')
   const [showPassword, setShowPassword] = useState(false)
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [textareaValue, setTextareaValue] = useState('Đơn xin giải trình ca làm việc ngày 15/11/2026 do thiết bị Kiosk quét vân tay gặp trục trặc kỹ thuật.')
@@ -140,23 +141,44 @@ export const DesignSystemShowcaseView: React.FC = () => {
             <p className="text-[11px] text-slate-400">Eye toggle kích thước 40px dễ chạm trên màn hình điện thoại</p>
           </div>
 
-          {/* Trường Dropdown Select */}
-          <div className="space-y-1.5 bg-slate-950/40 p-4 rounded-2xl border border-slate-800/80">
-            <label className="text-xs font-semibold text-slate-200">
-              Phân quyền tài khoản (Select Control) <span className="text-rose-500">*</span>
-            </label>
-            <NativeSelect
-              value={selectedRole}
-              onChange={(e) => setSelectedRole(e.target.value)}
-              aria-label="Phân quyền tài khoản"
-              className="min-h-[44px] bg-slate-900 border-slate-700 text-slate-200"
-            >
-              <option value="ADMIN">Quản trị viên (Admin)</option>
-              <option value="HR_MANAGER">Quản lý Nhân sự (HR)</option>
-              <option value="DPO">Cán bộ DPO</option>
-              <option value="EMPLOYEE">Nhân viên (Employee)</option>
-            </NativeSelect>
-            <p className="text-[11px] text-slate-400">Dropdown chuẩn accessibility WCAG AAA</p>
+          {/* Trường Dropdown Combobox */}
+          <div className="space-y-3 bg-slate-950/40 p-4 rounded-2xl border border-slate-800/80">
+            <div className="space-y-1.5">
+              <label className="text-xs font-semibold text-slate-200">
+                Phân quyền tài khoản (searchable=false) <span className="text-rose-500">*</span>
+              </label>
+              <SearchableCombobox
+                value={selectedRole}
+                onChange={setSelectedRole}
+                options={[
+                  { value: 'ADMIN', label: 'Quản trị viên (Admin)' },
+                  { value: 'HR_MANAGER', label: 'Quản lý Nhân sự (HR)' },
+                  { value: 'DPO', label: 'Cán bộ DPO' },
+                  { value: 'EMPLOYEE', label: 'Nhân viên (Employee)' },
+                ]}
+                searchable={false}
+                clearable={false}
+                aria-label="Phân quyền tài khoản"
+              />
+            </div>
+            <div className="space-y-1.5">
+              <label className="text-xs font-semibold text-slate-200">
+                Cơ sở làm việc (searchable=true)
+              </label>
+              <SearchableCombobox
+                value={selectedSite}
+                onChange={setSelectedSite}
+                options={[
+                  { value: 'HQ', label: 'Trụ sở chính (HQ-HCM)' },
+                  { value: 'HN', label: 'Chi nhánh Hà Nội (CN-HN)' },
+                  { value: 'DN', label: 'Chi nhánh Đà Nẵng (CN-DN)' },
+                  { value: 'CT', label: 'Chi nhánh Cần Thơ (CN-CT)' },
+                ]}
+                searchable={true}
+                aria-label="Cơ sở làm việc"
+              />
+            </div>
+            <p className="text-[11px] text-slate-400">SearchableCombobox chuẩn accessibility WCAG AA</p>
           </div>
         </div>
       </section>

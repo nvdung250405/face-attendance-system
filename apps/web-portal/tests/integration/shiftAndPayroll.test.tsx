@@ -7,6 +7,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { QueryClientProvider } from '@tanstack/react-query'
+import { TooltipProvider } from '@/components/ui/tooltip'
 import type MockAdapter from 'axios-mock-adapter'
 import { createQueryClient } from '@/services/queryClient'
 import { AdminShiftManagementView } from '@/views/admin/AdminShiftManagementView'
@@ -158,13 +159,23 @@ const mockPayrollPeriods: PayrollPeriodResponse[] = [
   },
 ]
 
+const selectComboboxOption = async (testId: string, optionText: RegExp | string) => {
+  fireEvent.click(screen.getByTestId(testId))
+  const option = await screen.findByRole('option', {
+    name: typeof optionText === 'string' ? new RegExp(optionText, 'i') : optionText,
+  })
+  fireEvent.mouseDown(option)
+}
+
 const renderShiftManagementView = () => {
   const qc = createQueryClient()
   return render(
     <QueryClientProvider client={qc}>
-      <MemoryRouter>
-        <AdminShiftManagementView />
-      </MemoryRouter>
+      <TooltipProvider>
+        <MemoryRouter>
+          <AdminShiftManagementView />
+        </MemoryRouter>
+      </TooltipProvider>
     </QueryClientProvider>
   )
 }
@@ -173,9 +184,11 @@ const renderPayrollPeriodView = () => {
   const qc = createQueryClient()
   return render(
     <QueryClientProvider client={qc}>
-      <MemoryRouter>
-        <AdminPayrollPeriodView />
-      </MemoryRouter>
+      <TooltipProvider>
+        <MemoryRouter>
+          <AdminPayrollPeriodView />
+        </MemoryRouter>
+      </TooltipProvider>
     </QueryClientProvider>
   )
 }
@@ -486,8 +499,8 @@ describe('Module Ca kíp & Kỳ công (TASK-WEB-025)', () => {
       fireEvent.click(screen.getByTestId('mode-single-btn'))
 
       // Chọn nhân viên 101 và khoảng ngày trùng (2026-10-10 đến 2026-10-25)
-      fireEvent.change(screen.getByTestId('select-assign-employee'), { target: { value: '101' } })
-      fireEvent.change(screen.getByTestId('select-assign-shift'), { target: { value: '2' } })
+      await selectComboboxOption('select-assign-employee', /NV-101/)
+      await selectComboboxOption('select-assign-shift', /CA_CHIEU/)
       fireEvent.change(screen.getByTestId('input-assign-start-date'), {
         target: { value: '2026-10-10' },
       })
@@ -521,8 +534,8 @@ describe('Module Ca kíp & Kỳ công (TASK-WEB-025)', () => {
       fireEvent.click(screen.getByTestId('mode-single-btn'))
 
       // Cố ý chọn ngày trùng lấn
-      fireEvent.change(screen.getByTestId('select-assign-employee'), { target: { value: '101' } })
-      fireEvent.change(screen.getByTestId('select-assign-shift'), { target: { value: '2' } })
+      await selectComboboxOption('select-assign-employee', /NV-101/)
+      await selectComboboxOption('select-assign-shift', /CA_CHIEU/)
       fireEvent.change(screen.getByTestId('input-assign-start-date'), {
         target: { value: '2026-10-05' },
       })
@@ -823,7 +836,10 @@ describe('Module Ca kíp & Kỳ công (TASK-WEB-025)', () => {
       fireEvent.click(singleModeBtn)
 
       const employeeSelect = screen.getByTestId('select-assign-employee')
-      expect(employeeSelect.textContent).toContain('Nguyễn Văn Nam (NV-101) - Phòng Kỹ thuật')
+      fireEvent.click(employeeSelect)
+      expect(
+        await screen.findByRole('option', { name: /Nguyễn Văn Nam \(NV-101\) - Phòng Kỹ thuật/i })
+      ).toBeTruthy()
     })
 
     it('15. Phân ca theo Phòng ban (Department-Level): Chọn phòng ban và tự động gom toàn bộ nhân sự (TASK-WEB-034)', async () => {
@@ -901,15 +917,13 @@ describe('Module Ca kíp & Kỳ công (TASK-WEB-025)', () => {
       expect(screen.getByTestId('select-assign-department')).toBeTruthy()
 
       // Chọn Phòng Kỹ thuật
-      fireEvent.change(screen.getByTestId('select-assign-department'), {
-        target: { value: 'Phòng Kỹ thuật' },
-      })
+      await selectComboboxOption('select-assign-department', /Phòng Kỹ thuật/)
 
       // Kiểm tra quy mô áp dụng hiển thị 2 nhân sự
       expect(screen.getByTestId('dept-employees-count').textContent).toContain('2 nhân sự')
 
       // Chọn ca làm việc
-      fireEvent.change(screen.getByTestId('select-assign-shift'), { target: { value: '1' } })
+      await selectComboboxOption('select-assign-shift', /CA_HC/)
 
       // Bấm nút Phân ca cho phòng ban
       const submitBtn = screen.getByTestId('submit-assign-shift-btn')
@@ -990,7 +1004,7 @@ describe('Module Ca kíp & Kỳ công (TASK-WEB-025)', () => {
       expect(screen.getByTestId('multi-selected-count').textContent).toContain('Đã chọn 1 / 2')
 
       // Chọn ca làm việc
-      fireEvent.change(screen.getByTestId('select-assign-shift'), { target: { value: '1' } })
+      await selectComboboxOption('select-assign-shift', /CA_HC/)
 
       // Bấm nút Phân ca hàng loạt
       fireEvent.click(screen.getByTestId('submit-assign-shift-btn'))

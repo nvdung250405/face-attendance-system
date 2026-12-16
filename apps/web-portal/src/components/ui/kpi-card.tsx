@@ -21,13 +21,13 @@ const TONE_STYLES: Record<
 > = {
   neutral: {
     label: 'text-slate-500',
-    iconBox: 'bg-indigo-50 text-indigo-600 ring-1 ring-indigo-500/20',
+    iconBox: 'bg-brand-50 text-brand-600 ring-1 ring-brand-500/20',
     value: 'text-slate-900',
   },
   info: {
-    label: 'text-indigo-700',
-    iconBox: 'bg-indigo-50 text-indigo-600 ring-1 ring-indigo-500/20',
-    value: 'text-indigo-600',
+    label: 'text-brand-700',
+    iconBox: 'bg-brand-50 text-brand-600 ring-1 ring-brand-500/20',
+    value: 'text-brand-600',
   },
   success: {
     label: 'text-emerald-700',

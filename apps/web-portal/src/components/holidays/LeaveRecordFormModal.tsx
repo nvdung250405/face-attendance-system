@@ -9,7 +9,6 @@ import {
   Input,
   Label,
   Modal,
-  NativeSelect,
   SearchableCombobox,
   Textarea,
   toast,
@@ -222,20 +221,17 @@ const LeaveRecordFormInner: React.FC<
           <Label htmlFor="leave-type-select" className="font-semibold text-text-primary">
             Loại nghỉ phép <span className="text-status-danger">*</span>
           </Label>
-          <NativeSelect
+          <SearchableCombobox
             id="leave-type-select"
             data-testid="leave-type-select"
+            size="md"
+            searchable={false}
+            clearable={false}
             value={leaveType}
-            onChange={(e) => setLeaveType(e.target.value as LeaveType)}
+            onChange={(val) => setLeaveType(val as LeaveType)}
+            options={LEAVE_TYPES}
             disabled={isSubmitting}
-            className="text-xs rounded-xl"
-          >
-            {LEAVE_TYPES.map((t) => (
-              <option key={t.value} value={t.value}>
-                {t.label}
-              </option>
-            ))}
-          </NativeSelect>
+          />
         </div>
 
         <div className="grid grid-cols-2 gap-3">

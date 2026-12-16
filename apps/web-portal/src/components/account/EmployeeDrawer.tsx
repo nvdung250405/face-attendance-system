@@ -14,7 +14,7 @@ import { Modal } from '@/components/ui/modal'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { NativeSelect } from '@/components/ui/native-select'
+import { SearchableCombobox } from '@/components/ui'
 import { SiteAssignmentMultiSelect } from './SiteAssignmentMultiSelect'
 import type {
   DepartmentItem,
@@ -302,23 +302,25 @@ const DrawerForm: React.FC<DrawerFormProps> = ({
           <Label htmlFor="drawer-department" className="block text-xs font-semibold text-text-secondary">
             Phòng ban
           </Label>
-          <NativeSelect
+          <SearchableCombobox
             id="drawer-department"
             data-testid="drawer-department"
             value={departmentId}
-            onChange={(e) => setDepartmentId(e.target.value)}
+            onChange={(val) => setDepartmentId(val)}
+            options={[
+              { value: '', label: 'Chưa gán phòng ban' },
+              ...availableDepartments.map((dept) => ({
+                value: String(dept.id),
+                label: `${dept.departmentName} (${dept.departmentCode})`,
+              })),
+            ]}
+            placeholder="Chưa gán phòng ban"
+            searchable={availableDepartments.length > 15}
             disabled={isLoading}
             hasError={Boolean(fieldErrors.departmentId)}
             aria-invalid={fieldErrors.departmentId ? 'true' : undefined}
             aria-describedby={fieldErrors.departmentId ? 'drawer-department-error' : undefined}
-          >
-            <option value="">Chưa gán phòng ban</option>
-            {availableDepartments.map((dept) => (
-              <option key={dept.id} value={String(dept.id)}>
-                {dept.departmentName} ({dept.departmentCode})
-              </option>
-            ))}
-          </NativeSelect>
+          />
           {fieldErrors.departmentId && (
             <p id="drawer-department-error" className="text-xs text-status-danger font-medium">
               {fieldErrors.departmentId}

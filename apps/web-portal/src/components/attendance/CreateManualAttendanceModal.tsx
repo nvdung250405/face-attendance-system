@@ -10,7 +10,6 @@ import {
   Input,
   Label,
   Modal,
-  NativeSelect,
   SearchableCombobox,
   Textarea,
   toast,
@@ -268,17 +267,19 @@ const CreateManualAttendanceInner: React.FC<CreateManualAttendanceModalProps> = 
             <Label htmlFor="manual-punch-type" className="font-semibold text-text-primary">
               Loại lượt <span className="text-status-danger">*</span>
             </Label>
-            <NativeSelect
+            <SearchableCombobox
               id="manual-punch-type"
               data-testid="manual-punch-type-select"
               value={punchType}
-              onChange={(e) => setPunchType(e.target.value as PunchType)}
+              onChange={(val) => setPunchType(val as PunchType)}
+              searchable={false}
+              clearable={false}
               disabled={isSubmitting}
-              className="text-xs rounded-xl p-2.5"
-            >
-              <option value="CHECK_IN">{getPunchTypeLabel('CHECK_IN')}</option>
-              <option value="CHECK_OUT">{getPunchTypeLabel('CHECK_OUT')}</option>
-            </NativeSelect>
+              options={[
+                { value: 'CHECK_IN', label: getPunchTypeLabel('CHECK_IN') },
+                { value: 'CHECK_OUT', label: getPunchTypeLabel('CHECK_OUT') },
+              ]}
+            />
           </div>
 
           <Input

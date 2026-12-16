@@ -4,7 +4,7 @@
 
 import React, { useState } from 'react'
 import { AlertCircle } from 'lucide-react'
-import { Modal, Button, Input, Label, NativeSelect, Switch } from '@/components/ui'
+import { Modal, Button, Input, Label, SearchableCombobox, Switch } from '@/components/ui'
 import { useDirtyFormGuard } from '@/hooks/useDirtyFormGuard'
 import type { SiteItem, SitePayload } from '@/types'
 
@@ -177,22 +177,22 @@ const SiteFormInner: React.FC<SiteFormInnerProps> = ({
         <Label htmlFor="site-timezone-select" className="text-xs font-semibold text-text-secondary">
           Múi giờ (IANA) <span className="text-status-danger">*</span>
         </Label>
-        <NativeSelect
+        <SearchableCombobox
           id="site-timezone-select"
           data-testid="site-timezone-select"
           value={timezone}
-          onChange={(e) => setTimezone(e.target.value)}
+          onChange={(val) => setTimezone(val)}
+          options={timezoneOptions.map((tz) => ({
+            value: tz,
+            label: tz,
+          }))}
+          searchable={false}
+          clearable={false}
           disabled={isSubmitting}
           hasError={Boolean(fieldErrors.timezone)}
           aria-invalid={fieldErrors.timezone ? 'true' : undefined}
           aria-describedby={fieldErrors.timezone ? 'site-timezone-select-error' : undefined}
-        >
-          {timezoneOptions.map((tz) => (
-            <option key={tz} value={tz}>
-              {tz}
-            </option>
-          ))}
-        </NativeSelect>
+        />
         {fieldErrors.timezone && (
           <p id="site-timezone-select-error" className="text-xs text-status-danger font-medium">
             {fieldErrors.timezone}

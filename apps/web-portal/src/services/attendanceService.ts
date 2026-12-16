@@ -32,12 +32,14 @@ export { sanitizeFormula }
  * Chuẩn hóa AttendanceLog từ API kèm các alias hiển thị chỉ đọc phục vụ chuyển tiếp UI Wave 2.
  */
 export function adaptAttendanceLog(raw: AttendanceLog): AttendanceLog {
+  const resolvedId = raw.id ?? raw.recordId
   return {
     ...raw,
-    recordId: raw.id,
-    employeeId: raw.userId,
-    department: raw.departmentName ?? undefined,
-    verificationMethod: raw.captureSource,
+    id: resolvedId as number,
+    recordId: resolvedId,
+    employeeId: raw.userId ?? raw.employeeId,
+    department: raw.departmentName ?? raw.department ?? undefined,
+    verificationMethod: raw.captureSource ?? raw.verificationMethod,
   }
 }
 

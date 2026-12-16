@@ -28,11 +28,17 @@ import {
  * Chuẩn hóa UserProfile từ API kèm các alias hiển thị chỉ đọc phục vụ chuyển tiếp UI Wave 2.
  */
 export function adaptEmployeeItem(raw: UserProfile | EmployeeItem): EmployeeItem {
+  const employmentStatus =
+    raw.employmentStatus ?? (raw.status === 'PENDING_CONSENT' ? 'ACTIVE' : raw.status) ?? 'ACTIVE'
+  const biometricStatus =
+    raw.biometricStatus ?? (raw.hasBiometric ? 'ENROLLED' : 'NOT_CONSENTED')
   return {
     ...raw,
-    status: raw.employmentStatus,
-    department: raw.departmentName ?? undefined,
-    hasBiometric: raw.biometricStatus === 'ENROLLED',
+    employmentStatus,
+    biometricStatus,
+    status: raw.status ?? employmentStatus,
+    department: raw.departmentName ?? raw.department ?? undefined,
+    hasBiometric: raw.hasBiometric ?? biometricStatus === 'ENROLLED',
   }
 }
 

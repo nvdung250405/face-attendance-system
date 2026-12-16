@@ -110,7 +110,9 @@ export const EmployeeTable: React.FC<EmployeeTableProps> = ({
             <div className="text-xs font-medium text-slate-800 truncate">
               {primarySite
                 ? `${primarySite.siteName} (${primarySite.siteCode})`
-                : `Cơ sở #${emp.siteId}`}
+                : emp.siteId != null
+                  ? `Cơ sở #${emp.siteId}`
+                  : 'Chưa gắn cơ sở'}
             </div>
             <div className="text-[11px] text-slate-500 truncate">
               {deptName || 'Chưa phân phòng'}

@@ -30,7 +30,10 @@ export const EmptyState: React.FC<EmptyStateProps> = ({
       )}
     >
       {icon && (
-        <div className="w-12 h-12 rounded-full bg-slate-100 text-slate-400 flex items-center justify-center mb-3.5 shrink-0">
+        <div
+          aria-hidden="true"
+          className="w-12 h-12 rounded-full bg-slate-100 text-slate-500 flex items-center justify-center mb-3.5 shrink-0"
+        >
           {icon}
         </div>
       )}

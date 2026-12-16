@@ -74,7 +74,7 @@ describe('Phân Hệ Giải Trình Công (UI & Consumer Integration)', () => {
       await waitFor(() => {
         expect(screen.getByRole('heading', { level: 1, name: 'Đơn giải trình của tôi' })).toBeTruthy()
         expect(screen.getByText(/#101/)).toBeTruthy()
-        expect(screen.getAllByText('Chờ duyệt').length).toBeGreaterThanOrEqual(2)
+        expect(screen.getAllByText('Chờ duyệt').length).toBeGreaterThanOrEqual(1)
         expect(screen.getByText(/Sự cố tắc đường/)).toBeTruthy()
       })
     })
@@ -279,9 +279,8 @@ describe('Phân Hệ Giải Trình Công (UI & Consumer Integration)', () => {
       fireEvent.change(screen.getByTestId('excuse-target-date-input'), {
         target: { value: today },
       })
-      fireEvent.change(screen.getByTestId('excuse-punch-type-select'), {
-        target: { value: 'CHECK_OUT' },
-      })
+      fireEvent.click(screen.getByTestId('excuse-punch-type-select'))
+      fireEvent.mouseDown(screen.getByRole('option', { name: 'Tan ca' }))
       fireEvent.change(screen.getByTestId('excuse-punch-time-input'), {
         target: { value: `${today}T17:30` },
       })
@@ -733,6 +732,7 @@ describe('Phân Hệ Giải Trình Công (UI & Consumer Integration)', () => {
       await waitFor(() => {
         expect(screen.getByTestId('empty-state')).toBeTruthy()
       })
+      fireEvent.click(screen.getByTestId('filter-toolbar-select'))
       expect(screen.getByRole('option', { name: 'Chờ duyệt' })).toBeTruthy()
       expect(screen.getByRole('option', { name: 'Đã duyệt' })).toBeTruthy()
       expect(screen.getByRole('option', { name: 'Từ chối' })).toBeTruthy()

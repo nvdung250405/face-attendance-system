@@ -4,7 +4,7 @@
 
 import React, { useEffect, useMemo, useState } from 'react'
 import { Calendar, AlertTriangle, Lock } from 'lucide-react'
-import { Button, Input, Label, Modal, NativeSelect, Switch, toast } from '@/components/ui'
+import { Button, Input, Label, Modal, SearchableCombobox, Switch, toast } from '@/components/ui'
 import { isDateInLockedPeriod, usePayrollPeriodStore } from '@/store/payrollPeriodStore'
 import { formatLocalDateISO } from '@/utils/date'
 import type { Holiday, SiteItem } from '@/types'
@@ -196,21 +196,20 @@ const HolidayFormInner: React.FC<
           <Label htmlFor="holiday-site-select" className="font-semibold text-text-primary">
             Phạm vi cơ sở (Site)
           </Label>
-          <NativeSelect
+          <SearchableCombobox
             id="holiday-site-select"
             data-testid="holiday-site-select"
+            size="md"
+            searchable={sites.length > 15}
             value={siteId}
-            onChange={(e) => setSiteId(e.target.value)}
+            onChange={setSiteId}
+            options={sites.map((s) => ({
+              value: String(s.id),
+              label: `${s.siteName} (${s.siteCode})`,
+            }))}
+            placeholder="Toàn công ty (Mặc định)"
             disabled={isSubmitting}
-            className="text-xs rounded-xl"
-          >
-            <option value="">Toàn công ty (Mặc định)</option>
-            {sites.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.siteName} ({s.siteCode})
-              </option>
-            ))}
-          </NativeSelect>
+          />
         </div>
 
         {editingHoliday && (

@@ -77,6 +77,12 @@ export function DataTable<T>({
     data.length > 0 &&
     data.every((row) => selectable!.selectedIds.includes(rowKey(row)))
 
+  const someSelected =
+    Boolean(selectable) &&
+    data.length > 0 &&
+    !allSelected &&
+    data.some((row) => selectable!.selectedIds.includes(rowKey(row)))
+
   return (
     <div
       data-testid={containerTestId}
@@ -88,10 +94,11 @@ export function DataTable<T>({
           <thead className="bg-slate-50 border-b border-border-subtle text-2xs font-bold text-slate-500 uppercase tracking-wider">
             <tr>
               {selectable && (
-                <th className="w-11 px-4 py-3 text-center">
+                <th scope="col" className="w-11 px-4 py-3 text-center">
                   <div className="flex items-center justify-center">
                     <Checkbox
                       checked={allSelected}
+                      indeterminate={someSelected}
                       onChange={selectable.onToggleAll}
                       aria-label="Chọn tất cả dòng trên trang"
                       data-testid={selectable.selectAllTestId ?? 'data-table-select-all'}
@@ -102,6 +109,7 @@ export function DataTable<T>({
               {columns.map((col) => (
                 <th
                   key={col.key}
+                  scope="col"
                   className={cn(
                     'px-4 py-3 whitespace-nowrap',
                     ALIGN_CLASS[col.align ?? 'left'],
@@ -112,7 +120,10 @@ export function DataTable<T>({
                 </th>
               ))}
               {renderRowActions && (
-                <th className="px-4 py-3 whitespace-nowrap text-right md:sticky md:right-0 bg-slate-50 z-10">
+                <th
+                  scope="col"
+                  className="px-4 py-3 whitespace-nowrap text-right md:sticky md:right-0 md:border-l md:border-border-subtle bg-slate-50 z-10"
+                >
                   {actionsColumnLabel}
                 </th>
               )}
@@ -182,7 +193,10 @@ export function DataTable<T>({
                     ))}
                     {renderRowActions && (
                       <td
-                        className="px-4 py-3 text-right align-middle md:sticky md:right-0 bg-white group-hover:bg-slate-50 z-10"
+                        className={cn(
+                          'px-4 py-3 text-right align-middle md:sticky md:right-0 md:border-l md:border-border-subtle z-10',
+                          isSelected ? 'bg-brand-light/40' : 'bg-white group-hover:bg-slate-50'
+                        )}
                         onClick={(e) => e.stopPropagation()}
                       >
                         <div className="flex items-center justify-end gap-1">

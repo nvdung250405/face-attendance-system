@@ -14,7 +14,7 @@ import {
   Lock,
   ShieldAlert,
 } from 'lucide-react'
-import { Button, Input, Label, Modal, NativeSelect, Textarea, toast } from '@/components/ui'
+import { Button, Input, Label, Modal, SearchableCombobox, Textarea, toast } from '@/components/ui'
 import { normalizeApiError } from '@/services/errorNormalizer'
 import { useAuthStore } from '@/store/authStore'
 import { isDateInLockedPeriod, usePayrollPeriodStore } from '@/store/payrollPeriodStore'
@@ -316,17 +316,19 @@ const AdjustAttendanceForm: React.FC<AdjustAttendanceFormProps> = ({
             <Label htmlFor="adjust-punch-type" className="font-semibold text-text-primary">
               Loại lượt <span className="text-status-danger">*</span>
             </Label>
-            <NativeSelect
+            <SearchableCombobox
               id="adjust-punch-type"
               data-testid="adjust-punch-type-select"
               value={punchType}
-              onChange={(e) => setPunchType(e.target.value as PunchType)}
+              onChange={(val) => setPunchType(val as PunchType)}
+              searchable={false}
+              clearable={false}
               disabled={isSelfApproval || isDateLocked || isLoading}
-              className="text-xs rounded-xl p-2.5"
-            >
-              <option value="CHECK_IN">{getPunchTypeLabel('CHECK_IN')}</option>
-              <option value="CHECK_OUT">{getPunchTypeLabel('CHECK_OUT')}</option>
-            </NativeSelect>
+              options={[
+                { value: 'CHECK_IN', label: getPunchTypeLabel('CHECK_IN') },
+                { value: 'CHECK_OUT', label: getPunchTypeLabel('CHECK_OUT') },
+              ]}
+            />
           </div>
         </div>
 
@@ -336,27 +338,23 @@ const AdjustAttendanceForm: React.FC<AdjustAttendanceFormProps> = ({
             <Label htmlFor="adjust-status" className="font-semibold text-text-primary">
               Trạng thái công <span className="text-status-danger">*</span>
             </Label>
-            <NativeSelect
+            <SearchableCombobox
               id="adjust-status"
               data-testid="adjust-status-select"
               value={status}
-              onChange={(e) => {
-                setStatus(e.target.value as AttendanceLogStatus)
+              onChange={(val) => {
+                setStatus(val as AttendanceLogStatus)
                 if (fieldErrors.status) {
                   setFieldErrors((prev) => ({ ...prev, status: '' }))
                 }
               }}
+              searchable={false}
+              clearable={false}
               hasError={Boolean(fieldErrors.status)}
               aria-describedby={fieldErrors.status ? 'adjust-status-error' : undefined}
               disabled={isSelfApproval || isDateLocked || isLoading}
-              className="text-xs rounded-xl p-2.5"
-            >
-              {LOG_STATUS_OPTIONS.map((opt) => (
-                <option key={opt.value} value={opt.value}>
-                  {opt.label}
-                </option>
-              ))}
-            </NativeSelect>
+              options={LOG_STATUS_OPTIONS}
+            />
             {fieldErrors.status && (
               <p id="adjust-status-error" role="alert" className="text-2xs text-status-danger mt-1">
                 {fieldErrors.status}

@@ -5,6 +5,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
+import { TooltipProvider } from '@/components/ui/tooltip'
 import { toast } from '@/components/ui'
 import { AdminShiftManagementView } from '@/views/admin/AdminShiftManagementView'
 import { shiftAdminService } from '@/services/shiftAdminService'
@@ -89,9 +90,11 @@ describe('AdminShiftManagementView Integration', () => {
 
   it('hiển thị danh mục ca làm việc, chuyển tab phân ca và mở/đóng drawer tạo ca', async () => {
     render(
-      <MemoryRouter>
-        <AdminShiftManagementView />
-      </MemoryRouter>
+      <TooltipProvider>
+        <MemoryRouter>
+          <AdminShiftManagementView />
+        </MemoryRouter>
+      </TooltipProvider>
     )
 
     await waitFor(() => {
@@ -126,9 +129,11 @@ describe('AdminShiftManagementView Integration', () => {
       .mockResolvedValueOnce(mockShifts)
 
     render(
-      <MemoryRouter>
-        <AdminShiftManagementView />
-      </MemoryRouter>
+      <TooltipProvider>
+        <MemoryRouter>
+          <AdminShiftManagementView />
+        </MemoryRouter>
+      </TooltipProvider>
     )
 
     await waitFor(() => {
@@ -160,9 +165,11 @@ describe('AdminShiftManagementView Integration', () => {
       })
 
     render(
-      <MemoryRouter>
-        <AdminShiftManagementView />
-      </MemoryRouter>
+      <TooltipProvider>
+        <MemoryRouter>
+          <AdminShiftManagementView />
+        </MemoryRouter>
+      </TooltipProvider>
     )
 
     await waitFor(() => {
@@ -198,9 +205,11 @@ describe('AdminShiftManagementView Integration', () => {
     })
 
     render(
-      <MemoryRouter>
-        <AdminShiftManagementView />
-      </MemoryRouter>
+      <TooltipProvider>
+        <MemoryRouter>
+          <AdminShiftManagementView />
+        </MemoryRouter>
+      </TooltipProvider>
     )
 
     await waitFor(() => {
@@ -221,9 +230,11 @@ describe('AdminShiftManagementView Integration', () => {
       .mockResolvedValueOnce({ ...mockAssignments[0], effectiveTo: null })
 
     render(
-      <MemoryRouter>
-        <AdminShiftManagementView />
-      </MemoryRouter>
+      <TooltipProvider>
+        <MemoryRouter>
+          <AdminShiftManagementView />
+        </MemoryRouter>
+      </TooltipProvider>
     )
 
     await waitFor(() => {
@@ -293,9 +304,11 @@ describe('AdminShiftManagementView Integration', () => {
       })
 
     render(
-      <MemoryRouter>
-        <AdminShiftManagementView />
-      </MemoryRouter>
+      <TooltipProvider>
+        <MemoryRouter>
+          <AdminShiftManagementView />
+        </MemoryRouter>
+      </TooltipProvider>
     )
 
     await waitFor(() => {
@@ -395,9 +408,11 @@ describe('AdminShiftManagementView Integration', () => {
     })
 
     const { rerender } = render(
-      <MemoryRouter>
-        <AdminShiftManagementView />
-      </MemoryRouter>
+      <TooltipProvider>
+        <MemoryRouter>
+          <AdminShiftManagementView />
+        </MemoryRouter>
+      </TooltipProvider>
     )
 
     await waitFor(() => {
@@ -418,9 +433,11 @@ describe('AdminShiftManagementView Integration', () => {
     // Mở khóa kỳ công để test UXE-06 (weekly quick-assign), UXE-13 (effectiveTo tùy chọn) và UXE-29 (delete dialog)
     usePayrollPeriodStore.setState({ isAdjustmentLocked: false, selectedPeriod: null })
     rerender(
-      <MemoryRouter>
-        <AdminShiftManagementView />
-      </MemoryRouter>
+      <TooltipProvider>
+        <MemoryRouter>
+          <AdminShiftManagementView />
+        </MemoryRouter>
+      </TooltipProvider>
     )
 
     fireEvent.click(screen.getByTestId('tab-assignments-btn'))
@@ -493,9 +510,11 @@ describe('AdminShiftManagementView Integration', () => {
     })
 
     render(
-      <MemoryRouter>
-        <AdminShiftManagementView />
-      </MemoryRouter>
+      <TooltipProvider>
+        <MemoryRouter>
+          <AdminShiftManagementView />
+        </MemoryRouter>
+      </TooltipProvider>
     )
 
     await waitFor(() => {
@@ -534,9 +553,11 @@ describe('AdminShiftManagementView Integration', () => {
 
   it('Phase 3 layout: PageHeader nút size="md" Sentence case, TabBarList/TabBarTrigger Sentence case và thanh lọc đồng cỡ h-9', async () => {
     render(
-      <MemoryRouter>
-        <AdminShiftManagementView />
-      </MemoryRouter>
+      <TooltipProvider>
+        <MemoryRouter>
+          <AdminShiftManagementView />
+        </MemoryRouter>
+      </TooltipProvider>
     )
 
     await waitFor(() => {
@@ -577,9 +598,11 @@ describe('AdminShiftManagementView Integration', () => {
 
   it('Final Polish: ShiftFormDrawer đóng bằng Esc, MultiSelectAssignSection đồng cỡ h-9 và delete-assignment-confirm-dialog dùng InAppConfirmDialog', async () => {
     render(
-      <MemoryRouter>
-        <AdminShiftManagementView />
-      </MemoryRouter>
+      <TooltipProvider>
+        <MemoryRouter>
+          <AdminShiftManagementView />
+        </MemoryRouter>
+      </TooltipProvider>
     )
 
     await waitFor(() => {

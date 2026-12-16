@@ -5,7 +5,7 @@
 
 import React from 'react'
 import { Building2 } from 'lucide-react'
-import { Checkbox, Label, NativeSelect } from '@/components/ui'
+import { Checkbox, Label, SearchableCombobox } from '@/components/ui'
 import type { SiteItem } from '@/types'
 
 export interface SiteAssignmentMultiSelectProps {
@@ -53,26 +53,23 @@ export const SiteAssignmentMultiSelect: React.FC<SiteAssignmentMultiSelectProps>
         <Label htmlFor="drawer-site-id" className="block text-xs font-semibold text-text-secondary">
           Cơ sở chính (Primary Site) <span className="text-status-danger">*</span>
         </Label>
-        <NativeSelect
+        <SearchableCombobox
           id="drawer-site-id"
           data-testid="drawer-site-id"
           value={siteId === '' ? '' : String(siteId)}
-          onChange={(e) => handlePrimaryChange(e.target.value)}
+          onChange={handlePrimaryChange}
+          options={activeSites.map((site) => ({
+            value: String(site.id),
+            label: `${site.siteName} (${site.siteCode})`,
+          }))}
+          placeholder={activeSites.length === 0 ? 'Chưa có cơ sở khả dụng' : 'Chọn cơ sở chính...'}
+          searchable={activeSites.length > 15}
+          clearable={false}
           disabled={disabled || activeSites.length === 0}
           hasError={Boolean(error)}
           aria-invalid={error ? 'true' : undefined}
           aria-describedby={error ? 'drawer-site-id-error' : undefined}
-        >
-          {activeSites.length === 0 ? (
-            <option value="">Chưa có cơ sở khả dụng</option>
-          ) : (
-            activeSites.map((site) => (
-              <option key={site.id} value={String(site.id)}>
-                {site.siteName} ({site.siteCode})
-              </option>
-            ))
-          )}
-        </NativeSelect>
+        />
         {error && (
           <p id="drawer-site-id-error" className="text-xs text-status-danger font-medium">
             {error}

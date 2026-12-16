@@ -20,7 +20,7 @@ export const TabBarList: React.FC<TabBarListProps> = ({
     <Tabs.List
       aria-label={ariaLabel}
       className={cn(
-        'flex items-center gap-6 border-b border-border-subtle overflow-x-auto',
+        'flex items-center gap-6 py-1 border-b border-border-subtle overflow-x-auto',
         className
       )}
     >
@@ -59,7 +59,7 @@ export const TabBarTrigger: React.FC<TabBarTriggerProps> = ({
       data-testid={testId}
       onClick={onClick}
       className={cn(
-        'pb-3 max-sm:min-h-[44px] text-xs font-bold transition-all relative flex items-center gap-2 border-b-2 shrink-0 cursor-pointer focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-brand-primary',
+        'pb-3 max-sm:min-h-[44px] text-xs font-bold whitespace-nowrap transition-all relative flex items-center gap-2 border-b-2 shrink-0 cursor-pointer focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-brand-primary',
         isActive
           ? 'text-brand-primary border-brand-primary'
           : 'border-transparent text-slate-500 hover:text-slate-800',

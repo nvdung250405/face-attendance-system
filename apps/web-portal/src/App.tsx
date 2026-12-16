@@ -9,7 +9,7 @@ import { QueryClientProvider } from '@tanstack/react-query'
 import { queryClient } from '@/services/queryClient'
 import { AppRoutes } from '@/routes/AppRoutes'
 import { GlobalErrorBoundary } from '@/components/fallback/GlobalErrorBoundary'
-import { Toaster, DirtyConfirmDialogHost, toast } from '@/components/ui'
+import { Toaster, DirtyConfirmDialogHost, TooltipProvider, toast } from '@/components/ui'
 
 if (typeof window !== 'undefined' && import.meta.env.DEV) {
   ;(window as unknown as { __toast?: typeof toast }).__toast = toast
@@ -19,11 +19,13 @@ function App() {
   return (
     <GlobalErrorBoundary>
       <QueryClientProvider client={queryClient}>
-        <BrowserRouter>
-          <AppRoutes />
-          <Toaster />
-          <DirtyConfirmDialogHost />
-        </BrowserRouter>
+        <TooltipProvider delayDuration={200}>
+          <BrowserRouter>
+            <AppRoutes />
+            <Toaster />
+            <DirtyConfirmDialogHost />
+          </BrowserRouter>
+        </TooltipProvider>
       </QueryClientProvider>
     </GlobalErrorBoundary>
   )

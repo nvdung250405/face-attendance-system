@@ -1,6 +1,6 @@
 import React, { useMemo } from 'react'
 import { List, CalendarDays, Search, X, RotateCcw } from 'lucide-react'
-import { Button, Input, NativeSelect, SearchableCombobox } from '@/components/ui'
+import { Button, Input, SearchableCombobox } from '@/components/ui'
 import type { EmployeeItem, ShiftItem, SiteItem } from '@/types'
 
 export interface ShiftAssignmentToolbarProps {
@@ -61,6 +61,15 @@ export const ShiftAssignmentToolbar: React.FC<ShiftAssignmentToolbarProps> = ({
         description: emp.departmentName ?? undefined,
       })),
     [employees]
+  )
+
+  const shiftOptions = useMemo(
+    () =>
+      shifts.map((s) => ({
+        value: String(s.id),
+        label: `${s.shiftName || s.name} (${s.shiftCode})`,
+      })),
+    [shifts]
   )
 
   const handleReset = () => {
@@ -181,20 +190,19 @@ export const ShiftAssignmentToolbar: React.FC<ShiftAssignmentToolbarProps> = ({
 
         {/* Lọc theo ca làm việc */}
         {assignmentViewMode === 'table' && (
-          <NativeSelect
-            value={filterShiftId}
-            onChange={(e) => onChangeFilterShiftId(e.target.value)}
-            data-testid="filter-assigned-shift-select"
-            aria-label="Lọc theo ca làm việc"
-            className="h-9 max-sm:min-h-[44px] px-3 py-1.5 text-xs font-medium text-slate-700 rounded-lg shadow-2xs w-auto"
-          >
-            <option value="">Tất cả ca làm việc</option>
-            {shifts.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.shiftName || s.name} ({s.shiftCode})
-              </option>
-            ))}
-          </NativeSelect>
+          <div className="w-full sm:w-52">
+            <SearchableCombobox
+              id="filter-assigned-shift-select"
+              data-testid="filter-assigned-shift-select"
+              size="sm"
+              searchable={shifts.length > 15}
+              value={filterShiftId}
+              onChange={onChangeFilterShiftId}
+              options={shiftOptions}
+              placeholder="Tất cả ca làm việc"
+              aria-label="Lọc theo ca làm việc"
+            />
+          </div>
         )}
       </div>
 

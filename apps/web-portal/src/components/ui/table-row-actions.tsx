@@ -2,7 +2,7 @@ import React from 'react'
 import * as DropdownMenuPrimitive from '@radix-ui/react-dropdown-menu'
 import { MoreHorizontal } from 'lucide-react'
 import { Button, type ButtonProps } from './button'
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from './tooltip'
+import { Tooltip, TooltipContent, TooltipTrigger } from './tooltip'
 import { cn } from '@/utils/cn'
 
 export interface RowActionItem {
@@ -40,38 +40,47 @@ export const TableRowActions: React.FC<TableRowActionsProps> = ({
   }
 
   return (
-    <TooltipProvider delayDuration={200}>
-      <div className="inline-flex items-center justify-end gap-1">
-        {primaryActions.map((action) => {
-          if (action.kind === 'icon') {
-            return (
-              <Tooltip key={action.key}>
-                <TooltipTrigger asChild>
-                  <Button
-                    type="button"
-                    variant={action.variant ?? 'ghost'}
-                    size="icon"
-                    disabled={action.disabled}
-                    isLoading={action.isLoading}
-                    aria-label={action.ariaLabel ?? action.label}
-                    data-testid={action.dataTestId}
-                    onClick={(e) => {
-                      e.stopPropagation()
-                      action.onClick()
-                    }}
-                    className={cn(
-                      'text-slate-600 hover:text-slate-900',
-                      action.tone === 'danger' &&
-                        'text-rose-600 hover:text-rose-700 hover:bg-rose-50'
-                    )}
-                  >
-                    {action.icon}
-                  </Button>
-                </TooltipTrigger>
-                <TooltipContent>{action.title ?? action.label}</TooltipContent>
-              </Tooltip>
-            )
-          }
+    <div className="inline-flex items-center justify-end gap-1">
+      {primaryActions.map((action) => {
+        if (action.kind === 'icon') {
+          const iconButton = (
+            <Button
+              type="button"
+              variant={action.variant ?? 'ghost'}
+              size="icon"
+              disabled={action.disabled}
+              isLoading={action.isLoading}
+              aria-label={action.ariaLabel ?? action.label}
+              data-testid={action.dataTestId}
+              onClick={(e) => {
+                e.stopPropagation()
+                action.onClick()
+              }}
+              className={cn(
+                'text-slate-600 hover:text-slate-900',
+                action.tone === 'danger' &&
+                  'text-rose-600 hover:text-rose-700 hover:bg-rose-50'
+              )}
+            >
+              {action.icon}
+            </Button>
+          )
+
+          return (
+            <Tooltip key={action.key}>
+              <TooltipTrigger asChild>
+                {action.disabled ? (
+                  <span className="inline-flex" tabIndex={0}>
+                    {iconButton}
+                  </span>
+                ) : (
+                  iconButton
+                )}
+              </TooltipTrigger>
+              <TooltipContent>{action.title ?? action.label}</TooltipContent>
+            </Tooltip>
+          )
+        }
 
           return (
             <Button
@@ -117,7 +126,7 @@ export const TableRowActions: React.FC<TableRowActionsProps> = ({
                 align="end"
                 sideOffset={4}
                 onClick={(e) => e.stopPropagation()}
-                className="z-50 min-w-[180px] rounded-xl border border-border-subtle bg-white p-1 shadow-lg text-xs"
+                className="z-50 min-w-[180px] rounded-xl border border-border-subtle bg-white p-1 shadow-lg text-xs animate-in fade-in-0 zoom-in-95 duration-100"
               >
                 {overflowActions.map((item) => (
                   <DropdownMenuPrimitive.Item
@@ -131,7 +140,7 @@ export const TableRowActions: React.FC<TableRowActionsProps> = ({
                       }
                     }}
                     className={cn(
-                      'flex items-center gap-2 rounded-lg px-2.5 py-2 outline-hidden cursor-pointer select-none transition-colors',
+                      'flex items-center gap-2 rounded-lg px-2.5 py-2 max-sm:min-h-[44px] outline-hidden cursor-pointer select-none transition-colors',
                       item.tone === 'danger'
                         ? 'text-rose-700 focus:bg-rose-50 focus:text-rose-800'
                         : 'text-slate-700 focus:bg-slate-100 focus:text-slate-900',
@@ -147,6 +156,5 @@ export const TableRowActions: React.FC<TableRowActionsProps> = ({
           </DropdownMenuPrimitive.Root>
         )}
       </div>
-    </TooltipProvider>
   )
 }

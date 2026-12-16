@@ -6,7 +6,7 @@
 import React, { useEffect, useState } from 'react'
 import { Settings2, AlertTriangle } from 'lucide-react'
 import { Modal } from '@/components/ui/modal'
-import { Button, Input, Label, NativeSelect, Switch, toast } from '@/components/ui'
+import { Button, Input, Label, SearchableCombobox, Switch, toast } from '@/components/ui'
 import type { KioskItemResponse, SiteItem } from '@/types'
 
 export interface KioskConfigPayload {
@@ -124,22 +124,23 @@ const KioskConfigInner: React.FC<
           <Label htmlFor="kiosk-config-site" className="font-semibold text-text-primary">
             Cơ sở <span className="text-status-danger">*</span>
           </Label>
-          <NativeSelect
+          <SearchableCombobox
             id="kiosk-config-site"
             data-testid="kiosk-config-site-select"
             value={siteId}
-            onChange={(e) => setSiteId(e.target.value)}
+            onChange={(val) => setSiteId(val)}
+            options={sites.map((s) => ({
+              value: String(s.id),
+              label: `${s.siteName} (${s.siteCode})`,
+            }))}
+            placeholder="-- Chọn cơ sở --"
+            searchable={sites.length > 15}
+            clearable={false}
             disabled={isSubmitting}
             hasError={Boolean(fieldErrors.siteId)}
+            aria-invalid={fieldErrors.siteId ? 'true' : undefined}
             className="text-xs rounded-xl"
-          >
-            <option value="">-- Chọn cơ sở --</option>
-            {sites.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.siteName} ({s.siteCode})
-              </option>
-            ))}
-          </NativeSelect>
+          />
           {fieldErrors.siteId && (
             <p role="alert" className="text-2xs text-status-danger">
               {fieldErrors.siteId}

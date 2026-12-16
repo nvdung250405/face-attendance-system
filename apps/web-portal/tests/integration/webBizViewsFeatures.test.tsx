@@ -6,6 +6,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 import { isOvernightShift } from '@/utils/date'
+import { TooltipProvider } from '@/components/ui'
 import { ShiftCatalogTable } from '@/components/shift/ShiftCatalogTable'
 import { AttendanceStatusBadge } from '@/components/attendance/AttendanceStatusBadge'
 import { BulkAdjustAttendanceModal } from '@/components/attendance/BulkAdjustAttendanceModal'
@@ -90,13 +91,15 @@ describe('Web Portal Business Workflows and Responsive Views Suite', () => {
       ]
 
       render(
-        <ShiftCatalogTable
-          shifts={mockShifts}
-          isLoadingShifts={false}
-          isAdjustmentLocked={false}
-          onEditShift={vi.fn()}
-          onToggleShiftActive={vi.fn()}
-        />
+        <TooltipProvider>
+          <ShiftCatalogTable
+            shifts={mockShifts}
+            isLoadingShifts={false}
+            isAdjustmentLocked={false}
+            onEditShift={vi.fn()}
+            onToggleShiftActive={vi.fn()}
+          />
+        </TooltipProvider>
       )
 
       expect(screen.queryByTestId('overnight-badge-1')).toBeNull()

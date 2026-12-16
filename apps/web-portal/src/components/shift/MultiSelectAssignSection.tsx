@@ -1,6 +1,6 @@
 import React, { useState, useMemo } from 'react'
 import { Search } from 'lucide-react'
-import { Button, Checkbox, Input, NativeSelect } from '@/components/ui'
+import { Button, Checkbox, Input, SearchableCombobox } from '@/components/ui'
 import { useDebounce } from '@/hooks/useDebounce'
 import type { EmployeeItem } from '@/types'
 
@@ -74,20 +74,16 @@ export const MultiSelectAssignSection: React.FC<MultiSelectAssignSectionProps> =
           leftIcon={<Search className="w-3.5 h-3.5 text-slate-600" />}
           className="text-xs rounded-lg"
         />
-        <NativeSelect
+        <SearchableCombobox
           aria-label="Lọc nhân sự theo phòng ban"
-          value={deptFilter}
-          onChange={(e) => setDeptFilter(e.target.value)}
           data-testid="filter-multi-dept-select"
-          className="h-9 min-h-0 max-sm:min-h-[44px] px-3 py-1.5 text-xs rounded-lg cursor-pointer"
-        >
-          <option value="">-- Tất cả phòng ban --</option>
-          {departments.map((d) => (
-            <option key={d} value={d}>
-              {d}
-            </option>
-          ))}
-        </NativeSelect>
+          size="sm"
+          searchable={departments.length > 15}
+          value={deptFilter}
+          onChange={setDeptFilter}
+          options={departments.map((d) => ({ value: d, label: d }))}
+          placeholder="-- Tất cả phòng ban --"
+        />
       </div>
 
       <div className="flex items-center justify-between pt-0.5">

@@ -68,7 +68,8 @@ describe('New Modals Coverage (CreateManualAttendance, BulkImportEmployees, Chan
       fireEvent.click(userCombobox)
       const opt1042 = await screen.findByRole('option', { name: /NV-1042/i })
       fireEvent.mouseDown(opt1042)
-      fireEvent.change(screen.getByLabelText(/Loại lượt/i), { target: { value: 'CHECK_OUT' } })
+      fireEvent.click(screen.getByLabelText(/Loại lượt/i))
+      fireEvent.mouseDown(await screen.findByRole('option', { name: /Tan ca/i }))
       fireEvent.change(screen.getByLabelText(/Thời gian chấm công/i), {
         target: { value: '2026-10-15T17:30' },
       })
@@ -326,9 +327,8 @@ describe('New Modals Coverage (CreateManualAttendance, BulkImportEmployees, Chan
         />
       )
 
-      fireEvent.change(screen.getByLabelText(/Vai trò mới/i), {
-        target: { value: 'HR_MANAGER' },
-      })
+      fireEvent.click(screen.getByLabelText(/Vai trò mới/i))
+      fireEvent.mouseDown(await screen.findByRole('option', { name: /Quản lý nhân sự/i }))
       fireEvent.click(screen.getByRole('button', { name: /Lưu vai trò mới/i }))
 
       await waitFor(() => {
@@ -397,9 +397,8 @@ describe('New Modals Coverage (CreateManualAttendance, BulkImportEmployees, Chan
         />
       )
 
-      fireEvent.change(screen.getByLabelText(/Vai trò mới/i), {
-        target: { value: 'EMPLOYEE' },
-      })
+      fireEvent.click(screen.getByLabelText(/Vai trò mới/i))
+      fireEvent.mouseDown(await screen.findByRole('option', { name: /Nhân viên/i }))
       fireEvent.click(screen.getByRole('button', { name: /Lưu vai trò mới/i }))
 
       const errAlert = await screen.findByTestId('change-role-error')
@@ -432,7 +431,8 @@ describe('New Modals Coverage (CreateManualAttendance, BulkImportEmployees, Chan
         />
       )
 
-      fireEvent.change(screen.getByLabelText(/Cơ sở/i), { target: { value: '2' } })
+      fireEvent.click(screen.getByLabelText(/Cơ sở/i))
+      fireEvent.mouseDown(await screen.findByRole('option', { name: /Chi nhánh TP\.HCM/i }))
       fireEvent.change(screen.getByLabelText(/Tên vị trí lắp đặt/i), {
         target: { value: 'Sảnh Chính Chi nhánh HCM' },
       })

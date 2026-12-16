@@ -27,6 +27,7 @@ import { useKioskRegistryStore } from '@/store/kioskRegistryStore'
 import { credentialService } from '@/services/credentialService'
 import { complianceAdminService } from '@/services/complianceAdminService'
 import { createMockServer, restoreMockServer, setupDefaultMockHandlers } from '@tests/mocks'
+import { TooltipProvider } from '@/components/ui'
 import type { UserProfile, KioskItemResponse } from '@/types'
 
 // Mock STOMP Connection store cho TopHeader
@@ -587,9 +588,11 @@ describe('TASK-WEB-029: Force Change Password, PIN Management & Compliance', () 
       })
 
       render(
-        <MemoryRouter>
-          <AdminKioskManagementView />
-        </MemoryRouter>
+        <TooltipProvider>
+          <MemoryRouter>
+            <AdminKioskManagementView />
+          </MemoryRouter>
+        </TooltipProvider>
       )
 
       await waitFor(() => {

@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
+import { TooltipProvider } from '@/components/ui/tooltip'
 import {
   formatLocalDateISO,
   toHanoiDateISO,
@@ -33,6 +34,8 @@ import type {
   ExcuseRequestItem,
   PayrollPeriodResponse,
 } from '@/types'
+
+const renderUi = (ui: React.ReactElement) => render(<TooltipProvider>{ui}</TooltipProvider>)
 
 describe('GAP Fixes Verification Suite', () => {
   beforeEach(() => {
@@ -153,7 +156,7 @@ describe('GAP Fixes Verification Suite', () => {
         kioskId: 'KIOSK-01',
       }
 
-      render(
+      renderUi(
         <AdjustAttendanceModal
           isOpen={true}
           onClose={vi.fn()}
@@ -180,7 +183,7 @@ describe('GAP Fixes Verification Suite', () => {
   describe('2. Excuse & Self-Service Views', () => {
     it('AttendanceDayDetailDrawer hiển thị nút giải trình cho trạng thái ANOMALOUS', () => {
       const onOpenExcuse = vi.fn()
-      render(
+      renderUi(
         <AttendanceDayDetailDrawer
           isOpen={true}
           onClose={vi.fn()}
@@ -244,7 +247,7 @@ describe('GAP Fixes Verification Suite', () => {
         createdAt: `${todayIso}T18:00:00+07:00`,
       })
 
-      render(
+      renderUi(
         <SubmitExcuseModal
           isOpen={true}
           onClose={vi.fn()}
@@ -257,9 +260,8 @@ describe('GAP Fixes Verification Suite', () => {
         />
       )
 
-      fireEvent.change(screen.getByTestId('excuse-punch-select'), {
-        target: { value: '202' },
-      })
+      fireEvent.click(screen.getByTestId('excuse-punch-select'))
+      fireEvent.mouseDown(screen.getByRole('option', { name: 'Ra ca (17:30)' }))
       fireEvent.change(screen.getByTestId('excuse-reason-input'), {
         target: { value: 'Hệ thống nhận diện lỗi khi ra ca' },
       })
@@ -273,7 +275,7 @@ describe('GAP Fixes Verification Suite', () => {
     })
 
     it('SubmitExcuseModal vô hiệu hóa gửi đơn khi ngày chấm công quá 30 ngày', () => {
-      render(
+      renderUi(
         <SubmitExcuseModal
           isOpen={true}
           onClose={vi.fn()}
@@ -320,7 +322,7 @@ describe('GAP Fixes Verification Suite', () => {
       expect(screen.getByTestId('approve-requested-timestamp')).toBeTruthy()
       unmount()
 
-      render(
+      renderUi(
         <RejectExcuseModal
           target={target}
           isProcessing={false}
@@ -368,7 +370,7 @@ describe('GAP Fixes Verification Suite', () => {
         },
       ]
 
-      render(
+      renderUi(
         <EmployeeTable
           employees={employees}
           sites={[{ id: 1, siteCode: 'HN', siteName: 'Hà Nội', timezone: 'Asia/Ho_Chi_Minh', isActive: true }]}
@@ -423,7 +425,7 @@ describe('GAP Fixes Verification Suite', () => {
         createdAt: '2026-01-01T00:00:00Z',
       }
 
-      render(
+      renderUi(
         <EmployeeActionModal
           pendingAction={{ type: 'TOGGLE_STATUS', employee: activeEmp }}
           actionLoadingId={null}
@@ -435,9 +437,10 @@ describe('GAP Fixes Verification Suite', () => {
         />
       )
 
-      fireEvent.change(screen.getByTestId('deactivation-status-select'), {
-        target: { value: 'SUSPENDED' },
-      })
+      fireEvent.click(screen.getByTestId('deactivation-status-select'))
+      fireEvent.mouseDown(
+        screen.getByRole('option', { name: 'Tạm đình chỉ (SUSPENDED — có thể mở lại)' })
+      )
       fireEvent.click(screen.getByTestId('btn-confirm-action'))
       expect(onConfirmStatus).toHaveBeenCalledWith({ employmentStatus: 'SUSPENDED' })
     })
@@ -471,7 +474,7 @@ describe('GAP Fixes Verification Suite', () => {
         },
       ]
 
-      render(
+      renderUi(
         <DpoDataRequestsReviewTable
           dataRequests={requests}
           isLoading={false}
@@ -488,9 +491,8 @@ describe('GAP Fixes Verification Suite', () => {
 
       // 2. RECEIVED -> REJECTED without reviewNote -> error
       fireEvent.click(screen.getByTestId('review-request-btn-2'))
-      fireEvent.change(screen.getByTestId('request-status-select'), {
-        target: { value: 'REJECTED' },
-      })
+      fireEvent.click(screen.getByTestId('request-status-select'))
+      fireEvent.mouseDown(screen.getByRole('option', { name: 'Từ chối' }))
       fireEvent.click(screen.getByTestId('submit-review-btn'))
 
       await waitFor(() => {
@@ -569,7 +571,7 @@ describe('GAP Fixes Verification Suite', () => {
         kioskSecret: '',
       })
 
-      render(
+      renderUi(
         <MemoryRouter>
           <AdminKioskManagementView />
         </MemoryRouter>

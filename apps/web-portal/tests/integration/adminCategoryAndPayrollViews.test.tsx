@@ -27,8 +27,10 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { QueryClientProvider } from '@tanstack/react-query'
+import { TooltipProvider } from '@/components/ui/tooltip'
 import type MockAdapter from 'axios-mock-adapter'
 import { createQueryClient } from '@/services/queryClient'
+import { getUserRoleLabel } from '@/constants/domainLabels'
 import { EmployeeManagementView } from '@/views/admin/EmployeeManagementView'
 import { AdminShiftManagementView } from '@/views/admin/AdminShiftManagementView'
 import { AdminPayrollPeriodView } from '@/views/admin/AdminPayrollPeriodView'
@@ -254,9 +256,11 @@ describe('TASK-WEB-028: Màn Hình Quản Trị Danh Mục & Kỳ Công (UXD-WEB
       const qc = createQueryClient()
       return render(
         <QueryClientProvider client={qc}>
-          <MemoryRouter>
-            <EmployeeManagementView />
-          </MemoryRouter>
+          <TooltipProvider>
+            <MemoryRouter>
+              <EmployeeManagementView />
+            </MemoryRouter>
+          </TooltipProvider>
         </QueryClientProvider>
       )
     }
@@ -287,13 +291,18 @@ describe('TASK-WEB-028: Màn Hình Quản Trị Danh Mục & Kỳ Công (UXD-WEB
       fireEvent.change(searchInput, { target: { value: 'NV-101' } })
 
       const deptSelect = screen.getByTestId('filter-department')
-      await waitFor(() => {
-        expect(deptSelect.querySelectorAll('option').length).toBeGreaterThan(1)
+      fireEvent.click(deptSelect)
+      const deptOption = await screen.findByRole('option', {
+        name: new RegExp(mockDepartmentList[0].departmentName, 'i'),
       })
-      fireEvent.change(deptSelect, { target: { value: String(mockDepartmentList[0].id) } })
+      fireEvent.mouseDown(deptOption)
 
       const roleSelect = screen.getByTestId('filter-role')
-      fireEvent.change(roleSelect, { target: { value: 'EMPLOYEE' } })
+      fireEvent.click(roleSelect)
+      const roleOption = await screen.findByRole('option', {
+        name: getUserRoleLabel('EMPLOYEE'),
+      })
+      fireEvent.mouseDown(roleOption)
 
       await waitFor(() => {
         expect(adminEmployeeService.getEmployees).toHaveBeenCalledWith(
@@ -524,9 +533,11 @@ describe('TASK-WEB-028: Màn Hình Quản Trị Danh Mục & Kỳ Công (UXD-WEB
       const qc = createQueryClient()
       return render(
         <QueryClientProvider client={qc}>
-          <MemoryRouter>
-            <AdminShiftManagementView />
-          </MemoryRouter>
+          <TooltipProvider>
+            <MemoryRouter>
+              <AdminShiftManagementView />
+            </MemoryRouter>
+          </TooltipProvider>
         </QueryClientProvider>
       )
     }
@@ -698,9 +709,11 @@ describe('TASK-WEB-028: Màn Hình Quản Trị Danh Mục & Kỳ Công (UXD-WEB
       const qc = createQueryClient()
       return render(
         <QueryClientProvider client={qc}>
-          <MemoryRouter>
-            <AdminPayrollPeriodView />
-          </MemoryRouter>
+          <TooltipProvider>
+            <MemoryRouter>
+              <AdminPayrollPeriodView />
+            </MemoryRouter>
+          </TooltipProvider>
         </QueryClientProvider>
       )
     }
@@ -717,9 +730,9 @@ describe('TASK-WEB-028: Màn Hình Quản Trị Danh Mục & Kỳ Công (UXD-WEB
       expect(header.className).toContain('sticky')
       expect(header.className).toContain('right-0')
 
-      // Phase 2 (PLAN-REV-03): bộ chọn năm tách khỏi PageHeader xuống FilterToolbar (NativeSelect h-9) và nút Làm mới dùng size="md"
-      const yearSelect = screen.getByTestId('select-payroll-year') as HTMLSelectElement
-      expect(yearSelect.tagName).toBe('SELECT')
+      // Phase 2 (PLAN-REV-03): bộ chọn năm tách khỏi PageHeader xuống FilterToolbar (SearchableCombobox h-9) và nút Làm mới dùng size="md"
+      const yearSelect = screen.getByTestId('select-payroll-year')
+      expect(yearSelect.getAttribute('role')).toBe('combobox')
       expect(yearSelect.className).toContain('h-9')
       const heading = screen.getByRole('heading', { level: 1 })
       expect(heading.closest('div')?.parentElement?.contains(yearSelect)).toBe(false)

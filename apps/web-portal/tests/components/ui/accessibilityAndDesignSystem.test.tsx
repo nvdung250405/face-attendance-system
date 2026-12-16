@@ -130,7 +130,7 @@ describe('Web Portal Accessibility & Design System Suite', () => {
       // Visible focus rings
       expect(prevBtn.className).toContain('focus-visible:ring-2')
       expect(nextBtn.className).toContain('focus-visible:ring-2')
-      expect(sizeSelect.className).toContain('focus-visible:ring-2')
+      expect(sizeSelect.className).toContain('focus:ring-2')
     })
 
     it('nút đổi trạng thái hiển thị mật khẩu trong ChangePasswordModal đáp ứng touch target >= 44x44px và focus visible ring (F-TECH-15)', () => {

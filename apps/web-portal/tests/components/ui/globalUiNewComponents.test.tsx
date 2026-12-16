@@ -213,12 +213,25 @@ describe('Kiểm thử Toàn Diện Hệ Thống UI Toàn Cục Mới (Global UI
       expect(box?.className).toContain('peer-checked:[&_svg]:opacity-100')
     })
 
-    it('Switch render đúng label và phản hồi toggle click', () => {
+    it('Checkbox hỗ trợ indeterminate (aria-checked="mixed", Minus icon) và min-h-[24px] max-sm:min-h-[44px]', () => {
+      render(<Checkbox label="Chọn một phần" indeterminate />)
+      const checkbox = screen.getByRole('checkbox', { name: /Chọn một phần/i }) as HTMLInputElement
+      expect(checkbox.indeterminate).toBe(true)
+      expect(checkbox.getAttribute('aria-checked')).toBe('mixed')
+      expect(checkbox.closest('label')?.className).toContain('min-h-[24px]')
+      expect(checkbox.closest('label')?.className).toContain('max-sm:min-h-[44px]')
+    })
+
+    it('Switch render đúng label, phản hồi toggle click và hiển thị error', () => {
       const onChange = vi.fn()
-      render(<Switch label="Bật thông báo đẩy" onChange={onChange} />)
+      render(<Switch label="Bật thông báo đẩy" error="Cần cấp quyền" onChange={onChange} />)
 
       const switchInput = screen.getByRole('switch', { name: /Bật thông báo đẩy/i })
       expect(switchInput).toBeDefined()
+      expect(switchInput.getAttribute('aria-invalid')).toBe('true')
+      const errId = switchInput.getAttribute('aria-describedby')
+      expect(errId).toBeTruthy()
+      expect(document.getElementById(errId!)?.textContent).toBe('Cần cấp quyền')
       fireEvent.click(switchInput)
       expect(onChange).toHaveBeenCalledTimes(1)
     })

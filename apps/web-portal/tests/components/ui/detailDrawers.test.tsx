@@ -196,8 +196,6 @@ describe('Master-Detail Slide-over Detail Drawers', () => {
       createdAt: '2026-11-24T09:10:00+07:00',
       updatedAt: '2026-11-24T09:10:00+07:00',
       shiftName: 'Ca Sáng Hành Chính',
-      proofUrl: 'https://example.com/proof-img.png',
-      proofFileName: 'giay_xac_nhan.png',
     }
 
     it('hiển thị thông báo khi request = null', () => {
@@ -229,7 +227,6 @@ describe('Master-Detail Slide-over Detail Drawers', () => {
       expect(screen.getByText('Đơn giải trình #501')).toBeDefined()
       expect(screen.getByText('Ca Sáng Hành Chính')).toBeDefined()
       expect(screen.getByText(/Bị tắc đường do mưa lớn kèm tai nạn giao thông/)).toBeDefined()
-      expect(screen.getByText('giay_xac_nhan.png')).toBeDefined()
       expect(screen.getByText('Chờ duyệt')).toBeDefined()
 
       // Approve CTA
@@ -288,23 +285,19 @@ describe('Master-Detail Slide-over Detail Drawers', () => {
       expect(screen.getByText(/Không có minh chứng hợp lệ đi kèm/)).toBeDefined()
     })
 
-    it('không render thẻ <a> hoặc <img> khi proofUrl chứa scheme độc hại như javascript: (F-SPEC-13)', () => {
-      const maliciousExcuse: ExcuseRequestDetail = {
-        ...mockPendingExcuse,
-        proofUrl: 'javascript:alert(1)',
-      }
-
+    it('không render khối minh chứng đính kèm (đã lược bỏ theo OpenAPI)', () => {
       render(
         <ExcuseDetailDrawer
           isOpen={true}
           onClose={vi.fn()}
-          request={maliciousExcuse}
+          request={mockPendingExcuse}
         />
       )
 
+      expect(screen.queryByText('Tệp minh chứng đính kèm')).toBeNull()
       expect(screen.queryByText('Mở toàn màn hình')).toBeNull()
       expect(screen.queryByAltText('Minh chứng giải trình')).toBeNull()
-      expect(screen.getByText('Không có tệp minh chứng đính kèm.')).toBeDefined()
+      expect(screen.queryByText('Không có tệp minh chứng đính kèm.')).toBeNull()
     })
   })
 

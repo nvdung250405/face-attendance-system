@@ -1,7 +1,7 @@
 import React from 'react'
 import { ChevronLeft, ChevronRight } from 'lucide-react'
 import { Button } from './button'
-import { NativeSelect } from './native-select'
+import { SearchableCombobox } from './searchable-combobox'
 import { cn } from '@/utils/cn'
 
 export interface PaginationBarProps {
@@ -54,20 +54,20 @@ export const PaginationBar: React.FC<PaginationBarProps> = React.memo(
 
         <div className="flex items-center gap-2 flex-wrap">
           {onPageSizeChange && pageSizeOptions.length > 0 && (
-            <NativeSelect
-              selectSize="sm"
-              value={pageSize}
-              onChange={(e) => onPageSizeChange(Number(e.target.value))}
+            <SearchableCombobox
+              size="sm"
+              searchable={false}
+              clearable={false}
+              value={String(pageSize)}
+              onChange={(val) => onPageSizeChange(Number(val))}
+              options={pageSizeOptions.map((opt) => ({
+                value: String(opt),
+                label: `${opt} dòng / trang`,
+              }))}
               data-testid="page-size-select"
               aria-label="Số dòng trên mỗi trang"
-              className="max-sm:min-h-[44px] w-auto px-3 border-border-subtle text-xs font-medium text-slate-700 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-brand-primary focus-visible:ring-offset-2 shrink-0 cursor-pointer"
-            >
-              {pageSizeOptions.map((opt) => (
-                <option key={opt} value={opt}>
-                  {opt} dòng / trang
-                </option>
-              ))}
-            </NativeSelect>
+              className="w-auto min-w-[136px]"
+            />
           )}
 
           <Button

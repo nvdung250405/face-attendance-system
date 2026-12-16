@@ -4,7 +4,7 @@
 
 import React, { useState } from 'react'
 import { AlertCircle } from 'lucide-react'
-import { Modal, Button, Input, Label, NativeSelect, Switch } from '@/components/ui'
+import { Modal, Button, Input, Label, SearchableCombobox, Switch } from '@/components/ui'
 import { useDirtyFormGuard } from '@/hooks/useDirtyFormGuard'
 import type { DepartmentItem, DepartmentPayload, SiteItem } from '@/types'
 
@@ -164,23 +164,25 @@ const DepartmentFormInner: React.FC<DepartmentFormInnerProps> = ({
         <Label htmlFor="department-site-select" className="text-xs font-semibold text-text-secondary">
           Cơ sở trực thuộc (Tùy chọn)
         </Label>
-        <NativeSelect
+        <SearchableCombobox
           id="department-site-select"
           data-testid="department-site-select"
           value={siteId}
-          onChange={(e) => setSiteId(e.target.value)}
+          onChange={(val) => setSiteId(val)}
+          options={[
+            { value: '', label: 'Dùng chung toàn hệ thống' },
+            ...sites.map((site) => ({
+              value: String(site.id),
+              label: `${site.siteName} (${site.siteCode})`,
+            })),
+          ]}
+          placeholder="Dùng chung toàn hệ thống"
+          searchable={sites.length > 15}
           disabled={isSubmitting}
           hasError={Boolean(fieldErrors.siteId)}
           aria-invalid={fieldErrors.siteId ? 'true' : undefined}
           aria-describedby={fieldErrors.siteId ? 'department-site-select-error' : undefined}
-        >
-          <option value="">Dùng chung toàn hệ thống</option>
-          {sites.map((site) => (
-            <option key={site.id} value={String(site.id)}>
-              {site.siteName} ({site.siteCode})
-            </option>
-          ))}
-        </NativeSelect>
+        />
         {fieldErrors.siteId && (
           <p id="department-site-select-error" className="text-xs text-status-danger font-medium">
             {fieldErrors.siteId}

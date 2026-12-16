@@ -270,7 +270,8 @@ describe('Bảng Chấm Công Trực Tiếp & Thẻ KPI (TASK-WEB-010)', () => {
       expect(screen.queryByText('Giờ Quẹt')).toBeNull()
       expect(screen.getByTestId('live-filter-status').className).toContain('h-9')
       expect(screen.getByTestId('live-filter-status').className).not.toContain('sm:h-8')
-      fireEvent.change(screen.getByTestId('live-filter-status'), { target: { value: 'LATE' } })
+      fireEvent.click(screen.getByTestId('live-filter-status'))
+      fireEvent.mouseDown(screen.getByRole('option', { name: 'Đi muộn' }))
       const clearBtn = screen.getByTestId('live-clear-filters-btn')
       expect(clearBtn.className).toContain('h-9')
       expect(clearBtn.className).not.toContain('sm:h-8')
@@ -334,14 +335,14 @@ describe('Bảng Chấm Công Trực Tiếp & Thẻ KPI (TASK-WEB-010)', () => {
         />
       )
 
-      const deptFilter = screen.getByTestId('live-filter-department')
-      fireEvent.change(deptFilter, { target: { value: 'Khối Kinh doanh' } })
+      fireEvent.click(screen.getByTestId('live-filter-department'))
+      fireEvent.mouseDown(screen.getByRole('option', { name: 'Khối Kinh doanh' }))
 
       expect(screen.getByText('Lê Thị Bích')).toBeTruthy()
       expect(screen.queryByText('Trần Văn An')).toBeNull()
 
-      const statusFilter = screen.getByTestId('live-filter-status')
-      fireEvent.change(statusFilter, { target: { value: 'ON_TIME' } })
+      fireEvent.click(screen.getByTestId('live-filter-status'))
+      fireEvent.mouseDown(screen.getByRole('option', { name: 'Đúng giờ' }))
 
       // Không có ai ở Khối Kinh doanh mà Đúng giờ
       expect(screen.getByText(/Chưa có lượt điểm danh nào phù hợp/i)).toBeTruthy()

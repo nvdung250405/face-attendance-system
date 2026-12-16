@@ -27,9 +27,9 @@ const typeConfig: Record<
     titleClass: 'text-amber-950',
   },
   info: {
-    icon: <Info className="w-5 h-5 text-indigo-500 shrink-0" />,
-    containerClass: 'bg-white border-indigo-200 shadow-indigo-500/10',
-    titleClass: 'text-indigo-950',
+    icon: <Info className="w-5 h-5 text-brand-500 shrink-0" />,
+    containerClass: 'bg-white border-brand-200 shadow-brand-500/10',
+    titleClass: 'text-brand-950',
   },
 }
 

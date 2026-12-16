@@ -17,7 +17,7 @@ import {
   FileCheck2,
   Lock,
 } from 'lucide-react'
-import { Button, Modal, NativeSelect, Textarea, toast } from '@/components/ui'
+import { Button, Modal, SearchableCombobox, Textarea, toast } from '@/components/ui'
 import { normalizeApiError } from '@/services/errorNormalizer'
 import { getAttendanceStatusLabel } from '@/constants/domainLabels'
 import { useAuthStore } from '@/store/authStore'
@@ -388,20 +388,19 @@ export const BulkAdjustAttendanceModal: React.FC<BulkAdjustAttendanceModalProps>
               <label htmlFor="bulk-reason-code" className="font-semibold text-text-primary block">
                 Mã lý do điều chỉnh <span className="text-status-danger">*</span>
               </label>
-              <NativeSelect
+              <SearchableCombobox
                 id="bulk-reason-code"
                 data-testid="bulk-reason-code-select"
                 value={reasonCode}
-                onChange={(e) => setReasonCode(e.target.value as BulkReasonCode)}
+                onChange={(val) => setReasonCode(val as BulkReasonCode)}
+                searchable={false}
+                clearable={false}
                 disabled={hasLockedRecords || isLoading}
-                className="text-xs rounded-xl p-2.5"
-              >
-                {REASON_CODES.map((rc) => (
-                  <option key={rc.code} value={rc.code}>
-                    {rc.label}
-                  </option>
-                ))}
-              </NativeSelect>
+                options={REASON_CODES.map((rc) => ({
+                  value: rc.code,
+                  label: rc.label,
+                }))}
+              />
               <p className="text-2xs text-text-muted">
                 {REASON_CODES.find((rc) => rc.code === reasonCode)?.desc}
               </p>
@@ -412,21 +411,23 @@ export const BulkAdjustAttendanceModal: React.FC<BulkAdjustAttendanceModalProps>
               <label htmlFor="bulk-target-status" className="font-semibold text-text-primary">
                 Trạng thái áp dụng mới <span className="text-status-danger">*</span>
               </label>
-              <NativeSelect
+              <SearchableCombobox
                 id="bulk-target-status"
                 data-testid="bulk-target-status-select"
                 value={targetStatus}
-                onChange={(e) => setTargetStatus(e.target.value as AttendanceLogStatus)}
+                onChange={(val) => setTargetStatus(val as AttendanceLogStatus)}
+                searchable={false}
+                clearable={false}
                 disabled={hasLockedRecords || hasSelfRecords || isLoading}
-                className="text-xs rounded-xl p-2.5"
-              >
-                <option value="ON_TIME">{getAttendanceStatusLabel('ON_TIME')}</option>
-                <option value="OVERTIME">{getAttendanceStatusLabel('OVERTIME')}</option>
-                <option value="EARLY_LEAVE">{getAttendanceStatusLabel('EARLY_LEAVE')}</option>
-                <option value="LATE">{getAttendanceStatusLabel('LATE')}</option>
-                <option value="INCOMPLETE">{getAttendanceStatusLabel('INCOMPLETE')}</option>
-                <option value="ANOMALOUS">{getAttendanceStatusLabel('ANOMALOUS')}</option>
-              </NativeSelect>
+                options={[
+                  { value: 'ON_TIME', label: getAttendanceStatusLabel('ON_TIME') },
+                  { value: 'OVERTIME', label: getAttendanceStatusLabel('OVERTIME') },
+                  { value: 'EARLY_LEAVE', label: getAttendanceStatusLabel('EARLY_LEAVE') },
+                  { value: 'LATE', label: getAttendanceStatusLabel('LATE') },
+                  { value: 'INCOMPLETE', label: getAttendanceStatusLabel('INCOMPLETE') },
+                  { value: 'ANOMALOUS', label: getAttendanceStatusLabel('ANOMALOUS') },
+                ]}
+              />
             </div>
 
             {/* Lý do giải trình chi tiết (>= 10 ký tự) */}

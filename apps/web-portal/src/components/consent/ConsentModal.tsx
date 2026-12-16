@@ -254,6 +254,48 @@ const ConsentModalInner: React.FC<ConsentModalProps> = ({
         ? 'Sử dụng mã xác nhận 6 chữ số tại trạm chấm công để đăng ký khuôn mặt'
         : 'Hồ sơ sinh trắc học của bạn đã sẵn sàng hoạt động'
 
+  const modalFooter =
+    currentStep === 'TERMS' ? (
+      <div className="w-full flex items-center justify-end gap-3">
+        <Button
+          type="button"
+          variant="ghost"
+          onClick={onClose}
+          className="px-4 py-2.5 text-sm font-medium text-text-secondary hover:text-text-primary hover:bg-slate-100 rounded-xl transition-colors"
+        >
+          Từ chối / Dùng Mã PIN
+        </Button>
+
+        <Button
+          type="button"
+          onClick={() => void handleSignConsent()}
+          disabled={!hasScrolledToBottom || !isAgreed || isSubmitting}
+          data-testid="submit-consent-btn"
+          className="px-5 py-2.5 text-sm font-semibold rounded-xl shadow-sm transition-all shadow-brand-500/20"
+        >
+          {isSubmitting ? (
+            <>
+              <Loader2 className="w-4 h-4 animate-spin" />
+              <span>Đang xử lý...</span>
+            </>
+          ) : (
+            <span>Tôi đồng ý và Ký chấp thuận</span>
+          )}
+        </Button>
+      </div>
+    ) : currentStep === 'OTP_DISPLAY' && effectiveOtpData ? (
+      <div className="w-full flex justify-end">
+        <Button
+          type="button"
+          variant="ghost"
+          onClick={onClose}
+          className="px-4 py-2 text-sm font-medium text-text-secondary hover:text-text-primary rounded-xl hover:bg-slate-100 transition-colors"
+        >
+          Đóng (tiếp tục chờ tại trạm chấm công)
+        </Button>
+      </div>
+    ) : undefined
+
   return (
     <Modal
       isOpen={isOpen}
@@ -265,6 +307,7 @@ const ConsentModalInner: React.FC<ConsentModalProps> = ({
       icon={<ShieldCheck className="w-5 h-5 text-brand-600" />}
       title={modalTitle}
       description={modalDescription}
+      footer={modalFooter}
       closeOnOverlayClick={!isSubmitting}
       showCloseButton={!isSubmitting}
     >
@@ -430,34 +473,6 @@ const ConsentModalInner: React.FC<ConsentModalProps> = ({
                     label="Tôi đã đọc kỹ, hiểu rõ và hoàn toàn tự nguyện chấp thuận cho hệ thống xử lý dữ liệu sinh trắc học theo mục đích đã chọn."
                   />
                 </div>
-
-                <div className="flex items-center justify-end gap-3 pt-3 border-t border-border-subtle">
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    onClick={onClose}
-                    className="px-4 py-2.5 text-sm font-medium text-text-secondary hover:text-text-primary hover:bg-slate-100 rounded-xl transition-colors"
-                  >
-                    Từ chối / Dùng Mã PIN
-                  </Button>
-
-                  <Button
-                    type="button"
-                    onClick={() => void handleSignConsent()}
-                    disabled={!hasScrolledToBottom || !isAgreed || isSubmitting}
-                    data-testid="submit-consent-btn"
-                    className="px-5 py-2.5 text-sm font-semibold rounded-xl shadow-sm transition-all shadow-brand-500/20"
-                  >
-                    {isSubmitting ? (
-                      <>
-                        <Loader2 className="w-4 h-4 animate-spin" />
-                        <span>Đang xử lý...</span>
-                      </>
-                    ) : (
-                      <span>Tôi đồng ý và Ký chấp thuận</span>
-                    )}
-                  </Button>
-                </div>
               </div>
             )}
 
@@ -475,17 +490,6 @@ const ConsentModalInner: React.FC<ConsentModalProps> = ({
                   qrCodeDataUrl={effectiveOtpData.qrCodeDataUrl}
                   isStompConnected={isConnected}
                 />
-
-                <div className="w-full flex justify-end pt-2">
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    onClick={onClose}
-                    className="px-4 py-2 text-sm font-medium text-text-secondary hover:text-text-primary rounded-xl hover:bg-slate-100 transition-colors"
-                  >
-                    Đóng (tiếp tục chờ tại trạm chấm công)
-                  </Button>
-                </div>
               </div>
             )}
 

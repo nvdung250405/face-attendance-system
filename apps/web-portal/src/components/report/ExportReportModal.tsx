@@ -13,7 +13,7 @@ import {
   AlertCircle,
   Download,
 } from 'lucide-react'
-import { Button, Input, Label, Modal, NativeSelect, SearchableCombobox } from '@/components/ui'
+import { Button, Input, Label, Modal, SearchableCombobox } from '@/components/ui'
 import { normalizeApiError } from '@/services/errorNormalizer'
 import type { AttendanceReportItem, DepartmentItem, EmployeeItem, SiteItem } from '@/types'
 
@@ -326,43 +326,45 @@ export const ExportReportModal: React.FC<ExportReportModalProps> = ({
               <label htmlFor="export-site-select" className="text-xs font-semibold text-text-secondary block">
                 Cơ sở
               </label>
-              <NativeSelect
+              <SearchableCombobox
                 id="export-site-select"
                 data-testid="export-site-select"
                 value={siteId}
-                onChange={(e) => {
-                  setSiteId(e.target.value)
+                onChange={(val) => {
+                  setSiteId(val)
                   setDepartmentId('')
                 }}
-                className="text-xs rounded-xl p-2.5"
-              >
-                <option value="">Tất cả cơ sở</option>
-                {sites.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.siteName}
-                  </option>
-                ))}
-              </NativeSelect>
+                searchable={false}
+                clearable={false}
+                options={[
+                  { value: '', label: 'Tất cả cơ sở' },
+                  ...sites.map((s) => ({
+                    value: String(s.id),
+                    label: s.siteName,
+                  })),
+                ]}
+              />
             </div>
 
             <div className="space-y-1.5">
               <label htmlFor="export-dept-select" className="text-xs font-semibold text-text-secondary block">
                 Phòng ban
               </label>
-              <NativeSelect
+              <SearchableCombobox
                 id="export-dept-select"
                 data-testid="export-department-select"
                 value={departmentId}
-                onChange={(e) => setDepartmentId(e.target.value)}
-                className="text-xs rounded-xl p-2.5"
-              >
-                <option value="">Tất cả phòng ban</option>
-                {filteredDepartments.map((d) => (
-                  <option key={d.id} value={d.id}>
-                    {d.departmentName}
-                  </option>
-                ))}
-              </NativeSelect>
+                onChange={setDepartmentId}
+                searchable={false}
+                clearable={false}
+                options={[
+                  { value: '', label: 'Tất cả phòng ban' },
+                  ...filteredDepartments.map((d) => ({
+                    value: String(d.id),
+                    label: d.departmentName,
+                  })),
+                ]}
+              />
             </div>
           </div>
 

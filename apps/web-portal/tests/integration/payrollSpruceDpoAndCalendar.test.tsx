@@ -8,10 +8,12 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { TooltipProvider } from '@/components/ui/tooltip'
 import type MockAdapter from 'axios-mock-adapter'
 import { AdminPayrollPeriodView } from '@/views/admin/AdminPayrollPeriodView'
 import { AdminAuditLogView } from '@/views/admin/AdminAuditLogView'
 import { PersonalAttendanceCalendar } from '@/components/calendar/PersonalAttendanceCalendar'
+import { getDsrStatusLabel } from '@/constants/domainLabels'
 import { apiClient } from '@/services/apiClient'
 import { useAuthStore } from '@/store/authStore'
 import { usePayrollPeriodStore } from '@/store/payrollPeriodStore'
@@ -44,7 +46,9 @@ function renderWithProviders(ui: React.ReactElement) {
   })
   return render(
     <QueryClientProvider client={queryClient}>
-      <MemoryRouter>{ui}</MemoryRouter>
+      <TooltipProvider>
+        <MemoryRouter>{ui}</MemoryRouter>
+      </TooltipProvider>
     </QueryClientProvider>
   )
 }
@@ -324,9 +328,11 @@ describe('UI-11 Payroll SPRUCE + UI-13 DPO Exclusive DSR + UI-14 10 Calendar Sta
         expect(screen.getByTestId('request-status-select')).toBeTruthy()
       })
 
-      fireEvent.change(screen.getByTestId('request-status-select'), {
-        target: { value: 'FULFILLED' },
+      fireEvent.click(screen.getByTestId('request-status-select'))
+      const fulfilledOption = await screen.findByRole('option', {
+        name: getDsrStatusLabel('FULFILLED'),
       })
+      fireEvent.mouseDown(fulfilledOption)
       fireEvent.change(screen.getByTestId('request-response-input'), {
         target: { value: 'Đã hoàn tất xóa dữ liệu sinh trắc và lưu chứng từ DPO.' },
       })

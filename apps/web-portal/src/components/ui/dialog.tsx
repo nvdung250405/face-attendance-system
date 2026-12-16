@@ -54,8 +54,8 @@ const DialogContent = React.forwardRef<
             "duration-200 data-[state=open]:animate-in data-[state=closed]:animate-out",
             // Desktop ≥ sm (640px): căn giữa, bo góc 2 chiều, max-width mặc định 512px
             "sm:left-[50%] sm:top-[50%] sm:max-w-lg sm:translate-x-[-50%] sm:translate-y-[-50%]",
-            "sm:grid sm:gap-4 sm:rounded-2xl sm:border sm:border-slate-200 sm:p-6",
-            "sm:max-h-[calc(100vh-4rem)] sm:overflow-y-auto",
+            "flex flex-col gap-4 sm:rounded-2xl sm:border sm:border-slate-200 sm:p-6",
+            "sm:max-h-[calc(100vh-4rem)] overflow-y-auto",
             "data-[state=closed]:sm:fade-out-0 data-[state=open]:sm:fade-in-0",
             "data-[state=closed]:sm:zoom-out-95 data-[state=open]:sm:zoom-in-95",
             // Mobile < sm: Bottom Sheet (nếu mobileSheet=true)

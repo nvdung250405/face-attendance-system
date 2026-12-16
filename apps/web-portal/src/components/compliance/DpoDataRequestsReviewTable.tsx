@@ -16,9 +16,10 @@ import {
   EntityCell,
   FilterToolbar,
   InlineErrorBanner,
-  NativeSelect,
+  SearchableCombobox,
   TableRowActions,
   type DataTableColumn,
+  type SearchableComboboxOption,
 } from '@/components/ui'
 import { DsrSlaWarningBadge } from './DsrSlaWarningBadge'
 import { DsrReviewModal } from './DsrReviewModal'
@@ -158,6 +159,27 @@ export const DpoDataRequestsReviewTable: React.FC<DpoDataRequestsReviewTableProp
     }
   }
 
+  const statusFilterOptions = useMemo<SearchableComboboxOption[]>(
+    () => [
+      { value: '', label: 'Tất cả trạng thái' },
+      { value: 'RECEIVED', label: getDsrStatusLabel('RECEIVED') },
+      { value: 'IN_PROGRESS', label: getDsrStatusLabel('IN_PROGRESS') },
+      { value: 'FULFILLED', label: getDsrStatusLabel('FULFILLED') },
+      { value: 'REJECTED', label: getDsrStatusLabel('REJECTED') },
+    ],
+    []
+  )
+
+  const requestTypeFilterOptions = useMemo<SearchableComboboxOption[]>(
+    () => [
+      { value: '', label: 'Tất cả loại yêu cầu' },
+      { value: 'ACCESS', label: getDsrTypeLabel('ACCESS') },
+      { value: 'CORRECTION', label: getDsrTypeLabel('CORRECTION') },
+      { value: 'ERASURE', label: getDsrTypeLabel('ERASURE') },
+    ],
+    []
+  )
+
   const columns = useMemo<DataTableColumn<DataSubjectRequestItem>[]>(
     () => [
       {
@@ -234,22 +256,18 @@ export const DpoDataRequestsReviewTable: React.FC<DpoDataRequestsReviewTableProp
               >
                 Trạng thái yêu cầu
               </label>
-              <NativeSelect
+              <SearchableCombobox
                 id="dsr-filter-status"
-                selectSize="sm"
                 data-testid="dsr-filter-status-select"
+                size="sm"
+                searchable={false}
                 value={filterStatus}
-                onChange={(e) =>
-                  onChangeFilterStatus?.(e.target.value as DataSubjectRequestStatus | '')
+                onChange={(val) =>
+                  onChangeFilterStatus?.(val as DataSubjectRequestStatus | '')
                 }
-                className="border-slate-200 text-slate-700 shadow-2xs"
-              >
-                <option value="">Tất cả trạng thái</option>
-                <option value="RECEIVED">{getDsrStatusLabel('RECEIVED')}</option>
-                <option value="IN_PROGRESS">{getDsrStatusLabel('IN_PROGRESS')}</option>
-                <option value="FULFILLED">{getDsrStatusLabel('FULFILLED')}</option>
-                <option value="REJECTED">{getDsrStatusLabel('REJECTED')}</option>
-              </NativeSelect>
+                options={statusFilterOptions}
+                placeholder="Tất cả trạng thái"
+              />
             </div>
 
             <div className="w-full sm:w-48">
@@ -259,21 +277,18 @@ export const DpoDataRequestsReviewTable: React.FC<DpoDataRequestsReviewTableProp
               >
                 Loại yêu cầu
               </label>
-              <NativeSelect
+              <SearchableCombobox
                 id="dsr-filter-type"
-                selectSize="sm"
                 data-testid="dsr-filter-type-select"
+                size="sm"
+                searchable={false}
                 value={filterRequestType}
-                onChange={(e) =>
-                  onChangeFilterRequestType?.(e.target.value as DataSubjectRequestType | '')
+                onChange={(val) =>
+                  onChangeFilterRequestType?.(val as DataSubjectRequestType | '')
                 }
-                className="border-slate-200 text-slate-700 shadow-2xs"
-              >
-                <option value="">Tất cả loại yêu cầu</option>
-                <option value="ACCESS">{getDsrTypeLabel('ACCESS')}</option>
-                <option value="CORRECTION">{getDsrTypeLabel('CORRECTION')}</option>
-                <option value="ERASURE">{getDsrTypeLabel('ERASURE')}</option>
-              </NativeSelect>
+                options={requestTypeFilterOptions}
+                placeholder="Tất cả loại yêu cầu"
+              />
             </div>
 
             <div className="flex items-center h-9">

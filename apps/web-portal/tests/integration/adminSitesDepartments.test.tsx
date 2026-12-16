@@ -7,6 +7,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
+import { TooltipProvider } from '@/components/ui/tooltip'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import type MockAdapter from 'axios-mock-adapter'
 import { AppRoutes } from '@/routes/AppRoutes'
@@ -62,9 +63,11 @@ function setAuthUser(mock: MockAdapter, user: UserProfile) {
 function renderView(ui: React.ReactElement, initialEntries = ['/']) {
   const queryClient = createFreshQueryClient()
   return render(
-    <QueryClientProvider client={queryClient}>
-      <MemoryRouter initialEntries={initialEntries}>{ui}</MemoryRouter>
-    </QueryClientProvider>
+    <TooltipProvider>
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter initialEntries={initialEntries}>{ui}</MemoryRouter>
+      </QueryClientProvider>
+    </TooltipProvider>
   )
 }
 
@@ -422,9 +425,12 @@ describe('UI-05 Quản lý Cơ sở & UI-06 Quản lý Phòng ban Integration', 
       fireEvent.change(screen.getByTestId('department-name-input'), {
         target: { value: 'Phòng Đảm bảo Chất lượng' },
       })
-      fireEvent.change(screen.getByTestId('department-site-select'), {
-        target: { value: String(mockSiteList[0].id) },
-      })
+      fireEvent.click(screen.getByTestId('department-site-select'))
+      fireEvent.mouseDown(
+        screen.getByRole('option', {
+          name: `${mockSiteList[0].siteName} (${mockSiteList[0].siteCode})`,
+        })
+      )
       fireEvent.click(screen.getByTestId('department-form-submit'))
 
       await waitFor(() => {
@@ -517,7 +523,7 @@ describe('UI-05 Quản lý Cơ sở & UI-06 Quản lý Phòng ban Integration', 
   })
 
   describe('UXE-05 & UXE-07: Drawer ARIA error linking & Department site code contrast', () => {
-    it('SiteFormDrawer và DepartmentFormDrawer gắn aria-invalid và aria-describedby cho NativeSelect khi có lỗi', async () => {
+    it('SiteFormDrawer và DepartmentFormDrawer gắn aria-invalid và aria-describedby cho SearchableCombobox khi có lỗi', async () => {
       const onSaveSite = vi.fn().mockRejectedValueOnce({
         message: 'Múi giờ không hợp lệ',
         fieldErrors: { timezone: 'Múi giờ không được hỗ trợ' },
@@ -609,7 +615,7 @@ describe('UI-05 Quản lý Cơ sở & UI-06 Quản lý Phòng ban Integration', 
       expect((screen.getByTestId('sites-search-input') as HTMLInputElement).value).toBe(
         mockSiteList[0].siteCode
       )
-      expect((screen.getByTestId('sites-status-filter') as HTMLSelectElement).value).toBe('ACTIVE')
+      expect(screen.getByTestId('sites-status-filter').textContent).toContain('Đang hoạt động')
     })
 
     it('UI-06: AdminDepartmentsView đồng bộ URL (keyword, siteId, activeOnly) và SearchableCombobox cơ sở', async () => {
@@ -624,8 +630,8 @@ describe('UI-05 Quản lý Cơ sở & UI-06 Quản lý Phòng ban Integration', 
       expect((screen.getByTestId('departments-search-input') as HTMLInputElement).value).toBe(
         mockDepartmentList[0].departmentCode
       )
-      expect((screen.getByTestId('departments-status-filter') as HTMLSelectElement).value).toBe(
-        'ACTIVE'
+      expect(screen.getByTestId('departments-status-filter').textContent).toContain(
+        'Đang hoạt động'
       )
 
       const siteCombobox = screen.getByTestId('departments-site-filter')

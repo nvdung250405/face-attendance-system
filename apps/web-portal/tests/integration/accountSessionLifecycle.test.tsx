@@ -11,8 +11,9 @@
  */
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/react'
+import { render, screen, fireEvent, waitFor, cleanup, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
+import { TooltipProvider } from '@/components/ui/tooltip'
 import type MockAdapter from 'axios-mock-adapter'
 import {
   ChangePasswordModal,
@@ -47,6 +48,8 @@ vi.mock('@/store/stompConnectionStore', () => ({
     return typeof selector === 'function' ? selector(state) : state
   },
 }))
+
+const renderUi = (ui: React.ReactElement) => render(<TooltipProvider>{ui}</TooltipProvider>)
 
 // Helper thiết lập auth user
 const setupAuthUser = (role: 'HR_MANAGER' | 'ADMIN' | 'EMPLOYEE' = 'HR_MANAGER') => {
@@ -226,7 +229,7 @@ describe('Module Vòng đời Tài khoản & Phiên (TASK-WEB-024, BLD-WEB-018)'
   // ────────────────────────────────────────────────────────────────────────────
   describe('3. EmployeeDrawer (Khung Nhập liệu Tạo & Sửa Nhân sự)', () => {
     it('hiển thị form tạo mới và kiểm tra validation các trường bắt buộc', async () => {
-      render(
+      renderUi(
         <EmployeeDrawer
           isOpen={true}
           mode="create"
@@ -258,7 +261,7 @@ describe('Module Vòng đời Tài khoản & Phiên (TASK-WEB-024, BLD-WEB-018)'
       const onSuccess = vi.fn()
       const onClose = vi.fn()
 
-      render(
+      renderUi(
         <EmployeeDrawer
           isOpen={true}
           mode="create"
@@ -273,9 +276,12 @@ describe('Module Vòng đời Tài khoản & Phiên (TASK-WEB-024, BLD-WEB-018)'
       fireEvent.change(screen.getByTestId('drawer-employee-code'), { target: { value: 'NV-1045' } })
       fireEvent.change(screen.getByTestId('drawer-full-name'), { target: { value: 'Hoàng Minh Tuấn' } })
       fireEvent.change(screen.getByTestId('drawer-email'), { target: { value: 'tuan.hm@company.com' } })
-      fireEvent.change(screen.getByTestId('drawer-department'), {
-        target: { value: String(mockDepartmentList[0].id) },
-      })
+      fireEvent.click(screen.getByTestId('drawer-department'))
+      fireEvent.mouseDown(
+        screen.getByRole('option', {
+          name: `${mockDepartmentList[0].departmentName} (${mockDepartmentList[0].departmentCode})`,
+        })
+      )
 
       fireEvent.click(screen.getByTestId('drawer-btn-submit'))
 
@@ -305,7 +311,7 @@ describe('Module Vòng đời Tài khoản & Phiên (TASK-WEB-024, BLD-WEB-018)'
       })
 
       const onSuccess = vi.fn()
-      render(
+      renderUi(
         <EmployeeDrawer
           isOpen={true}
           mode="edit"
@@ -341,7 +347,7 @@ describe('Module Vòng đời Tài khoản & Phiên (TASK-WEB-024, BLD-WEB-018)'
 
     it('tuân thủ SoD: EmployeeDrawer không hiển thị trường chọn vai trò RBAC', () => {
       setupAuthUser('HR_MANAGER')
-      render(
+      renderUi(
         <EmployeeDrawer
           isOpen={true}
           mode="edit"
@@ -364,7 +370,7 @@ describe('Module Vòng đời Tài khoản & Phiên (TASK-WEB-024, BLD-WEB-018)'
     it('tải danh sách nhân sự và hiển thị các hàng trong bảng', async () => {
       vi.spyOn(adminEmployeeService, 'getEmployees').mockResolvedValueOnce(mockPaginatedEmployees)
 
-      render(<MemoryRouter><EmployeeManagementView /></MemoryRouter>)
+      renderUi(<MemoryRouter><EmployeeManagementView /></MemoryRouter>)
 
       expect(screen.getByText('Đang tải danh sách nhân sự...')).toBeDefined()
 
@@ -379,7 +385,7 @@ describe('Module Vòng đời Tài khoản & Phiên (TASK-WEB-024, BLD-WEB-018)'
     it('tìm kiếm và lọc danh sách nhân sự theo từ khóa, phòng ban, vai trò', async () => {
       const getSpy = vi.spyOn(adminEmployeeService, 'getEmployees').mockResolvedValue(mockPaginatedEmployees)
 
-      render(<MemoryRouter><EmployeeManagementView /></MemoryRouter>)
+      renderUi(<MemoryRouter><EmployeeManagementView /></MemoryRouter>)
 
       await waitFor(() => {
         expect(screen.getByTestId('employee-table')).toBeDefined()
@@ -400,15 +406,17 @@ describe('Module Vòng đời Tài khoản & Phiên (TASK-WEB-024, BLD-WEB-018)'
       // Chọn lọc phòng ban theo departmentId
       const deptFilter = screen.getByTestId('filter-department')
       await waitFor(() => {
-        expect(deptFilter.querySelectorAll('option').length).toBeGreaterThan(1)
+        fireEvent.click(deptFilter)
+        const listbox = screen.getByTestId('filter-department-listbox')
+        expect(within(listbox).getAllByRole('option').length).toBeGreaterThan(1)
       })
-      const firstDeptValue = (deptFilter.querySelectorAll('option')[1] as HTMLOptionElement).value
-      fireEvent.change(deptFilter, { target: { value: firstDeptValue } })
+      const deptOptions = within(screen.getByTestId('filter-department-listbox')).getAllByRole('option')
+      fireEvent.mouseDown(deptOptions[1])
 
       await waitFor(() => {
         expect(getSpy).toHaveBeenCalledWith(
           expect.objectContaining({
-            departmentId: Number(firstDeptValue),
+            departmentId: mockDepartmentList[0].id,
           })
         )
       })
@@ -420,7 +428,7 @@ describe('Module Vòng đời Tài khoản & Phiên (TASK-WEB-024, BLD-WEB-018)'
         mockResetCredentialsSuccess.data
       )
 
-      render(<MemoryRouter><EmployeeManagementView /></MemoryRouter>)
+      renderUi(<MemoryRouter><EmployeeManagementView /></MemoryRouter>)
 
       await waitFor(() => {
         expect(screen.getByTestId('employee-row-1')).toBeDefined()
@@ -445,7 +453,7 @@ describe('Module Vòng đời Tài khoản & Phiên (TASK-WEB-024, BLD-WEB-018)'
         employmentStatus: 'SUSPENDED',
       })
 
-      render(<MemoryRouter><EmployeeManagementView /></MemoryRouter>)
+      renderUi(<MemoryRouter><EmployeeManagementView /></MemoryRouter>)
 
       await waitFor(() => {
         expect(screen.getByTestId('employee-row-1')).toBeDefined()

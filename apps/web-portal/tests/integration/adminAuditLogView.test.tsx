@@ -3,6 +3,7 @@ import { render, screen, fireEvent, waitFor, cleanup, within } from '@testing-li
 import { MemoryRouter } from 'react-router-dom'
 import type MockAdapter from 'axios-mock-adapter'
 import { AdminAuditLogView } from '@/views/admin/AdminAuditLogView'
+import { getDsrStatusLabel, getDsrTypeLabel } from '@/constants/domainLabels'
 import { apiClient } from '@/services/apiClient'
 import { adminEmployeeService } from '@/services/adminEmployeeService'
 import { complianceAdminService } from '@/services/complianceAdminService'
@@ -444,12 +445,17 @@ describe('AdminAuditLogView Integration (UI-13, WEB-EVAL-08, WEB-EVAL-19)', () =
       expect(dataSubjectService.getDpoDataRequests).toHaveBeenCalled()
     })
 
-    fireEvent.change(screen.getByTestId('dsr-filter-status-select'), {
-      target: { value: 'IN_PROGRESS' },
-    })
-    fireEvent.change(screen.getByTestId('dsr-filter-type-select'), {
-      target: { value: 'ERASURE' },
-    })
+    fireEvent.click(screen.getByTestId('dsr-filter-status-select'))
+    const statusListbox = screen.getByTestId('dsr-filter-status-select-listbox')
+    fireEvent.mouseDown(
+      within(statusListbox).getByRole('option', { name: getDsrStatusLabel('IN_PROGRESS') })
+    )
+
+    fireEvent.click(screen.getByTestId('dsr-filter-type-select'))
+    const typeListbox = screen.getByTestId('dsr-filter-type-select-listbox')
+    fireEvent.mouseDown(
+      within(typeListbox).getByRole('option', { name: getDsrTypeLabel('ERASURE') })
+    )
     fireEvent.click(screen.getByTestId('dsr-filter-overdue-checkbox'))
     fireEvent.click(screen.getByTestId('dsr-search-btn'))
 
