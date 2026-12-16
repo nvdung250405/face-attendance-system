@@ -351,9 +351,10 @@ describe('TASK-WEB-028: Màn Hình Quản Trị Danh Mục & Kỳ Công (UXD-WEB
       expect(screen.getByText('Tạo mới hồ sơ nhân sự')).toBeTruthy()
       expect(screen.queryByTestId('drawer-role')).toBeNull()
 
-      // Nhập form trong Drawer (không còn trường initialPassword theo FR-23)
+      // Nhập form trong Drawer (không còn trường initialPassword theo FR-23 và không nhập tay mã NV)
       expect(screen.queryByTestId('drawer-initial-password')).toBeNull()
-      fireEvent.change(screen.getByLabelText(/Mã nhân viên/i), { target: { value: 'NV-103' } })
+      expect(screen.getByTestId('employee-code-preview')).toBeTruthy()
+      expect(screen.queryByLabelText(/Mã nhân viên/i)).toBeNull()
       fireEvent.change(screen.getByLabelText(/Họ và tên/i), { target: { value: 'Trịnh Thăng Bình' } })
       fireEvent.change(screen.getByLabelText(/Email/i), { target: { value: 'binh.tt@company.com' } })
 
@@ -363,12 +364,12 @@ describe('TASK-WEB-028: Màn Hình Quản Trị Danh Mục & Kỳ Công (UXD-WEB
       await waitFor(() => {
         expect(createSpy).toHaveBeenCalledWith(
           expect.objectContaining({
-            employeeCode: 'NV-103',
             fullName: 'Trịnh Thăng Bình',
             email: 'binh.tt@company.com',
           })
         )
         const calledPayload = createSpy.mock.calls[0]?.[0] as unknown as Record<string, unknown>
+        expect(calledPayload).not.toHaveProperty('employeeCode')
         expect(calledPayload).not.toHaveProperty('initialPassword')
       })
     })
@@ -583,13 +584,10 @@ describe('TASK-WEB-028: Màn Hình Quản Trị Danh Mục & Kỳ Công (UXD-WEB
       expect(screen.getByTestId('shift-drawer')).toBeTruthy()
       expect(screen.getByText('Tạo mới ca làm việc')).toBeTruthy()
       expect(screen.getByTestId('shift-code-preview')).toBeTruthy()
-      expect(screen.getByTestId('toggle-custom-shift-code')).toBeTruthy()
+      expect(screen.queryByTestId('toggle-custom-shift-code')).toBeNull()
+      expect(screen.queryByTestId('input-shift-code')).toBeNull()
 
-      // Mở toggle tùy chỉnh mã ca thủ công
-      fireEvent.click(screen.getByTestId('toggle-custom-shift-code'))
-
-      // Nhập form Drawer
-      fireEvent.change(screen.getByTestId('input-shift-code'), { target: { value: 'CA_TOI' } })
+      // Nhập form Modal không cần điền tay mã ca
       fireEvent.change(screen.getByTestId('input-shift-name'), { target: { value: 'Ca Tối' } })
       fireEvent.change(screen.getByTestId('input-shift-start-time'), { target: { value: '18:00' } })
       fireEvent.change(screen.getByTestId('input-shift-end-time'), { target: { value: '22:00' } })
@@ -600,10 +598,11 @@ describe('TASK-WEB-028: Màn Hình Quản Trị Danh Mục & Kỳ Công (UXD-WEB
       await waitFor(() => {
         expect(createShiftSpy).toHaveBeenCalledWith(
           expect.objectContaining({
-            shiftCode: 'CA_TOI',
             shiftName: 'Ca Tối',
           })
         )
+        const calledPayload = createShiftSpy.mock.calls[0]?.[0] as unknown as Record<string, unknown>
+        expect(calledPayload).not.toHaveProperty('shiftCode')
       })
     })
 

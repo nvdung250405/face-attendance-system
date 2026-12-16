@@ -25,7 +25,7 @@ export interface SiteItem {
 }
 
 export interface SitePayload {
-  siteCode: string
+  siteCode?: string
   siteName: string
   timezone: string
   isActive?: boolean
@@ -46,7 +46,7 @@ export interface DepartmentItem {
 }
 
 export interface DepartmentPayload {
-  departmentCode: string
+  departmentCode?: string
   departmentName: string
   siteId?: number | null
   isActive?: boolean

@@ -3,9 +3,10 @@
  */
 
 import React, { useState } from 'react'
-import { AlertCircle } from 'lucide-react'
+import { AlertCircle, Sparkles } from 'lucide-react'
 import { Modal, Button, Input, Label, SearchableCombobox, Switch } from '@/components/ui'
 import { useDirtyFormGuard } from '@/hooks/useDirtyFormGuard'
+import { previewDepartmentCode } from '@/utils/codePreview'
 import type { DepartmentItem, DepartmentPayload, SiteItem } from '@/types'
 
 export interface DepartmentFormModalProps {
@@ -46,7 +47,7 @@ const DepartmentFormInner: React.FC<DepartmentFormInnerProps> = ({
   const initialSiteId = initialData?.siteId != null ? String(initialData.siteId) : ''
   const initialActive = initialData?.isActive ?? true
 
-  const [departmentCode, setDepartmentCode] = useState(initialCode)
+  const departmentCode = initialCode
   const [departmentName, setDepartmentName] = useState(initialName)
   const [siteId, setSiteId] = useState<string>(initialSiteId)
   const [isActive, setIsActive] = useState(initialActive)
@@ -55,10 +56,11 @@ const DepartmentFormInner: React.FC<DepartmentFormInnerProps> = ({
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
 
   const isDirty =
-    departmentCode !== initialCode ||
     departmentName !== initialName ||
     siteId !== initialSiteId ||
     isActive !== initialActive
+
+  const previewCode = previewDepartmentCode(departmentName)
 
   React.useEffect(() => {
     onDirtyChange(isDirty)
@@ -69,11 +71,6 @@ const DepartmentFormInner: React.FC<DepartmentFormInnerProps> = ({
     if (isSubmitting) return
 
     const errs: Record<string, string> = {}
-    if (!departmentCode.trim()) {
-      errs.departmentCode = 'Mã phòng ban không được để trống'
-    } else if (departmentCode.trim().length > 32) {
-      errs.departmentCode = 'Mã phòng ban tối đa 32 ký tự'
-    }
     if (!departmentName.trim()) {
       errs.departmentName = 'Tên phòng ban không được để trống'
     } else if (departmentName.trim().length > 128) {
@@ -94,7 +91,9 @@ const DepartmentFormInner: React.FC<DepartmentFormInnerProps> = ({
         throw new Error('Không tìm thấy hàm xử lý lưu thông tin phòng ban.')
       }
       const payload: DepartmentPayload = {
-        departmentCode: departmentCode.trim().toUpperCase(),
+        ...(mode === 'edit' && departmentCode
+          ? { departmentCode: departmentCode.trim().toUpperCase() }
+          : {}),
         departmentName: departmentName.trim(),
         siteId: siteId ? Number(siteId) : null,
         isActive,
@@ -127,22 +126,26 @@ const DepartmentFormInner: React.FC<DepartmentFormInnerProps> = ({
         </div>
       )}
 
-      <Input
-        id="department-code-input"
-        data-testid="department-code-input"
-        label={
-          <>
-            Mã phòng ban <span className="text-status-danger">*</span>
-          </>
-        }
-        value={departmentCode}
-        maxLength={32}
-        disabled={mode === 'edit' || isSubmitting}
-        error={fieldErrors.departmentCode}
-        onChange={(e) => setDepartmentCode(e.target.value.toUpperCase())}
-        placeholder="VD: DEPT-ENG"
-        className="font-mono"
-      />
+      {mode === 'edit' ? (
+        <Input
+          id="department-code-input"
+          data-testid="department-code-input"
+          label="Mã phòng ban"
+          value={departmentCode}
+          maxLength={32}
+          disabled
+          className="font-mono bg-slate-50 text-text-muted"
+        />
+      ) : (
+        <div
+          data-testid="department-code-preview"
+          className="flex items-center gap-2 p-2.5 rounded-xl bg-slate-50 border border-border-subtle"
+        >
+          <Sparkles aria-hidden="true" className="w-4 h-4 text-brand-primary shrink-0" />
+          <span className="text-xs text-text-secondary">Mã phòng ban dự kiến:</span>
+          <span className="text-xs font-mono font-bold text-brand-primary">{previewCode}</span>
+        </div>
+      )}
 
       <Input
         id="department-name-input"
@@ -254,7 +257,7 @@ export const DepartmentFormModal: React.FC<DepartmentFormModalProps> = ({
       title={mode === 'create' ? 'Thêm phòng ban mới' : 'Chỉnh sửa thông tin phòng ban'}
       description={
         mode === 'create'
-          ? 'Khai báo mã phòng ban, tên gọi và cơ sở trực thuộc'
+          ? 'Khai báo tên gọi và cơ sở trực thuộc'
           : `Mã phòng ban: ${initialData?.departmentCode ?? ''}`
       }
       size="md"

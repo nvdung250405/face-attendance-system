@@ -10,6 +10,7 @@
  * 5. Tích hợp TopHeader & Sidebar: Kích hoạt đổi mật khẩu và đăng xuất qua LogoutService.
  */
 
+import React from 'react'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { render, screen, fireEvent, waitFor, cleanup, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
@@ -18,6 +19,7 @@ import type MockAdapter from 'axios-mock-adapter'
 import {
   ChangePasswordModal,
   EmployeeDrawer,
+  PinManagementModal,
   calculatePasswordStrength,
   meetsFr23PasswordPolicy,
 } from '@/components/account'
@@ -242,13 +244,14 @@ describe('Module Vòng đời Tài khoản & Phiên (TASK-WEB-024, BLD-WEB-018)'
 
       expect(screen.getByTestId('employee-drawer')).toBeDefined()
       expect(screen.getByText('Tạo mới hồ sơ nhân sự')).toBeDefined()
+      expect(screen.getByTestId('employee-code-preview')).toBeDefined()
+      expect(screen.queryByTestId('drawer-employee-code')).toBeNull()
       expect(screen.queryByTestId('drawer-initial-password')).toBeNull()
 
       // Bấm lưu khi form rỗng -> kiểm tra validation bắt buộc theo OpenAPI CreateEmployeeRequest
       fireEvent.click(screen.getByTestId('drawer-btn-submit'))
 
       await waitFor(() => {
-        expect(screen.getByText('Mã nhân viên không được để trống')).toBeDefined()
         expect(screen.getByText('Họ và tên không được để trống')).toBeDefined()
         expect(screen.getByText('Email không được để trống')).toBeDefined()
       })
@@ -273,7 +276,9 @@ describe('Module Vòng đời Tài khoản & Phiên (TASK-WEB-024, BLD-WEB-018)'
         />
       )
 
-      fireEvent.change(screen.getByTestId('drawer-employee-code'), { target: { value: 'NV-1045' } })
+      expect(screen.getByTestId('employee-code-preview')).toBeDefined()
+      expect(screen.queryByTestId('drawer-employee-code')).toBeNull()
+
       fireEvent.change(screen.getByTestId('drawer-full-name'), { target: { value: 'Hoàng Minh Tuấn' } })
       fireEvent.change(screen.getByTestId('drawer-email'), { target: { value: 'tuan.hm@company.com' } })
       fireEvent.click(screen.getByTestId('drawer-department'))
@@ -288,7 +293,6 @@ describe('Module Vòng đời Tài khoản & Phiên (TASK-WEB-024, BLD-WEB-018)'
       await waitFor(() => {
         expect(createSpy).toHaveBeenCalledWith(
           expect.objectContaining({
-            employeeCode: 'NV-1045',
             fullName: 'Hoàng Minh Tuấn',
             email: 'tuan.hm@company.com',
             siteId: mockSiteList[0].id,
@@ -296,6 +300,7 @@ describe('Module Vòng đời Tài khoản & Phiên (TASK-WEB-024, BLD-WEB-018)'
           })
         )
         const calledPayload = createSpy.mock.calls[0]?.[0] as unknown as Record<string, unknown>
+        expect(calledPayload).not.toHaveProperty('employeeCode')
         expect(calledPayload).not.toHaveProperty('initialPassword')
         expect(onSuccess).toHaveBeenCalledWith({
           employee: mockCreateEmployeeSuccess.data,
@@ -597,6 +602,52 @@ describe('Module Vòng đời Tài khoản & Phiên (TASK-WEB-024, BLD-WEB-018)'
       await waitFor(() => {
         expect(logoutSpy).toHaveBeenCalledTimes(1)
       })
+    })
+  })
+
+  // ────────────────────────────────────────────────────────────────────────────
+  // 7. PinManagementModal dưới React 19 StrictMode
+  // ────────────────────────────────────────────────────────────────────────────
+  describe('7. PinManagementModal hoạt động ổn định dưới React.StrictMode', () => {
+    it('không bị kẹt isLoadingStatus và cho phép chuyển đổi qua lại giữa 2 tab ngay lập tức', async () => {
+      setupAuthUser('EMPLOYEE')
+      const onLoadPinStatus = vi.fn().mockResolvedValue({
+        pinConfigured: true,
+        hasPin: true,
+        isLocked: false,
+        failedAttempts: 0,
+        pinLockedUntil: null,
+      })
+
+      render(
+        <React.StrictMode>
+          <PinManagementModal
+            isOpen={true}
+            onClose={vi.fn()}
+            onLoadPinStatus={onLoadPinStatus}
+          />
+        </React.StrictMode>
+      )
+
+      const changeBtn = (await screen.findByTestId('pin-mode-change-btn')) as HTMLButtonElement
+      const resetBtn = screen.getByTestId('pin-mode-reset-btn') as HTMLButtonElement
+
+      expect(changeBtn.disabled).toBe(false)
+      expect(resetBtn.disabled).toBe(false)
+
+      await waitFor(() => {
+        expect(onLoadPinStatus).toHaveBeenCalled()
+      })
+
+      expect(changeBtn.disabled).toBe(false)
+      expect(resetBtn.disabled).toBe(false)
+      expect(screen.getByTestId('virtual-numeric-keypad')).toBeTruthy()
+
+      fireEvent.click(resetBtn)
+      expect(screen.getByTestId('pin-verify-password-input')).toBeTruthy()
+
+      fireEvent.click(changeBtn)
+      expect(screen.getByTestId('virtual-numeric-keypad')).toBeTruthy()
     })
   })
 })

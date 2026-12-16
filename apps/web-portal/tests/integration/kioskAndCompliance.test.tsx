@@ -365,7 +365,8 @@ describe('Module Quản trị Trạm Kiosk & Tuân thủ DPO (TASK-WEB-027)', ()
 
       expect(screen.getByText('Đăng ký trạm chấm công mới')).toBeTruthy()
       expect(screen.queryByText(/Secret Token/i)).toBeNull()
-      expect(screen.getByTestId('kiosk-id-input')).toBeTruthy()
+      expect(screen.getByTestId('kiosk-id-preview')).toBeTruthy()
+      expect(screen.queryByTestId('kiosk-id-input')).toBeNull()
       expect(screen.getByTestId('kiosk-site-select')).toBeTruthy()
       expect(screen.getByTestId('kiosk-location-input')).toBeTruthy()
       expect(screen.getByTestId('kiosk-ttl-input')).toBeTruthy()
@@ -373,12 +374,12 @@ describe('Module Quản trị Trạm Kiosk & Tuân thủ DPO (TASK-WEB-027)', ()
       expect((screen.getByTestId('submit-register-kiosk-btn') as HTMLButtonElement).disabled).toBe(true)
     })
 
-    it('đăng ký Kiosk thành công: gửi id hợp lệ, lưu Secret Token vào Zustand RAM, KHÔNG lưu vào Local/SessionStorage', async () => {
+    it('đăng ký Kiosk thành công: không gửi id thủ công, lưu Secret Token vào Zustand RAM, KHÔNG lưu vào Local/SessionStorage', async () => {
       const mockNewToken = 'ksk_sec_ram_abc123456789xyz'
       const mockRegister = vi.spyOn(complianceAdminService, 'registerKiosk').mockResolvedValue({
         kiosk: {
-          id: 'KSK-TEST-01',
-          kioskId: 'KSK-TEST-01',
+          id: 'KSK-PLQ-01',
+          kioskId: 'KSK-PLQ-01',
           siteId: mockSiteList[0].id,
           locationName: 'Phòng Lab QA',
           isActive: true,
@@ -406,9 +407,6 @@ describe('Module Quản trị Trạm Kiosk & Tuân thủ DPO (TASK-WEB-027)', ()
         />
       )
 
-      fireEvent.change(screen.getByTestId('kiosk-id-input'), {
-        target: { value: 'ksk-test-01' },
-      })
       fireEvent.click(screen.getByTestId('kiosk-site-select'))
       fireEvent.mouseDown(
         screen.getByRole('option', {
@@ -418,6 +416,7 @@ describe('Module Quản trị Trạm Kiosk & Tuân thủ DPO (TASK-WEB-027)', ()
       fireEvent.change(screen.getByTestId('kiosk-location-input'), {
         target: { value: 'Phòng Lab QA' },
       })
+      expect(screen.getByTestId('kiosk-id-preview').textContent).toContain('KSK-PLQ-01')
       fireEvent.change(screen.getByTestId('kiosk-ttl-input'), {
         target: { value: '48' },
       })
@@ -426,7 +425,6 @@ describe('Module Quản trị Trạm Kiosk & Tuân thủ DPO (TASK-WEB-027)', ()
 
       await waitFor(() => {
         expect(mockRegister).toHaveBeenCalledWith({
-          id: 'KSK-TEST-01',
           siteId: mockSiteList[0].id,
           locationName: 'Phòng Lab QA',
           offlineCacheTtlHours: 48,
@@ -439,7 +437,7 @@ describe('Module Quản trị Trạm Kiosk & Tuân thủ DPO (TASK-WEB-027)', ()
       expect(screen.getByText(/CHỈ ĐƯỢC HIỂN THỊ DUY NHẤT 1 LẦN/i)).toBeTruthy()
 
       // Token lưu trên RAM store, tuyệt đối không lưu localStorage/sessionStorage
-      expect(useKioskRegistryStore.getState().secretTokens['KSK-TEST-01']).toBe(mockNewToken)
+      expect(useKioskRegistryStore.getState().secretTokens['KSK-PLQ-01']).toBe(mockNewToken)
       expect(localStorage.getItem('kiosk_token')).toBeNull()
       expect(sessionStorage.getItem('kiosk_token')).toBeNull()
 
@@ -496,15 +494,11 @@ describe('Module Quản trị Trạm Kiosk & Tuân thủ DPO (TASK-WEB-027)', ()
         />
       )
 
-      // Regex không hợp lệ (quá ngắn)
-      fireEvent.change(screen.getByTestId('kiosk-id-input'), { target: { value: 'AB' } })
-      fireEvent.change(screen.getByTestId('kiosk-location-input'), { target: { value: 'Sảnh A' } })
-      fireEvent.click(screen.getByTestId('submit-register-kiosk-btn'))
-      expect(screen.getAllByText(/Mã trạm chấm công phải dài 3–64 ký tự/i).length).toBeGreaterThanOrEqual(1)
-      expect(registerSpy).not.toHaveBeenCalled()
+      expect(screen.getByTestId('kiosk-id-preview')).toBeTruthy()
+      expect(screen.queryByTestId('kiosk-id-input')).toBeNull()
 
       // TTL vượt 168 giờ
-      fireEvent.change(screen.getByTestId('kiosk-id-input'), { target: { value: 'KSK-HQ-LOBBY-01' } })
+      fireEvent.change(screen.getByTestId('kiosk-location-input'), { target: { value: 'Sảnh A' } })
       fireEvent.change(screen.getByTestId('kiosk-ttl-input'), { target: { value: '200' } })
       fireEvent.click(screen.getByTestId('submit-register-kiosk-btn'))
       expect(screen.getAllByText(/1 đến 168 giờ/i).length).toBeGreaterThanOrEqual(1)
@@ -515,7 +509,6 @@ describe('Module Quản trị Trạm Kiosk & Tuân thủ DPO (TASK-WEB-027)', ()
       fireEvent.click(screen.getByTestId('submit-register-kiosk-btn'))
       await waitFor(() => {
         expect(registerSpy).toHaveBeenCalledWith({
-          id: 'KSK-HQ-LOBBY-01',
           siteId: mockSiteList[0].id,
           locationName: 'Sảnh A',
           offlineCacheTtlHours: 24,

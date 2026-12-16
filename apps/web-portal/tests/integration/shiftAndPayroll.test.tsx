@@ -348,13 +348,10 @@ describe('Module Ca kíp & Kỳ công (TASK-WEB-025)', () => {
 
       expect(screen.getByTestId('shift-drawer')).toBeTruthy()
       expect(screen.getByTestId('shift-code-preview')).toBeTruthy()
-      expect(screen.getByTestId('toggle-custom-shift-code')).toBeTruthy()
+      expect(screen.queryByTestId('toggle-custom-shift-code')).toBeNull()
+      expect(screen.queryByTestId('input-shift-code')).toBeNull()
 
-      // Mở toggle tùy chỉnh mã ca thủ công
-      fireEvent.click(screen.getByTestId('toggle-custom-shift-code'))
-
-      // Điền form
-      fireEvent.change(screen.getByTestId('input-shift-code'), { target: { value: 'CA_DEM' } })
+      // Điền form không cần mã ca thủ công
       fireEvent.change(screen.getByTestId('input-shift-name'), { target: { value: 'Ca Đêm' } })
       fireEvent.change(screen.getByTestId('input-shift-start-time'), { target: { value: '22:00' } })
       fireEvent.change(screen.getByTestId('input-shift-end-time'), { target: { value: '06:00' } })
@@ -370,13 +367,15 @@ describe('Module Ca kíp & Kỳ công (TASK-WEB-025)', () => {
       await waitFor(() => {
         expect(shiftAdminService.createShift).toHaveBeenCalledWith(
           expect.objectContaining({
-            shiftCode: 'CA_DEM',
             shiftName: 'Ca Đêm',
             startTime: '22:00',
             endTime: '06:00',
             isOvernight: true,
           })
         )
+        const calledPayload = vi.mocked(shiftAdminService.createShift).mock
+          .calls[0]?.[0] as unknown as Record<string, unknown>
+        expect(calledPayload).not.toHaveProperty('shiftCode')
       })
     })
 

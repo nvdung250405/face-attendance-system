@@ -3,9 +3,10 @@
  */
 
 import React, { useState } from 'react'
-import { AlertCircle } from 'lucide-react'
+import { AlertCircle, Sparkles } from 'lucide-react'
 import { Modal, Button, Input, Label, SearchableCombobox, Switch } from '@/components/ui'
 import { useDirtyFormGuard } from '@/hooks/useDirtyFormGuard'
+import { previewSiteCode } from '@/utils/codePreview'
 import type { SiteItem, SitePayload } from '@/types'
 
 const COMMON_TIMEZONES = [
@@ -52,7 +53,7 @@ const SiteFormInner: React.FC<SiteFormInnerProps> = ({
   const initialTimezone = initialData?.timezone ?? 'Asia/Ho_Chi_Minh'
   const initialActive = initialData?.isActive ?? true
 
-  const [siteCode, setSiteCode] = useState(initialCode)
+  const siteCode = initialCode
   const [siteName, setSiteName] = useState(initialName)
   const [timezone, setTimezone] = useState(initialTimezone)
   const [isActive, setIsActive] = useState(initialActive)
@@ -61,10 +62,11 @@ const SiteFormInner: React.FC<SiteFormInnerProps> = ({
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
 
   const isDirty =
-    siteCode !== initialCode ||
     siteName !== initialName ||
     timezone !== initialTimezone ||
     isActive !== initialActive
+
+  const previewCode = previewSiteCode(siteName)
 
   React.useEffect(() => {
     onDirtyChange(isDirty)
@@ -79,11 +81,6 @@ const SiteFormInner: React.FC<SiteFormInnerProps> = ({
     if (isSubmitting) return
 
     const errs: Record<string, string> = {}
-    if (!siteCode.trim()) {
-      errs.siteCode = 'Mã cơ sở không được để trống'
-    } else if (siteCode.trim().length > 32) {
-      errs.siteCode = 'Mã cơ sở tối đa 32 ký tự'
-    }
     if (!siteName.trim()) {
       errs.siteName = 'Tên cơ sở không được để trống'
     } else if (siteName.trim().length > 128) {
@@ -107,7 +104,7 @@ const SiteFormInner: React.FC<SiteFormInnerProps> = ({
         throw new Error('Không tìm thấy hàm xử lý lưu thông tin cơ sở.')
       }
       const payload: SitePayload = {
-        siteCode: siteCode.trim().toUpperCase(),
+        ...(mode === 'edit' && siteCode ? { siteCode: siteCode.trim().toUpperCase() } : {}),
         siteName: siteName.trim(),
         timezone: timezone.trim(),
         isActive,
@@ -140,22 +137,26 @@ const SiteFormInner: React.FC<SiteFormInnerProps> = ({
         </div>
       )}
 
-      <Input
-        id="site-code-input"
-        data-testid="site-code-input"
-        label={
-          <>
-            Mã cơ sở <span className="text-status-danger">*</span>
-          </>
-        }
-        value={siteCode}
-        maxLength={32}
-        disabled={mode === 'edit' || isSubmitting}
-        error={fieldErrors.siteCode}
-        onChange={(e) => setSiteCode(e.target.value.toUpperCase())}
-        placeholder="VD: HQ-HCM"
-        className="font-mono"
-      />
+      {mode === 'edit' ? (
+        <Input
+          id="site-code-input"
+          data-testid="site-code-input"
+          label="Mã cơ sở"
+          value={siteCode}
+          maxLength={32}
+          disabled
+          className="font-mono bg-slate-50 text-text-muted"
+        />
+      ) : (
+        <div
+          data-testid="site-code-preview"
+          className="flex items-center gap-2 p-2.5 rounded-xl bg-slate-50 border border-border-subtle"
+        >
+          <Sparkles aria-hidden="true" className="w-4 h-4 text-brand-primary shrink-0" />
+          <span className="text-xs text-text-secondary">Mã cơ sở dự kiến:</span>
+          <span className="text-xs font-mono font-bold text-brand-primary">{previewCode}</span>
+        </div>
+      )}
 
       <Input
         id="site-name-input"
@@ -263,7 +264,7 @@ export const SiteFormModal: React.FC<SiteFormModalProps> = ({
       title={mode === 'create' ? 'Thêm cơ sở mới' : 'Chỉnh sửa thông tin cơ sở'}
       description={
         mode === 'create'
-          ? 'Khai báo mã cơ sở, tên gọi và múi giờ chuẩn phục vụ chấm công đa điểm'
+          ? 'Khai báo tên gọi và múi giờ chuẩn phục vụ chấm công đa điểm'
           : `Mã cơ sở: ${initialData?.siteCode ?? ''}`
       }
       size="md"

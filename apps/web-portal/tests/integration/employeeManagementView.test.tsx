@@ -371,7 +371,9 @@ describe('EmployeeManagementView Integration', () => {
       />
     )
 
-    fireEvent.change(screen.getByTestId('drawer-employee-code'), { target: { value: 'NV-100' } })
+    expect(screen.getByTestId('employee-code-preview')).toBeTruthy()
+    expect(screen.queryByTestId('drawer-employee-code')).toBeNull()
+
     fireEvent.change(screen.getByTestId('drawer-full-name'), { target: { value: 'Nguyễn Văn Test' } })
     fireEvent.change(screen.getByTestId('drawer-email'), { target: { value: 'test@company.vn' } })
     fireEvent.click(screen.getByTestId('drawer-btn-submit'))

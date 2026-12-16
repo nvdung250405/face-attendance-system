@@ -243,7 +243,8 @@ describe('UI-05 Quản lý Cơ sở & UI-06 Quản lý Phòng ban Integration', 
         expect(screen.getByTestId('site-form-drawer')).toBeTruthy()
       })
 
-      fireEvent.change(screen.getByTestId('site-code-input'), { target: { value: 'DN-01' } })
+      expect(screen.getByTestId('site-code-preview')).toBeTruthy()
+      expect(screen.queryByTestId('site-code-input')).toBeNull()
       fireEvent.change(screen.getByTestId('site-name-input'), {
         target: { value: 'Chi nhánh Đà Nẵng' },
       })
@@ -255,7 +256,9 @@ describe('UI-05 Quản lý Cơ sở & UI-06 Quản lý Phòng ban Integration', 
         )
       })
 
-      fireEvent.change(screen.getByTestId('site-code-input'), { target: { value: 'DN-02' } })
+      fireEvent.change(screen.getByTestId('site-name-input'), {
+        target: { value: 'Chi nhánh Đà Nẵng 2' },
+      })
       fireEvent.click(screen.getByTestId('site-form-submit'))
 
       await waitFor(() => {
@@ -421,7 +424,8 @@ describe('UI-05 Quản lý Cơ sở & UI-06 Quản lý Phòng ban Integration', 
       await waitFor(() => {
         expect(screen.getByTestId('department-form-drawer')).toBeTruthy()
       })
-      fireEvent.change(screen.getByTestId('department-code-input'), { target: { value: 'QA-01' } })
+      expect(screen.getByTestId('department-code-preview')).toBeTruthy()
+      expect(screen.queryByTestId('department-code-input')).toBeNull()
       fireEvent.change(screen.getByTestId('department-name-input'), {
         target: { value: 'Phòng Đảm bảo Chất lượng' },
       })
@@ -439,7 +443,9 @@ describe('UI-05 Quản lý Cơ sở & UI-06 Quản lý Phòng ban Integration', 
         )
       })
 
-      fireEvent.change(screen.getByTestId('department-code-input'), { target: { value: 'QA-02' } })
+      fireEvent.change(screen.getByTestId('department-name-input'), {
+        target: { value: 'Phòng Đảm bảo Chất lượng 2' },
+      })
       fireEvent.click(screen.getByTestId('department-form-submit'))
 
       await waitFor(() => {
@@ -539,7 +545,8 @@ describe('UI-05 Quản lý Cơ sở & UI-06 Quản lý Phòng ban Integration', 
         />
       )
 
-      fireEvent.change(screen.getByTestId('site-code-input'), { target: { value: 'SITE-X' } })
+      expect(screen.getByTestId('site-code-preview')).toBeTruthy()
+      expect(screen.queryByTestId('site-code-input')).toBeNull()
       fireEvent.change(screen.getByTestId('site-name-input'), { target: { value: 'Cơ sở X' } })
       fireEvent.click(screen.getByTestId('site-form-submit'))
 
@@ -568,7 +575,8 @@ describe('UI-05 Quản lý Cơ sở & UI-06 Quản lý Phòng ban Integration', 
         />
       )
 
-      fireEvent.change(screen.getByTestId('department-code-input'), { target: { value: 'DEPT-X' } })
+      expect(screen.getByTestId('department-code-preview')).toBeTruthy()
+      expect(screen.queryByTestId('department-code-input')).toBeNull()
       fireEvent.change(screen.getByTestId('department-name-input'), { target: { value: 'Phòng X' } })
       fireEvent.click(screen.getByTestId('department-form-submit'))
 

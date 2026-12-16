@@ -4,18 +4,17 @@
  */
 
 import React, { useState, useRef, useEffect } from 'react'
-import { Monitor, AlertTriangle, Check, Copy } from 'lucide-react'
+import { Monitor, AlertTriangle, Check, Copy, Sparkles } from 'lucide-react'
 import { useKioskRegistryStore } from '@/store/kioskRegistryStore'
 import { Modal } from '@/components/ui/modal'
 import { Button, Input, Label, SearchableCombobox } from '@/components/ui'
+import { previewKioskId } from '@/utils/codePreview'
 import type {
   KioskItemResponse,
   RegisterKioskRequest,
   RegisterKioskResponse,
   SiteItem,
 } from '@/types'
-
-const KIOSK_ID_PATTERN = /^[A-Z0-9][A-Z0-9_-]{2,63}$/
 
 export interface KioskRegistrationModalProps {
   isOpen: boolean
@@ -39,7 +38,6 @@ const KioskRegistrationModalContent: React.FC<
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   const [step, setStep] = useState<'FORM' | 'TOKEN_DISPLAY'>('FORM')
-  const [kioskId, setKioskId] = useState('')
   const [siteId, setSiteId] = useState<string>(() => (sites[0]?.id ? String(sites[0].id) : ''))
   const [locationName, setLocationName] = useState('')
   const [offlineCacheTtlHours, setOfflineCacheTtlHours] = useState<number>(24)
@@ -50,9 +48,11 @@ const KioskRegistrationModalContent: React.FC<
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
 
+  const previewCode = previewKioskId(locationName)
+
   const isDirty =
     step === 'FORM' &&
-    (kioskId.trim() !== '' || locationName.trim() !== '' || offlineCacheTtlHours !== 24)
+    (locationName.trim() !== '' || offlineCacheTtlHours !== 24)
 
   useEffect(() => {
     onDirtyChange(isDirty)
@@ -68,21 +68,6 @@ const KioskRegistrationModalContent: React.FC<
     e.preventDefault()
     setErrorMessage(null)
     setFieldErrors({})
-
-    const normalizedKioskId = kioskId.trim().toUpperCase()
-    if (!normalizedKioskId) {
-      const msg = 'Vui lòng nhập mã trạm chấm công.'
-      setFieldErrors({ id: msg })
-      setErrorMessage(msg)
-      return
-    }
-    if (!KIOSK_ID_PATTERN.test(normalizedKioskId)) {
-      const msg =
-        'Mã trạm chấm công phải dài 3–64 ký tự, bắt đầu bằng chữ in hoa hoặc số và chỉ gồm A-Z, 0-9, _ hoặc -.'
-      setFieldErrors({ id: msg })
-      setErrorMessage(msg)
-      return
-    }
 
     const parsedSiteId = Number(siteId)
     if (!parsedSiteId || Number.isNaN(parsedSiteId)) {
@@ -110,7 +95,6 @@ const KioskRegistrationModalContent: React.FC<
       }
 
       const result = await onRegisterKiosk({
-        id: normalizedKioskId,
         siteId: parsedSiteId,
         locationName: locationName.trim(),
         offlineCacheTtlHours: ttl,
@@ -195,24 +179,14 @@ const KioskRegistrationModalContent: React.FC<
 
         {step === 'FORM' ? (
           <form id="register-kiosk-form" onSubmit={handleSubmit} noValidate className="space-y-4 text-xs">
-            <Input
-              id="kiosk-id-input"
-              data-testid="kiosk-id-input"
-              label={
-                <>
-                  Mã trạm chấm công <span className="text-status-danger">*</span>
-                </>
-              }
-              hint="3–64 ký tự in hoa (A-Z, 0-9, _, -), bắt đầu bằng chữ hoặc số"
-              type="text"
-              maxLength={64}
-              value={kioskId}
-              onChange={(e) => setKioskId(e.target.value.toUpperCase())}
-              error={fieldErrors.id}
-              placeholder="Ví dụ: KSK-HQ-LOBBY-01"
-              className="font-mono"
-              required
-            />
+            <div
+              data-testid="kiosk-id-preview"
+              className="flex items-center gap-2 p-2.5 rounded-xl bg-slate-50 border border-border-subtle"
+            >
+              <Sparkles aria-hidden="true" className="w-4 h-4 text-brand-primary shrink-0" />
+              <span className="text-xs text-text-secondary">Mã trạm dự kiến:</span>
+              <span className="text-xs font-mono font-bold text-brand-primary">{previewCode}</span>
+            </div>
 
             <div className="space-y-1.5">
               <Label htmlFor="kiosk-site-select" className="font-semibold text-text-primary">
@@ -333,7 +307,7 @@ const KioskRegistrationModalContent: React.FC<
               type="submit"
               form="register-kiosk-form"
               data-testid="submit-register-kiosk-btn"
-              disabled={isSubmitting || !kioskId.trim() || !siteId || !locationName.trim()}
+              disabled={isSubmitting || !siteId || !locationName.trim()}
               isLoading={isSubmitting}
               variant="primary"
             >

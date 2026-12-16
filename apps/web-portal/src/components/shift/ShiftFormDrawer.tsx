@@ -4,7 +4,7 @@
  */
 
 import React, { useEffect, useState } from 'react'
-import { Clock, AlertTriangle, Sparkles, ChevronDown } from 'lucide-react'
+import { Clock, AlertTriangle, Sparkles } from 'lucide-react'
 import { Modal } from '@/components/ui/modal'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -138,9 +138,6 @@ const ShiftFormModalInner: React.FC<
     onDirtyChange(isDirty)
   }, [isDirty, onDirtyChange])
 
-  const [customCodeExpanded, setCustomCodeExpanded] = useState(false)
-  const isCustomCodeActive = customCodeExpanded || Boolean(formData.shiftCode)
-
   const previewCode = previewShiftCode(
     formData.shiftName || '',
     formData.startTime || '',
@@ -183,63 +180,13 @@ const ShiftFormModalInner: React.FC<
                 className="uppercase font-mono bg-slate-50 text-text-muted"
               />
             ) : (
-              <div className="space-y-2">
-                <div
-                  data-testid="shift-code-preview"
-                  className="flex items-center gap-2 p-2.5 rounded-xl bg-slate-50 border border-slate-200"
-                >
-                  <Sparkles className="w-4 h-4 text-brand-primary shrink-0" />
-                  <span className="text-xs text-text-secondary">Mã ca dự kiến:</span>
-                  <span className="text-xs font-mono font-bold text-brand-primary">
-                    {formData.shiftCode?.trim() || previewCode}
-                  </span>
-                </div>
-
-                <div>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    data-testid="toggle-custom-shift-code"
-                    onClick={() => {
-                      if (isCustomCodeActive) {
-                        setCustomCodeExpanded(false)
-                        onChangeFormData((f) => ({ ...f, shiftCode: '' }))
-                      } else {
-                        setCustomCodeExpanded(true)
-                      }
-                    }}
-                    className="h-auto min-h-0 p-0 text-xs text-brand-primary hover:bg-transparent hover:text-brand-hover font-medium flex items-center gap-1"
-                  >
-                    <ChevronDown
-                      className={`w-3.5 h-3.5 transition-transform duration-200 ${
-                        isCustomCodeActive ? 'rotate-180' : ''
-                      }`}
-                    />
-                    <span>Tùy chỉnh mã ca (nâng cao)</span>
-                  </Button>
-                </div>
-
-                {isCustomCodeActive && (
-                  <div className="animate-in fade-in duration-150">
-                    <Input
-                      id="input-shift-code"
-                      data-testid="input-shift-code"
-                      label="Mã ca làm việc thủ công"
-                      type="text"
-                      error={fieldErrors?.shiftCode}
-                      value={formData.shiftCode || ''}
-                      onChange={(e) =>
-                        onChangeFormData((prev) => ({
-                          ...prev,
-                          shiftCode: e.target.value.toUpperCase(),
-                        }))
-                      }
-                      placeholder="Để trống để hệ thống dùng mã gợi ý"
-                      className="uppercase font-mono"
-                    />
-                  </div>
-                )}
+              <div
+                data-testid="shift-code-preview"
+                className="flex items-center gap-2 p-2.5 rounded-xl bg-slate-50 border border-border-subtle"
+              >
+                <Sparkles aria-hidden="true" className="w-4 h-4 text-brand-primary shrink-0" />
+                <span className="text-xs text-text-secondary">Mã ca dự kiến:</span>
+                <span className="text-xs font-mono font-bold text-brand-primary">{previewCode}</span>
               </div>
             )}
 

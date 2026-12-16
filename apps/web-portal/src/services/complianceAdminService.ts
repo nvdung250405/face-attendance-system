@@ -440,7 +440,7 @@ export class ComplianceAdminService {
   async registerKiosk(data: RegisterKioskRequest): Promise<RegisterKioskResponse> {
     try {
       const payload = {
-        id: data.id,
+        ...(data.id?.trim() ? { id: data.id.trim() } : {}),
         siteId: data.siteId,
         locationName: data.locationName,
         ...(data.offlineCacheTtlHours !== undefined

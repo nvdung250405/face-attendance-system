@@ -22,7 +22,7 @@ export interface ShiftItem {
 }
 
 export interface CreateShiftRequest {
-  shiftCode: string
+  shiftCode?: string
   shiftName: string
   startTime: string // HH:mm:ss
   endTime: string // HH:mm:ss

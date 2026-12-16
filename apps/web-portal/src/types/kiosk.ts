@@ -28,7 +28,7 @@ export interface KioskItem {
 export type KioskItemResponse = KioskItem
 
 export interface RegisterKioskRequest {
-  id: string
+  id?: string
   siteId: number
   locationName: string
   offlineCacheTtlHours?: number

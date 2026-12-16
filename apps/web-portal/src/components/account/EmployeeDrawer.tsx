@@ -9,13 +9,14 @@
  */
 
 import React, { useEffect, useState, useMemo } from 'react'
-import { AlertCircle } from 'lucide-react'
+import { AlertCircle, Sparkles } from 'lucide-react'
 import { Modal } from '@/components/ui/modal'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { SearchableCombobox } from '@/components/ui'
 import { SiteAssignmentMultiSelect } from './SiteAssignmentMultiSelect'
+import { previewEmployeeCode } from '@/utils/codePreview'
 import type {
   DepartmentItem,
   EmployeeItem,
@@ -78,7 +79,7 @@ const DrawerForm: React.FC<DrawerFormProps> = ({
     return defaultSiteId !== '' ? [defaultSiteId] : []
   }, [rawAllowedSiteIds, defaultSiteId])
 
-  const [employeeCode, setEmployeeCode] = useState(initialData?.employeeCode ?? '')
+  const employeeCode = initialData?.employeeCode ?? ''
   const [fullName, setFullName] = useState(initialData?.fullName ?? '')
   const [email, setEmail] = useState(initialData?.email ?? '')
   const [siteId, setSiteId] = useState<number | ''>(defaultSiteId)
@@ -99,12 +100,18 @@ const DrawerForm: React.FC<DrawerFormProps> = ({
   }, [allowedSiteIds, initialAllowedSiteIds])
 
   const isDirty =
-    employeeCode !== (initialData?.employeeCode ?? '') ||
     fullName !== (initialData?.fullName ?? '') ||
     email !== (initialData?.email ?? '') ||
     siteId !== defaultSiteId ||
     isAllowedSitesDirty ||
     departmentId !== (initialData?.departmentId != null ? String(initialData.departmentId) : '')
+
+  const selectedDeptName = useMemo(() => {
+    if (!departmentId) return ''
+    return departments.find((d) => String(d.id) === departmentId)?.departmentName ?? ''
+  }, [departments, departmentId])
+
+  const previewCode = useMemo(() => previewEmployeeCode(selectedDeptName), [selectedDeptName])
 
   useEffect(() => {
     onDirtyChange(isDirty)
@@ -135,13 +142,6 @@ const DrawerForm: React.FC<DrawerFormProps> = ({
     setFieldErrors({})
 
     const errs: Record<string, string> = {}
-    if (mode === 'create') {
-      if (!employeeCode.trim()) {
-        errs.employeeCode = 'Mã nhân viên không được để trống'
-      } else if (employeeCode.trim().length > 32) {
-        errs.employeeCode = 'Mã nhân viên tối đa 32 ký tự'
-      }
-    }
 
     if (!fullName.trim()) {
       errs.fullName = 'Họ và tên không được để trống'
@@ -175,7 +175,6 @@ const DrawerForm: React.FC<DrawerFormProps> = ({
           throw new Error('Không tìm thấy hàm xử lý tạo hồ sơ nhân sự.')
         }
         const payload: CreateEmployeeRequest = {
-          employeeCode: employeeCode.trim().toUpperCase(),
           fullName: fullName.trim(),
           email: email.trim(),
           siteId: numericSiteId,
@@ -236,23 +235,27 @@ const DrawerForm: React.FC<DrawerFormProps> = ({
       )}
 
       <form id="employee-form-modal" onSubmit={handleSubmit} className="space-y-4">
-        <Input
-          id="drawer-employee-code"
-          data-testid="drawer-employee-code"
-          type="text"
-          label={
-            <>
-              Mã nhân viên <span className="text-status-danger">*</span>
-            </>
-          }
-          error={fieldErrors.employeeCode}
-          value={employeeCode}
-          maxLength={32}
-          onChange={(e) => setEmployeeCode(e.target.value.toUpperCase())}
-          disabled={mode === 'edit' || isLoading}
-          placeholder="VD: EMP-ENG-001"
-          className={`font-mono ${mode === 'edit' ? 'bg-slate-50 text-text-muted' : ''}`}
-        />
+        {mode === 'edit' ? (
+          <Input
+            id="drawer-employee-code"
+            data-testid="drawer-employee-code"
+            type="text"
+            label="Mã nhân viên"
+            value={employeeCode}
+            maxLength={32}
+            disabled
+            className="font-mono bg-slate-50 text-text-muted"
+          />
+        ) : (
+          <div
+            data-testid="employee-code-preview"
+            className="flex items-center gap-2 p-2.5 rounded-xl bg-slate-50 border border-border-subtle"
+          >
+            <Sparkles aria-hidden="true" className="w-4 h-4 text-brand-primary shrink-0" />
+            <span className="text-xs text-text-secondary">Mã nhân viên dự kiến:</span>
+            <span className="text-xs font-mono font-bold text-brand-primary">{previewCode}</span>
+          </div>
+        )}
 
         <Input
           id="drawer-full-name"

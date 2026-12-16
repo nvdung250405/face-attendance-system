@@ -13,7 +13,6 @@ import { adminEmployeeService } from '@/services/adminEmployeeService'
 import { siteDepartmentService } from '@/services/siteDepartmentService'
 import { usePayrollPeriodStore } from '@/store/payrollPeriodStore'
 import { useDebounce } from '@/hooks/useDebounce'
-import { previewShiftCode } from '@/utils/codePreview'
 import { formatLocalDateISO } from '@/utils/date'
 import type {
   AssignShiftRequest,
@@ -273,17 +272,11 @@ export const useAdminShiftManagement = () => {
       return
     }
 
-    const resolvedCode = (
-      shiftFormData.shiftCode?.trim() ||
-      editingShift?.shiftCode ||
-      previewShiftCode(trimmedName, shiftFormData.startTime, shiftFormData.endTime)
-    ).toUpperCase()
-
     try {
       setIsSubmittingShift(true)
       if (editingShift) {
         const updateData: UpdateShiftRequest = {
-          shiftCode: resolvedCode,
+          shiftCode: (shiftFormData.shiftCode?.trim() || editingShift.shiftCode).toUpperCase(),
           shiftName: trimmedName,
           startTime: shiftFormData.startTime,
           endTime: shiftFormData.endTime,
@@ -297,7 +290,6 @@ export const useAdminShiftManagement = () => {
         toast.success(`Đã cập nhật ca ${trimmedName} thành công!`)
       } else {
         const createData: CreateShiftRequest = {
-          shiftCode: resolvedCode,
           shiftName: trimmedName,
           startTime: shiftFormData.startTime,
           endTime: shiftFormData.endTime,

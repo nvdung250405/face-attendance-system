@@ -7,6 +7,13 @@ import MockAdapter from 'axios-mock-adapter'
 import type { AxiosRequestConfig } from 'axios'
 import { apiClient } from '@/services/apiClient'
 import { formatLocalDateISO } from '@/utils/date'
+import {
+  extractDepartmentSlug,
+  previewDepartmentCode,
+  previewKioskId,
+  previewShiftCode,
+  previewSiteCode,
+} from '@/utils/codePreview'
 import type { EmployeePinStatus } from '@/services/credentialService'
 import type {
   ApiResponse,
@@ -1302,9 +1309,23 @@ export function initDevMockServer(
 
   mock.onPost(apiPath('\\/admin\\/sites')).reply((config) => {
     const body = parseBody<SitePayload>(config)
+    const generatedSiteCode = (() => {
+      const explicit = body.siteCode?.trim().toUpperCase()
+      if (explicit) return explicit
+      const base = previewSiteCode(body.siteName ?? '')
+      const prefix = base.replace(/-\d+$/, '')
+      const existing = new Set(sites.map((s) => s.siteCode.toUpperCase()))
+      let seq = 1
+      let candidate = `${prefix}-${String(seq).padStart(2, '0')}`
+      while (existing.has(candidate)) {
+        seq += 1
+        candidate = `${prefix}-${String(seq).padStart(2, '0')}`
+      }
+      return candidate
+    })()
     const created: SiteItem = {
       id: sites.length + 1,
-      siteCode: body.siteCode ?? `SITE-${sites.length + 1}`,
+      siteCode: generatedSiteCode,
       siteName: body.siteName ?? 'Cơ sở mới',
       timezone: body.timezone ?? 'Asia/Ho_Chi_Minh',
       isActive: body.isActive ?? true,
@@ -1345,9 +1366,23 @@ export function initDevMockServer(
 
   mock.onPost(apiPath('\\/admin\\/departments')).reply((config) => {
     const body = parseBody<DepartmentPayload>(config)
+    const generatedDeptCode = (() => {
+      const explicit = body.departmentCode?.trim().toUpperCase()
+      if (explicit) return explicit
+      const base = previewDepartmentCode(body.departmentName ?? '')
+      const prefix = base.replace(/-\d+$/, '')
+      const existing = new Set(departments.map((d) => d.departmentCode.toUpperCase()))
+      let seq = 1
+      let candidate = `${prefix}-${String(seq).padStart(2, '0')}`
+      while (existing.has(candidate)) {
+        seq += 1
+        candidate = `${prefix}-${String(seq).padStart(2, '0')}`
+      }
+      return candidate
+    })()
     const created: DepartmentItem = {
       id: departments.length + 1,
-      departmentCode: body.departmentCode ?? `DEPT-${departments.length + 1}`,
+      departmentCode: generatedDeptCode,
       departmentName: body.departmentName ?? 'Phòng ban mới',
       siteId: body.siteId ?? 1,
       isActive: body.isActive ?? true,
@@ -1386,9 +1421,27 @@ export function initDevMockServer(
 
   mock.onPost(apiPath('\\/admin\\/shifts')).reply((config) => {
     const body = parseBody<CreateShiftRequest>(config)
+    const generatedShiftCode = (() => {
+      const explicit = body.shiftCode?.trim().toUpperCase()
+      if (explicit) return explicit
+      const base = previewShiftCode(
+        body.shiftName ?? '',
+        body.startTime ?? '08:00:00',
+        body.endTime ?? '17:30:00'
+      )
+      const existing = new Set(shifts.map((s) => s.shiftCode.toUpperCase()))
+      if (!existing.has(base)) return base
+      let seq = 2
+      let candidate = `${base}-${String(seq).padStart(2, '0')}`
+      while (existing.has(candidate)) {
+        seq += 1
+        candidate = `${base}-${String(seq).padStart(2, '0')}`
+      }
+      return candidate
+    })()
     const newShift: ShiftItem = {
       id: shifts.length + 1,
-      shiftCode: body.shiftCode ?? `CA_CUSTOM_${shifts.length + 1}`,
+      shiftCode: generatedShiftCode,
       shiftName: body.shiftName ?? 'Ca Mới',
       startTime: body.startTime ?? '08:00:00',
       endTime: body.endTime ?? '17:30:00',
@@ -2002,9 +2055,23 @@ export function initDevMockServer(
   mock.onPost(apiPath('\\/admin\\/employees')).reply((config) => {
     const body = parseBody<CreateEmployeeRequest>(config)
     const dept = departments.find((d) => d.id === body.departmentId)
+    const generatedEmployeeCode = (() => {
+      const explicit = body.employeeCode?.trim().toUpperCase()
+      if (explicit) return explicit
+      const deptSlug = extractDepartmentSlug(dept?.departmentName ?? '')
+      const yearSuffix = new Date().getFullYear().toString().slice(-2)
+      const existing = new Set(employees.map((e) => e.employeeCode.toUpperCase()))
+      let seq = employees.length + 1
+      let candidate = `EMP-${deptSlug}-${yearSuffix}${String(seq).padStart(4, '0')}`
+      while (existing.has(candidate)) {
+        seq += 1
+        candidate = `EMP-${deptSlug}-${yearSuffix}${String(seq).padStart(4, '0')}`
+      }
+      return candidate
+    })()
     const newEmp: EmployeeItem = {
       id: 1050 + employees.length,
-      employeeCode: body.employeeCode ?? `NV-${1050 + employees.length}`,
+      employeeCode: generatedEmployeeCode,
       fullName: body.fullName ?? 'Nhân viên mới',
       email: body.email ?? 'nv.new@fas.com',
       role: 'EMPLOYEE',
@@ -2077,8 +2144,8 @@ export function initDevMockServer(
   mock.onPost(apiPath('\\/admin\\/kiosks')).reply((config) => {
     const body = parseBody<RegisterKioskRequest>(config)
     const site = sites.find((s) => s.id === body.siteId)
-    const newId = body.id?.trim() || `KIOSK-DEV-${kiosks.length + 1}`
-    if (kiosks.some((k) => k.id === newId)) {
+    const explicitId = body.id?.trim().toUpperCase()
+    if (explicitId && kiosks.some((k) => k.id === explicitId)) {
       return [
         409,
         {
@@ -2086,10 +2153,25 @@ export function initDevMockServer(
           title: 'CONFLICT',
           code: 'CONFLICT',
           status: 409,
-          detail: `Mã trạm Kiosk ${newId} đã tồn tại trong hệ thống.`,
+          detail: `Mã trạm Kiosk ${explicitId} đã tồn tại trong hệ thống.`,
         },
       ]
     }
+    const newId =
+      explicitId ||
+      (() => {
+        const base = previewKioskId(body.locationName ?? '')
+        const existing = new Set(kiosks.map((k) => k.id.toUpperCase()))
+        if (!existing.has(base)) return base
+        const prefix = /-\d+$/.test(base) ? base.replace(/-\d+$/, '') : base
+        let seq = /-\d+$/.test(base) ? 1 : 2
+        let candidate = `${prefix}-${String(seq).padStart(2, '0')}`
+        while (existing.has(candidate)) {
+          seq += 1
+          candidate = `${prefix}-${String(seq).padStart(2, '0')}`
+        }
+        return candidate
+      })()
     const newKiosk: KioskItem = {
       id: newId,
       siteId: body.siteId ?? 1,

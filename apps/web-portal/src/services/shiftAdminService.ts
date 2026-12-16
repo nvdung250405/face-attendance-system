@@ -83,7 +83,7 @@ export class ShiftAdminService {
   async createShift(data: CreateShiftRequest): Promise<ShiftItem> {
     try {
       const payload: CreateShiftRequest = {
-        shiftCode: data.shiftCode,
+        ...(data.shiftCode?.trim() ? { shiftCode: data.shiftCode.trim() } : {}),
         shiftName: data.shiftName,
         startTime: normalizeTimeToHms(data.startTime),
         endTime: normalizeTimeToHms(data.endTime),

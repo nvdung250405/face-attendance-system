@@ -27,7 +27,7 @@ export interface EmployeeItem extends UserProfile {
 }
 
 export interface CreateEmployeeRequest {
-  employeeCode: string
+  employeeCode?: string
   fullName: string
   email: string
   siteId: number

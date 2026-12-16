@@ -132,7 +132,7 @@ export class AdminEmployeeService {
   async createEmployee(data: CreateEmployeeRequest): Promise<EmployeeItem> {
     try {
       const payload: CreateEmployeeRequest = {
-        employeeCode: data.employeeCode,
+        ...(data.employeeCode?.trim() ? { employeeCode: data.employeeCode.trim() } : {}),
         fullName: data.fullName,
         email: data.email,
         siteId: data.siteId,
