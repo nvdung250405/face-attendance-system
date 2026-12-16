@@ -247,6 +247,8 @@ public class OfflineBatchSyncService {
             userAdvisoryLockService.lockForUser(userId);
         }
 
+        Kiosk activeKiosk = kioskRepository.findById(kiosk.getId()).orElse(kiosk);
+
         List<String> synced = new ArrayList<>();
         List<KioskSyncFailedItem> failed = new ArrayList<>();
 
@@ -281,7 +283,7 @@ public class OfflineBatchSyncService {
 
         List<Instant> acceptedInBatchInstants = new ArrayList<>();
         Set<LocalDate> affectedDates = new LinkedHashSet<>();
-        ZoneId lastZoneId = resolveEmployeeZone(kiosk, employee);
+        ZoneId lastZoneId = resolveEmployeeZone(activeKiosk, employee);
         AttendanceLog lastAcceptedLog = null;
 
         for (OfflinePunchRecord record : userRecords) {
@@ -290,7 +292,7 @@ public class OfflineBatchSyncService {
 
             ZoneId zoneId;
             try {
-                zoneId = resolveZone(kiosk, record.siteTimezone(), employee);
+                zoneId = resolveZone(activeKiosk, record.siteTimezone(), employee);
             } catch (ApiException ex) {
                 String detail = ex.getMessage();
                 persistConflictIdempotently(kiosk, employee, record, localRecordId,
