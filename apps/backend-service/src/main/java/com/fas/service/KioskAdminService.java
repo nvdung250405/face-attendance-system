@@ -27,6 +27,7 @@ import com.fas.data.repository.KioskRepository;
 import com.fas.data.repository.OfflineSyncConflictRepository;
 import com.fas.data.repository.SiteRepository;
 import com.fas.data.repository.UserRepository;
+import com.fas.security.kiosk.KioskAuthService;
 import com.fas.security.websocket.StompSessionRegistry;
 import com.fas.service.audit.AuditContextHolder;
 import com.fas.service.audit.Auditable;
@@ -75,6 +76,9 @@ public class KioskAdminService {
     private final StompEventBroadcaster stompEventBroadcaster;
     private final OfflineSyncConflictRepository offlineSyncConflictRepository;
     private final SecureRandom secureRandom = new SecureRandom();
+
+    @Autowired(required = false)
+    private KioskAuthService kioskAuthService;
 
     @Autowired
     public KioskAdminService(
@@ -301,6 +305,7 @@ public class KioskAdminService {
 
         kiosk.setSecretTokenHash(newSecretTokenHash);
         Kiosk saved = kioskRepository.save(kiosk);
+        evictKioskAuthCache(saved.getId());
 
         disconnectKioskStompSessions(
                 saved.getId(),
@@ -323,6 +328,7 @@ public class KioskAdminService {
 
         kiosk.setSecretTokenHash(newSecretTokenHash);
         Kiosk saved = kioskRepository.save(kiosk);
+        evictKioskAuthCache(saved.getId());
 
         disconnectKioskStompSessions(
                 saved.getId(),
@@ -366,6 +372,7 @@ public class KioskAdminService {
         Kiosk saved = kioskRepository.save(kiosk);
         if (Boolean.FALSE.equals(saved.getIsActive())
                 && (wasActive || (request != null && Boolean.FALSE.equals(request.isActive())))) {
+            evictKioskAuthCache(saved.getId());
             disconnectKioskStompSessions(
                     saved.getId(),
                     StompErrorPayload.CODE_KIOSK_DEACTIVATED,
@@ -597,6 +604,12 @@ public class KioskAdminService {
     private void disconnectKioskStompSessions(String kioskId, String reasonCode, String description) {
         if (stompSessionRegistry != null && StringUtils.hasText(kioskId)) {
             stompSessionRegistry.disconnectKioskSessions(kioskId, reasonCode, description);
+        }
+    }
+
+    private void evictKioskAuthCache(String kioskId) {
+        if (kioskAuthService != null && StringUtils.hasText(kioskId)) {
+            kioskAuthService.evictKiosk(kioskId);
         }
     }
 

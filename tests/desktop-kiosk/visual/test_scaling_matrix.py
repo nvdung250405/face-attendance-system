@@ -15,24 +15,73 @@ Mục tiêu:
 - Kiểm tra kích thước vùng cảm ứng (Touch Target Size) tuân thủ tiêu chuẩn Kiosk.
 """
 
+import re
+from pathlib import Path
+
 import pytest
 
-# Các hằng số hình học từ Theme.qml
-OUTER_WIDTH = 1080.0
-OUTER_HEIGHT = 1920.0
-CANVAS_WIDTH = 1016.0
-CANVAS_HEIGHT = 1856.0
-HEADER_HEIGHT = 120.0
-VIEWPORT_HEIGHT = 1496.0
-ACTION_DOCK_HEIGHT = 144.0
-CANVAS_PADDING = 24.0
-CANVAS_SPACING = 24.0
-OVAL_WIDTH = 470.0
-OVAL_HEIGHT = 604.0
-ACTION_BTN_WIDTH = 301.3
-ACTION_BTN_HEIGHT = 112.0
-PIN_KEY_WIDTH = 140.0
-PIN_KEY_HEIGHT = 88.0
+_REPO_ROOT = Path(__file__).resolve().parents[3]
+_THEME_QML_PATH = _REPO_ROOT / "apps" / "kiosk-app" / "resources" / "qml" / "theme" / "Theme.qml"
+_KEYPAD_QML_PATH = (
+    _REPO_ROOT / "apps" / "kiosk-app" / "resources" / "qml" / "components" / "VirtualKeypad.qml"
+)
+
+
+def load_qml_real_properties(qml_path: Path) -> dict[str, float]:
+    """Đọc và phân tích trực tiếp các hằng số `readonly property real <name>: <value>` từ QML."""
+    content = qml_path.read_text(encoding="utf-8")
+    pattern = re.compile(
+        r"^\s*readonly\s+property\s+real\s+([A-Za-z_][A-Za-z0-9_]*)\s*:\s*([0-9]+(?:\.[0-9]+)?)\b",
+        re.MULTILINE,
+    )
+    props = {name: float(value) for name, value in pattern.findall(content)}
+    if not props:
+        raise ValueError(f"Không tìm thấy hằng số `readonly property real` nào trong {qml_path}")
+    return props
+
+
+def load_virtual_keypad_geometry(
+    keypad_path: Path, dialog_width: float, dialog_padding: float
+) -> tuple[float, float]:
+    """Đọc chiều cao phím và tính bề rộng phím PIN thực tế từ VirtualKeypad.qml."""
+    content = keypad_path.read_text(encoding="utf-8")
+    cols_match = re.search(r"^\s*columns\s*:\s*(\d+)\b", content, re.MULTILINE)
+    spacing_match = re.search(r"^\s*columnSpacing\s*:\s*([0-9]+(?:\.[0-9]+)?)\b", content, re.MULTILINE)
+    height_match = re.search(
+        r"^\s*Layout\.preferredHeight\s*:\s*([0-9]+(?:\.[0-9]+)?)\b", content, re.MULTILINE
+    )
+    if not (cols_match and spacing_match and height_match):
+        raise ValueError(f"Thiếu thông số hình học phím PIN trong {keypad_path}")
+
+    columns = int(cols_match.group(1))
+    column_spacing = float(spacing_match.group(1))
+    key_height = float(height_match.group(1))
+    available_width = dialog_width - 2.0 * dialog_padding - (columns - 1) * column_spacing
+    key_width = available_width / float(columns)
+    return key_width, key_height
+
+
+_THEME = load_qml_real_properties(_THEME_QML_PATH)
+
+# Các hằng số hình học đọc trực tiếp từ SUT thật (Theme.qml & VirtualKeypad.qml)
+OUTER_WIDTH = _THEME["outerWidth"]
+OUTER_HEIGHT = _THEME["outerHeight"]
+CANVAS_WIDTH = _THEME["canvasWidth"]
+CANVAS_HEIGHT = _THEME["canvasHeight"]
+HEADER_HEIGHT = _THEME["headerHeight"]
+VIEWPORT_HEIGHT = _THEME["mainViewportHeight"]
+ACTION_DOCK_HEIGHT = _THEME["actionDockHeight"]
+CANVAS_PADDING = _THEME["canvasPadding"]
+CANVAS_SPACING = _THEME["canvasSpacing"]
+OVAL_WIDTH = _THEME["ovalWidth"]
+OVAL_HEIGHT = _THEME["ovalHeight"]
+ACTION_BTN_WIDTH = _THEME["actionButtonWidth"]
+ACTION_BTN_HEIGHT = _THEME["actionButtonHeight"]
+PIN_KEY_WIDTH, PIN_KEY_HEIGHT = load_virtual_keypad_geometry(
+    _KEYPAD_QML_PATH,
+    dialog_width=_THEME["dialogWidth"],
+    dialog_padding=_THEME["dialogPadding"],
+)
 
 SCALING_MATRIX = [
     # (name, width, height, expected_scale, orientation)

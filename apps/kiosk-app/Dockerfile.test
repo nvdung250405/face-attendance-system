@@ -1,0 +1,38 @@
+# ==============================================================================
+# Headless Qt / System E2E Test Runner Dockerfile cho FAS Edge Kiosk (Python 3.11)
+# ==============================================================================
+FROM python:3.11-slim
+
+WORKDIR /app
+
+# Cài đặt thư viện Qt Offscreen & OpenCV tối thiểu
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    libegl1 \
+    libgl1 \
+    libglib2.0-0 \
+    libxkbcommon-x11-0 \
+    libdbus-1-3 \
+    libxcb-cursor0 \
+    libxcb-icccm4 \
+    libxcb-keysyms1 \
+    libxcb-shape0 \
+    && rm -rf /var/lib/apt/lists/*
+
+# Cài đặt dependencies runtime & test
+COPY requirements.txt requirements-dev.txt ./
+RUN pip install --no-cache-dir --upgrade pip setuptools wheel \
+    && pip install --no-cache-dir -r requirements.txt -r requirements-dev.txt
+
+# Sao chép mã nguồn & tài nguyên Kiosk (tránh copy .venv/.pytest_cache từ host)
+COPY src ./src
+COPY resources ./resources
+COPY main.py pyproject.toml ./
+
+ENV QT_QPA_PLATFORM=offscreen \
+    KIOSK_NO_CAMERA=true \
+    KIOSK_NO_LIVENESS=true \
+    PYTHONPATH=/app/src:/app \
+    PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1
+
+CMD ["pytest", "--version"]
