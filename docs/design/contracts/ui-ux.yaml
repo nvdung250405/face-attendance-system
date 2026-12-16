@@ -274,12 +274,12 @@ editorial_and_ux_standards:
     table_row_actions_standard:
       column_header: "Tên cột cuối duy nhất trên toàn Cổng Web là 'Thao tác', căn phải (text-right), dính phải chỉ trên >= md (md:sticky md:right-0). Cấm dùng 'Hành động', 'Thao Tác Quản Trị' hoặc 'Chi tiết'."
       forbidden_eye_button: "Cấm đặt nút biểu tượng con mắt (Eye) trên các bảng đã mở Modal chi tiết qua thao tác bấm dòng hoặc EntityCell."
-      admin_catalog_tables: "Bảng danh mục quản trị (UI-04, UI-05, UI-06, UI-07, UI-08 tab Ngày lễ, UI-12) dùng TableRowActions với tối đa 2 nút biểu tượng chuẩn (size='icon', variant='ghost', bắt buộc có Tooltip và aria-label); hành động thứ 3 trở đi gom vào menu '...' (DropdownMenu). Bỏ hoàn toàn Switch gạt trực tiếp trên hàng bảng."
+      admin_catalog_tables: "Bảng danh mục quản trị (UI-04, UI-05, UI-06, UI-07, UI-08 tab Ngày lễ, UI-12) dùng TableRowActions với tối đa 2 nút biểu tượng chuẩn (size='icon', variant='ghost', bắt buộc có Tooltip và aria-label); hành động thứ 3 trở đi hoặc hành động nhạy cảm/rủi ro cao (như xoay vòng khóa) gom vào menu '...' (DropdownMenu). Bỏ hoàn toàn Switch gạt trực tiếp trên hàng bảng."
       workflow_approval_tables: "Bảng xử lý / phê duyệt nghiệp vụ (UI-03, UI-08 tab Nghỉ phép, UI-09, UI-10, UI-11, UI-13) dùng TableRowActions với tối đa 2 nút chữ ngắn size='sm' ('Sửa', 'Duyệt'/'Từ chối', 'Xử lý', 'Chốt kỳ'/'Mở khóa kỳ', 'Xem thay đổi'); hành động phụ thứ 3 trở đi gom vào menu '...'."
     dropdown_and_filter_standards:
       toolbar_uniformity: "Mọi thanh lọc dùng FilterToolbar (bao gồm tất cả các tab của UI-13); mọi control trong thanh lọc đồng nhất cao 36px (h-9), bo góc rounded-lg, cỡ chữ text-xs trên desktop và chiều cao vùng chạm >= 44px trên mobile; nút 'Tìm kiếm' và 'Đặt lại' dùng độ rộng tự nhiên (w-auto), không giãn flex-1 lệch kích thước."
       dropbar_trigger_behavior: "Trigger của SearchableCombobox là <button role='combobox'> chỉ dùng để bấm mở menu chọn; cấm focus nhập chữ trực tiếp lên ô trigger và cấm xóa trắng giá trị đang chọn khi mở."
-      searchable_threshold: "Danh sách ngắn (Cơ sở ít mục, Trạng thái, Nguồn, Loại đơn, Năm) hiển thị danh sách chọn thuần (searchable: false hoặc NativeSelect); danh sách dài (userId, actorId hoặc > 15 mục) đặt ô tìm kiếm bên trong popover xổ xuống (searchable: true) hỗ trợ phím ArrowDown, ArrowUp, Home, End, Enter, Esc và tự cuộn tới mục đang chọn."
+      searchable_threshold: "100% trường chọn dùng SearchableCombobox (render popover qua Portal): danh sách ngắn (Cơ sở <= 15 mục, Trạng thái, Nguồn, Loại đơn, Múi giờ, Năm) dùng searchable: false; danh sách dài (userId, actorId hoặc > 15 mục) đặt ô tìm kiếm bên trong popover xổ xuống (searchable: true) hỗ trợ phím ArrowDown, ArrowUp, Home, End, Enter, Esc và tự cuộn tới mục đang chọn."
     surface_badge_and_typography_standards:
       clean_saas_surface: "Bề mặt phẳng Clean SaaS dùng nền bg-white (lớp .card-surface), viền phân tách rõ ràng, tuyệt đối không dùng backdrop-blur-*."
       badge_layout: "Badge luôn hiển thị biểu tượng và nhãn chữ trên cùng 1 hàng ngang, truyền biểu tượng qua prop icon, chữ viết Sentence case (cấm ALL CAPS như ĐANG TẠM KHÓA hay CHỈ ĐỌC)."
@@ -287,6 +287,10 @@ editorial_and_ux_standards:
     modal_safety_and_a11y:
       dialog_content_invariant: "Cấm ghi đè thuộc tính position (như relative) hoặc bóp kích thước trên DialogContent."
       unified_dialog_primitives: "Mọi hộp thoại Tạo mới, Chỉnh sửa, Xóa / Xác nhận và Xem chi tiết bắt buộc đi qua Modal, InAppConfirmDialog hoặc DestructiveConfirmDialog."
+    auto_generated_business_codes:
+      summary: "Mã định danh của 5 đối tượng (UI-04 Nhân sự, UI-05 Cơ sở, UI-06 Phòng ban, UI-07 Ca làm việc, UI-12 Trạm chấm công) do hệ thống tự động cấp; mọi biểu mẫu tạo mới tuyệt đối không có ô nhập mã thủ công và không có mục 'Tùy chỉnh mã (nâng cao)'."
+      create_mode_preview: "Ở chế độ tạo mới (create), chỉ hiển thị 1 khung chỉ đọc thống nhất 'Mã dự kiến do hệ thống cấp' tính theo tên/phòng ban/vị trí đang nhập (mã chính thức do máy chủ cấp và bảo đảm duy nhất)."
+      edit_mode_readonly: "Ở chế độ chỉnh sửa (edit), chỉ hiển thị mã đã cấp ở dạng chỉ đọc (không cho sửa)."
 
 # ==============================================================================
 # 3. KHUNG MẪU TRANG (PAGE TEMPLATES)
@@ -295,7 +299,7 @@ page_templates:
   WEB_CRUD_LIST_TEMPLATE:
     surface: "web-portal"
     regions:
-      - "PageHeader (Tiêu đề chuẩn sạch bộ lọc + tối đa 1 nút Hành động chính)"
+      - "PageHeader (Tiêu đề chuẩn sạch bộ lọc + tối đa 1 nút Hành động chính kèm nút phụ đồng cỡ size='md' khi cần)"
       - "ConditionalBannerSlot (Đặt ngay dưới PageHeader; chỉ hiển thị InlineErrorBanner có nút Thử lại hoặc cảnh báo trạng thái cần hành động)"
       - "FilterToolbar (Các bộ lọc h-9 đồng nhất khớp tham số API hoặc đánh dấu phạm vi lọc cục bộ)"
       - "DataTableRegion (DataTable + EntityCell + TableRowActions hỗ trợ bàn phím + TableSkeleton khi tải + EmptyState có nút hành động + PaginationBar)"
@@ -311,7 +315,7 @@ page_templates:
   WEB_DASHBOARD_TEMPLATE:
     surface: "web-portal"
     regions:
-      - "PageHeader (Tiêu đề chuẩn sạch bộ lọc + tối đa 1 nút Hành động chính khi cần)"
+      - "PageHeader (Tiêu đề chuẩn sạch bộ lọc + tối đa 1 nút Hành động chính kèm nút phụ đồng cỡ size='md' khi cần)"
       - "ConditionalBannerSlot (Đặt ngay dưới PageHeader; chỉ hiển thị khi mất kết nối thời gian thực hoặc lỗi tải dữ liệu)"
       - "SummaryCardsGrid (KpiCardGrid hiển thị thẻ số liệu tổng hợp)"
       - "FilterToolbar (Bộ lọc phạm vi ngày/cơ sở/phòng ban tách xuống ngay dưới SummaryCardsGrid)"
@@ -586,7 +590,7 @@ screens:
       filters:
         - { name: "date", scope: "server", label: "Ngày" }
         - { name: "siteId", scope: "server", label: "Cơ sở", control: "SearchableCombobox" }
-        - { name: "departmentId", scope: "server", label: "Phòng ban", control: "NativeSelect" }
+        - { name: "departmentId", scope: "server", label: "Phòng ban", control: "SearchableCombobox" }
       row_action: "Bấm dòng hoặc nút tên trên EntityCell (chuột/Enter/Space) mở AttendanceDetailModal ở giữa màn hình"
       table_spec:
         columns: ["Giờ chấm", "Nhân sự [EntityCell]", "Phòng ban", "Loại lượt", "Trạng thái", "Trạm chấm công"]
@@ -594,7 +598,7 @@ screens:
         row_click: "Bấm dòng hoặc EntityCell mở AttendanceDetailModal ở giữa màn hình"
       banners_allowed: ["Mất kết nối thời gian thực", "Lỗi tải dữ liệu có nút Thử lại"]
     states: ["loading", "live_connected", "stomp_reconnecting", "empty", "error"]
-    components: ["AdminShellLayout", "SkipLink", "PageHeader", "InlineErrorBanner", "KpiCardGrid", "FilterToolbar", "SearchableCombobox", "NativeSelect", "DataTable", "EntityCell", "LiveAttendanceTable", "AttendanceDetailModal", "NotificationDrawer"]
+    components: ["AdminShellLayout", "SkipLink", "PageHeader", "InlineErrorBanner", "KpiCardGrid", "FilterToolbar", "SearchableCombobox", "DataTable", "EntityCell", "LiveAttendanceTable", "AttendanceDetailModal", "NotificationDrawer"]
     api_operations:
       - "GET /api/v1/admin/dashboard/summary"
       - "GET /api/v1/admin/attendance"
@@ -620,10 +624,10 @@ screens:
       secondary_cta: "Xuất báo cáo"
       filters:
         - { name: "siteId", scope: "server", label: "Cơ sở", control: "SearchableCombobox" }
-        - { name: "departmentId", scope: "server", label: "Phòng ban", control: "NativeSelect" }
+        - { name: "departmentId", scope: "server", label: "Phòng ban", control: "SearchableCombobox" }
         - { name: "userId", scope: "server", label: "Nhân sự", control: "SearchableCombobox" }
-        - { name: "status", scope: "server", label: "Trạng thái công", control: "NativeSelect" }
-        - { name: "captureSource", scope: "server", label: "Nguồn chấm công", control: "NativeSelect" }
+        - { name: "status", scope: "server", label: "Trạng thái công", control: "SearchableCombobox" }
+        - { name: "captureSource", scope: "server", label: "Nguồn chấm công", control: "SearchableCombobox" }
         - { name: "fromDate", scope: "server", label: "Từ ngày" }
         - { name: "toDate", scope: "server", label: "Đến ngày" }
       row_action: "Bấm dòng hoặc EntityCell mở AttendanceDetailModal ở giữa màn hình kèm dòng thời gian chỉnh sửa"
@@ -635,7 +639,7 @@ screens:
       empty_cta: "Xóa bộ lọc"
       banners_allowed: ["Lỗi tải dữ liệu có nút Thử lại"]
     states: ["loading", "ready", "empty", "filtering", "creating_manual", "adjusting", "viewing_history", "exporting", "SELF_APPROVAL_FORBIDDEN", "PERIOD_LOCKED", "VALIDATION_FAILED", "error"]
-    components: ["AdminShellLayout", "SkipLink", "PageHeader", "InlineErrorBanner", "FilterToolbar", "SearchableCombobox", "NativeSelect", "AttendanceFilterToolbar", "DataTable", "EntityCell", "TableRowActions", "Checkbox", "AttendanceStatusBadge", "PaginationBar", "AttendanceDetailModal", "AttendanceHistoryTimeline", "CreateManualAttendanceModal", "AdjustAttendanceModal", "ExportReportModal", "InAppConfirmDialog"]
+    components: ["AdminShellLayout", "SkipLink", "PageHeader", "InlineErrorBanner", "KpiCardGrid", "AttendanceKpiStrip", "FilterToolbar", "SearchableCombobox", "AttendanceFilterToolbar", "DataTable", "EntityCell", "TableRowActions", "Checkbox", "AttendanceStatusBadge", "PaginationBar", "AttendanceDetailModal", "AttendanceHistoryTimeline", "CreateManualAttendanceModal", "AdjustAttendanceModal", "BulkAdjustAttendanceModal", "ExportReportModal", "InAppConfirmDialog"]
     api_operations:
       - "GET /api/v1/admin/attendance"
       - "POST /api/v1/admin/attendance"
@@ -662,10 +666,10 @@ screens:
       filters:
         - { name: "search", scope: "server", label: "Tìm theo tên, mã nhân viên, email" }
         - { name: "siteId", scope: "server", label: "Cơ sở", control: "SearchableCombobox" }
-        - { name: "departmentId", scope: "server", label: "Phòng ban", control: "NativeSelect" }
-        - { name: "employmentStatus", scope: "server", label: "Trạng thái làm việc", control: "NativeSelect" }
-        - { name: "biometricStatus", scope: "server", label: "Sinh trắc học", control: "NativeSelect" }
-        - { name: "role", scope: "server", label: "Vai trò", control: "NativeSelect" }
+        - { name: "departmentId", scope: "server", label: "Phòng ban", control: "SearchableCombobox" }
+        - { name: "employmentStatus", scope: "server", label: "Trạng thái làm việc", control: "SearchableCombobox" }
+        - { name: "biometricStatus", scope: "server", label: "Sinh trắc học", control: "SearchableCombobox" }
+        - { name: "role", scope: "server", label: "Vai trò", control: "SearchableCombobox" }
       row_action: "Bấm dòng hoặc EntityCell mở EmployeeDetailModal ở giữa màn hình; bỏ nút icon con mắt"
       table_spec:
         columns: ["Nhân sự [EntityCell]", "Cơ sở / Phòng ban", "Vai trò", "Trạng thái làm việc", "Sinh trắc học"]
@@ -674,7 +678,7 @@ screens:
       empty_cta: "Thêm nhân sự"
       banners_allowed: ["Lỗi tải dữ liệu có nút Thử lại"]
     states: ["loading", "ready", "empty", "creating", "importing_bulk", "import_row_errors", "import_success", "updating", "resetting_credentials", "changing_role", "SELF_APPROVAL_FORBIDDEN", "SOD_VIOLATION", "LAST_ADMIN_CANNOT_BE_DEMOTED", "VALIDATION_FAILED", "CONFLICT", "error"]
-    components: ["AdminShellLayout", "SkipLink", "PageHeader", "InlineErrorBanner", "FilterToolbar", "SearchableCombobox", "NativeSelect", "EmployeeFilterToolbar", "DataTable", "EntityCell", "TableRowActions", "Tooltip", "EmployeeTable", "EmploymentAndBiometricStatusBadges", "SiteAssignmentMultiSelect", "PaginationBar", "EmployeeFormModal", "EmployeeDetailModal", "EmployeeActionModal", "BulkImportEmployeesModal", "ChangeRoleModal", "InAppConfirmDialog", "Toast"]
+    components: ["AdminShellLayout", "SkipLink", "PageHeader", "InlineErrorBanner", "FilterToolbar", "SearchableCombobox", "EmployeeFilterToolbar", "DataTable", "EntityCell", "TableRowActions", "Tooltip", "EmployeeTable", "EmploymentAndBiometricStatusBadges", "SiteAssignmentMultiSelect", "PaginationBar", "EmployeeFormModal", "EmployeeDetailModal", "EmployeeActionModal", "BulkImportEmployeesModal", "ChangeRoleModal", "InAppConfirmDialog", "Toast"]
     api_operations:
       - "GET /api/v1/admin/employees"
       - "POST /api/v1/admin/employees"
@@ -698,10 +702,11 @@ screens:
     description: "Thiết lập danh mục cơ sở làm việc, múi giờ chuẩn theo từng địa điểm và bật hoặc tạm ngừng hoạt động cơ sở."
     behavioral_rules:
       - "Múi giờ cơ sở dùng làm mốc xác định ngày công cho toàn bộ trạm gắn với cơ sở đó."
+      - "Mã cơ sở do hệ thống tự động cấp duy nhất theo tên cơ sở khi tạo mới và cố định ở dạng chỉ đọc khi chỉnh sửa."
     interaction_spec:
       primary_cta: "Thêm cơ sở"
       filters:
-        - { name: "activeOnly", scope: "server", label: "Chỉ cơ sở đang hoạt động" }
+        - { name: "activeOnly", scope: "server", label: "Trạng thái cơ sở", control: "SearchableCombobox" }
         - { name: "keyword", scope: "client_current_page", label: "Lọc nhanh theo mã hoặc tên cơ sở" }
       row_action: "Mở SiteFormModal ở giữa màn hình để chỉnh sửa cơ sở hoặc bật/tắt trạng thái qua nút icon ở cột Thao tác"
       table_spec:
@@ -711,7 +716,7 @@ screens:
       empty_cta: "Thêm cơ sở"
       banners_allowed: ["Lỗi tải dữ liệu có nút Thử lại"]
     states: ["loading", "ready", "empty", "creating", "updating", "toggling_status", "VALIDATION_FAILED", "CONFLICT", "error"]
-    components: ["AdminShellLayout", "SkipLink", "PageHeader", "InlineErrorBanner", "FilterToolbar", "Checkbox", "DataTable", "EntityCell", "TableRowActions", "Tooltip", "SiteFormModal", "Badge", "InAppConfirmDialog", "Toast"]
+    components: ["AdminShellLayout", "SkipLink", "PageHeader", "InlineErrorBanner", "FilterToolbar", "SearchableCombobox", "DataTable", "EntityCell", "TableRowActions", "Tooltip", "SiteFormModal", "Badge", "Switch", "InAppConfirmDialog", "Toast"]
     api_operations:
       - "GET /api/v1/admin/sites"
       - "POST /api/v1/admin/sites"
@@ -727,12 +732,12 @@ screens:
     traces: ["[FR-11]"]
     description: "Quản lý cơ cấu phòng ban theo từng cơ sở làm việc để phân loại nhân sự, theo dõi bảng công và xuất báo cáo."
     behavioral_rules:
-      - "Cho phép lọc danh sách theo cơ sở và trạng thái hoạt động; mã phòng ban là duy nhất."
+      - "Cho phép lọc danh sách theo cơ sở và trạng thái hoạt động; mã phòng ban do hệ thống tự động cấp duy nhất theo tên phòng ban và không thay đổi khi chỉnh sửa."
     interaction_spec:
       primary_cta: "Thêm phòng ban"
       filters:
         - { name: "siteId", scope: "server", label: "Cơ sở", control: "SearchableCombobox" }
-        - { name: "activeOnly", scope: "server", label: "Chỉ phòng ban đang hoạt động" }
+        - { name: "activeOnly", scope: "server", label: "Trạng thái phòng ban", control: "SearchableCombobox" }
         - { name: "keyword", scope: "client_current_page", label: "Lọc nhanh theo tên phòng ban" }
       row_action: "Mở DepartmentFormModal ở giữa màn hình để chỉnh sửa phòng ban hoặc bật/tắt trạng thái qua nút icon ở cột Thao tác"
       table_spec:
@@ -742,7 +747,7 @@ screens:
       empty_cta: "Thêm phòng ban"
       banners_allowed: ["Lỗi tải dữ liệu có nút Thử lại"]
     states: ["loading", "ready", "empty", "creating", "updating", "toggling_status", "VALIDATION_FAILED", "CONFLICT", "error"]
-    components: ["AdminShellLayout", "SkipLink", "PageHeader", "InlineErrorBanner", "SearchableCombobox", "FilterToolbar", "Checkbox", "DataTable", "EntityCell", "TableRowActions", "Tooltip", "DepartmentFormModal", "Badge", "InAppConfirmDialog", "Toast"]
+    components: ["AdminShellLayout", "SkipLink", "PageHeader", "InlineErrorBanner", "SearchableCombobox", "FilterToolbar", "DataTable", "EntityCell", "TableRowActions", "Tooltip", "DepartmentFormModal", "Badge", "Switch", "InAppConfirmDialog", "Toast"]
     api_operations:
       - "GET /api/v1/admin/departments"
       - "POST /api/v1/admin/departments"
@@ -767,7 +772,7 @@ screens:
         - { name: "activeOnly", tab: "shifts", scope: "server", label: "Chỉ ca đang áp dụng" }
         - { name: "siteId", tab: "assignments", scope: "server", label: "Cơ sở", control: "SearchableCombobox" }
         - { name: "userId", tab: "assignments", scope: "server", label: "Nhân sự", control: "SearchableCombobox" }
-        - { name: "shiftId", tab: "assignments", scope: "server", label: "Ca làm việc", control: "NativeSelect" }
+        - { name: "shiftId", tab: "assignments", scope: "server", label: "Ca làm việc", control: "SearchableCombobox" }
       row_action: "Mở ShiftFormModal căn giữa để chỉnh sửa ca hoặc AssignShiftModal / EditShiftAssignmentModal cho phân ca"
       table_spec:
         shifts_tab:
@@ -781,7 +786,7 @@ screens:
       empty_cta: "Thêm ca mới"
       banners_allowed: ["Kỳ công đã chốt", "Lỗi tải dữ liệu có nút Thử lại"]
     states: ["loading", "shifts_tab", "assignments_tab", "weekly_schedule_view", "ready", "empty", "payroll_locked_banner", "assigning", "SHIFT_IN_USE", "SHIFT_OVERLAPPING", "PERIOD_LOCKED", "VALIDATION_FAILED", "error"]
-    components: ["AdminShellLayout", "SkipLink", "PageHeader", "TabBar", "InlineErrorBanner", "FilterToolbar", "SearchableCombobox", "NativeSelect", "DataTable", "EntityCell", "TableRowActions", "Tooltip", "ShiftManagementHeader", "ShiftPayrollLockedBanner", "ShiftNotificationBanner", "ShiftCatalogTable", "ShiftAssignmentTable", "WeeklyShiftScheduleView", "ShiftFormModal", "AssignShiftModal", "EditShiftAssignmentModal", "InAppConfirmDialog"]
+    components: ["AdminShellLayout", "SkipLink", "PageHeader", "TabBar", "InlineErrorBanner", "FilterToolbar", "SearchableCombobox", "DataTable", "EntityCell", "TableRowActions", "Tooltip", "ShiftManagementHeader", "ShiftPayrollLockedBanner", "ShiftNotificationBanner", "ShiftCatalogTable", "ShiftAssignmentTable", "WeeklyShiftScheduleView", "ShiftFormModal", "AssignShiftModal", "EditShiftAssignmentModal", "InAppConfirmDialog"]
     api_operations:
       - "GET /api/v1/admin/shifts"
       - "POST /api/v1/admin/shifts"
@@ -826,7 +831,7 @@ screens:
       empty_cta: "Thêm mới"
       banners_allowed: ["Lỗi tải dữ liệu có nút Thử lại"]
     states: ["loading", "holidays_tab", "leave_records_tab", "empty", "creating", "updating", "cancelling", "SELF_APPROVAL_FORBIDDEN", "PERIOD_LOCKED", "VALIDATION_FAILED", "CONFLICT", "error"]
-    components: ["AdminShellLayout", "SkipLink", "PageHeader", "TabBar", "InlineErrorBanner", "SearchableCombobox", "NativeSelect", "FilterToolbar", "DataTable", "EntityCell", "TableRowActions", "Tooltip", "HolidayTable", "HolidayFormModal", "LeaveRecordTable", "LeaveRecordFormModal", "CancelLeaveModal", "PaginationBar", "InAppConfirmDialog", "Toast"]
+    components: ["AdminShellLayout", "SkipLink", "PageHeader", "TabBar", "InlineErrorBanner", "SearchableCombobox", "FilterToolbar", "DataTable", "EntityCell", "TableRowActions", "Tooltip", "HolidayTable", "HolidayFormModal", "LeaveRecordTable", "LeaveRecordFormModal", "CancelLeaveModal", "PaginationBar", "InAppConfirmDialog", "Toast"]
     api_operations:
       - "GET /api/v1/admin/holidays"
       - "POST /api/v1/admin/holidays"
@@ -850,19 +855,19 @@ screens:
       - "Từ chối đơn bắt buộc nhập lý do rõ ràng; khi duyệt thành công hệ thống tự tính lại trạng thái ngày công."
     interaction_spec:
       filters:
-        - { name: "status", scope: "server", label: "Trạng thái đơn", control: "NativeSelect" }
+        - { name: "status", scope: "server", label: "Trạng thái đơn", control: "TabBar" }
         - { name: "siteId", scope: "server", label: "Cơ sở", control: "SearchableCombobox" }
-        - { name: "departmentId", scope: "server", label: "Phòng ban", control: "NativeSelect" }
+        - { name: "departmentId", scope: "server", label: "Phòng ban", control: "SearchableCombobox" }
       row_action: "Bấm dòng hoặc EntityCell mở ExcuseDetailModal ở giữa màn hình; duyệt hoặc từ chối trực tiếp qua cột Thao tác"
       table_spec:
         status_tabs: "TabBar 4 trạng thái (Tất cả, Chờ duyệt, Đã duyệt, Từ chối)"
         columns: ["Nhân sự / Đơn [EntityCell]", "Loại & Ngày công", "Giờ đề xuất", "Trạng thái"]
         actions_column: "Thao tác (TableRowActions: 2 nút chữ ngắn size='sm' 'Duyệt', 'Từ chối'; bỏ nút icon con mắt)"
-        modal_detail_fields: "Đẩy Giờ gốc, Lý do giải trình dài và Minh chứng vào ExcuseDetailModal"
+        modal_detail_fields: "Đẩy Giờ gốc và Lý do giải trình dài vào ExcuseDetailModal"
       empty_cta: "Xóa bộ lọc"
       banners_allowed: ["Lỗi tải dữ liệu có nút Thử lại"]
     states: ["loading", "ready", "empty", "reviewing", "SELF_APPROVAL_FORBIDDEN", "PERIOD_LOCKED", "VALIDATION_FAILED", "CONFLICT", "error"]
-    components: ["AdminShellLayout", "SkipLink", "PageHeader", "TabBar", "InlineErrorBanner", "SearchableCombobox", "NativeSelect", "FilterToolbar", "DataTable", "EntityCell", "TableRowActions", "PaginationBar", "ExcuseDetailModal", "ApproveExcuseModal", "RejectExcuseModal", "Textarea", "InAppConfirmDialog"]
+    components: ["AdminShellLayout", "SkipLink", "PageHeader", "TabBar", "InlineErrorBanner", "SearchableCombobox", "FilterToolbar", "DataTable", "EntityCell", "TableRowActions", "PaginationBar", "ExcuseDetailModal", "ApproveExcuseModal", "RejectExcuseModal", "Textarea", "InAppConfirmDialog"]
     api_operations:
       - "GET /api/v1/admin/excuse-requests"
       - "POST /api/v1/admin/excuse-requests/{id}/approve"
@@ -882,7 +887,7 @@ screens:
       - "Hiển thị nguyên nhân lỗi và trạng thái xử lý theo display_glossary.dlq_failure_codes và display_glossary.conflict_statuses."
     interaction_spec:
       filters:
-        - { name: "status", scope: "server", label: "Trạng thái xử lý", control: "NativeSelect" }
+        - { name: "status", scope: "server", label: "Trạng thái xử lý", control: "SearchableCombobox" }
         - { name: "siteId", scope: "server", label: "Cơ sở", control: "SearchableCombobox" }
         - { name: "kioskId", scope: "server", label: "Trạm chấm công", control: "SearchableCombobox" }
       row_action: "Bấm dòng hoặc EntityCell mở DlqConflictDetailModal ở giữa màn hình; xử lý qua nút 'Xử lý' ở cột Thao tác"
@@ -893,7 +898,7 @@ screens:
       empty_cta: "Xóa bộ lọc"
       banners_allowed: ["Lỗi tải dữ liệu có nút Thử lại"]
     states: ["loading", "ready", "empty", "resolving_manual", "dismissing", "SELF_APPROVAL_FORBIDDEN", "PERIOD_LOCKED", "VALIDATION_FAILED", "CONFLICT", "error"]
-    components: ["AdminShellLayout", "SkipLink", "PageHeader", "InlineErrorBanner", "SearchableCombobox", "NativeSelect", "FilterToolbar", "DataTable", "EntityCell", "TableRowActions", "DlqConflictTable", "DlqConflictDetailModal", "ResolveDlqConflictModal", "PaginationBar", "Badge", "Textarea", "InAppConfirmDialog", "Toast"]
+    components: ["AdminShellLayout", "SkipLink", "PageHeader", "InlineErrorBanner", "SearchableCombobox", "FilterToolbar", "DataTable", "EntityCell", "TableRowActions", "DlqConflictTable", "DlqConflictDetailModal", "ResolveDlqConflictModal", "PaginationBar", "Badge", "Textarea", "InAppConfirmDialog", "Toast"]
     api_operations:
       - "GET /api/v1/admin/offline-sync-conflicts"
       - "POST /api/v1/admin/offline-sync-conflicts/{id}/resolve"
@@ -912,7 +917,7 @@ screens:
       - "Khóa và mở khóa kỳ công áp dụng hộp thoại xác nhận 2 bước kèm tóm tắt tác động qua DestructiveConfirmDialog."
     interaction_spec:
       filters:
-        - { name: "year", scope: "server", label: "Năm", control: "NativeSelect" }
+        - { name: "year", scope: "server", label: "Năm", control: "SearchableCombobox" }
       row_action: "Xem chi tiết kỳ công và thực hiện Chốt kỳ hoặc Mở khóa kỳ qua cột Thao tác bằng hộp thoại căn giữa"
       table_spec:
         columns: ["Kỳ công", "Trạng thái", "Tồn đọng", "Thông tin chốt / mở lại"]
@@ -920,7 +925,7 @@ screens:
       empty_cta: "Xem năm hiện tại"
       banners_allowed: ["Lỗi tải dữ liệu có nút Thử lại"]
     states: ["loading", "open_period", "locked_period", "empty", "confirming_lock", "locking", "confirming_unlock", "unlocking", "SOD_VIOLATION", "PERIOD_LOCKED", "PAYROLL_PERIOD_UNRESOLVED_ITEMS", "VALIDATION_FAILED", "error"]
-    components: ["AdminShellLayout", "SkipLink", "PageHeader", "InlineErrorBanner", "FilterToolbar", "NativeSelect", "DataTable", "TableRowActions", "PaginationBar", "Badge", "LockPayrollModal", "UnlockPayrollModal", "Textarea", "DestructiveConfirmDialog"]
+    components: ["AdminShellLayout", "SkipLink", "PageHeader", "InlineErrorBanner", "FilterToolbar", "SearchableCombobox", "DataTable", "TableRowActions", "PaginationBar", "Badge", "LockPayrollModal", "UnlockPayrollModal", "Textarea", "DestructiveConfirmDialog"]
     api_operations:
       - "GET /api/v1/admin/payroll-periods"
       - "GET /api/v1/admin/payroll-periods/{period}"
@@ -937,12 +942,12 @@ screens:
     description: "Đăng ký trạm chấm công mới theo cơ sở, cấu hình thời hạn ngoại tuyến, xoay vòng khóa kết nối và theo dõi tình trạng trực tuyến của toàn bộ thiết bị."
     behavioral_rules:
       - "Cập nhật trạng thái trực tuyến và số bản ghi lỗi chờ xử lý của từng trạm theo thời gian thực; hiển thị cảnh báo gọn khi mất kết nối kênh cập nhật."
-      - "Mã trạm do quản trị viên chỉ định là duy nhất; khi xoay vòng khóa chỉ hiển thị khóa mới một lần duy nhất trong ReissuedTokenDialog."
+      - "Mã trạm do hệ thống tự động cấp duy nhất theo vị trí lắp đặt; khi xoay vòng khóa chỉ hiển thị khóa mới một lần duy nhất trong ReissuedTokenDialog."
     interaction_spec:
       primary_cta: "Đăng ký trạm"
       filters:
         - { name: "siteId", scope: "server", label: "Cơ sở", control: "SearchableCombobox" }
-        - { name: "status", scope: "server", label: "Trạng thái trạm", control: "NativeSelect" }
+        - { name: "status", scope: "server", label: "Trạng thái trạm", control: "SearchableCombobox" }
         - { name: "keyword", scope: "client_current_page", label: "Lọc nhanh theo mã hoặc vị trí trạm" }
       row_action: "Bấm dòng hoặc EntityCell mở KioskDetailModal ở giữa màn hình"
       table_spec:
@@ -952,7 +957,7 @@ screens:
       empty_cta: "Đăng ký trạm"
       banners_allowed: ["Mất kết nối thời gian thực", "Cảnh báo trạm mất tín hiệu", "Lỗi tải dữ liệu có nút Thử lại"]
     states: ["loading", "ready", "empty", "kiosk_status_realtime", "stomp_reconnecting", "registering", "updating", "reissuing_token", "VALIDATION_FAILED", "CONFLICT", "error"]
-    components: ["AdminShellLayout", "SkipLink", "PageHeader", "InlineErrorBanner", "KpiCardGrid", "FilterToolbar", "SearchableCombobox", "NativeSelect", "KioskKpiCards", "DataTable", "EntityCell", "TableRowActions", "Tooltip", "KioskDetailModal", "KioskRegistrationModal", "KioskConfigModal", "ReissuedTokenDialog", "InAppConfirmDialog"]
+    components: ["AdminShellLayout", "SkipLink", "PageHeader", "InlineErrorBanner", "KpiCardGrid", "FilterToolbar", "SearchableCombobox", "KioskKpiCards", "DataTable", "EntityCell", "TableRowActions", "Tooltip", "KioskDetailModal", "KioskRegistrationModal", "KioskConfigModal", "ReissuedTokenDialog", "InAppConfirmDialog"]
     api_operations:
       - "GET /api/v1/admin/kiosks"
       - "POST /api/v1/admin/kiosks"
@@ -986,18 +991,32 @@ screens:
         - { name: "userId", tab: "consents", scope: "server", label: "Nhân sự", control: "SearchableCombobox" }
         - { name: "consentVersion", tab: "consents", scope: "server", label: "Phiên bản điều khoản" }
         - { name: "pendingOnly", tab: "withdrawals", scope: "server", label: "Chỉ mục đang chờ xóa" }
-        - { name: "status", tab: "dsr", scope: "server", label: "Trạng thái yêu cầu", control: "NativeSelect" }
-        - { name: "requestType", tab: "dsr", scope: "server", label: "Loại yêu cầu", control: "NativeSelect" }
+        - { name: "status", tab: "dsr", scope: "server", label: "Trạng thái yêu cầu", control: "SearchableCombobox" }
+        - { name: "requestType", tab: "dsr", scope: "server", label: "Loại yêu cầu", control: "SearchableCombobox" }
         - { name: "overdueOnly", tab: "dsr", scope: "server", label: "Chỉ mục sắp quá hạn hoặc quá hạn" }
       row_action: "Mở AuditDiffModal ở giữa màn hình để xem thay đổi kiểm toán hoặc mở DsrReviewModal ở giữa màn hình để thẩm tra yêu cầu dữ liệu cá nhân"
       table_spec:
         tables_standard: "Cả 6 bảng kiểm toán và tuân thủ đều dùng DataTable, dùng EntityCell cho cột nhân sự/người thực hiện và FilterToolbar cho mọi tab"
-        actions_column: "Thao tác (TableRowActions: nút chữ ngắn size='sm' 'Xem thay đổi' mở AuditDiffModal ở giữa; nút chữ ngắn size='sm' 'Xử lý' mở DsrReviewModal ở giữa)"
+        admin_audit_logs_tab:
+          columns: ["Thời điểm", "Người thực hiện [EntityCell]", "Hành động", "Đối tượng", "Chi tiết tóm tắt"]
+          actions_column: "Thao tác (TableRowActions: nút chữ ngắn size='sm' 'Xem thay đổi' mở AuditDiffModal căn giữa)"
+        dpo_audit_logs_tab:
+          columns: ["Thời điểm", "Người thực hiện [EntityCell]", "Hành động", "Đối tượng", "Chi tiết tóm tắt"]
+          actions_column: "Thao tác (TableRowActions: nút chữ ngắn size='sm' 'Xem thay đổi' mở AuditDiffModal căn giữa)"
+        consents_tab:
+          columns: ["Nhân sự [EntityCell]", "Mục đích", "Phiên bản điều khoản", "Thời điểm đồng thuận", "Trạng thái"]
+        withdrawals_tab:
+          columns: ["Nhân sự [EntityCell]", "Thời điểm rút đồng thuận", "Hạn xóa dữ liệu (7 ngày)", "Trạng thái"]
+        dsr_tab:
+          columns: ["Nhân sự / Mã yêu cầu [EntityCell]", "Loại yêu cầu", "Hạn xử lý (72 giờ)", "Trạng thái"]
+          actions_column: "Thao tác (TableRowActions: nút chữ ngắn size='sm' 'Xử lý' mở DsrReviewModal căn giữa)"
+        retention_tab:
+          columns: ["Nhân sự [EntityCell]", "Ngày nghỉ việc", "Hạn xóa sinh trắc học (20 ngày)", "Trạng thái"]
         modal_detail_fields: "Đẩy JSON đối chiếu thay đổi vào AuditDiffModal"
       empty_cta: "Xóa bộ lọc"
       banners_allowed: ["Cảnh báo yêu cầu sắp quá hạn 72 giờ", "Lỗi tải dữ liệu có nút Thử lại"]
     states: ["loading", "empty", "admin_audit_logs_tab", "dpo_audit_logs_tab", "consents_tab", "withdrawals_tab", "dsr_tab", "dsr_sla_72h_warning", "updating_dsr", "retention_tab", "SOD_VIOLATION", "VALIDATION_FAILED", "error"]
-    components: ["AdminShellLayout", "SkipLink", "PageHeader", "TabBar", "InlineErrorBanner", "FilterToolbar", "SearchableCombobox", "NativeSelect", "DataTable", "EntityCell", "TableRowActions", "AuditLogTable", "DpoComplianceAuditLogTable", "AuditDiffModal", "DpoConsentsTable", "DpoConsentWithdrawalsTable", "DpoDataRequestsReviewTable", "DsrReviewModal", "DsrSlaWarningBadge", "RetentionScheduleTable", "PaginationBar", "DestructiveConfirmDialog"]
+    components: ["AdminShellLayout", "SkipLink", "PageHeader", "TabBar", "InlineErrorBanner", "FilterToolbar", "SearchableCombobox", "DataTable", "EntityCell", "TableRowActions", "AuditLogTable", "DpoComplianceAuditLogTable", "AuditDiffModal", "DpoConsentsTable", "DpoConsentWithdrawalsTable", "DpoDataRequestsReviewTable", "DsrReviewModal", "DsrSlaWarningBadge", "RetentionScheduleTable", "PaginationBar", "DestructiveConfirmDialog"]
     api_operations:
       - "GET /api/v1/admin/audit-logs"
       - "GET /api/v1/dpo/audit-logs"
@@ -1027,8 +1046,8 @@ screens:
         - { name: "toDate", scope: "server", label: "Đến ngày" }
       row_action: "Chọn ngày trên lịch hoặc dòng bảng bằng chuột/Enter/Space để mở AttendanceDayDetailModal ở giữa màn hình"
       table_spec:
-        columns_pattern: "Bảng nhật ký chấm công cá nhân dùng DataTable + EntityCell"
-        row_click: "Chọn ngày trên lịch hoặc dòng bảng mở AttendanceDayDetailModal ở giữa màn hình"
+        columns: ["Ngày công", "Ca làm việc [EntityCell]", "Giờ vào", "Giờ ra", "Trạng thái"]
+        row_click: "Chọn ngày trên lịch hoặc dòng bảng (chuột/Enter/Space) mở AttendanceDayDetailModal ở giữa màn hình"
       empty_cta: "Về tháng hiện tại"
       banners_allowed: ["Lỗi tải dữ liệu có nút Thử lại"]
     states: ["loading", "ready", "empty", "day_detail_open", "submitting_excuse", "EXCUSE_WINDOW_EXPIRED", "EXCUSE_ALREADY_PENDING", "PERIOD_LOCKED", "VALIDATION_FAILED", "error"]
@@ -1080,17 +1099,17 @@ screens:
     interaction_spec:
       primary_cta: "Gửi đơn giải trình"
       filters:
-        - { name: "status", scope: "server", label: "Trạng thái đơn", control: "NativeSelect" }
+        - { name: "status", scope: "server", label: "Trạng thái đơn", control: "SearchableCombobox" }
         - { name: "keyword", scope: "client_current_page", label: "Lọc nhanh trên trang hiện tại theo lý do hoặc mã đơn" }
       row_action: "Bấm dòng hoặc EntityCell mở ExcuseDetailModal ở giữa màn hình; bỏ nút 'Chi tiết' (icon con mắt) thừa"
       table_spec:
-        columns_pattern: "Bảng đơn giải trình cá nhân dùng DataTable + EntityCell, tối đa 5-6 cột cốt lõi"
-        actions_column: "Bỏ nút 'Chi tiết' (icon con mắt Eye) thừa; bấm dòng hoặc EntityCell mở ExcuseDetailModal ở giữa màn hình"
+        columns: ["Đơn giải trình [EntityCell]", "Loại đơn", "Ngày công", "Giờ đề xuất", "Trạng thái"]
+        actions_column: "Không có cột Thao tác (bỏ nút 'Chi tiết' icon con mắt Eye thừa); bấm dòng hoặc EntityCell mở ExcuseDetailModal ở giữa màn hình"
         modal_detail_fields: "Đẩy lý do giải trình dài và phản hồi xét duyệt vào ExcuseDetailModal"
       empty_cta: "Gửi đơn giải trình"
       banners_allowed: ["Lỗi tải dữ liệu có nút Thử lại"]
     states: ["loading", "ready", "empty", "submitting", "EXCUSE_WINDOW_EXPIRED", "EXCUSE_ALREADY_PENDING", "PERIOD_LOCKED", "VALIDATION_FAILED", "error"]
-    components: ["AdminShellLayout", "SkipLink", "PageHeader", "InlineErrorBanner", "FilterToolbar", "NativeSelect", "DataTable", "EntityCell", "PaginationBar", "ExcuseDetailModal", "SubmitExcuseModal", "Textarea", "InAppConfirmDialog"]
+    components: ["AdminShellLayout", "SkipLink", "PageHeader", "InlineErrorBanner", "FilterToolbar", "SearchableCombobox", "DataTable", "EntityCell", "PaginationBar", "ExcuseDetailModal", "SubmitExcuseModal", "Textarea", "InAppConfirmDialog"]
     api_operations:
       - "GET /api/v1/employee/excuse-requests"
       - "POST /api/v1/employee/excuse-requests"
@@ -1109,15 +1128,16 @@ screens:
       primary_cta: "Tạo yêu cầu mới"
       filters:
         - { name: "keyword", scope: "client_current_page", label: "Lọc nhanh trên trang hiện tại theo nội dung yêu cầu" }
-        - { name: "status", scope: "client_current_page", label: "Lọc trên trang hiện tại theo trạng thái", control: "NativeSelect" }
-      row_action: "Bấm dòng hoặc EntityCell xem chi tiết tiến độ và phản hồi yêu cầu trong Modal căn giữa"
+        - { name: "status", scope: "client_current_page", label: "Lọc trên trang hiện tại theo trạng thái", control: "SearchableCombobox" }
+      row_action: "Bấm dòng hoặc EntityCell mở DsrDetailModal ở giữa màn hình để xem chi tiết tiến độ và phản hồi yêu cầu"
       table_spec:
-        columns_pattern: "Bảng yêu cầu dữ liệu cá nhân dùng DataTable + EntityCell"
-        row_click: "Bấm dòng hoặc EntityCell mở Modal xem chi tiết tiến độ và phản hồi yêu cầu"
+        columns: ["Yêu cầu [EntityCell]", "Loại yêu cầu", "Ngày gửi", "Hạn phản hồi (72 giờ)", "Trạng thái"]
+        row_click: "Bấm dòng hoặc EntityCell mở DsrDetailModal ở giữa màn hình xem tiến độ và phản hồi yêu cầu"
+        modal_detail_fields: "Đẩy nội dung yêu cầu chi tiết và phản hồi của Cán bộ bảo vệ dữ liệu vào DsrDetailModal"
       empty_cta: "Tạo yêu cầu mới"
       banners_allowed: ["Lỗi tải dữ liệu có nút Thử lại"]
     states: ["loading", "ready", "empty", "submitting_request", "VALIDATION_FAILED", "CONFLICT", "error"]
-    components: ["AdminShellLayout", "SkipLink", "PageHeader", "InlineErrorBanner", "FilterToolbar", "NativeSelect", "DataTable", "EntityCell", "PaginationBar", "Modal", "CreateDsrModal", "DsrSlaWarningBadge", "Badge", "Button", "Textarea", "InAppConfirmDialog"]
+    components: ["AdminShellLayout", "SkipLink", "PageHeader", "InlineErrorBanner", "FilterToolbar", "SearchableCombobox", "DataTable", "EntityCell", "PaginationBar", "DsrDetailModal", "CreateDsrModal", "DsrSlaWarningBadge", "Badge", "Button", "Textarea", "InAppConfirmDialog"]
     api_operations:
       - "GET /api/v1/employee/data-requests"
       - "POST /api/v1/employee/data-requests"
@@ -1245,7 +1265,7 @@ components:
       description: "Liên kết ẩn hiện khi nhấn Tab ở đầu trang giúp người dùng bàn phím và trình đọc màn hình nhảy thẳng tới vùng nội dung chính"
     - name: "PageHeader"
       members: ["PageHeader"]
-      description: "Phần đầu trang chuẩn dùng Sentence case, gồm tiêu đề 2-6 từ khớp nhãn điều hướng, phụ đề tối đa 1 câu ngắn và tối đa 1 nút hành động chính; tuyệt đối không chứa bộ lọc"
+      description: "Phần đầu trang chuẩn dùng Sentence case, gồm tiêu đề 2-6 từ khớp nhãn điều hướng, phụ đề tối đa 1 câu ngắn và tối đa 1 nút Hành động chính (kèm nút phụ đồng cỡ size='md' khi cần); tuyệt đối không chứa bộ lọc"
     - name: "InlineErrorBanner"
       members: ["InlineErrorBanner"]
       description: "Biểu ngữ trạng thái hoặc lỗi đặt tại ConditionalBannerSlot ngay dưới PageHeader, hiển thị thông điệp tiếng Việt từ display_glossary kèm nút Thử lại khi lỗi tải dữ liệu"
@@ -1259,19 +1279,19 @@ components:
       members: ["FilterToolbar", "AttendanceFilterToolbar", "EmployeeFilterToolbar"]
       description: "Thanh lọc đa tiêu chí đồng bộ tham số URL (áp dụng cả mọi tab của UI-13); mọi control đồng nhất cao 36px (h-9), bo góc rounded-lg, chữ text-xs trên desktop và >= 44px trên mobile; nút Tìm kiếm/Đặt lại dùng độ rộng tự nhiên w-auto"
     - name: "DataTable"
-      members: ["DataTable", "EmptyState"]
+      members: ["DataTable", "TableSkeleton", "EmptyState"]
       description: "Bảng dữ liệu chuẩn hỗ trợ sắp xếp, chọn hàng loạt, kích hoạt mở Modal chi tiết bằng bàn phím, khung xương tải (TableSkeleton) và trạng thái trống có hành động gợi ý; tối đa 5-6 cột cốt lõi trên màn hình có Modal chi tiết"
     - name: "EntityCell"
       members: ["EntityCell"]
       description: "Ô định danh thực thể thống nhất 2 dòng (Nhân sự, Cơ sở, Phòng ban, Ca, Trạm, Đơn): Dòng 1 tên chính in đậm đóng vai trò nút liên kết mở Modal chi tiết bằng chuột/Enter/Space; Dòng 2 mã định danh font-mono mờ"
     - name: "TableRowActions"
       members: ["TableRowActions"]
-      description: "Cột cuối tên duy nhất 'Thao tác' căn phải (text-right), dính phải chỉ trên >= md (md:sticky md:right-0), cấm nút icon con mắt (Eye) và Switch gạt trực tiếp trên hàng bảng; bảng danh mục dùng tối đa 2 nút icon (size='icon', variant='ghost', Tooltip + aria-label) + menu '...'; bảng phê duyệt/xử lý dùng tối đa 2 nút chữ ngắn size='sm' + menu '...'"
+      description: "Cột cuối tên duy nhất 'Thao tác' căn phải (text-right), dính phải chỉ trên >= md (md:sticky md:right-0), cấm nút icon con mắt (Eye) và Switch gạt trực tiếp trên hàng bảng; bảng danh mục dùng tối đa 2 nút icon (size='icon', variant='ghost', Tooltip + aria-label) và gom hành động thứ 3 trở đi hoặc hành động nhạy cảm/rủi ro cao (như xoay vòng khóa) vào menu '...'; bảng phê duyệt/xử lý dùng tối đa 2 nút chữ ngắn size='sm' + menu '...'"
     - name: "PaginationBar"
       members: ["PaginationBar"]
       description: "Thanh phân trang chuẩn hóa đồng bộ số trang vào URL và đạt vùng chạm >= 44x44px trên di động"
     - name: "Modal"
-      members: ["Modal", "AttendanceDetailModal", "AttendanceDayDetailModal", "CreateManualAttendanceModal", "AdjustAttendanceModal", "ExportReportModal", "EmployeeFormModal", "EmployeeDetailModal", "EmployeeActionModal", "BulkImportEmployeesModal", "ChangeRoleModal", "SiteFormModal", "DepartmentFormModal", "ShiftFormModal", "AssignShiftModal", "EditShiftAssignmentModal", "HolidayFormModal", "LeaveRecordFormModal", "CancelLeaveModal", "ExcuseDetailModal", "ApproveExcuseModal", "RejectExcuseModal", "DlqConflictDetailModal", "ResolveDlqConflictModal", "LockPayrollModal", "UnlockPayrollModal", "KioskDetailModal", "KioskRegistrationModal", "KioskConfigModal", "ReissuedTokenDialog", "AuditDiffModal", "DsrReviewModal", "SubmitExcuseModal", "ConsentModal", "ConsentWithdrawalModal", "PinManagementModal", "CreateDsrModal", "ChangePasswordModal"]
+      members: ["Modal", "AttendanceDetailModal", "AttendanceDayDetailModal", "CreateManualAttendanceModal", "AdjustAttendanceModal", "BulkAdjustAttendanceModal", "ExportReportModal", "EmployeeFormModal", "EmployeeDetailModal", "EmployeeActionModal", "BulkImportEmployeesModal", "ChangeRoleModal", "SiteFormModal", "DepartmentFormModal", "ShiftFormModal", "AssignShiftModal", "EditShiftAssignmentModal", "HolidayFormModal", "LeaveRecordFormModal", "CancelLeaveModal", "ExcuseDetailModal", "ApproveExcuseModal", "RejectExcuseModal", "DlqConflictDetailModal", "ResolveDlqConflictModal", "LockPayrollModal", "UnlockPayrollModal", "KioskDetailModal", "KioskRegistrationModal", "KioskConfigModal", "ReissuedTokenDialog", "AuditDiffModal", "DsrReviewModal", "DsrDetailModal", "SubmitExcuseModal", "ConsentModal", "ConsentWithdrawalModal", "PinManagementModal", "CreateDsrModal", "ChangePasswordModal"]
       description: "Hộp thoại căn giữa duy nhất cho 100% luồng Tạo mới, Chỉnh sửa và Xem chi tiết trên desktop với 5 cỡ (sm, md, lg, xl, full), chuyển thành Bottom Sheet trên mobile (< 640px); bẫy tiêu điểm, đóng bằng Esc, khôi phục tiêu điểm, cấm ghi đè position hoặc bóp kích thước trên DialogContent"
     - name: "InAppConfirmDialog"
       members: ["InAppConfirmDialog"]
@@ -1281,10 +1301,7 @@ components:
       description: "Hộp thoại xác nhận 2 bước căn giữa kèm tóm tắt tác động tối đa 3 gạch đầu dòng cho tác vụ phá hủy hoặc rủi ro cao; đặt nút Hủy bên trái, Hành động chính bên phải, bẫy tiêu điểm và hỗ trợ phím Esc"
     - name: "SearchableCombobox"
       members: ["SearchableCombobox"]
-      description: "Ô Dropbar chỉ để bấm chọn với trigger <button role='combobox'> (cấm focus nhập chữ trực tiếp lên trigger và cấm xóa trắng giá trị đang chọn khi mở); danh sách ngắn dùng searchable: false, danh sách dài (userId, actorId hoặc > 15 mục) đặt ô tìm kiếm trong popover (searchable: true) hỗ trợ ArrowDown/ArrowUp/Home/End/Enter/Esc và tự cuộn mục đang chọn"
-    - name: "NativeSelect"
-      members: ["NativeSelect"]
-      description: "Bộ chọn danh sách ngắn chuẩn thay thế Radix Select dư thừa; đồng nhất chiều cao h-9, bo góc rounded-lg, cỡ chữ text-xs trên desktop và >= 44px trên mobile"
+      description: "Ô Dropbar duy nhất cho mọi danh sách chọn trên toàn Cổng Web với trigger <button role='combobox'> (cấm focus nhập chữ trực tiếp lên trigger và cấm xóa trắng giá trị đang chọn khi mở), render popover qua Portal; danh sách ngắn (<= 15 mục, trạng thái, múi giờ, năm) dùng searchable: false, danh sách dài (userId, actorId hoặc > 15 mục) đặt ô tìm kiếm trong popover (searchable: true) hỗ trợ ArrowDown/ArrowUp/Home/End/Enter/Esc và tự cuộn mục đang chọn; tách rõ size='sm' (h-9 text-xs, rounded-lg; >= 44px trên mobile) trong FilterToolbar và size='md' (h-10 min-h-[44px] text-sm) trong biểu mẫu Modal/Auth"
     - name: "Badge"
       members: ["Badge"]
       description: "Huy hiệu trạng thái hiển thị biểu tượng (truyền qua prop icon) và nhãn chữ Sentence case trên cùng 1 hàng ngang theo display_glossary; cấm ALL CAPS"
@@ -1305,7 +1322,7 @@ components:
       description: "Ô chọn dùng cho chọn hàng loạt trên DataTable, bộ lọc trạng thái nhị phân và xác nhận đồng thuận mặc định không tích sẵn"
     - name: "Input"
       members: ["Input"]
-      description: "Trường nhập liệu một dòng đồng nhất chiều cao h-9, bo góc rounded-lg, giữ hiển thị song song chú thích định dạng và thông báo lỗi"
+      description: "Trường nhập liệu một dòng tách rõ ngữ cảnh kích thước: size='sm' (h-9 text-xs, bo góc rounded-lg; >= 44px trên mobile) trong FilterToolbar và size='md' (h-10 min-h-[44px] text-sm) trong biểu mẫu Modal/Auth; luôn giữ hiển thị song song chú thích định dạng và thông báo lỗi"
     - name: "Textarea"
       members: ["Textarea"]
       description: "Trường nhập văn bản nhiều dòng cho lý do giải trình, ghi chú xử lý xung đột, lý do từ chối hoặc mở khóa kỳ công"
@@ -1318,8 +1335,8 @@ components:
       members: ["ForgotPasswordForm", "ResetPasswordForm"]
       description: "Biểu mẫu gửi yêu cầu đặt lại mật khẩu qua email nội bộ và thiết lập mật khẩu mới bằng liên kết hiệu lực 15 phút"
     - name: "LiveAttendanceTable & AttendanceHistoryTimeline"
-      members: ["LiveAttendanceTable", "AttendanceHistoryTimeline"]
-      description: "Bảng sự kiện chấm công cập nhật thời gian thực xây trên DataTable/EntityCell và dòng thời gian lịch sử chỉnh sửa công hiển thị trong AttendanceDetailModal"
+      members: ["LiveAttendanceTable", "AttendanceKpiStrip", "AttendanceHistoryTimeline"]
+      description: "Bảng sự kiện chấm công cập nhật thời gian thực xây trên DataTable/EntityCell, dải chỉ số chấm công (AttendanceKpiStrip) và dòng thời gian lịch sử chỉnh sửa công hiển thị trong AttendanceDetailModal"
     - name: "EmployeeDirectoryViews"
       members: ["EmployeeTable", "EmploymentAndBiometricStatusBadges", "SiteAssignmentMultiSelect"]
       description: "Bảng hồ sơ nhân sự hiển thị tách bạch trạng thái làm việc và sinh trắc học theo display_glossary kèm bộ chọn cơ sở chính và cơ sở phụ"

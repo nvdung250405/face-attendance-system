@@ -1,9 +1,26 @@
 /**
- * Hợp đồng dữ liệu Xác thực, Vai trò & Hồ sơ Người dùng (DATA-WEB-001, API-WEB-001, API-WEB-002).
+ * Hợp đồng dữ liệu Xác thực, Vai trò, Khôi phục mật khẩu & Hồ sơ Người dùng
+ * (openapi.yaml, stomp-websocket.yaml, DATA-WEB-001).
  */
 
-export type UserRole = 'HR_MANAGER' | 'EMPLOYEE' | 'ADMIN' | 'DPO'
-export type UserStatus = 'PENDING_CONSENT' | 'ACTIVE' | 'INACTIVE' | 'TERMINATED' | 'SUSPENDED'
+export type UserRole = 'EMPLOYEE' | 'HR_MANAGER' | 'DPO' | 'ADMIN'
+export type EmploymentStatus = 'ACTIVE' | 'SUSPENDED' | 'TERMINATED'
+export type BiometricStatus =
+  | 'NOT_CONSENTED'
+  | 'CONSENTED_PENDING_ENROLL'
+  | 'ENROLLED'
+  | 'WITHDRAWN'
+
+/** @deprecated Giữ tương thích tạm thời cho các view/test chưa chuyển đổi sang EmploymentStatus */
+export type UserStatus = EmploymentStatus | 'PENDING_CONSENT'
+
+export type ForcedLogoutReason = 'SESSION_REVOKED' | 'ROLE_CHANGED'
+
+export interface ForcedLogoutBanner {
+  readonly reason: ForcedLogoutReason
+  readonly message: string
+  readonly occurredAt: string
+}
 
 export interface UserProfile {
   readonly id: number
@@ -11,44 +28,77 @@ export interface UserProfile {
   readonly fullName: string
   readonly email: string
   readonly role: UserRole
-  readonly status: UserStatus
-  readonly department: string
-  readonly hasBiometric?: boolean
-  readonly hasPin?: boolean
+  readonly siteId: number
+  readonly allowedSiteIds?: number[]
+  readonly departmentId?: number | null
+  readonly departmentName?: string | null
+  readonly employmentStatus: EmploymentStatus
+  readonly biometricStatus: BiometricStatus
+  readonly terminatedDate?: string | null
+  readonly pinLockedUntil?: string | null
   readonly mustChangePassword?: boolean
+  /** @deprecated Alias tương thích tạm thời tới Wave 2/3 */
+  readonly status?: UserStatus
+  /** @deprecated Alias tương thích tạm thời tới Wave 2/3 */
+  readonly department?: string
+  /** @deprecated Alias tương thích tạm thời tới Wave 2/3 */
+  readonly hasBiometric?: boolean
+  /** @deprecated Alias tương thích tạm thời tới Wave 2/3 */
+  readonly hasPin?: boolean
   readonly createdAt?: string
 }
 
 export interface AuthSession {
   accessToken: string
-  refreshToken: string
+  refreshToken?: string
   tokenType: 'Bearer'
   expiresAt: number // Unix timestamp (milliseconds)
   user: UserProfile
 }
 
 export interface LoginRequest {
-  username: string
+  identifier: string
   password: string
+  /** @deprecated Alias tương thích tạm thời cho mock/test cũ */
+  username?: string
+  /** @deprecated Alias tương thích tạm thời cho mock/test cũ */
+  email?: string
 }
 
-export interface LoginResponse {
+export interface AuthTokenResponse {
   accessToken: string
-  refreshToken: string
+  refreshToken?: string
   tokenType: string
-  expiresIn: number // seconds
+  expiresIn?: number // seconds
+  expiresInSeconds?: number // seconds (openapi.yaml)
   user: UserProfile
 }
 
+export type LoginResponse = AuthTokenResponse
+
 export interface TokenResponse {
   accessToken: string
-  refreshToken: string
+  refreshToken?: string
   tokenType: string
-  expiresIn: number // seconds
+  expiresIn?: number // seconds
+  expiresInSeconds?: number // seconds (openapi.yaml)
 }
 
 export interface ChangePasswordRequest {
   currentPassword?: string
   oldPassword?: string
+  newPassword: string
+}
+
+export interface ForgotPasswordRequest {
+  email: string
+}
+
+export interface ForgotPasswordResponse {
+  message: string
+}
+
+export interface ResetPasswordRequest {
+  token: string
   newPassword: string
 }

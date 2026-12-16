@@ -246,6 +246,39 @@ export function extractDepartmentSlug(department: string): string {
   return 'GEN'
 }
 
+export function extractSiteSlug(siteName: string): string {
+  if (!siteName || !siteName.trim()) return 'GEN'
+  const locSlug = extractLocationSlug(siteName)
+  if (locSlug !== 'GEN') {
+    return locSlug.slice(0, 6)
+  }
+  const normalized = removeVietnameseTones(siteName.trim().toLowerCase())
+    .replace(/\bco so\b|\bchi nhanh\b|\bvan phong\b|\btru so\b/g, '')
+    .replace(/[^a-z0-9\s]/g, '')
+    .trim()
+  const words = normalized.split(/\s+/).filter(Boolean)
+  if (words.length > 1) {
+    return words
+      .map((w) => w[0].toUpperCase())
+      .join('')
+      .slice(0, 6)
+  }
+  if (words.length === 1 && words[0].length >= 2) {
+    return words[0].slice(0, 6).toUpperCase()
+  }
+  return 'GEN'
+}
+
+export function previewSiteCode(siteName: string): string {
+  const siteSlug = extractSiteSlug(siteName)
+  return `SITE-${siteSlug}-01`
+}
+
+export function previewDepartmentCode(departmentName: string): string {
+  const deptSlug = extractDepartmentSlug(departmentName)
+  return `DEPT-${deptSlug}-01`
+}
+
 export function previewEmployeeCode(department: string): string {
   const deptSlug = extractDepartmentSlug(department)
   const yearSuffix = new Date().getFullYear().toString().slice(-2)

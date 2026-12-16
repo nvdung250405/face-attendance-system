@@ -1,74 +1,91 @@
 /**
- * Hợp đồng dữ liệu Ca làm việc và Phân ca Nhân sự (API-WEB-011, FR-SYS-018, APD-WEB-005).
+ * Hợp đồng dữ liệu Ca làm việc và Phân ca Nhân sự (openapi.yaml) [FR-11].
  */
+
+export type Weekday = 'MON' | 'TUE' | 'WED' | 'THU' | 'FRI' | 'SAT' | 'SUN'
 
 export interface ShiftItem {
   readonly id: number
   readonly shiftCode: string
-  readonly name: string
-  /** @deprecated Alias thừa thãi, sử dụng name theo chuẩn backend */
-  readonly shiftName?: string
-  readonly startTime: string // Định dạng HH:mm, ví dụ "08:00"
-  readonly endTime: string // Định dạng HH:mm, ví dụ "17:30"
+  readonly shiftName: string
+  readonly startTime: string // HH:mm:ss hoặc HH:mm khi hiển thị
+  readonly endTime: string // HH:mm:ss hoặc HH:mm khi hiển thị
+  readonly workingDays: Weekday[]
   readonly gracePeriodMinutes: number // 0-60 phút
-  readonly isOvernight?: boolean
+  readonly maxPairingWindowHours: number // 8-20 giờ
+  readonly isOvernight: boolean
   readonly isActive: boolean
+  /** @deprecated Alias hiển thị tạm thời tới Wave 2; luôn đọc `shiftName` */
+  readonly name?: string
   readonly createdAt?: string
   readonly updatedAt?: string
 }
 
 export interface CreateShiftRequest {
   shiftCode?: string
-  name: string
-  /** @deprecated Alias thừa thãi, sử dụng name */
-  shiftName?: string
-  startTime: string
-  endTime: string
+  shiftName: string
+  startTime: string // HH:mm:ss
+  endTime: string // HH:mm:ss
+  workingDays: Weekday[]
   gracePeriodMinutes?: number
+  maxPairingWindowHours?: number
   isOvernight?: boolean
+  isActive?: boolean
 }
 
-export interface UpdateShiftRequest {
-  name?: string
-  /** @deprecated Alias thừa thãi, sử dụng name */
+export type UpdateShiftRequest = CreateShiftRequest
+
+export interface PatchShiftRequest {
   shiftName?: string
-  startTime?: string
-  endTime?: string
   gracePeriodMinutes?: number
-  isOvernight?: boolean
+  maxPairingWindowHours?: number
   isActive?: boolean
 }
 
 export interface EmployeeShiftAssignment {
   readonly id: number
-  readonly employeeId: number
-  /** @deprecated Alias thừa thãi, sử dụng employeeId */
-  readonly userId?: number
-  readonly employeeCode: string
-  readonly fullName: string
+  readonly userId: number
   readonly shiftId: number
-  readonly shiftCode: string
-  readonly shiftName: string
-  readonly effectiveStartDate: string // YYYY-MM-DD
-  readonly effectiveEndDate: string // YYYY-MM-DD
-  /** @deprecated Alias thừa thãi, sử dụng effectiveStartDate */
-  readonly effectiveFrom?: string
-  /** @deprecated Alias thừa thãi, sử dụng effectiveEndDate */
-  readonly effectiveTo?: string | null
+  readonly effectiveFrom: string // YYYY-MM-DD
+  readonly effectiveTo: string | null
+  /** @deprecated Alias hiển thị tạm thời tới Wave 2; luôn đọc `userId` */
+  readonly employeeId?: number
+  readonly employeeCode?: string
+  readonly fullName?: string
+  readonly shiftCode?: string
+  readonly shiftName?: string
+  /** @deprecated Alias hiển thị tạm thời tới Wave 2; luôn đọc `effectiveFrom` */
+  readonly effectiveStartDate?: string
+  /** @deprecated Alias hiển thị tạm thời tới Wave 2; luôn đọc `effectiveTo` */
+  readonly effectiveEndDate?: string | null
   readonly createdAt?: string
 }
 
 export interface AssignShiftRequest {
-  employeeId: number
-  /** @deprecated Alias thừa thãi, sử dụng employeeId */
-  userId?: number
+  userId: number
   shiftId: number
-  effectiveStartDate: string // YYYY-MM-DD
-  effectiveEndDate: string // YYYY-MM-DD
-  /** @deprecated Alias thừa thãi, sử dụng effectiveStartDate */
-  effectiveFrom?: string
-  /** @deprecated Alias thừa thãi, sử dụng effectiveEndDate */
-  effectiveTo?: string
+  effectiveFrom: string // YYYY-MM-DD
+  effectiveTo?: string | null // YYYY-MM-DD
+}
+
+export interface BatchAssignShiftRequest {
+  userIds: number[]
+  shiftId: number
+  effectiveFrom: string // YYYY-MM-DD
+  effectiveTo?: string | null // YYYY-MM-DD
+}
+
+export interface UpdateEmployeeShiftRequest {
+  effectiveTo: string | null // YYYY-MM-DD hoặc null để bỏ ngày kết thúc
+}
+
+export interface EmployeeShiftQueryCriteria {
+  userId?: number
+  shiftId?: number
+  siteId?: number
+  page?: number
+  size?: number
+  sort?: string
 }
 
 export interface OverlapConflictInfo {
@@ -76,26 +93,4 @@ export interface OverlapConflictInfo {
   readonly suggestedStartDate?: string
   readonly suggestedEndDate?: string
   readonly message?: string
-}
-export interface BatchAssignShiftRequest {
-  userIds?: number[]
-  shiftId: number
-  effectiveFrom?: string
-  effectiveTo?: string
-  // Legacy aliases for backward compatibility (F-SPEC-07)
-  employeeIds?: number[]
-  effectiveStartDate?: string
-  effectiveEndDate?: string
-}
-
-export interface BatchAssignResult {
-  total: number
-  successCount: number
-  failedCount: number
-  failures: Array<{
-    employeeId: number
-    employeeName?: string
-    reason: string
-  }>
-  assignments: EmployeeShiftAssignment[]
 }

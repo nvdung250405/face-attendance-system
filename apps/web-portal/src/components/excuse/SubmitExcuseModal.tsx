@@ -1,46 +1,130 @@
 /**
- * SubmitExcuseModal: Modal Nộp Đơn Giải Trình Công Dành Cho Nhân Viên
- * (FR-BE-014, API-BE-026, APD-BE-015, UI-WEB-005, TASK-WEB-012).
+ * SubmitExcuseModal: Modal Nộp Đơn Giải Trình Công Dành Cho Nhân Viên (UI-16, FR-15).
+ * Hỗ trợ đầy đủ cả 2 loại đơn chuẩn OpenAPI:
+ * - ADJUST_PUNCH: Điều chỉnh lượt chấm công đã có (yêu cầu attendanceLogId).
+ * - MISSING_PUNCH: Bổ sung lượt chấm công bị thiếu (attendanceLogId = null, bắt buộc requestedPunchTimestamp).
  */
 
-import React, { useState, useRef, useEffect } from 'react'
+import React, { useState, useRef, useEffect, useMemo } from 'react'
+import { Button, Input, Label, Modal, SearchableCombobox, Textarea } from '@/components/ui'
+import { normalizeApiError } from '@/services/errorNormalizer'
+import { getExcuseTypeLabel, getPunchTypeLabel } from '@/constants/domainLabels'
 import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-  DialogDescription,
-  DialogFooter,
-} from '@/components/ui/dialog'
-import { Button } from '@/components/ui'
-import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
-import { excuseService } from '@/services/excuseService'
+  formatLocalDateISO,
+  fromHanoiDateTimeLocalToISO,
+  toHanoiDateISO,
+} from '@/utils/date'
 import { AlertTriangle, Clock, Send, CheckCircle2 } from 'lucide-react'
+import type { ExcuseType, PunchType } from '@/types'
+
+export interface SubmitExcusePayload {
+  excuseType: ExcuseType
+  attendanceLogId?: number | null
+  targetDate: string
+  punchType: PunchType
+  requestedPunchTimestamp?: string | null
+  reason: string
+}
+
+export interface ExcusePunchOption {
+  logId: number
+  label: string
+  punchTime?: string
+  date?: string
+  punchType?: PunchType
+}
 
 export interface SubmitExcuseModalProps {
   isOpen: boolean
   onClose: () => void
   attendanceLogId?: number
+  punchOptions?: ExcusePunchOption[]
   attendanceDate?: string
   currentPunchTime?: string
+  defaultExcuseType?: ExcuseType
+  defaultPunchType?: PunchType
+  onSubmitExcuse?: (payload: SubmitExcusePayload) => Promise<unknown>
   onSuccess?: () => void
 }
 
-export const SubmitExcuseModal: React.FC<SubmitExcuseModalProps> = ({
-  isOpen,
+const SubmitExcuseModalInner: React.FC<
+  Omit<SubmitExcuseModalProps, 'isOpen'> & {
+    onForceClose: () => void
+    onDirtyChange: (dirty: boolean) => void
+  }
+> = ({
   onClose,
+  onForceClose,
+  onDirtyChange,
   attendanceLogId,
+  punchOptions,
   attendanceDate,
   currentPunchTime,
+  defaultExcuseType,
+  defaultPunchType,
+  onSubmitExcuse,
   onSuccess,
 }) => {
+  const initialHasLog = Boolean(attendanceLogId || (punchOptions && punchOptions.length > 0))
+  const [excuseType, setExcuseType] = useState<ExcuseType>(
+    defaultExcuseType ?? (initialHasLog ? 'ADJUST_PUNCH' : 'MISSING_PUNCH')
+  )
+  const [selectedLogId, setSelectedLogId] = useState<number | undefined>(attendanceLogId)
+  const [targetDate, setTargetDate] = useState<string>(
+    () => (attendanceDate ? toHanoiDateISO(attendanceDate) : '') || formatLocalDateISO(new Date())
+  )
+  const [punchType, setPunchType] = useState<PunchType>(defaultPunchType ?? 'CHECK_IN')
   const [reason, setReason] = useState('')
   const [requestedPunchTimestamp, setRequestedPunchTimestamp] = useState('')
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
   const [isSuccess, setIsSuccess] = useState(false)
   const successTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  const isDirty = reason.trim().length > 0 || requestedPunchTimestamp.trim().length > 0
+  useEffect(() => {
+    onDirtyChange(isDirty && !isSuccess)
+  }, [isDirty, isSuccess, onDirtyChange])
+
+  const effectiveLogId = useMemo(() => {
+    if (excuseType === 'MISSING_PUNCH') return undefined
+    if (punchOptions && punchOptions.length > 0) {
+      if (selectedLogId && punchOptions.some((opt) => opt.logId === selectedLogId)) {
+        return selectedLogId
+      }
+      if (attendanceLogId && punchOptions.some((opt) => opt.logId === attendanceLogId)) {
+        return attendanceLogId
+      }
+      return punchOptions[0].logId
+    }
+    return attendanceLogId
+  }, [excuseType, punchOptions, selectedLogId, attendanceLogId])
+
+  const selectedOption = useMemo(
+    () => punchOptions?.find((opt) => opt.logId === effectiveLogId),
+    [punchOptions, effectiveLogId]
+  )
+
+  const effectiveDate =
+    excuseType === 'ADJUST_PUNCH'
+      ? selectedOption?.date || attendanceDate || targetDate
+      : targetDate
+  const effectivePunchTime = selectedOption?.punchTime || currentPunchTime
+  const effectivePunchType: PunchType =
+    excuseType === 'ADJUST_PUNCH' && selectedOption?.punchType
+      ? selectedOption.punchType
+      : punchType
+
+  const ageDays = useMemo(() => {
+    if (!effectiveDate) return null
+    const todayIso = formatLocalDateISO(new Date())
+    const targetIso = toHanoiDateISO(effectiveDate)
+    if (!todayIso || !targetIso) return null
+    const diffMs = Date.parse(`${todayIso}T00:00:00Z`) - Date.parse(`${targetIso}T00:00:00Z`)
+    return Math.floor(diffMs / 86_400_000)
+  }, [effectiveDate])
+
+  const isExpiredWindow = ageDays !== null && ageDays > 30
 
   useEffect(() => {
     return () => {
@@ -50,18 +134,45 @@ export const SubmitExcuseModal: React.FC<SubmitExcuseModalProps> = ({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (!attendanceLogId) {
-      setErrorMessage('Không xác định được lượt chấm công cần giải trình.')
+    if (isSubmitting) return
+
+    if (excuseType === 'ADJUST_PUNCH' && !effectiveLogId) {
+      setErrorMessage('Không xác định được lượt chấm công cần điều chỉnh.')
       return
     }
 
-    if (!reason.trim()) {
-      setErrorMessage('Vui lòng nhập lý do giải trình.')
+    const normalizedDate = toHanoiDateISO(effectiveDate)
+    if (!normalizedDate) {
+      setErrorMessage('Vui lòng chọn ngày công cần giải trình hợp lệ.')
       return
     }
 
-    if (reason.length > 500) {
-      setErrorMessage('Lý do giải trình không được vượt quá 500 ký tự.')
+    if (isExpiredWindow) {
+      setErrorMessage(
+        `Ngày chấm công đã quá 30 ngày (${ageDays} ngày), không thể nộp đơn giải trình.`
+      )
+      return
+    }
+
+    const formattedTimestamp = requestedPunchTimestamp
+      ? fromHanoiDateTimeLocalToISO(requestedPunchTimestamp) || undefined
+      : undefined
+
+    if (excuseType === 'MISSING_PUNCH' && !formattedTimestamp) {
+      setErrorMessage(
+        `Đơn ${getExcuseTypeLabel('MISSING_PUNCH').toLowerCase()} bắt buộc nhập thời gian đề xuất.`
+      )
+      return
+    }
+
+    const trimmedReason = reason.trim()
+    if (trimmedReason.length < 5) {
+      setErrorMessage('Vui lòng nhập lý do giải trình (tối thiểu 5 ký tự).')
+      return
+    }
+
+    if (trimmedReason.length > 1000) {
+      setErrorMessage('Lý do giải trình không được vượt quá 1000 ký tự.')
       return
     }
 
@@ -69,16 +180,16 @@ export const SubmitExcuseModal: React.FC<SubmitExcuseModalProps> = ({
     setIsSubmitting(true)
 
     try {
-      let formattedTimestamp: string | undefined = undefined
-      if (requestedPunchTimestamp) {
-        // Chuyển sang định dạng ISO-8601
-        formattedTimestamp = new Date(requestedPunchTimestamp).toISOString()
+      if (!onSubmitExcuse) {
+        throw new Error('Thiếu hàm gửi đơn giải trình.')
       }
-
-      await excuseService.submitExcuseRequest({
-        attendanceLogId,
-        reason: reason.trim(),
-        requestedPunchTimestamp: formattedTimestamp,
+      await onSubmitExcuse({
+        excuseType,
+        attendanceLogId: excuseType === 'ADJUST_PUNCH' ? (effectiveLogId ?? null) : null,
+        targetDate: normalizedDate,
+        punchType: effectivePunchType,
+        requestedPunchTimestamp: formattedTimestamp ?? null,
+        reason: trimmedReason,
       })
 
       setIsSuccess(true)
@@ -88,156 +199,298 @@ export const SubmitExcuseModal: React.FC<SubmitExcuseModalProps> = ({
         setReason('')
         setRequestedPunchTimestamp('')
         onSuccess?.()
-        onClose()
+        onForceClose()
       }, 1500)
     } catch (err: unknown) {
-      const errorObj = err as { message?: string }
-      setErrorMessage(errorObj.message || 'Không thể gửi đơn giải trình. Vui lòng thử lại.')
+      const normalized = normalizeApiError(err)
+      setErrorMessage(normalized.message || 'Không thể gửi đơn giải trình. Vui lòng thử lại.')
     } finally {
       setIsSubmitting(false)
     }
   }
 
-  const handleModalClose = () => {
-    if (!isSubmitting) {
-      if (successTimerRef.current) clearTimeout(successTimerRef.current)
-      setErrorMessage(null)
-      setIsSuccess(false)
-      onClose()
-    }
+  const isSubmitDisabled =
+    (excuseType === 'ADJUST_PUNCH' && !effectiveLogId) || isExpiredWindow || isSubmitting
+
+  return (
+    <>
+
+      {isSuccess ? (
+        <div className="py-8 flex flex-col items-center justify-center text-center space-y-3">
+          <div className="w-12 h-12 rounded-full bg-emerald-50 text-emerald-600 flex items-center justify-center">
+            <CheckCircle2 className="w-6 h-6" />
+          </div>
+          <h3 className="text-sm font-bold text-slate-900">Nộp đơn thành công!</h3>
+          <p className="text-xs text-slate-500 max-w-xs">
+            Đơn giải trình của bạn đã được gửi đến bộ phận HR để xem xét phê duyệt.
+          </p>
+        </div>
+      ) : (
+        <form onSubmit={(e) => void handleSubmit(e)} className="space-y-3.5 py-1">
+          {/* Chọn loại giải trình: ADJUST_PUNCH vs MISSING_PUNCH */}
+          <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-slate-100 text-xs">
+            <Button
+              type="button"
+              variant="ghost"
+              disabled={isSubmitting}
+              onClick={() => {
+                setErrorMessage(null)
+                setExcuseType('ADJUST_PUNCH')
+              }}
+              data-testid="excuse-type-adjust-btn"
+              className={`h-auto min-h-0 py-2 px-2.5 rounded-lg text-xs font-semibold transition-colors ${
+                excuseType === 'ADJUST_PUNCH'
+                  ? 'bg-white text-slate-900 shadow-2xs hover:bg-white'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              Điều chỉnh lượt công
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              disabled={isSubmitting}
+              onClick={() => {
+                setErrorMessage(null)
+                setExcuseType('MISSING_PUNCH')
+              }}
+              data-testid="excuse-type-missing-btn"
+              className={`h-auto min-h-0 py-2 px-2.5 rounded-lg text-xs font-semibold transition-colors ${
+                excuseType === 'MISSING_PUNCH'
+                  ? 'bg-white text-slate-900 shadow-2xs hover:bg-white'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              Bổ sung lượt thiếu
+            </Button>
+          </div>
+
+          {excuseType === 'ADJUST_PUNCH' && !effectiveLogId && (
+            <div
+              data-testid="excuse-missing-log-id-notice"
+              className="p-2.5 rounded-xl bg-amber-50/80 border border-amber-200 text-amber-800 text-xs flex items-start gap-2 leading-relaxed"
+            >
+              <AlertTriangle className="w-4 h-4 shrink-0 text-amber-600 mt-0.5" />
+              <div className="space-y-1">
+                <span>
+                  Chưa chọn lượt chấm công cần điều chỉnh. Hãy chọn từ chi tiết ngày hoặc chuyển sang
+                  chế độ <strong>Bổ sung lượt thiếu</strong>.
+                </span>
+              </div>
+            </div>
+          )}
+
+          {isExpiredWindow && (
+            <div
+              role="alert"
+              data-testid="excuse-expired-notice"
+              className="p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs flex items-start gap-2 leading-relaxed"
+            >
+              <AlertTriangle className="w-4 h-4 shrink-0 text-rose-600 mt-0.5" />
+              <span>
+                Ngày chấm công đã quá 30 ngày ({ageDays} ngày), không thể nộp đơn giải trình.
+              </span>
+            </div>
+          )}
+
+          {/* Bộ chọn lượt chấm công khi ADJUST_PUNCH */}
+          {excuseType === 'ADJUST_PUNCH' && punchOptions && punchOptions.length > 0 && (
+            <div className="space-y-1.5">
+              <Label htmlFor="excuse-punch-select" className="text-xs font-semibold text-slate-800">
+                Lượt chấm công cần điều chỉnh <span className="text-status-danger">*</span>
+              </Label>
+              <SearchableCombobox
+                id="excuse-punch-select"
+                data-testid="excuse-punch-select"
+                value={effectiveLogId != null ? String(effectiveLogId) : ''}
+                onChange={(val) => setSelectedLogId(Number(val))}
+                searchable={false}
+                clearable={false}
+                options={punchOptions.map((opt) => ({
+                  value: String(opt.logId),
+                  label: opt.label,
+                }))}
+              />
+            </div>
+          )}
+
+          {/* Ngày công & Loại lượt (bắt buộc cho MISSING_PUNCH hoặc hiển thị rõ cho ADJUST_PUNCH) */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            {excuseType === 'MISSING_PUNCH' && (
+              <Input
+                id="excuse-target-date"
+                data-testid="excuse-target-date-input"
+                type="date"
+                label="Ngày công bị thiếu *"
+                value={targetDate}
+                onChange={(e) => setTargetDate(e.target.value)}
+                required
+              />
+            )}
+
+            <div className={excuseType === 'ADJUST_PUNCH' ? 'sm:col-span-2 space-y-1.5' : 'space-y-1.5'}>
+              <Label htmlFor="excuse-punch-type" className="text-xs font-semibold text-slate-800">
+                Loại lượt chấm công <span className="text-status-danger">*</span>
+              </Label>
+              <SearchableCombobox
+                id="excuse-punch-type"
+                data-testid="excuse-punch-type-select"
+                value={effectivePunchType}
+                disabled={excuseType === 'ADJUST_PUNCH' && Boolean(selectedOption?.punchType)}
+                onChange={(val) => setPunchType(val as PunchType)}
+                searchable={false}
+                clearable={false}
+                options={[
+                  { value: 'CHECK_IN', label: getPunchTypeLabel('CHECK_IN') },
+                  { value: 'CHECK_OUT', label: getPunchTypeLabel('CHECK_OUT') },
+                ]}
+              />
+            </div>
+          </div>
+
+          <div className="p-2.5 bg-slate-50 border border-slate-200/80 rounded-xl text-xs space-y-1">
+            <div className="flex items-center justify-between text-slate-700">
+              <span className="text-slate-500">Ngày chấm công:</span>
+              <span className="font-medium text-slate-900">{effectiveDate || 'Hôm nay'}</span>
+            </div>
+            {excuseType === 'ADJUST_PUNCH' && effectivePunchTime && (
+              <div className="flex items-center justify-between text-slate-700">
+                <span className="text-slate-500">Giờ ghi nhận:</span>
+                <span className="font-mono font-semibold text-amber-700">{effectivePunchTime}</span>
+              </div>
+            )}
+            <div className="text-2xs text-slate-600 pt-1 border-t border-slate-200/60 flex items-center gap-1">
+              <span>* Chỉ tiếp nhận đơn giải trình trong vòng 30 ngày kể từ ngày chấm công.</span>
+            </div>
+          </div>
+
+          {errorMessage && (
+            <div
+              id="excuse-error-message"
+              role="alert"
+              aria-live="assertive"
+              className="p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs"
+            >
+              {errorMessage}
+            </div>
+          )}
+
+          {/* Giờ đề xuất */}
+          <Input
+            id="excuse-punch-time"
+            data-testid="excuse-punch-time-input"
+            type="datetime-local"
+            required={excuseType === 'MISSING_PUNCH'}
+            label={
+              excuseType === 'MISSING_PUNCH' ? (
+                <>
+                  Thời gian đề xuất ghi nhận <span className="text-status-danger">*</span>
+                </>
+              ) : (
+                <>
+                  Thời gian đề xuất điều chỉnh{' '}
+                  <span className="text-slate-600 font-normal">(tùy chọn)</span>
+                </>
+              )
+            }
+            hint={
+              excuseType === 'MISSING_PUNCH'
+                ? 'Bắt buộc nhập giờ vào/ra thực tế cần bổ sung.'
+                : 'Nếu để trống, HR sẽ xem xét theo ca làm việc đã đăng ký.'
+            }
+            value={requestedPunchTimestamp}
+            onChange={(e) => setRequestedPunchTimestamp(e.target.value)}
+          />
+
+          {/* Lý do giải trình */}
+          <div className="space-y-1.5">
+            <div className="flex justify-between items-center">
+              <Label htmlFor="excuse-reason" className="text-xs font-semibold text-slate-800">
+                Lý do giải trình <span className="text-status-danger">*</span>
+              </Label>
+              <span className="text-2xs font-mono text-slate-600">{reason.length}/1000</span>
+            </div>
+            <Textarea
+              id="excuse-reason"
+              data-testid="excuse-reason-input"
+              rows={3}
+              maxLength={1000}
+              required
+              aria-invalid={Boolean(errorMessage)}
+              aria-describedby={errorMessage ? 'excuse-error-message' : undefined}
+              value={reason}
+              onChange={(e) => setReason(e.target.value)}
+              placeholder="Ví dụ: Kẹt xe, quên quét khuôn mặt khi ra ca, đi công tác đột xuất..."
+              className="text-xs rounded-xl border-slate-200 p-2.5 text-slate-900 placeholder:text-slate-500 resize-none leading-relaxed"
+            />
+          </div>
+
+          <div className="flex items-center justify-end gap-2 pt-4 border-t border-border-subtle">
+            <Button
+              type="button"
+              variant="secondary"
+              size="md"
+              onClick={onClose}
+              disabled={isSubmitting}
+            >
+              Hủy
+            </Button>
+            <Button
+              type="submit"
+              variant="primary"
+              size="md"
+              isLoading={isSubmitting}
+              disabled={isSubmitDisabled}
+              data-testid="submit-excuse-btn"
+              className="gap-1.5"
+            >
+              <Send className="w-3.5 h-3.5" />
+              <span>Gửi đơn</span>
+            </Button>
+          </div>
+        </form>
+      )}
+    </>
+  )
+}
+
+export const SubmitExcuseModal: React.FC<SubmitExcuseModalProps> = ({
+  isOpen,
+  onClose,
+  ...rest
+}) => {
+  const [isDirty, setIsDirty] = useState(false)
+
+  const handleClose = () => {
+    setIsDirty(false)
+    onClose()
   }
 
   return (
-    <Dialog open={isOpen} onOpenChange={(open) => !open && handleModalClose()}>
-      <DialogContent className="sm:max-w-[480px]">
-        <DialogHeader className="pb-1 text-left">
-          <DialogTitle className="flex items-center gap-2 text-base font-bold text-slate-900">
-            <Clock className="w-5 h-5 text-indigo-600 shrink-0" />
-            <span>Nộp Đơn Giải Trình Công</span>
-          </DialogTitle>
-          <DialogDescription className="text-xs text-slate-500">
-            Giải trình đi muộn, về sớm hoặc sự cố chấm công cho ngày{' '}
-            <span className="font-semibold text-slate-700">{attendanceDate || 'đã chọn'}</span>.
-          </DialogDescription>
-        </DialogHeader>
-
-        {isSuccess ? (
-          <div className="py-8 flex flex-col items-center justify-center text-center space-y-3">
-            <div className="w-12 h-12 rounded-full bg-emerald-50 text-emerald-600 flex items-center justify-center">
-              <CheckCircle2 className="w-6 h-6" />
-            </div>
-            <h3 className="text-sm font-bold text-slate-900">Nộp đơn thành công!</h3>
-            <p className="text-xs text-slate-500 max-w-xs">
-              Đơn giải trình của bạn đã được gửi đến bộ phận HR để xem xét phê duyệt.
-            </p>
-          </div>
-        ) : (
-          <form onSubmit={handleSubmit} className="space-y-3.5 py-1">
-            {/* Cảnh báo khi mở form tự do mà chưa chọn lượt chấm công cụ thể */}
-            {!attendanceLogId && (
-              <div
-                data-testid="excuse-missing-log-id-notice"
-                className="p-2.5 rounded-xl bg-amber-50/80 border border-amber-200 text-amber-800 text-xs flex items-start gap-2 leading-relaxed"
-              >
-                <AlertTriangle className="w-4 h-4 shrink-0 text-amber-600 mt-0.5" />
-                <span>
-                  Chưa chọn lượt chấm công. Vui lòng mở form từ chi tiết ngày chấm công cụ thể để gửi đơn.
-                </span>
-              </div>
-            )}
-
-            {/* Thông tin lượt quẹt thu gọn thành meta badge thanh lịch */}
-            <div className="p-2.5 bg-slate-50 border border-slate-200/80 rounded-xl text-xs space-y-1">
-              <div className="flex items-center justify-between text-slate-700">
-                <span className="text-slate-500">Ngày chấm công:</span>
-                <span className="font-medium text-slate-900">{attendanceDate || 'Hôm nay'}</span>
-              </div>
-              {currentPunchTime && (
-                <div className="flex items-center justify-between text-slate-700">
-                  <span className="text-slate-500">Giờ ghi nhận:</span>
-                  <span className="font-mono font-semibold text-amber-700">{currentPunchTime}</span>
-                </div>
-              )}
-              <div className="text-[11px] text-slate-600 pt-1 border-t border-slate-200/60 flex items-center gap-1">
-                <span>* Chỉ tiếp nhận đơn giải trình trong vòng 30 ngày kể từ ngày chấm công.</span>
-              </div>
-            </div>
-
-            {errorMessage && (
-              <div
-                id="excuse-error-message"
-                role="alert"
-                aria-live="assertive"
-                className="p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs"
-              >
-                {errorMessage}
-              </div>
-            )}
-
-            {/* Lý do giải trình */}
-            <div className="space-y-1.5">
-              <div className="flex justify-between items-center">
-                <Label htmlFor="excuse-reason" className="text-xs font-semibold text-slate-800">
-                  Lý do giải trình <span className="text-status-danger">*</span>
-                </Label>
-                <span className="text-[11px] font-mono text-slate-400">{reason.length}/500</span>
-              </div>
-              <textarea
-                id="excuse-reason"
-                data-testid="excuse-reason-input"
-                rows={3}
-                maxLength={500}
-                required
-                aria-invalid={Boolean(errorMessage)}
-                aria-describedby={errorMessage ? 'excuse-error-message' : undefined}
-                value={reason}
-                onChange={(e) => setReason(e.target.value)}
-                placeholder="Ví dụ: Kẹt xe, máy chấm công không nhận diện, đi công tác đột xuất..."
-                className="w-full text-xs rounded-xl border border-slate-200 bg-white p-2.5 text-slate-900 placeholder:text-slate-400 focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 transition-colors resize-none leading-relaxed"
-              />
-            </div>
-
-            {/* Giờ đề xuất điều chỉnh */}
-            <Input
-              id="excuse-punch-time"
-              data-testid="excuse-punch-time-input"
-              type="datetime-local"
-              label={
-                <>
-                  Thời gian đề xuất điều chỉnh <span className="text-slate-400 font-normal">(tùy chọn)</span>
-                </>
-              }
-              hint="Nếu để trống, HR sẽ xem xét theo ca làm việc đã đăng ký."
-              value={requestedPunchTimestamp}
-              onChange={(e) => setRequestedPunchTimestamp(e.target.value)}
-            />
-
-            <DialogFooter className="pt-2">
-              <Button
-                type="button"
-                variant="secondary"
-                size="md"
-                onClick={handleModalClose}
-                disabled={isSubmitting}
-              >
-                Hủy bỏ
-              </Button>
-              <Button
-                type="submit"
-                variant="primary"
-                size="md"
-                isLoading={isSubmitting}
-                disabled={!attendanceLogId || isSubmitting}
-                data-testid="submit-excuse-btn"
-                className="gap-1.5"
-              >
-                <Send className="w-3.5 h-3.5" />
-                <span>Gửi đơn</span>
-              </Button>
-            </DialogFooter>
-          </form>
-        )}
-      </DialogContent>
-    </Dialog>
+    <Modal
+      isOpen={isOpen}
+      onClose={handleClose}
+      size="lg"
+      isDirty={isDirty}
+      icon={<Clock className="w-5 h-5 text-indigo-600 shrink-0" />}
+      title="Nộp đơn giải trình công"
+      description={
+        <>
+          Gửi yêu cầu điều chỉnh lượt công hoặc bổ sung lượt thiếu cho ngày{' '}
+          <span className="font-semibold text-slate-700">
+            {rest.attendanceDate ? toHanoiDateISO(rest.attendanceDate) : 'đã chọn'}
+          </span>
+          .
+        </>
+      }
+    >
+      <SubmitExcuseModalInner
+        key={isOpen ? 'open' : 'closed'}
+        onClose={handleClose}
+        onForceClose={handleClose}
+        onDirtyChange={setIsDirty}
+        {...rest}
+      />
+    </Modal>
   )
 }

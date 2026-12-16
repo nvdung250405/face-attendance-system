@@ -9,22 +9,32 @@ import { safeLocalStorage, safeSessionStorage } from '@/services/storage'
 import type { KioskItemResponse } from '@/types'
 
 const mockKiosk1: KioskItemResponse = {
-  id: 1,
+  id: 'KIOSK-HN-01',
+  siteId: 1,
+  locationName: 'Sảnh Lễ Tân Tầng 1',
+  isActive: true,
+  offlineCacheTtlHours: 24,
+  dlqCount: 0,
   kioskId: 'KIOSK-HN-01',
   name: 'Trạm Kiosk Sảnh Lễ Tân Tầng 1',
   location: 'Sảnh Lễ Tân Tầng 1',
-  status: 'ONLINE',
+  status: 'ACTIVE_ONLINE',
   lastPingAt: new Date(Date.now() - 60 * 1000).toISOString(), // Ping 1 phút trước
   ipAddress: '192.168.1.101',
   appVersion: '1.2.0',
 }
 
 const mockKiosk2: KioskItemResponse = {
-  id: 2,
+  id: 'KIOSK-HN-02',
+  siteId: 1,
+  locationName: 'Khu vực Căn Tin Tầng 3',
+  isActive: true,
+  offlineCacheTtlHours: 24,
+  dlqCount: 0,
   kioskId: 'KIOSK-HN-02',
   name: 'Trạm Kiosk Căn Tin Tầng 3',
   location: 'Khu vực Căn Tin Tầng 3',
-  status: 'WARNING',
+  status: 'ACTIVE_OFFLINE',
   lastPingAt: new Date(Date.now() - 10 * 60 * 1000).toISOString(), // Ping 10 phút trước (> 5 phút)
   ipAddress: '192.168.1.102',
   appVersion: '1.2.0',
@@ -105,16 +115,23 @@ describe('KioskRegistryMemoryStore (TASK-WEB-022)', () => {
       expect(state.kiosks[0].kioskId).toBe('KIOSK-HN-01')
     })
 
-    it('updateKioskStatus cập nhật trạng thái hoạt động và mốc ping mới', () => {
+    it('updateKioskStatus cập nhật trạng thái hoạt động, mốc ping mới và dlqCount (SYNC-03)', () => {
       const store = useKioskRegistryStore.getState()
       store.setKiosks([mockKiosk1])
 
       const newPing = new Date().toISOString()
-      store.updateKioskStatus('KIOSK-HN-01', 'ONLINE', newPing)
+      store.updateKioskStatus('KIOSK-HN-01', 'ACTIVE_ONLINE', newPing, 5)
 
-      const updated = useKioskRegistryStore.getState().kiosks[0]
-      expect(updated.status).toBe('ONLINE')
+      let updated = useKioskRegistryStore.getState().kiosks[0]
+      expect(updated.status).toBe('ACTIVE_ONLINE')
       expect(updated.lastPingAt).toBe(newPing)
+      expect(updated.dlqCount).toBe(5)
+
+      // Giữ nguyên dlqCount hiện có khi sự kiện không gửi dlqCount
+      store.updateKioskStatus('KIOSK-HN-01', 'ACTIVE_OFFLINE', newPing, null)
+      updated = useKioskRegistryStore.getState().kiosks[0]
+      expect(updated.status).toBe('ACTIVE_OFFLINE')
+      expect(updated.dlqCount).toBe(5)
     })
 
     it('isPingStale phát hiện chính xác trạm Kiosk mất ping quá 5 phút', () => {

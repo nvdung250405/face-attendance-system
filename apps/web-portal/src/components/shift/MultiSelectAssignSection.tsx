@@ -1,5 +1,6 @@
 import React, { useState, useMemo } from 'react'
 import { Search } from 'lucide-react'
+import { Button, Checkbox, Input, SearchableCombobox } from '@/components/ui'
 import { useDebounce } from '@/hooks/useDebounce'
 import type { EmployeeItem } from '@/types'
 
@@ -26,8 +27,8 @@ export const MultiSelectAssignSection: React.FC<MultiSelectAssignSectionProps> =
 
   const filteredMultiEmployees = useMemo(() => {
     return employees.filter((emp) => {
-      if (emp.status === 'TERMINATED') return false
-      if (deptFilter && emp.department?.trim() !== deptFilter) return false
+      if ((emp.employmentStatus ?? emp.status) === 'TERMINATED') return false
+      if (deptFilter && (emp.departmentName ?? emp.department)?.trim() !== deptFilter) return false
       if (debouncedSearch.trim()) {
         const kw = debouncedSearch.trim().toLowerCase()
         const matchName = emp.fullName?.toLowerCase().includes(kw)
@@ -46,8 +47,11 @@ export const MultiSelectAssignSection: React.FC<MultiSelectAssignSectionProps> =
   return (
     <div className="space-y-2.5 bg-slate-50/80 p-3.5 rounded-xl border border-slate-200">
       <div className="flex items-center justify-between">
-        <label className="text-xs font-semibold text-text-secondary">
-          Danh Sách Nhân Sự Áp Dụng <span className="text-status-danger">*</span>
+        <label
+          htmlFor="search-multi-employee-input"
+          className="text-xs font-semibold text-text-secondary"
+        >
+          Danh sách nhân sự áp dụng <span className="text-status-danger">*</span>
         </label>
         <span
           data-testid="multi-selected-count"
@@ -58,90 +62,93 @@ export const MultiSelectAssignSection: React.FC<MultiSelectAssignSectionProps> =
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-        <div className="relative">
-          <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none shrink-0" />
-          <input
-            type="text"
-            maxLength={100}
-            value={searchKeyword}
-            onChange={(e) => setSearchKeyword(e.target.value)}
-            placeholder="Tìm theo tên, mã NV..."
-            data-testid="search-multi-employee-input"
-            className="w-full pl-8 pr-2.5 py-1.5 text-xs rounded-lg border border-border-subtle bg-white"
-          />
-        </div>
-        <select
-          value={deptFilter}
-          onChange={(e) => setDeptFilter(e.target.value)}
+        <Input
+          id="search-multi-employee-input"
+          type="text"
+          inputSize="sm"
+          maxLength={100}
+          value={searchKeyword}
+          onChange={(e) => setSearchKeyword(e.target.value)}
+          placeholder="Tìm theo tên, mã NV..."
+          data-testid="search-multi-employee-input"
+          leftIcon={<Search className="w-3.5 h-3.5 text-slate-600" />}
+          className="text-xs rounded-lg"
+        />
+        <SearchableCombobox
+          aria-label="Lọc nhân sự theo phòng ban"
           data-testid="filter-multi-dept-select"
-          className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-border-subtle bg-white cursor-pointer"
-        >
-          <option value="">-- Tất cả phòng ban --</option>
-          {departments.map((d) => (
-            <option key={d} value={d}>
-              {d}
-            </option>
-          ))}
-        </select>
+          size="sm"
+          searchable={departments.length > 15}
+          value={deptFilter}
+          onChange={setDeptFilter}
+          options={departments.map((d) => ({ value: d, label: d }))}
+          placeholder="-- Tất cả phòng ban --"
+        />
       </div>
 
       <div className="flex items-center justify-between pt-0.5">
         <div className="flex items-center gap-2">
-          <button
+          <Button
             type="button"
+            variant="link"
+            size="sm"
             onClick={handleSelectAllFiltered}
             data-testid="select-all-filtered-btn"
-            className="text-2xs font-semibold text-indigo-600 hover:text-indigo-800 underline cursor-pointer"
+            className="h-auto min-h-0 p-0 text-2xs font-semibold text-indigo-600 hover:text-indigo-800 underline"
           >
             Chọn tất cả ({filteredMultiEmployees.length})
-          </button>
+          </Button>
           <span className="text-slate-300">|</span>
-          <button
+          <Button
             type="button"
+            variant="link"
+            size="sm"
             onClick={onDeselectAll}
             data-testid="deselect-all-btn"
-            className="text-2xs font-semibold text-slate-500 hover:text-slate-700 underline cursor-pointer"
+            className="h-auto min-h-0 p-0 text-2xs font-semibold text-slate-500 hover:text-slate-700 underline"
           >
             Bỏ chọn tất cả
-          </button>
+          </Button>
         </div>
       </div>
 
       <div className="max-h-40 overflow-y-auto bg-white rounded-xl border border-border-subtle divide-y divide-slate-100 p-1">
         {filteredMultiEmployees.length === 0 ? (
-          <div className="py-4 text-center text-xs text-slate-400">
+          <div className="py-4 text-center text-xs text-slate-600">
             Không tìm thấy nhân sự nào phù hợp
           </div>
         ) : (
           filteredMultiEmployees.map((emp) => {
             const isChecked = selectedEmployeeIds.includes(emp.id)
             return (
-              <label
+              <div
                 key={emp.id}
-                className={`flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs cursor-pointer transition-colors ${
+                className={`px-3 py-1 rounded-lg text-xs transition-colors ${
                   isChecked ? 'bg-indigo-50/70 text-indigo-950 font-medium' : 'hover:bg-slate-50 text-slate-700'
                 }`}
               >
-                <input
-                  type="checkbox"
+                <Checkbox
                   checked={isChecked}
                   onChange={() => onToggleEmployee(emp.id)}
                   data-testid={`checkbox-employee-${emp.id}`}
-                  className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 cursor-pointer"
+                  label={
+                    <div className="flex items-center justify-between gap-2 text-xs">
+                      <div className="flex-1 min-w-0">
+                        <span
+                          className="font-semibold truncate max-w-[200px] inline-block align-middle"
+                          title={emp.fullName}
+                        >
+                          {emp.fullName}
+                        </span>{' '}
+                        <span className="text-slate-500 font-mono text-2xs">({emp.employeeCode})</span>
+                      </div>
+                      <span className="text-2xs text-slate-500 shrink-0 font-normal">
+                        {emp.departmentName || emp.department || 'Chưa phân ban'}
+                      </span>
+                    </div>
+                  }
                 />
-                <div className="flex-1 min-w-0">
-                  <span
-                    className="font-semibold truncate max-w-[200px] inline-block align-middle"
-                    title={emp.fullName}
-                  >
-                    {emp.fullName}
-                  </span>{' '}
-                  <span className="text-slate-500 font-mono text-2xs">({emp.employeeCode})</span>
-                </div>
-                <span className="text-2xs text-slate-500 shrink-0">
-                  {emp.department || 'Chưa phân ban'}
-                </span>
-              </label>
+              </div>
             )
           })
         )}

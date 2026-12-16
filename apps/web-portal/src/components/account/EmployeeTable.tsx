@@ -1,239 +1,286 @@
 import React from 'react'
-import { ScanFace, Lock, Edit2, KeyRound, CheckCircle2, Ban } from 'lucide-react'
-import { TableSkeleton, PaginationBar } from '@/components/ui'
-import type { EmployeeItem, UserRole, UserStatus } from '@/types'
+import { Edit2, KeyRound, CheckCircle2, Ban, Shield } from 'lucide-react'
+import {
+  Badge,
+  Button,
+  DataTable,
+  EmptyState,
+  EntityCell,
+  TableRowActions,
+  type DataTableColumn,
+  type RowActionItem,
+} from '@/components/ui'
+import {
+  BiometricStatusBadge,
+  EmploymentStatusBadge,
+} from './EmploymentAndBiometricStatusBadges'
+import { getUserRoleLabel } from '@/constants/domainLabels'
+import type { DepartmentItem, EmployeeItem, SiteItem, UserRole } from '@/types'
 
 interface EmployeeTableProps {
   employees: EmployeeItem[]
+  sites: SiteItem[]
+  departments: DepartmentItem[]
+  currentUserId?: number
+  currentUserRole?: UserRole
   isLoading: boolean
   actionLoadingId: number | null
   page: number
   pageSize: number
   totalElements: number
+  hasActiveFilters?: boolean
+  onResetFilters?: () => void
   onPageChange: (newPage: number) => void
   onPageSizeChange?: (newPageSize: number) => void
   onEdit: (emp: EmployeeItem) => void
+  onChangeRole: (emp: EmployeeItem) => void
   onResetCredentials: (emp: EmployeeItem) => void
   onToggleStatus: (emp: EmployeeItem) => void
+  onCreate?: () => void
   onRowClick?: (emp: EmployeeItem) => void
 }
 
 const renderRoleBadge = (role: UserRole) => {
+  const label = getUserRoleLabel(role)
   switch (role) {
     case 'ADMIN':
-      return <span className="badge-danger shrink-0">ADMIN</span>
+      return <Badge variant="danger" className="shrink-0">{label}</Badge>
     case 'HR_MANAGER':
-      return <span className="badge-info shrink-0">HR_MANAGER</span>
+      return <Badge variant="info" className="shrink-0">{label}</Badge>
     case 'DPO':
-      return <span className="badge-warning shrink-0">DPO</span>
+      return <Badge variant="warning" className="shrink-0">{label}</Badge>
     case 'EMPLOYEE':
     default:
-      return (
-        <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-slate-100 text-slate-700 border border-slate-200 shrink-0">
-          EMPLOYEE
-        </span>
-      )
-  }
-}
-
-const renderStatusBadge = (status: UserStatus | string) => {
-  switch (status) {
-    case 'ACTIVE':
-      return <span className="badge-success shrink-0">Đang hoạt động</span>
-    case 'PENDING_CONSENT':
-      return <span className="badge-warning shrink-0">Chờ cam kết</span>
-    case 'SUSPENDED':
-      return <span className="badge-warning shrink-0">Tạm đình chỉ</span>
-    case 'TERMINATED':
-    case 'INACTIVE':
-    default:
-      return <span className="badge-danger shrink-0">Đã vô hiệu hóa</span>
+      return <Badge variant="default" className="shrink-0">{label}</Badge>
   }
 }
 
 export const EmployeeTable: React.FC<EmployeeTableProps> = ({
   employees,
+  sites,
+  departments,
+  currentUserId,
+  currentUserRole,
   isLoading,
   actionLoadingId,
   page,
   pageSize,
   totalElements,
+  hasActiveFilters = false,
+  onResetFilters,
   onPageChange,
   onPageSizeChange,
   onEdit,
+  onChangeRole,
   onResetCredentials,
   onToggleStatus,
+  onCreate,
   onRowClick,
 }) => {
-  return (
-    <div className="card-surface overflow-hidden">
-      <div className="overflow-x-auto">
-        <table
-          data-testid="employee-table"
-          className="w-full text-left border-collapse text-sm"
-        >
-          <thead>
-            <tr className="bg-slate-50/95 sticky top-0 z-10 border-b border-slate-200 text-[11px] font-bold text-slate-500 uppercase tracking-wider">
-              <th scope="col" className="py-3 px-4 sticky left-0 z-20 bg-slate-50/95 shadow-[4px_0_8px_-2px_rgba(0,0,0,0.04)]">Mã NV</th>
-              <th scope="col" className="py-3 px-4">Họ và tên</th>
-              <th scope="col" className="py-3 px-4">Email</th>
-              <th scope="col" className="py-3 px-4">Phòng ban</th>
-              <th scope="col" className="py-3 px-4">Vai trò</th>
-              <th scope="col" className="py-3 px-4">Trạng thái</th>
-              <th scope="col" className="py-3 px-4 text-center">Sinh trắc / PIN</th>
-              <th scope="col" className="py-3 px-4 text-right sticky right-0 bg-slate-50/95 shadow-[-6px_0_10px_-4px_rgba(0,0,0,0.06)] z-20">
-                Hành động
-              </th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-border-subtle">
-            {isLoading ? (
-              <TableSkeleton
-                columns={8}
-                rows={5}
-                hasActionColumn={true}
-                ariaLabel="Đang tải danh sách nhân sự..."
-              />
-            ) : employees.length === 0 ? (
-              <tr>
-                <td colSpan={8} className="py-12 text-center text-text-secondary">
-                  <p className="text-base font-medium">Không tìm thấy hồ sơ nhân sự nào</p>
-                  <p className="text-xs mt-1">Thử thay đổi bộ lọc hoặc thêm mới nhân viên</p>
-                </td>
-              </tr>
-            ) : (
-              employees.map((emp) => {
-                const isBusy = actionLoadingId === emp.id
-                const isDeactivated = emp.status === 'INACTIVE' || emp.status === 'TERMINATED' || emp.status === 'SUSPENDED'
-                return (
-                  <tr
-                    key={emp.id}
-                    data-testid={`employee-row-${emp.id}`}
-                    onClick={() => onRowClick?.(emp)}
-                    className="table-row-hover group transition-colors cursor-pointer"
-                  >
-                    <td className="py-3 px-4 font-mono font-bold text-text-primary sticky left-0 z-10 bg-white group-hover:bg-slate-50 shadow-[4px_0_8px_-2px_rgba(0,0,0,0.04)] whitespace-nowrap tabular-nums">
-                      {emp.employeeCode}
-                    </td>
+  const siteMap = new Map(sites.map((s) => [s.id, s]))
+  const deptMap = new Map(departments.map((d) => [d.id, d]))
+  const isAdminActor = currentUserRole === 'ADMIN'
+  const isHrActor = currentUserRole === 'HR_MANAGER'
 
-                    <td className="py-3 px-4 font-medium text-text-primary">
-                      <span className="truncate max-w-[200px] block" title={emp.fullName}>
-                        {emp.fullName}
-                      </span>
-                    </td>
+  const columns: DataTableColumn<EmployeeItem>[] = [
+    {
+      key: 'employee',
+      header: 'Nhân sự',
+      render: (emp) => (
+        <EntityCell
+          primary={emp.fullName}
+          secondary={emp.employeeCode}
+          onClick={onRowClick ? () => onRowClick(emp) : undefined}
+          ariaLabel={`Xem chi tiết hồ sơ ${emp.fullName} (${emp.employeeCode})`}
+          linkTestId={`employee-detail-link-${emp.id}`}
+        />
+      ),
+    },
+    {
+      key: 'organization',
+      header: 'Cơ sở / Phòng ban',
+      render: (emp) => {
+        const primarySite = siteMap.get(emp.siteId)
+        const deptName =
+          emp.departmentName ||
+          (emp.departmentId != null ? deptMap.get(emp.departmentId)?.departmentName : undefined) ||
+          emp.department
+        return (
+          <div className="space-y-0.5 max-w-[220px]">
+            <div className="text-xs font-medium text-slate-800 truncate">
+              {primarySite
+                ? `${primarySite.siteName} (${primarySite.siteCode})`
+                : emp.siteId != null
+                  ? `Cơ sở #${emp.siteId}`
+                  : 'Chưa gắn cơ sở'}
+            </div>
+            <div className="text-[11px] text-slate-500 truncate">
+              {deptName || 'Chưa phân phòng'}
+            </div>
+          </div>
+        )
+      },
+    },
+    {
+      key: 'role',
+      header: 'Vai trò',
+      render: (emp) => renderRoleBadge(emp.role),
+    },
+    {
+      key: 'employmentStatus',
+      header: 'Trạng thái làm việc',
+      render: (emp) => <EmploymentStatusBadge status={emp.employmentStatus} />,
+    },
+    {
+      key: 'biometricStatus',
+      header: 'Sinh trắc học',
+      render: (emp) => <BiometricStatusBadge status={emp.biometricStatus} />,
+    },
+  ]
 
-                    <td className="py-3 px-4 text-text-secondary">
-                      <span className="truncate max-w-[200px] block" title={emp.email}>
-                        {emp.email}
-                      </span>
-                    </td>
+  const renderRowActions = (emp: EmployeeItem) => {
+    const isBusy = actionLoadingId === emp.id
+    const isSelf = currentUserId === emp.id
+    const sodRestrictedForHr = isHrActor && emp.role !== 'EMPLOYEE'
+    const isTerminated = emp.employmentStatus === 'TERMINATED'
+    const isSuspended = emp.employmentStatus === 'SUSPENDED'
 
-                    <td className="py-3 px-4 text-text-secondary">
-                      <span className="truncate max-w-[200px] block" title={emp.department || '—'}>
-                        {emp.department || '—'}
-                      </span>
-                    </td>
+    const resetDisabled = isBusy || sodRestrictedForHr
+    const toggleDisabled = isBusy || isTerminated || isSelf || sodRestrictedForHr
 
-                    <td className="py-3 px-4">
-                      {renderRoleBadge(emp.role)}
-                    </td>
+    const toggleTitle = isTerminated
+      ? 'Đã nghỉ việc — không thể kích hoạt lại'
+      : isSelf
+        ? 'Không thể tự đình chỉ hoặc chấm dứt tài khoản của chính mình'
+        : sodRestrictedForHr
+          ? 'Quản lý nhân sự chỉ được đổi trạng thái cho tài khoản Nhân viên'
+          : isSuspended
+            ? 'Kích hoạt lại'
+            : 'Đình chỉ / Nghỉ việc'
 
-                    <td className="py-3 px-4">
-                      {renderStatusBadge(emp.status)}
-                    </td>
+    const primaryActions: RowActionItem[] = [
+      {
+        key: 'edit',
+        kind: 'icon',
+        label: 'Chỉnh sửa hồ sơ',
+        title: 'Chỉnh sửa hồ sơ',
+        ariaLabel: `Sửa hồ sơ ${emp.fullName}`,
+        icon: <Edit2 size={16} strokeWidth={2} className="shrink-0" />,
+        disabled: isBusy,
+        dataTestId: `employee-edit-btn-${emp.id}`,
+        onClick: () => onEdit(emp),
+      },
+    ]
 
-                    <td className="py-3 px-4 text-center">
-                      <div className="inline-flex items-center gap-2">
-                        <span
-                          title={emp.hasBiometric ? 'Đã kích hoạt sinh trắc mặt' : 'Chưa kích hoạt'}
-                          className={`w-6 h-6 rounded-md flex items-center justify-center text-xs shrink-0 ${
-                            emp.hasBiometric ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-100 text-slate-600'
-                          }`}
-                        >
-                          <ScanFace size={14} strokeWidth={2} className="shrink-0" />
-                        </span>
-                        <span
-                          title={emp.hasPin ? 'Đã cài đặt PIN dự phòng' : 'Chưa có PIN'}
-                          className={`w-6 h-6 rounded-md flex items-center justify-center text-xs shrink-0 ${
-                            emp.hasPin ? 'bg-blue-100 text-blue-700' : 'bg-slate-100 text-slate-600'
-                          }`}
-                        >
-                          <Lock size={14} strokeWidth={2} className="shrink-0" />
-                        </span>
-                      </div>
-                    </td>
+    const overflowActions: RowActionItem[] = [
+      ...(isAdminActor
+        ? [
+            {
+              key: 'change-role',
+              kind: 'button' as const,
+              label: 'Đổi vai trò',
+              title: isSelf ? 'Không thể tự đổi vai trò của chính mình' : 'Thay đổi vai trò',
+              ariaLabel: `Đổi vai trò ${emp.fullName}`,
+              icon: <Shield size={15} strokeWidth={2} className="shrink-0" />,
+              disabled: isBusy || isSelf,
+              dataTestId: `employee-role-btn-${emp.id}`,
+              onClick: () => onChangeRole(emp),
+            },
+          ]
+        : []),
+      {
+        key: 'reset-credentials',
+        kind: 'button',
+        label: 'Đặt lại mật khẩu / PIN',
+        title: sodRestrictedForHr
+          ? 'Quản lý nhân sự chỉ được đặt lại mật khẩu/PIN cho tài khoản Nhân viên'
+          : 'Đặt lại mật khẩu / PIN',
+        ariaLabel: `Đặt lại thông tin đăng nhập cho ${emp.fullName}`,
+        icon: <KeyRound size={15} strokeWidth={2} className="shrink-0" />,
+        disabled: resetDisabled,
+        dataTestId: `employee-reset-btn-${emp.id}`,
+        onClick: () => {
+          if (!resetDisabled) {
+            onResetCredentials(emp)
+          }
+        },
+      },
+      {
+        key: 'toggle-status',
+        kind: 'button',
+        label: isSuspended ? 'Kích hoạt lại' : 'Đổi trạng thái',
+        title: toggleTitle,
+        ariaLabel: `${toggleTitle}: ${emp.fullName}`,
+        icon: isSuspended ? (
+          <CheckCircle2 size={15} strokeWidth={2} className="shrink-0" />
+        ) : (
+          <Ban size={15} strokeWidth={2} className="shrink-0" />
+        ),
+        tone: isSuspended ? 'default' : 'danger',
+        disabled: toggleDisabled,
+        dataTestId: `employee-toggle-btn-${emp.id}`,
+        onClick: () => {
+          if (!toggleDisabled) {
+            onToggleStatus(emp)
+          }
+        },
+      },
+    ]
 
-                    <td className="py-3 px-4 text-right sticky right-0 bg-white group-hover:bg-slate-50 shadow-[-6px_0_10px_-4px_rgba(0,0,0,0.06)] z-10 whitespace-nowrap">
-                      <div className="inline-flex items-center gap-1.5">
-                        <button
-                          type="button"
-                          title="Chỉnh sửa hồ sơ"
-                          aria-label={`Sửa hồ sơ ${emp.fullName}`}
-                          onClick={(e) => {
-                            e.stopPropagation()
-                            onEdit(emp)
-                          }}
-                          disabled={isBusy}
-                          className="min-w-[44px] min-h-[44px] p-2.5 rounded-lg text-slate-500 hover:text-indigo-600 hover:bg-indigo-50 transition-colors shrink-0 cursor-pointer disabled:opacity-50 flex items-center justify-center focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-indigo-600 focus-visible:ring-offset-2"
-                        >
-                          <Edit2 size={16} strokeWidth={2} className="shrink-0" />
-                        </button>
-
-                        <button
-                          type="button"
-                          title="Cấp lại mật khẩu tạm"
-                          aria-label={`Cấp lại mật khẩu cho ${emp.fullName}`}
-                          onClick={(e) => {
-                            e.stopPropagation()
-                            onResetCredentials(emp)
-                          }}
-                          disabled={isBusy}
-                          className="min-w-[44px] min-h-[44px] p-2.5 rounded-lg text-slate-500 hover:text-amber-600 hover:bg-amber-50 transition-colors shrink-0 cursor-pointer disabled:opacity-50 flex items-center justify-center focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-indigo-600 focus-visible:ring-offset-2"
-                        >
-                          <KeyRound size={16} strokeWidth={2} className="shrink-0" />
-                        </button>
-
-                        <button
-                          type="button"
-                          title={isDeactivated ? 'Kích hoạt lại' : 'Vô hiệu hóa'}
-                          aria-label={`${isDeactivated ? 'Kích hoạt' : 'Vô hiệu hóa'} ${emp.fullName}`}
-                          onClick={(e) => {
-                            e.stopPropagation()
-                            onToggleStatus(emp)
-                          }}
-                          disabled={isBusy}
-                          className={`min-w-[44px] min-h-[44px] p-2.5 rounded-lg transition-colors shrink-0 cursor-pointer disabled:opacity-50 flex items-center justify-center focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-indigo-600 focus-visible:ring-offset-2 ${
-                            isDeactivated
-                              ? 'text-slate-500 hover:text-emerald-600 hover:bg-emerald-50'
-                              : 'text-slate-500 hover:text-rose-600 hover:bg-rose-50'
-                          }`}
-                        >
-                          {isDeactivated ? (
-                            <CheckCircle2 size={16} strokeWidth={2} className="shrink-0" />
-                          ) : (
-                            <Ban size={16} strokeWidth={2} className="shrink-0" />
-                          )}
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                )
-              })
-            )}
-          </tbody>
-        </table>
-      </div>
-
-      <PaginationBar
-        page={page}
-        pageSize={pageSize}
-        totalElements={totalElements}
-        totalPages={Math.ceil(totalElements / pageSize) || 1}
-        onPageChange={onPageChange}
-        onPageSizeChange={onPageSizeChange}
-        pageSizeOptions={[10, 20, 50, 100]}
-        itemLabel="nhân sự"
+    return (
+      <TableRowActions
+        primaryActions={primaryActions}
+        overflowActions={overflowActions}
+        overflowTriggerAriaLabel={`Thao tác khác cho ${emp.fullName}`}
+        overflowTriggerTestId={`employee-actions-menu-${emp.id}`}
       />
-    </div>
+    )
+  }
+
+  return (
+    <DataTable
+      tableTestId="employee-table"
+      columns={columns}
+      data={employees}
+      rowKey={(emp) => emp.id}
+      rowTestId={(emp) => `employee-row-${emp.id}`}
+      onRowClick={onRowClick}
+      isLoading={isLoading}
+      skeletonRows={5}
+      loadingLabel="Đang tải danh sách nhân sự..."
+      renderRowActions={renderRowActions}
+      emptyState={
+        <EmptyState
+          dataTestId="employee-empty-state"
+          title="Không tìm thấy hồ sơ nhân sự nào"
+          description={
+            hasActiveFilters
+              ? 'Thử thay đổi từ khóa tìm kiếm hoặc đặt lại bộ lọc.'
+              : 'Chưa có hồ sơ nhân sự nào trên hệ thống.'
+          }
+          action={
+            hasActiveFilters && onResetFilters ? (
+              <Button type="button" variant="secondary" size="sm" onClick={onResetFilters}>
+                Đặt lại bộ lọc
+              </Button>
+            ) : !hasActiveFilters && onCreate ? (
+              <Button type="button" variant="primary" size="sm" onClick={onCreate}>
+                Thêm nhân sự
+              </Button>
+            ) : undefined
+          }
+        />
+      }
+      pagination={{
+        page,
+        pageSize,
+        totalElements,
+        totalPages: Math.ceil(totalElements / pageSize) || 1,
+        onPageChange,
+        onPageSizeChange,
+        pageSizeOptions: [10, 20, 50, 100],
+        itemLabel: 'nhân sự',
+      }}
+    />
   )
 }

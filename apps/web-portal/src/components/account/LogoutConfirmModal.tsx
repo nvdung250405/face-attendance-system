@@ -1,25 +1,18 @@
 import React, { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { LogOut } from 'lucide-react'
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-  DialogDescription,
-  DialogFooter,
-} from '@/components/ui/dialog'
-import { Button } from '@/components/ui/button'
-import { logoutService } from '@/services/logoutService'
+import { InAppConfirmDialog } from '@/components/ui/in-app-confirm-dialog'
 
 export interface LogoutConfirmModalProps {
   isOpen: boolean
   onClose: () => void
+  onConfirmLogout?: () => Promise<void>
 }
 
 export const LogoutConfirmModal: React.FC<LogoutConfirmModalProps> = ({
   isOpen,
   onClose,
+  onConfirmLogout,
 }) => {
   const [isLoggingOut, setIsLoggingOut] = useState(false)
   const navigate = useNavigate()
@@ -27,7 +20,7 @@ export const LogoutConfirmModal: React.FC<LogoutConfirmModalProps> = ({
   const handleConfirmLogout = async () => {
     setIsLoggingOut(true)
     try {
-      await logoutService.logout()
+      await onConfirmLogout?.()
       onClose()
       navigate('/login', { replace: true })
     } catch {
@@ -39,59 +32,30 @@ export const LogoutConfirmModal: React.FC<LogoutConfirmModalProps> = ({
   }
 
   return (
-    <Dialog
-      open={isOpen}
-      onOpenChange={(open) => {
-        if (!open && !isLoggingOut) onClose()
-      }}
-    >
-      <DialogContent
-        data-testid="logout-confirm-modal"
-        className="sm:max-w-sm sm:p-6"
-      >
-        <DialogHeader>
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-rose-50 border border-rose-100 text-rose-600 flex items-center justify-center shrink-0 shadow-xs">
-              <LogOut size={20} strokeWidth={2.25} />
-            </div>
-            <div>
-              <DialogTitle className="text-base font-bold text-slate-900 leading-snug">
-                Xác nhận đăng xuất
-              </DialogTitle>
-              <DialogDescription className="text-xs text-slate-500 mt-0.5">
-                Bạn có chắc muốn đăng xuất khỏi tài khoản này?
-              </DialogDescription>
-            </div>
-          </div>
-        </DialogHeader>
-
-        <DialogFooter className="pt-2 flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-2.5">
-          <Button
-            type="button"
-            variant="secondary"
-            id="btn-cancel-logout"
-            data-testid="btn-cancel-logout"
-            onClick={onClose}
-            disabled={isLoggingOut}
-            className="w-full sm:w-auto min-h-[44px]"
-          >
-            Ở lại
-          </Button>
-          <Button
-            type="button"
-            variant="destructive"
-            id="btn-confirm-logout"
-            data-testid="btn-confirm-logout"
-            onClick={handleConfirmLogout}
-            isLoading={isLoggingOut}
-            loadingText="Đang đăng xuất..."
-            className="w-full sm:w-auto min-h-[44px]"
-          >
-            Đăng xuất
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+    <InAppConfirmDialog
+      isOpen={isOpen}
+      onClose={onClose}
+      onConfirm={handleConfirmLogout}
+      title="Xác nhận đăng xuất"
+      message="Bạn có chắc muốn đăng xuất khỏi tài khoản này?"
+      cancelLabel="Ở lại"
+      confirmLabel="Đăng xuất"
+      cancelVariant="secondary"
+      confirmVariant="destructive"
+      isLoading={isLoggingOut}
+      loadingText="Đang đăng xuất..."
+      closeOnOverlayClick
+      dataTestId="logout-confirm-modal"
+      cancelId="btn-cancel-logout"
+      cancelTestId="btn-cancel-logout"
+      confirmId="btn-confirm-logout"
+      confirmTestId="btn-confirm-logout"
+      icon={
+        <div className="w-10 h-10 rounded-xl bg-rose-50 border border-rose-100 text-rose-600 flex items-center justify-center shrink-0 shadow-xs">
+          <LogOut size={20} strokeWidth={2.25} aria-hidden="true" />
+        </div>
+      }
+    />
   )
 }
 

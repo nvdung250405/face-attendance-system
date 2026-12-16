@@ -1,86 +1,117 @@
-import React, { useState } from 'react'
-import { X, ShieldAlert, CheckCircle, Clock, XCircle, AlertCircle } from 'lucide-react'
-import { Button, TableSkeleton, PaginationBar } from '@/components/ui'
-import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/dialog'
-import { formatDateTime } from '@/utils/date'
-import { dataSubjectService } from '@/services/dataSubjectService'
+/**
+ * DpoDataRequestsReviewTable: Bảng thẩm tra Yêu cầu Chủ thể Dữ liệu DSR [UI-13, FR-09].
+ * - Tuân thủ SoD (NFR-15): chỉ DPO có quyền ghi (PATCH /api/v1/dpo/data-requests/{id}); ADMIN chỉ đọc.
+ * - Hỗ trợ 3 loại DSR: ACCESS, CORRECTION, ERASURE.
+ * - Hiển thị DsrSlaWarningBadge (cảnh báo quá hạn / sắp đến hạn 72 giờ).
+ */
+
+import React, { useCallback, useMemo, useState } from 'react'
+import { Lock, CheckCircle2, Loader2, XCircle, Clock, Search, RotateCcw } from 'lucide-react'
+import {
+  Badge,
+  Button,
+  Checkbox,
+  DataTable,
+  EmptyState,
+  EntityCell,
+  FilterToolbar,
+  InlineErrorBanner,
+  SearchableCombobox,
+  TableRowActions,
+  type DataTableColumn,
+  type SearchableComboboxOption,
+} from '@/components/ui'
+import { DsrSlaWarningBadge } from './DsrSlaWarningBadge'
+import { DsrReviewModal } from './DsrReviewModal'
+import { useDpoDataRequestReview } from '@/hooks/useDpoDataRequestReview'
+import {
+  getDsrStatusLabel,
+  getDsrStatusMeta,
+  getDsrTypeLabel,
+  getDsrTypeMeta,
+  type GlossaryTone,
+} from '@/constants/domainLabels'
 import type {
   DataSubjectRequestItem,
   DataSubjectRequestStatus,
+  DataSubjectRequestType,
   UpdateDataSubjectRequest,
 } from '@/types'
 
 interface DpoDataRequestsReviewTableProps {
   dataRequests: DataSubjectRequestItem[]
   isLoading: boolean
+  canEdit?: boolean
   onUpdateStatus?: (id: number, data: UpdateDataSubjectRequest) => Promise<void>
+  filterStatus?: DataSubjectRequestStatus | ''
+  onChangeFilterStatus?: (status: DataSubjectRequestStatus | '') => void
+  filterRequestType?: DataSubjectRequestType | ''
+  onChangeFilterRequestType?: (type: DataSubjectRequestType | '') => void
+  filterOverdueOnly?: boolean
+  onChangeFilterOverdueOnly?: (overdueOnly: boolean) => void
+  onFilterSubmit?: (e: React.FormEvent) => void
+  onResetFilter?: () => void
   page?: number
   pageSize?: number
   totalElements?: number
   totalPages?: number
   onPageChange?: (page: number) => void
   onPageSizeChange?: (size: number) => void
+  onRefresh?: () => void
 }
 
-function getRequestTypeBadge(type: string) {
-  switch (type) {
-    case 'ACCESS':
-      return {
-        label: 'Truy cập dữ liệu',
-        className: 'badge-info',
-      }
-    case 'CORRECTION':
-    case 'RECTIFICATION':
-      return {
-        label: 'Đính chính thông tin',
-        className: 'badge-warning',
-      }
-    case 'ERASURE':
-      return {
-        label: 'Xóa dữ liệu',
-        className: 'badge-danger',
-      }
-    case 'EXPORT':
-      return {
-        label: 'Trích xuất dữ liệu',
-        className: 'badge-primary',
-      }
-    default:
-      return {
-        label: type,
-        className: 'badge-slate',
-      }
+const TONE_TO_BADGE_VARIANT: Record<GlossaryTone, 'success' | 'info' | 'danger' | 'warning' | 'neutral'> = {
+  success: 'success',
+  info: 'info',
+  danger: 'danger',
+  warning: 'warning',
+  neutral: 'neutral',
+}
+
+function getRequestTypeBadge(type: string): {
+  label: string
+  variant: 'info' | 'warning' | 'danger' | 'neutral'
+} {
+  const meta = getDsrTypeMeta(type)
+  const mappedVariant = TONE_TO_BADGE_VARIANT[meta.tone]
+  return {
+    label: meta.label || getDsrTypeLabel(type),
+    variant: mappedVariant === 'success' ? 'info' : mappedVariant,
   }
 }
 
-function getStatusBadge(status: string) {
+function getStatusBadge(status: string): {
+  label: string
+  variant: 'success' | 'info' | 'danger' | 'warning' | 'neutral'
+  icon: React.ReactNode
+} {
+  const meta = getDsrStatusMeta(status)
+  const label = meta.label || getDsrStatusLabel(status)
   switch (status) {
     case 'FULFILLED':
-    case 'COMPLETED':
       return {
-        label: 'ĐÃ HOÀN TẤT',
-        className: 'badge-success',
-        icon: CheckCircle,
+        label,
+        variant: TONE_TO_BADGE_VARIANT[meta.tone],
+        icon: <CheckCircle2 className="w-3 h-3 shrink-0" />,
       }
     case 'IN_PROGRESS':
       return {
-        label: 'ĐANG XỬ LÝ',
-        className: 'badge-info',
-        icon: Clock,
+        label,
+        variant: TONE_TO_BADGE_VARIANT[meta.tone],
+        icon: <Loader2 className="w-3 h-3 shrink-0" />,
       }
     case 'REJECTED':
       return {
-        label: 'TỪ CHỐI',
-        className: 'badge-danger',
-        icon: XCircle,
+        label,
+        variant: TONE_TO_BADGE_VARIANT[meta.tone],
+        icon: <XCircle className="w-3 h-3 shrink-0" />,
       }
     case 'RECEIVED':
-    case 'PENDING':
     default:
       return {
-        label: 'CHỜ TIẾP NHẬN',
-        className: 'badge-warning',
-        icon: AlertCircle,
+        label,
+        variant: TONE_TO_BADGE_VARIANT[meta.tone],
+        icon: <Clock className="w-3 h-3 shrink-0" />,
       }
   }
 }
@@ -88,307 +119,292 @@ function getStatusBadge(status: string) {
 export const DpoDataRequestsReviewTable: React.FC<DpoDataRequestsReviewTableProps> = ({
   dataRequests,
   isLoading,
+  canEdit = true,
   onUpdateStatus,
+  filterStatus = '',
+  onChangeFilterStatus,
+  filterRequestType = '',
+  onChangeFilterRequestType,
+  filterOverdueOnly = false,
+  onChangeFilterOverdueOnly,
+  onFilterSubmit,
+  onResetFilter,
   page = 0,
   pageSize = 20,
   totalElements,
   totalPages,
   onPageChange,
   onPageSizeChange,
+  onRefresh,
 }) => {
   const effectiveTotal = totalElements ?? dataRequests.length
   const effectiveTotalPages = totalPages ?? Math.max(1, Math.ceil(effectiveTotal / pageSize))
+  const { updateDataRequestStatus } = useDpoDataRequestReview()
+
   const [selectedRequest, setSelectedRequest] = useState<DataSubjectRequestItem | null>(null)
-  const [reviewStatus, setReviewStatus] = useState<DataSubjectRequestStatus>('FULFILLED')
-  const [reviewNote, setReviewNote] = useState('')
-  const [isSubmitting, setIsSubmitting] = useState(false)
-  const [modalError, setModalError] = useState<string | null>(null)
 
-  const handleOpenReviewModal = (item: DataSubjectRequestItem) => {
-    setSelectedRequest(item)
-    // Default to current status if valid, else FULFILLED
-    const currentStatus = item.status as DataSubjectRequestStatus
-    if (['RECEIVED', 'IN_PROGRESS', 'FULFILLED', 'REJECTED'].includes(currentStatus)) {
-      setReviewStatus(currentStatus)
-    } else if (item.status === 'COMPLETED') {
-      setReviewStatus('FULFILLED')
+  const handleOpenReviewModal = useCallback(
+    (item: DataSubjectRequestItem) => {
+      if (!canEdit) return
+      setSelectedRequest(item)
+    },
+    [canEdit]
+  )
+
+  const handleSubmitReview = async (id: number, payload: UpdateDataSubjectRequest) => {
+    if (onUpdateStatus) {
+      await onUpdateStatus(id, payload)
     } else {
-      setReviewStatus('FULFILLED')
-    }
-    setReviewNote(item.response || item.adminNote || '')
-    setModalError(null)
-  }
-
-  const handleCloseModal = () => {
-    setSelectedRequest(null)
-    setReviewNote('')
-    setModalError(null)
-  }
-
-  const handleSubmitReview = async (e: React.FormEvent) => {
-    e.preventDefault()
-    if (!selectedRequest) return
-
-    try {
-      setIsSubmitting(true)
-      setModalError(null)
-      const payload: UpdateDataSubjectRequest = {
-        status: reviewStatus,
-        response: reviewNote.trim() || undefined,
-        adminNote: reviewNote.trim() || undefined,
-      }
-
-      if (onUpdateStatus) {
-        await onUpdateStatus(selectedRequest.id, payload)
-      } else {
-        await dataSubjectService.updateDataRequestStatus(selectedRequest.id, payload)
-      }
-      handleCloseModal()
-    } catch (err) {
-      const error = err as { message?: string }
-      setModalError(error.message || 'Không thể cập nhật trạng thái yêu cầu dữ liệu.')
-    } finally {
-      setIsSubmitting(false)
+      await updateDataRequestStatus(id, payload)
     }
   }
+
+  const statusFilterOptions = useMemo<SearchableComboboxOption[]>(
+    () => [
+      { value: '', label: 'Tất cả trạng thái' },
+      { value: 'RECEIVED', label: getDsrStatusLabel('RECEIVED') },
+      { value: 'IN_PROGRESS', label: getDsrStatusLabel('IN_PROGRESS') },
+      { value: 'FULFILLED', label: getDsrStatusLabel('FULFILLED') },
+      { value: 'REJECTED', label: getDsrStatusLabel('REJECTED') },
+    ],
+    []
+  )
+
+  const requestTypeFilterOptions = useMemo<SearchableComboboxOption[]>(
+    () => [
+      { value: '', label: 'Tất cả loại yêu cầu' },
+      { value: 'ACCESS', label: getDsrTypeLabel('ACCESS') },
+      { value: 'CORRECTION', label: getDsrTypeLabel('CORRECTION') },
+      { value: 'ERASURE', label: getDsrTypeLabel('ERASURE') },
+    ],
+    []
+  )
+
+  const columns = useMemo<DataTableColumn<DataSubjectRequestItem>[]>(
+    () => [
+      {
+        key: 'employee',
+        header: 'Nhân sự / Mã yêu cầu',
+        render: (item) => {
+          const empCode =
+            item.employeeCode || `NV-${item.userId ?? item.employeeId ?? item.id}`
+          return (
+            <EntityCell
+              primary={item.fullName || empCode}
+              secondary={`#${item.id} • ${empCode}`}
+              onClick={canEdit ? () => handleOpenReviewModal(item) : undefined}
+            />
+          )
+        },
+      },
+      {
+        key: 'requestType',
+        header: 'Loại yêu cầu',
+        cellClassName: 'whitespace-nowrap',
+        render: (item) => {
+          const typeBadge = getRequestTypeBadge(item.requestType)
+          return <Badge variant={typeBadge.variant}>{typeBadge.label}</Badge>
+        },
+      },
+      {
+        key: 'sla',
+        header: 'Hạn xử lý (72 giờ)',
+        cellClassName: 'whitespace-nowrap',
+        render: (item) => (
+          <DsrSlaWarningBadge
+            dueAt={item.dueAt}
+            isOverdue={item.isOverdue}
+            status={item.status}
+            dataTestId={`dsr-sla-badge-${item.id}`}
+          />
+        ),
+      },
+      {
+        key: 'status',
+        header: 'Trạng thái',
+        cellClassName: 'whitespace-nowrap',
+        render: (item) => {
+          const statusBadge = getStatusBadge(item.status)
+          return (
+            <Badge variant={statusBadge.variant} icon={statusBadge.icon}>
+              {statusBadge.label}
+            </Badge>
+          )
+        },
+      },
+    ],
+    [canEdit, handleOpenReviewModal]
+  )
 
   return (
     <div className="space-y-4">
-      {/* ── Banner Hướng dẫn Pháp lý DSR theo NĐ 13/2023 ── */}
-      <div className="p-4 rounded-xl bg-indigo-50/90 border border-indigo-200 text-indigo-950 text-xs sm:text-sm leading-relaxed shadow-xs">
-        <strong className="font-bold">Quyền của Chủ thể Dữ liệu (Decree 13/2023/NĐ-CP):</strong>{' '}
-        Cán bộ Bảo vệ Dữ liệu (DPO) có nghĩa vụ tiếp nhận, thẩm tra và xử lý các yêu cầu truy cập, đính chính, hoặc xóa dữ liệu cá nhân của nhân sự trong thời hạn 72 giờ kể từ khi tiếp nhận yêu cầu hợp lệ.
-      </div>
-
-      <div className="card-surface overflow-hidden">
-        <div className="px-6 py-4 border-b border-border-subtle bg-slate-50/70">
-          <h3 className="text-sm font-bold text-slate-900">
-            Yêu Cầu Về Quyền Chủ Thể Dữ Liệu (DSR)
-          </h3>
-          <p className="text-xs text-slate-500">
-            Thẩm tra và cập nhật kết quả xử lý các yêu cầu liên quan đến thông tin cá nhân và dữ liệu sinh trắc học
-          </p>
-        </div>
-
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-sm" data-testid="dpo-data-requests-table">
-            <thead>
-              <tr className="bg-slate-50/95 sticky top-0 z-10 border-b border-slate-200 text-[11px] font-bold text-slate-500 uppercase tracking-wider">
-                <th scope="col" className="py-3 px-4 sticky left-0 z-20 bg-slate-50/95 shadow-[4px_0_8px_-2px_rgba(0,0,0,0.04)]">
-                  Mã NV
-                </th>
-                <th scope="col" className="py-3 px-4">Họ và Tên</th>
-                <th scope="col" className="py-3 px-4">Loại Quyền Dữ Liệu</th>
-                <th scope="col" className="py-3 px-4">Nội Dung Yêu Cầu</th>
-                <th scope="col" className="py-3 px-4">Thời Điểm Gửi</th>
-                <th scope="col" className="py-3 px-4">Trạng Thái</th>
-                <th scope="col" className="py-3 px-4">Ghi Chú Phản Hồi</th>
-                <th scope="col" className="py-3 px-4 text-center">Thao Tác</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border-subtle">
-              {isLoading ? (
-                <TableSkeleton columns={8} rows={5} ariaLabel="Đang nạp danh sách yêu cầu quyền dữ liệu..." />
-              ) : dataRequests.length === 0 ? (
-                <tr>
-                  <td colSpan={8} className="py-12 text-center text-text-secondary">
-                    Chưa có yêu cầu quyền chủ thể dữ liệu nào được gửi đến.
-                  </td>
-                </tr>
-              ) : (
-                dataRequests.map((item) => {
-                  const typeBadge = getRequestTypeBadge(item.requestType)
-                  const statusBadge = getStatusBadge(item.status)
-                  const detailText = item.detail || item.details || item.reason || '—'
-                  const responseText = item.response || item.adminNote || item.responseSummary || '—'
-
-                  return (
-                    <tr
-                      key={item.id}
-                      data-testid={`data-request-row-${item.id}`}
-                      className="hover:bg-slate-50/80 group transition-colors"
-                    >
-                      <td className="py-3 px-4 font-mono font-bold text-xs text-text-primary sticky left-0 z-10 bg-white group-hover:bg-slate-50 shadow-[4px_0_8px_-2px_rgba(0,0,0,0.04)] whitespace-nowrap">
-                        {item.employeeCode || `NV-${item.employeeId ?? item.id}`}
-                      </td>
-                      <td className="py-3 px-4 font-semibold text-xs text-text-primary">
-                        <span className="truncate max-w-[180px] block" title={item.fullName || '—'}>
-                          {item.fullName || '—'}
-                        </span>
-                      </td>
-                      <td className="py-3 px-4 whitespace-nowrap">
-                        <span className={typeBadge.className}>{typeBadge.label}</span>
-                      </td>
-                      <td className="py-3 px-4 text-xs text-text-secondary max-w-[220px] truncate" title={detailText}>
-                        {detailText}
-                      </td>
-                      <td className="py-3 px-4 text-xs text-text-secondary whitespace-nowrap font-mono">
-                        {formatDateTime(item.submittedAt || item.createdAt || item.requestedAt)}
-                      </td>
-                      <td className="py-3 px-4 whitespace-nowrap">
-                        <span className={statusBadge.className}>{statusBadge.label}</span>
-                      </td>
-                      <td className="py-3 px-4 text-xs text-text-secondary max-w-[200px] truncate" title={responseText}>
-                        {responseText !== '—' ? responseText : <span className="text-text-muted italic">Chưa phản hồi</span>}
-                      </td>
-                      <td className="py-3 px-4 text-center whitespace-nowrap">
-                        <Button
-                          type="button"
-                          variant="secondary"
-                          size="sm"
-                          data-testid={`review-request-btn-${item.id}`}
-                          onClick={() => handleOpenReviewModal(item)}
-                          className="text-xs font-semibold"
-                        >
-                          Xử lý
-                        </Button>
-                      </td>
-                    </tr>
-                  )
-                })
-              )}
-            </tbody>
-          </table>
-        </div>
-
-        {/* Phân trang DPO Data Requests (F-SPEC-04) */}
-        <PaginationBar
-          page={page}
-          pageSize={pageSize}
-          totalElements={effectiveTotal}
-          totalPages={effectiveTotalPages}
-          onPageChange={onPageChange ?? (() => {})}
-          onPageSizeChange={onPageSizeChange}
-          pageSizeOptions={[10, 20, 50, 100]}
-          itemLabel="yêu cầu"
+      {!canEdit && (
+        <InlineErrorBanner
+          tone="info"
+          testId="dsr-readonly-banner"
+          message="Chế độ chỉ đọc: Chỉ cán bộ bảo vệ dữ liệu mới có quyền thẩm tra và cập nhật yêu cầu dữ liệu cá nhân."
         />
-      </div>
+      )}
 
-      {/* ── Modal Thẩm Tra & Phản Hồi Yêu Cầu DSR của DPO ── */}
-      <Dialog
-        open={Boolean(selectedRequest)}
-        onOpenChange={(open) => !open && handleCloseModal()}
-      >
-        <DialogContent
-          hideCloseButton
-          className="relative w-full max-w-lg bg-white rounded-2xl shadow-2xl border border-slate-200 p-6 space-y-4 max-h-[85vh] overflow-y-auto"
-        >
-          {selectedRequest && (
-            <form onSubmit={handleSubmitReview} className="space-y-4">
-              <div className="flex items-center justify-between border-b border-border-subtle pb-3">
-                <div className="flex items-center gap-2.5">
-                  <ShieldAlert className="w-5 h-5 text-indigo-600 shrink-0" />
-                  <div>
-                    <DialogTitle className="text-base font-bold text-slate-900">
-                      Thẩm Tra Yêu Cầu #{selectedRequest.id}
-                    </DialogTitle>
-                    <DialogDescription className="text-xs text-slate-500 mt-0.5">
-                      Cập nhật tiến độ xử lý và phản hồi cho chủ thể dữ liệu
-                    </DialogDescription>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={handleCloseModal}
-                  aria-label="Đóng hộp thoại"
-                  className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 transition-colors"
-                >
-                  <X className="w-4 h-4 shrink-0" />
-                </button>
-              </div>
+      {onFilterSubmit && (
+        <form onSubmit={onFilterSubmit} data-testid="dpo-dsr-filter-form">
+          <FilterToolbar className="items-end">
+            <div className="w-full sm:w-48">
+              <label
+                htmlFor="dsr-filter-status"
+                className="block text-xs font-semibold text-slate-600 mb-1"
+              >
+                Trạng thái yêu cầu
+              </label>
+              <SearchableCombobox
+                id="dsr-filter-status"
+                data-testid="dsr-filter-status-select"
+                size="sm"
+                searchable={false}
+                value={filterStatus}
+                onChange={(val) =>
+                  onChangeFilterStatus?.(val as DataSubjectRequestStatus | '')
+                }
+                options={statusFilterOptions}
+                placeholder="Tất cả trạng thái"
+              />
+            </div>
 
-              {/* Thông tin tóm tắt yêu cầu */}
-              <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 text-xs space-y-2">
-                <div className="grid grid-cols-2 gap-2">
-                  <div>
-                    <span className="text-slate-500 font-medium block">Nhân sự:</span>
-                    <span className="font-bold text-slate-800">
-                      {selectedRequest.fullName || '—'} ({selectedRequest.employeeCode || `NV-${selectedRequest.employeeId ?? selectedRequest.id}`})
-                    </span>
-                  </div>
-                  <div>
-                    <span className="text-slate-500 font-medium block">Loại quyền:</span>
-                    <span className="font-semibold text-slate-800">
-                      {getRequestTypeBadge(selectedRequest.requestType).label}
-                    </span>
-                  </div>
-                </div>
-                <div>
-                  <span className="text-slate-500 font-medium block">Nội dung yêu cầu chi tiết:</span>
-                  <p className="mt-1 p-2 bg-white rounded-lg border border-slate-200 text-slate-800 font-mono text-2xs leading-relaxed break-words">
-                    {selectedRequest.detail || selectedRequest.details || selectedRequest.reason || '—'}
-                  </p>
-                </div>
-              </div>
+            <div className="w-full sm:w-48">
+              <label
+                htmlFor="dsr-filter-type"
+                className="block text-xs font-semibold text-slate-600 mb-1"
+              >
+                Loại yêu cầu
+              </label>
+              <SearchableCombobox
+                id="dsr-filter-type"
+                data-testid="dsr-filter-type-select"
+                size="sm"
+                searchable={false}
+                value={filterRequestType}
+                onChange={(val) =>
+                  onChangeFilterRequestType?.(val as DataSubjectRequestType | '')
+                }
+                options={requestTypeFilterOptions}
+                placeholder="Tất cả loại yêu cầu"
+              />
+            </div>
 
-              {/* Form cập nhật trạng thái & ghi chú phản hồi */}
-              <div className="space-y-3 text-xs">
-                <div>
-                  <label htmlFor="review-status-select" className="block font-semibold text-slate-700 mb-1">
-                    Trạng thái xử lý <span className="text-rose-500">*</span>
-                  </label>
-                  <select
-                    id="review-status-select"
-                    data-testid="request-status-select"
-                    value={reviewStatus}
-                    onChange={(e) => setReviewStatus(e.target.value as DataSubjectRequestStatus)}
-                    className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500 bg-white"
-                  >
-                    <option value="IN_PROGRESS">Đang xử lý (IN_PROGRESS)</option>
-                    <option value="FULFILLED">Đã hoàn tất / Chấp thuận (FULFILLED)</option>
-                    <option value="REJECTED">Từ chối yêu cầu (REJECTED)</option>
-                    <option value="RECEIVED">Tiếp nhận (RECEIVED)</option>
-                  </select>
-                </div>
+            <div className="flex items-center h-9">
+              <Checkbox
+                id="dsr-filter-overdue-only"
+                data-testid="dsr-filter-overdue-checkbox"
+                checked={filterOverdueOnly}
+                onChange={(e) => onChangeFilterOverdueOnly?.(e.target.checked)}
+                label="Chỉ mục sắp quá hạn hoặc quá hạn"
+              />
+            </div>
 
-                <div>
-                  <label htmlFor="review-response-input" className="block font-semibold text-slate-700 mb-1">
-                    Ghi chú thẩm tra / Nội dung phản hồi nhân sự
-                  </label>
-                  <textarea
-                    id="review-response-input"
-                    data-testid="request-response-input"
-                    rows={4}
-                    value={reviewNote}
-                    onChange={(e) => setReviewNote(e.target.value)}
-                    placeholder="Nhập chi tiết biện pháp đã thực hiện hoặc lý do từ chối theo điều khoản pháp lý..."
-                    className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500 placeholder:text-slate-400"
-                  />
-                </div>
-              </div>
+            <div className="flex items-center gap-2">
+              <Button
+                type="submit"
+                variant="primary"
+                size="sm"
+                data-testid="dsr-search-btn"
+                leftIcon={<Search className="w-3.5 h-3.5 shrink-0" />}
+                className="w-auto h-9"
+              >
+                Tìm kiếm
+              </Button>
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                data-testid="dsr-reset-btn"
+                onClick={onResetFilter}
+                leftIcon={<RotateCcw className="w-3.5 h-3.5 shrink-0" />}
+                className="w-auto h-9"
+              >
+                Đặt lại
+              </Button>
+            </div>
+          </FilterToolbar>
+        </form>
+      )}
 
-              {modalError && (
-                <div className="p-2.5 bg-rose-50 text-rose-700 text-xs rounded-lg border border-rose-200">
-                  {modalError}
-                </div>
-              )}
+      <DataTable
+        columns={columns}
+        data={dataRequests}
+        rowKey={(item) => item.id}
+        rowTestId={(item) => `data-request-row-${item.id}`}
+        tableTestId="dpo-data-requests-table"
+        isLoading={isLoading}
+        skeletonRows={5}
+        loadingLabel="Đang nạp danh sách yêu cầu quyền dữ liệu..."
+        headerSlot={
+          <div className="px-6 py-4 border-b border-border-subtle bg-slate-50/70">
+            <h2 className="text-sm font-bold text-slate-900">
+              Yêu cầu về quyền chủ thể dữ liệu
+            </h2>
+            <p className="text-xs text-slate-500">
+              Thẩm tra và cập nhật kết quả xử lý các yêu cầu liên quan đến thông tin cá nhân và dữ liệu sinh trắc học
+            </p>
+          </div>
+        }
+        emptyState={
+          <EmptyState
+            dataTestId="dpo-dsr-empty-state"
+            title="Chưa có yêu cầu quyền chủ thể dữ liệu nào"
+            description="Các yêu cầu truy cập, đính chính hoặc xóa dữ liệu từ nhân sự sẽ hiển thị tại đây."
+            action={
+              <Button type="button" variant="outline" size="sm" onClick={onRefresh}>
+                Tải lại dữ liệu
+              </Button>
+            }
+          />
+        }
+        renderRowActions={(item) => (
+          <TableRowActions
+            primaryActions={
+              canEdit
+                ? [
+                    {
+                      key: 'review',
+                      kind: 'button',
+                      label: 'Xử lý',
+                      variant: 'secondary',
+                      onClick: () => handleOpenReviewModal(item),
+                      dataTestId: `review-request-btn-${item.id}`,
+                    },
+                  ]
+                : []
+            }
+            statusFallback={
+              <Badge
+                variant="neutral"
+                icon={<Lock className="w-3 h-3 shrink-0" />}
+                data-testid={`dsr-readonly-badge-${item.id}`}
+                title="Chỉ cán bộ bảo vệ dữ liệu mới có quyền xử lý yêu cầu này"
+              >
+                Chỉ đọc
+              </Badge>
+            }
+          />
+        )}
+        pagination={{
+          page,
+          pageSize,
+          totalElements: effectiveTotal,
+          totalPages: effectiveTotalPages,
+          onPageChange: onPageChange ?? (() => {}),
+          onPageSizeChange,
+          pageSizeOptions: [10, 20, 50, 100],
+          itemLabel: 'yêu cầu',
+        }}
+      />
 
-              {/* Nút hành động */}
-              <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
-                <Button
-                  type="button"
-                  variant="secondary"
-                  size="sm"
-                  data-testid="cancel-review-btn"
-                  onClick={handleCloseModal}
-                  disabled={isSubmitting}
-                >
-                  Hủy bỏ
-                </Button>
-                <Button
-                  type="submit"
-                  variant="primary"
-                  size="sm"
-                  data-testid="submit-review-btn"
-                  disabled={isSubmitting}
-                >
-                  {isSubmitting ? 'Đang lưu...' : 'Lưu kết quả xử lý'}
-                </Button>
-              </div>
-            </form>
-          )}
-        </DialogContent>
-      </Dialog>
+      <DsrReviewModal
+        selectedRequest={selectedRequest}
+        canEdit={canEdit}
+        onClose={() => setSelectedRequest(null)}
+        onSubmitReview={handleSubmitReview}
+      />
     </div>
   )
 }

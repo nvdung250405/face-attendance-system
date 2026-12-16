@@ -4,10 +4,8 @@ import { ToastCard } from './toast'
 
 export const Toaster: React.FC = () => {
   const toasts = useToastStore((state) => state.toasts)
-
-  if (toasts.length === 0) {
-    return null
-  }
+  const politeToasts = toasts.filter((item) => item.type !== 'error')
+  const assertiveToasts = toasts.filter((item) => item.type === 'error')
 
   return (
     <div
@@ -17,9 +15,16 @@ export const Toaster: React.FC = () => {
                  top-4 right-4 sm:top-5 sm:right-5
                  max-sm:top-auto max-sm:bottom-4 max-sm:inset-x-4 max-sm:mx-auto"
     >
-      {toasts.map((item) => (
-        <ToastCard key={item.id} toast={item} />
-      ))}
+      <div aria-live="polite" aria-atomic="false" className="flex flex-col gap-2">
+        {politeToasts.map((item) => (
+          <ToastCard key={item.id} toast={item} />
+        ))}
+      </div>
+      <div role="alert" aria-live="assertive" aria-atomic="false" className="flex flex-col gap-2">
+        {assertiveToasts.map((item) => (
+          <ToastCard key={item.id} toast={item} />
+        ))}
+      </div>
     </div>
   )
 }

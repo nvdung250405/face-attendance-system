@@ -1,12 +1,8 @@
 /**
  * ExcuseDetailDrawer: Slide-over right drawer (480px - 560px)
- * Hiển thị chi tiết đơn giải trình công (Master-Detail Pattern):
- * - Đối soát ca làm việc quy định vs Lượt quẹt thực tế / Giờ đề xuất
- * - Nội dung giải trình được làm sạch chống XSS (sanitizeUserContent)
- * - Vùng xem trước tệp minh chứng đính kèm (Proof Attachment Preview)
- * - Nút tác vụ phê duyệt / từ chối trực tiếp từ drawer (Approve/Reject CTAs)
- * - Nhật ký thẩm định (Decision & Audit Trail)
- * (eval-web-ui-inventory-20261124-155500.md).
+ * Dùng chung cho cả EmployeeExcuseHistoryView (chỉ đọc) và AdminExcuseManagementView (có nút duyệt/từ chối).
+ * - Hiển thị loại giải trình (ADJUST_PUNCH / MISSING_PUNCH), targetDate, punchType.
+ * - Làm sạch nội dung người dùng nhập qua DOMPurify (sanitizeUserContent, isValidProofUrl).
  */
 
 import React from 'react'
@@ -16,31 +12,32 @@ import {
   User,
   CheckCircle2,
   XCircle,
-  Paperclip,
   Check,
   X,
-  ExternalLink,
   History,
   CalendarDays,
 } from 'lucide-react'
-import { DetailDrawer } from '@/components/ui/DetailDrawer'
+import { Modal } from '@/components/ui/modal'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
-import { formatDateTime } from '@/utils/date'
-import { sanitizeUserContent, isValidProofUrl } from '@/utils/security'
+import { formatDate, formatDateTime } from '@/utils/date'
+import { sanitizePlainText } from '@/utils/security'
+import {
+  getExcuseStatusLabel,
+  getExcuseTypeLabel,
+  getPunchTypeLabel,
+} from '@/constants/domainLabels'
 import type { ExcuseRequestItem, ExcuseRequestStatus } from '@/types'
 
 export interface ExcuseRequestDetail extends ExcuseRequestItem {
-  proofUrl?: string | null
-  proofFileName?: string | null
-  attachmentUrl?: string | null
   scheduledShift?: string | null
   shiftName?: string | null
   shiftStartTime?: string | null
   shiftEndTime?: string | null
+  note?: string | null
 }
 
-export interface ExcuseDetailDrawerProps {
+export interface ExcuseDetailModalProps {
   isOpen: boolean
   onClose: () => void
   request: ExcuseRequestItem | ExcuseRequestDetail | null
@@ -49,7 +46,9 @@ export interface ExcuseDetailDrawerProps {
   isProcessing?: boolean
 }
 
-export const ExcuseDetailDrawer: React.FC<ExcuseDetailDrawerProps> = ({
+export type ExcuseDetailDrawerProps = ExcuseDetailModalProps
+
+export const ExcuseDetailModal: React.FC<ExcuseDetailModalProps> = ({
   isOpen,
   onClose,
   request,
@@ -58,72 +57,68 @@ export const ExcuseDetailDrawer: React.FC<ExcuseDetailDrawerProps> = ({
   isProcessing = false,
 }) => {
   const detail = request as ExcuseRequestDetail | null
-  const [imageError, setImageError] = React.useState(false)
-
-  React.useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    setImageError(false)
-  }, [request, isOpen])
 
   if (!detail) {
     return (
-      <DetailDrawer
+      <Modal
         isOpen={isOpen}
         onClose={onClose}
         title="Chi tiết đơn giải trình"
-        size="lg"
-        data-testid="excuse-detail-drawer-empty"
+        size="xl"
+        dataTestId="excuse-detail-drawer-empty"
       >
-        <div className="py-12 text-center text-slate-400">
+        <div className="py-12 text-center text-slate-600">
           Không có dữ liệu đơn giải trình được chọn.
         </div>
-      </DetailDrawer>
+      </Modal>
     )
   }
 
-  // Trạng thái badge
   const renderStatusBadge = (status: ExcuseRequestStatus) => {
+    const label = getExcuseStatusLabel(status)
     switch (status) {
       case 'PENDING':
         return (
-          <Badge variant="warning" dot className="shrink-0 font-medium">
-            Chờ duyệt
+          <Badge variant="warning" icon={<Clock className="w-3 h-3 shrink-0" />} className="shrink-0 font-medium">
+            {label}
           </Badge>
         )
       case 'APPROVED':
         return (
-          <Badge variant="success" dot className="shrink-0 font-medium">
-            Đã duyệt
+          <Badge variant="success" icon={<CheckCircle2 className="w-3 h-3 shrink-0" />} className="shrink-0 font-medium">
+            {label}
           </Badge>
         )
       case 'REJECTED':
         return (
-          <Badge variant="danger" dot className="shrink-0 font-medium">
-            Từ chối
+          <Badge variant="danger" icon={<XCircle className="w-3 h-3 shrink-0" />} className="shrink-0 font-medium">
+            {label}
           </Badge>
         )
       default:
         return (
           <Badge variant="neutral" className="shrink-0 font-medium">
-            {status}
+            {label}
           </Badge>
         )
     }
   }
 
-  const rawProofUrl = detail.proofUrl || detail.attachmentUrl
-  const proofUrl = isValidProofUrl(rawProofUrl) ? rawProofUrl : null
   const isPending = detail.status === 'PENDING'
+  const employeeDisplay = detail.fullName || `Nhân viên #${detail.userId}`
+  const employeeCodeDisplay = detail.employeeCode || `UID-${detail.userId}`
+  const excuseTypeLabel = getExcuseTypeLabel(detail.excuseType)
+  const punchTypeLabel = getPunchTypeLabel(detail.punchType)
 
   return (
-    <DetailDrawer
+    <Modal
       isOpen={isOpen}
       onClose={onClose}
       title={`Đơn giải trình #${detail.id}`}
-      description={`Nhân viên: ${detail.fullName} (${detail.employeeCode})`}
+      description={`Nhân viên: ${employeeDisplay} (${employeeCodeDisplay})`}
       badge={renderStatusBadge(detail.status)}
-      size="lg"
-      data-testid="excuse-detail-drawer"
+      size="xl"
+      dataTestId="excuse-detail-drawer"
       footer={
         <div className="w-full flex items-center justify-between gap-3">
           {isPending && (onApprove || onReject) ? (
@@ -174,22 +169,32 @@ export const ExcuseDetailDrawer: React.FC<ExcuseDetailDrawerProps> = ({
       }
     >
       <div className="space-y-6">
-        {/* Khối 1: Thông tin Nhân viên & Lịch sử nộp */}
+        {/* Khối 1: Thông tin Nhân viên & Phân loại đơn */}
         <div className="bg-slate-50/80 rounded-xl p-4 border border-slate-200/80 space-y-3">
           <h4 className="text-2xs font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
-            <User className="w-3.5 h-3.5 text-slate-400" />
-            <span>Thông tin nhân sự</span>
+            <User className="w-3.5 h-3.5 text-slate-600" />
+            <span>Thông tin nhân sự &amp; Phân loại đơn</span>
           </h4>
 
           <div className="grid grid-cols-2 gap-3 text-xs">
             <div>
               <span className="text-slate-500 text-2xs block">Họ và tên</span>
-              <span className="font-bold text-slate-900">{detail.fullName}</span>
+              <span className="font-bold text-slate-900">{employeeDisplay}</span>
             </div>
             <div>
               <span className="text-slate-500 text-2xs block">Mã nhân viên</span>
               <span className="font-mono font-semibold text-indigo-600">
-                {detail.employeeCode}
+                {employeeCodeDisplay}
+              </span>
+            </div>
+            <div>
+              <span className="text-slate-500 text-2xs block">Loại giải trình</span>
+              <span className="font-semibold text-slate-800">{excuseTypeLabel}</span>
+            </div>
+            <div>
+              <span className="text-slate-500 text-2xs block">Ngày công &amp; Lượt</span>
+              <span className="font-medium text-slate-800">
+                {detail.targetDate ? formatDate(detail.targetDate) : '—'} • {punchTypeLabel}
               </span>
             </div>
             <div>
@@ -201,21 +206,20 @@ export const ExcuseDetailDrawer: React.FC<ExcuseDetailDrawerProps> = ({
             <div>
               <span className="text-slate-500 text-2xs block">Mã bản ghi công liên quan</span>
               <span className="font-mono font-semibold text-slate-700">
-                #{detail.attendanceLogId}
+                {detail.attendanceLogId != null ? `#${detail.attendanceLogId}` : 'Không có (lượt thiếu)'}
               </span>
             </div>
           </div>
         </div>
 
-        {/* Khối 2: Đối soát Ca làm việc vs Thực tế (Scheduled Shift vs Punch) */}
+        {/* Khối 2: Đối soát Ca làm việc vs Thực tế */}
         <div className="bg-slate-50/80 rounded-xl p-4 border border-slate-200/80 space-y-3">
           <h4 className="text-2xs font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
-            <CalendarDays className="w-3.5 h-3.5 text-slate-400" />
-            <span>Đối soát ca làm việc & Giờ chấm công</span>
+            <CalendarDays className="w-3.5 h-3.5 text-slate-600" />
+            <span>Đối soát ca làm việc &amp; Giờ chấm công</span>
           </h4>
 
           <div className="space-y-2.5 text-xs">
-            {/* Ca làm việc quy định */}
             <div className="p-2.5 rounded-lg bg-white border border-slate-200">
               <span className="text-2xs text-slate-500 block font-medium">
                 Ca làm việc quy định:
@@ -224,7 +228,7 @@ export const ExcuseDetailDrawer: React.FC<ExcuseDetailDrawerProps> = ({
                 <span className="font-semibold text-slate-900">
                   {detail.shiftName ||
                     detail.scheduledShift ||
-                    'Ca Hành Chính (08:00 - 17:00)'}
+                    'Ca làm việc theo lịch phân công'}
                 </span>
                 <span className="text-2xs text-slate-500 font-mono">
                   {detail.shiftStartTime && detail.shiftEndTime
@@ -234,16 +238,15 @@ export const ExcuseDetailDrawer: React.FC<ExcuseDetailDrawerProps> = ({
               </div>
             </div>
 
-            {/* So sánh Giờ quẹt ban đầu vs Giờ đề xuất */}
             <div className="grid grid-cols-2 gap-2">
               <div className="p-2.5 rounded-lg bg-white border border-slate-200 space-y-1">
                 <span className="text-2xs text-slate-500 block">
-                  Giờ quẹt ban đầu (Kiosk)
+                  Giờ chấm tại trạm ban đầu
                 </span>
                 <span className="font-mono font-semibold text-slate-700 block text-xs">
                   {detail.originalPunchTimestamp
                     ? formatDateTime(detail.originalPunchTimestamp)
-                    : 'Không có dữ liệu quẹt'}
+                    : 'Không có dữ liệu chấm công'}
                 </span>
               </div>
 
@@ -261,90 +264,28 @@ export const ExcuseDetailDrawer: React.FC<ExcuseDetailDrawerProps> = ({
           </div>
         </div>
 
-        {/* Khối 3: Nội dung & Lý do giải trình (Justification Text) */}
+        {/* Khối 3: Nội dung & Lý do giải trình (DOMPurify) */}
         <div className="bg-slate-50/80 rounded-xl p-4 border border-slate-200/80 space-y-3">
           <h4 className="text-2xs font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
-            <FileText className="w-3.5 h-3.5 text-slate-400" />
-            <span>Nội dung & Lý do giải trình</span>
+            <FileText className="w-3.5 h-3.5 text-slate-600" />
+            <span>Nội dung &amp; Lý do giải trình</span>
           </h4>
 
           <div className="p-3 bg-white rounded-lg border border-slate-200 text-xs">
             <p
               className="text-slate-800 leading-relaxed whitespace-pre-wrap break-words"
               data-testid="excuse-reason-text"
-              dangerouslySetInnerHTML={{
-                __html: sanitizeUserContent(detail.reason) || 'Không có mô tả chi tiết.',
-              }}
-            />
+            >
+              {sanitizePlainText(detail.reason) || 'Không có mô tả chi tiết.'}
+            </p>
           </div>
         </div>
 
-        {/* Khối 4: Minh chứng đính kèm (Proof Attachment Preview) */}
+        {/* Khối 5: Kết quả thẩm định & Kiểm toán */}
         <div className="bg-slate-50/80 rounded-xl p-4 border border-slate-200/80 space-y-3">
           <h4 className="text-2xs font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
-            <Paperclip className="w-3.5 h-3.5 text-slate-400" />
-            <span>Tệp minh chứng đính kèm</span>
-          </h4>
-
-          {proofUrl ? (
-            <div className="p-3 bg-white rounded-lg border border-slate-200 space-y-2">
-              <div className="flex items-center justify-between text-2xs">
-                <span className="font-semibold text-slate-800 truncate max-w-[240px]">
-                  {detail.proofFileName || 'minh_chung_giai_trinh.png'}
-                </span>
-                <a
-                  href={proofUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1 text-indigo-600 hover:underline font-semibold"
-                >
-                  <span>Mở toàn màn hình</span>
-                  <ExternalLink className="w-3 h-3" />
-                </a>
-              </div>
-
-              {imageError ? (
-                <div
-                  data-testid="proof-document-fallback"
-                  className="p-6 rounded-lg border border-slate-200 bg-slate-50 flex flex-col items-center justify-center gap-2 text-center"
-                >
-                  <FileText className="w-10 h-10 text-slate-400 shrink-0" />
-                  <span className="text-xs font-semibold text-slate-700">
-                    Tệp tài liệu đính kèm ({detail.proofFileName || 'Tài liệu'})
-                  </span>
-                  <span className="text-2xs text-slate-400">
-                    Không thể xem trước dưới dạng hình ảnh. Vui lòng mở toàn màn hình để xem tệp gốc.
-                  </span>
-                </div>
-              ) : (
-                <div className="overflow-hidden rounded-lg border border-slate-200 bg-slate-100 flex items-center justify-center max-h-56">
-                  <img
-                    src={proofUrl}
-                    alt="Minh chứng giải trình"
-                    onError={() => setImageError(true)}
-                    className="max-h-56 w-auto object-contain hover:scale-102 transition-transform duration-200"
-                  />
-                </div>
-              )}
-            </div>
-          ) : (
-            <div className="p-4 bg-white rounded-lg border border-slate-200 text-center space-y-1">
-              <Paperclip className="w-5 h-5 text-slate-300 mx-auto" />
-              <p className="text-xs text-slate-500 font-medium">
-                Không có tệp minh chứng đính kèm.
-              </p>
-              <p className="text-2xs text-slate-400">
-                Nhân viên giải trình bằng văn bản thuần túy theo quy định nội bộ.
-              </p>
-            </div>
-          )}
-        </div>
-
-        {/* Khối 5: Kết quả thẩm định & Lịch sử phê duyệt (Decision & Audit Trail) */}
-        <div className="bg-slate-50/80 rounded-xl p-4 border border-slate-200/80 space-y-3">
-          <h4 className="text-2xs font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
-            <History className="w-3.5 h-3.5 text-slate-400" />
-            <span>Kết quả thẩm định & Kiểm toán</span>
+            <History className="w-3.5 h-3.5 text-slate-600" />
+            <span>Kết quả thẩm định &amp; Kiểm toán</span>
           </h4>
 
           {detail.status === 'APPROVED' && (
@@ -352,14 +293,22 @@ export const ExcuseDetailDrawer: React.FC<ExcuseDetailDrawerProps> = ({
               <div className="flex items-center justify-between text-2xs font-semibold text-emerald-800">
                 <span className="flex items-center gap-1">
                   <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                  <span>Đã phê duyệt bởi: {detail.decidedByName || 'Quản lý/HR'}</span>
+                  <span>
+                    Đã phê duyệt bởi:{' '}
+                    {detail.decidedByName ||
+                      (detail.decidedBy != null ? `Quản lý #${detail.decidedBy}` : 'Quản lý/HR')}
+                  </span>
                 </span>
                 <span className="font-mono text-emerald-700">
                   {formatDateTime(detail.decidedAt)}
                 </span>
               </div>
               <p className="text-xs text-emerald-900 italic">
-                Ghi chú: {detail.rejectionReason || 'Đã đồng ý điều chỉnh công.'}
+                Ghi chú:{' '}
+                <span>
+                  {sanitizePlainText(detail.note || detail.rejectionReason) ||
+                    'Đã đồng ý điều chỉnh công.'}
+                </span>
               </p>
             </div>
           )}
@@ -369,7 +318,11 @@ export const ExcuseDetailDrawer: React.FC<ExcuseDetailDrawerProps> = ({
               <div className="flex items-center justify-between text-2xs font-semibold text-rose-800">
                 <span className="flex items-center gap-1">
                   <XCircle className="w-3.5 h-3.5 text-rose-600 shrink-0" />
-                  <span>Đã từ chối bởi: {detail.decidedByName || 'Quản lý/HR'}</span>
+                  <span>
+                    Đã từ chối bởi:{' '}
+                    {detail.decidedByName ||
+                      (detail.decidedBy != null ? `Quản lý #${detail.decidedBy}` : 'Quản lý/HR')}
+                  </span>
                 </span>
                 <span className="font-mono text-rose-700">
                   {formatDateTime(detail.decidedAt)}
@@ -377,13 +330,10 @@ export const ExcuseDetailDrawer: React.FC<ExcuseDetailDrawerProps> = ({
               </div>
               <p className="text-xs text-rose-900 font-medium">
                 Lý do từ chối:{' '}
-                <span
-                  dangerouslySetInnerHTML={{
-                    __html:
-                      sanitizeUserContent(detail.rejectionReason) ||
-                      'Không đáp ứng quy định giải trình.',
-                  }}
-                />
+                <span>
+                  {sanitizePlainText(detail.rejectionReason) ||
+                    'Không đáp ứng quy định giải trình.'}
+                </span>
               </p>
             </div>
           )}
@@ -398,6 +348,8 @@ export const ExcuseDetailDrawer: React.FC<ExcuseDetailDrawerProps> = ({
           )}
         </div>
       </div>
-    </DetailDrawer>
+    </Modal>
   )
 }
+
+export const ExcuseDetailDrawer = ExcuseDetailModal

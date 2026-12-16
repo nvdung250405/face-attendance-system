@@ -8,32 +8,38 @@
  * 4. Không chặn điều hướng (người dùng tự do đóng hộp thoại hoặc huỷ bất kỳ lúc nào).
  */
 
-import React, { useState, useId, useRef, useEffect, useCallback } from 'react'
-import { Lock, X, Check, Eye, EyeOff } from 'lucide-react'
-import { credentialService } from '@/services/credentialService'
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-  DialogDescription,
-} from '@/components/ui/dialog'
+import React, { useState, useRef, useEffect, useCallback } from 'react'
+import { Lock, Check, Eye, EyeOff } from 'lucide-react'
+import { Modal } from '@/components/ui/modal'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { normalizeApiError } from '@/services/errorNormalizer'
 
-import { calculatePasswordStrength } from './passwordStrength'
+import { calculatePasswordStrength, meetsFr23PasswordPolicy } from './passwordStrength'
+
+const STRENGTH_WIDTH_CLASS: Record<number, string> = {
+  0: 'w-0',
+  1: 'w-1/5',
+  2: 'w-2/5',
+  3: 'w-3/5',
+  4: 'w-4/5',
+  5: 'w-full',
+}
 
 export interface ChangePasswordModalProps {
   isOpen: boolean
   onClose: () => void
   onSuccess?: () => void
+  onSubmitChangePassword?: (payload: {
+    currentPassword: string
+    newPassword: string
+  }) => Promise<{ message?: string }>
 }
 
 export const ChangePasswordModal: React.FC<ChangePasswordModalProps> = ({
   isOpen,
   onClose,
   onSuccess,
+  onSubmitChangePassword,
 }) => {
   const [oldPassword, setOldPassword] = useState('')
   const [newPassword, setNewPassword] = useState('')
@@ -47,7 +53,6 @@ export const ChangePasswordModal: React.FC<ChangePasswordModalProps> = ({
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
   const [successMessage, setSuccessMessage] = useState<string | null>(null)
 
-  const titleId = useId()
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   const resetForm = useCallback(() => {
@@ -101,6 +106,13 @@ export const ChangePasswordModal: React.FC<ChangePasswordModalProps> = ({
       return
     }
 
+    if (!meetsFr23PasswordPolicy(newPassword)) {
+      setErrorMessage(
+        'Mật khẩu mới phải gồm ít nhất 1 chữ hoa, 1 chữ thường, 1 chữ số và 1 ký tự đặc biệt.'
+      )
+      return
+    }
+
     if (newPassword === oldPassword) {
       setErrorMessage('Mật khẩu mới không được trùng với mật khẩu hiện tại.')
       return
@@ -113,7 +125,10 @@ export const ChangePasswordModal: React.FC<ChangePasswordModalProps> = ({
 
     setIsLoading(true)
     try {
-      const res = await credentialService.changePassword({
+      if (!onSubmitChangePassword) {
+        throw new Error('Không tìm thấy hàm xử lý đổi mật khẩu.')
+      }
+      const res = await onSubmitChangePassword({
         currentPassword: oldPassword,
         newPassword,
       })
@@ -126,7 +141,7 @@ export const ChangePasswordModal: React.FC<ChangePasswordModalProps> = ({
         handleClose()
       }, 2000)
     } catch (err: unknown) {
-      const apiErr = normalizeApiError(err)
+      const apiErr = err as { message?: string }
       setErrorMessage(apiErr?.message || 'Không thể đổi mật khẩu. Vui lòng kiểm tra lại thông tin.')
     } finally {
       setIsLoading(false)
@@ -134,71 +149,72 @@ export const ChangePasswordModal: React.FC<ChangePasswordModalProps> = ({
   }
 
   return (
-    <Dialog
-      open={isOpen}
-      onOpenChange={(open) => {
-        if (!open) handleClose()
-      }}
-    >
-      <DialogContent
-        data-testid="change-password-modal"
-        hideCloseButton
-        aria-describedby="change-password-desc"
-        className="sm:max-w-md sm:p-6"
-      >
-        {/* Header */}
-        <DialogHeader className="flex flex-row items-center justify-between pb-3.5 border-b border-border-subtle">
-          <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-lg bg-indigo-50 text-brand-primary flex items-center justify-center shrink-0">
-              <Lock size={20} strokeWidth={2} />
-            </div>
-            <div>
-              <DialogTitle id={titleId} className="text-base font-bold text-slate-900">
-                Đổi mật khẩu tài khoản
-              </DialogTitle>
-              <DialogDescription id="change-password-desc" className="text-xs text-slate-500 mt-0.5">
-                Cập nhật mật khẩu tài khoản định kỳ để bảo đảm an toàn thông tin
-              </DialogDescription>
-            </div>
-          </div>
-          <button
+    <Modal
+      isOpen={isOpen}
+      onClose={handleClose}
+      size="md"
+      dataTestId="change-password-modal"
+      icon={
+        <div className="w-9 h-9 rounded-lg bg-indigo-50 text-brand-primary flex items-center justify-center shrink-0">
+          <Lock size={20} strokeWidth={2} />
+        </div>
+      }
+      title="Đổi mật khẩu tài khoản"
+      description="Cập nhật mật khẩu tài khoản định kỳ để bảo đảm an toàn thông tin"
+      footer={
+        <div className="w-full flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-2.5">
+          <Button
             type="button"
+            variant="secondary"
+            id="btn-cancel-change-password"
+            data-testid="btn-cancel-change-password"
             onClick={handleClose}
-            aria-label="Đóng"
-            className="w-11 h-11 min-w-[44px] min-h-[44px] rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-100 flex items-center justify-center transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-indigo-600 focus-visible:ring-offset-2"
+            disabled={isLoading}
+            className="w-full sm:w-auto"
           >
-            <X size={18} strokeWidth={2} />
-          </button>
-        </DialogHeader>
-
-        {/* Thông báo kết quả */}
-        {errorMessage && (
-          <div
-            id="change-password-error"
-            data-testid="change-password-error"
-            role="alert"
-            aria-live="assertive"
-            className="mb-3.5 p-3 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 text-xs font-medium"
+            Hủy bỏ
+          </Button>
+          <Button
+            type="submit"
+            form="change-password-form"
+            id="btn-submit-change-password"
+            data-testid="btn-submit-change-password"
+            isLoading={isLoading}
+            className="w-full sm:w-auto min-h-[44px]"
           >
-            {errorMessage}
-          </div>
-        )}
+            Cập nhật mật khẩu
+          </Button>
+        </div>
+      }
+    >
+      {/* Thông báo kết quả */}
+      {errorMessage && (
+        <div
+          id="change-password-error"
+          data-testid="change-password-error"
+          role="alert"
+          aria-live="assertive"
+          className="mb-3.5 p-3 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 text-xs font-medium"
+        >
+          {errorMessage}
+        </div>
+      )}
 
-        {successMessage && (
-          <div
-            id="change-password-success"
-            data-testid="change-password-success"
-            role="status"
-            aria-live="polite"
-            className="mb-3.5 p-3 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-medium flex items-center gap-2"
-          >
-            <Check size={16} strokeWidth={2.5} />
-            <span>{successMessage}</span>
-          </div>
-        )}
+      {successMessage && (
+        <div
+          id="change-password-success"
+          data-testid="change-password-success"
+          role="status"
+          aria-live="polite"
+          className="mb-3.5 p-3 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-medium flex items-center gap-2"
+        >
+          <Check size={16} strokeWidth={2.5} />
+          <span>{successMessage}</span>
+        </div>
+      )}
 
-        {/* Form nhập liệu */}
-        <form onSubmit={handleSubmit} className="space-y-3.5">
+      {/* Form nhập liệu */}
+      <form id="change-password-form" onSubmit={handleSubmit} className="space-y-3.5">
           {/* Mật khẩu hiện tại */}
           <Input
             id="input-old-password"
@@ -219,16 +235,18 @@ export const ChangePasswordModal: React.FC<ChangePasswordModalProps> = ({
             aria-invalid={Boolean(errorMessage)}
             aria-describedby={errorMessage ? 'change-password-error' : undefined}
             rightIcon={
-              <button
+              <Button
                 type="button"
+                variant="ghost"
+                size="icon"
                 onClick={() => setShowOld(!showOld)}
-                className="min-w-[44px] min-h-[44px] w-8 h-8 flex items-center justify-center rounded-lg text-text-muted hover:text-text-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600 focus-visible:ring-offset-2 transition-colors cursor-pointer"
+                className="min-w-[44px] min-h-[44px] w-8 h-8 rounded-lg text-text-muted hover:text-text-primary focus-visible:ring-indigo-600"
                 aria-label={showOld ? 'Ẩn mật khẩu hiện tại' : 'Hiện mật khẩu hiện tại'}
                 aria-pressed={showOld}
                 aria-controls="input-old-password"
               >
                 {showOld ? <EyeOff size={18} /> : <Eye size={18} />}
-              </button>
+              </Button>
             }
           />
 
@@ -253,16 +271,18 @@ export const ChangePasswordModal: React.FC<ChangePasswordModalProps> = ({
               aria-invalid={Boolean(errorMessage)}
               aria-describedby={errorMessage ? 'change-password-error' : undefined}
               rightIcon={
-                <button
+                <Button
                   type="button"
+                  variant="ghost"
+                  size="icon"
                   onClick={() => setShowNew(!showNew)}
-                  className="min-w-[44px] min-h-[44px] w-8 h-8 flex items-center justify-center rounded-lg text-text-muted hover:text-text-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600 focus-visible:ring-offset-2 transition-colors cursor-pointer"
+                  className="min-w-[44px] min-h-[44px] w-8 h-8 rounded-lg text-text-muted hover:text-text-primary focus-visible:ring-indigo-600"
                   aria-label={showNew ? 'Ẩn mật khẩu mới' : 'Hiện mật khẩu mới'}
                   aria-pressed={showNew}
                   aria-controls="input-new-password"
                 >
                   {showNew ? <EyeOff size={18} /> : <Eye size={18} />}
-                </button>
+                </Button>
               }
             />
 
@@ -284,13 +304,12 @@ export const ChangePasswordModal: React.FC<ChangePasswordModalProps> = ({
                   role="progressbar"
                   aria-valuenow={strength.score}
                   aria-valuemin={0}
-                  aria-valuemax={4}
+                  aria-valuemax={5}
                   aria-valuetext={strength.label}
                   className="h-1.5 w-full bg-slate-200 rounded-full overflow-hidden"
                 >
                   <div
-                    style={{ width: strength.barWidth }}
-                    className={`h-full transition-all duration-300 ${strength.colorClass}`}
+                    className={`h-full transition-all duration-300 ${STRENGTH_WIDTH_CLASS[strength.score] ?? 'w-0'} ${strength.colorClass}`}
                   />
                 </div>
               </div>
@@ -317,48 +336,25 @@ export const ChangePasswordModal: React.FC<ChangePasswordModalProps> = ({
             aria-invalid={Boolean(errorMessage)}
             aria-describedby={errorMessage ? 'change-password-error' : undefined}
             rightIcon={
-              <button
+              <Button
                 type="button"
+                variant="ghost"
+                size="icon"
                 onClick={() => setShowConfirm(!showConfirm)}
-                className="min-w-[44px] min-h-[44px] w-8 h-8 flex items-center justify-center rounded-lg text-text-muted hover:text-text-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600 focus-visible:ring-offset-2 transition-colors cursor-pointer"
+                className="min-w-[44px] min-h-[44px] w-8 h-8 rounded-lg text-text-muted hover:text-text-primary focus-visible:ring-indigo-600"
                 aria-label={showConfirm ? 'Ẩn xác nhận mật khẩu' : 'Hiện xác nhận mật khẩu'}
                 aria-pressed={showConfirm}
                 aria-controls="input-confirm-password"
               >
                 {showConfirm ? <EyeOff size={18} /> : <Eye size={18} />}
-              </button>
+              </Button>
             }
           />
 
-          {/* Action buttons */}
-          <div className="pt-3 border-t border-border-subtle flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-2.5">
-            <Button
-              type="button"
-              variant="secondary"
-              id="btn-cancel-change-password"
-              data-testid="btn-cancel-change-password"
-              onClick={handleClose}
-              disabled={isLoading}
-              className="w-full sm:w-auto"
-            >
-              Hủy bỏ
-            </Button>
-            <Button
-              type="submit"
-              id="btn-submit-change-password"
-              data-testid="btn-submit-change-password"
-              isLoading={isLoading}
-              className="w-full sm:w-auto min-h-[44px]"
-            >
-              Cập nhật mật khẩu
-            </Button>
-          </div>
-
-          <p className="text-center text-[11px] text-slate-500 pt-1">
-            <span className="font-semibold text-slate-600">Lưu ý thu hồi phiên:</span> Toàn bộ phiên đăng nhập khác sẽ được thu hồi sau khi đổi mật khẩu.
-          </p>
-        </form>
-      </DialogContent>
-    </Dialog>
+        <p className="text-center text-[11px] text-slate-500 pt-1">
+          <span className="font-semibold text-slate-600">Lưu ý thu hồi phiên:</span> Toàn bộ phiên đăng nhập khác sẽ được thu hồi sau khi đổi mật khẩu.
+        </p>
+      </form>
+    </Modal>
   )
 }

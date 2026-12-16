@@ -5,16 +5,33 @@ import {
   Badge,
   Input,
   Modal,
-  Card,
-  CardHeader,
-  CardTitle,
-  CardContent,
-  CardFooter,
   FilterToolbar,
   PaginationBar,
   ConfettiEffect,
   EmptyState,
+  SkipLink,
+  InlineErrorBanner,
+  InAppConfirmDialog,
+  SearchableCombobox,
+  PageHeader,
+  KpiCard,
+  KpiCardGrid,
+  TabBarList,
+  TabBarTrigger,
+  Dialog,
+  DialogContent,
+  DialogTitle,
+  Sheet,
+  SheetContent,
+  SheetTitle,
+  ToastCard,
+  DataTable,
+  EntityCell,
+  TableRowActions,
+  TooltipProvider,
+  DestructiveConfirmDialog,
 } from '@/components/ui'
+import * as Tabs from '@radix-ui/react-tabs'
 import { AttendanceStatusBadge } from '@/components/attendance'
 import { cn } from '@/utils/cn'
 
@@ -192,74 +209,6 @@ describe('UI Primitives (Generic Subdomain UI Library)', () => {
     })
   })
 
-  describe('Card component (4 Trạng thái: Default, Loading, Error, Disabled)', () => {
-    it('1. Trạng thái Default: render cấu trúc card đầy đủ', () => {
-      render(
-        <Card>
-          <CardHeader>
-            <CardTitle>Thẻ thống kê</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <p>Dữ liệu chấm công hôm nay</p>
-          </CardContent>
-          <CardFooter>
-            <button>Chi tiết</button>
-          </CardFooter>
-        </Card>
-      )
-
-      expect(screen.getByText('Thẻ thống kê')).toBeDefined()
-      expect(screen.getByText('Dữ liệu chấm công hôm nay')).toBeDefined()
-      expect(screen.getByText('Chi tiết')).toBeDefined()
-    })
-
-    it('2. Trạng thái Loading: hiển thị overlay đang tải với spinner và aria-busy', () => {
-      render(
-        <Card isLoading loadingMessage="Đang tổng hợp ca làm việc...">
-          <CardContent>
-            <p>Nội dung ẩn dưới overlay</p>
-          </CardContent>
-        </Card>
-      )
-      const overlay = screen.getByTestId('card-loading-overlay')
-      expect(overlay).toBeDefined()
-      expect(screen.getByText('Đang tổng hợp ca làm việc...')).toBeDefined()
-      const card = overlay.parentElement as HTMLElement
-      expect(card.getAttribute('aria-busy')).toBe('true')
-    })
-
-    it('3. Trạng thái Error: hiển thị banner báo lỗi với role alert và nút Thử lại', () => {
-      const handleRetry = vi.fn()
-      render(
-        <Card error="Mất kết nối máy chủ dữ liệu ca" onRetry={handleRetry}>
-          <CardContent>
-            <p>Nội dung thẻ</p>
-          </CardContent>
-        </Card>
-      )
-      const banner = screen.getByTestId('card-error-banner')
-      expect(banner).toBeDefined()
-      expect(screen.getByText('Mất kết nối máy chủ dữ liệu ca')).toBeDefined()
-      const retryBtn = screen.getByRole('button', { name: /Thử lại/i })
-      fireEvent.click(retryBtn)
-      expect(handleRetry).toHaveBeenCalledTimes(1)
-    })
-
-    it('4. Trạng thái Disabled: vô hiệu hóa tương tác, mờ thẻ và có aria-disabled', () => {
-      render(
-        <Card disabled data-testid="disabled-card">
-          <CardContent>
-            <p>Thẻ đã vô hiệu hóa</p>
-          </CardContent>
-        </Card>
-      )
-      const card = screen.getByTestId('disabled-card')
-      expect(card.getAttribute('aria-disabled')).toBe('true')
-      expect(card.className).toContain('opacity-60')
-      expect(card.className).toContain('pointer-events-none')
-    })
-  })
-
   describe('FilterToolbar Compound Primitive (ACT-04)', () => {
     it('render đầy đủ subcomponents: Search, Select, DateRange, ActiveCount, Reset', () => {
       const handleSearch = vi.fn()
@@ -371,8 +320,10 @@ describe('UI Primitives (Generic Subdomain UI Library)', () => {
       fireEvent.click(nextBtn)
       expect(handlePageChange).toHaveBeenCalledWith(1)
 
-      const select = screen.getByTestId('page-size-select') as HTMLSelectElement
-      fireEvent.change(select, { target: { value: '50' } })
+      const selectBtn = screen.getByTestId('page-size-select')
+      fireEvent.click(selectBtn)
+      const opt50 = screen.getByRole('option', { name: '50 dòng / trang' })
+      fireEvent.mouseDown(opt50)
       expect(handlePageSizeChange).toHaveBeenCalledWith(50)
     })
 
@@ -419,6 +370,582 @@ describe('UI Primitives (Generic Subdomain UI Library)', () => {
       expect(screen.getByText('Vui lòng thử lại sau')).toBeDefined()
       expect(screen.getByTestId('empty-icon')).toBeDefined()
       expect(screen.getByTestId('empty-cta')).toBeDefined()
+    })
+  })
+
+  describe('SkipLink, InlineErrorBanner & InAppConfirmDialog', () => {
+    it('SkipLink render liên kết tới #main-content', () => {
+      render(<SkipLink />)
+      const link = screen.getByTestId('skip-to-main-link')
+      expect(link.getAttribute('href')).toBe('#main-content')
+      expect(link.textContent).toBe('Bỏ qua đến nội dung chính')
+    })
+
+    it('InlineErrorBanner render role="alert" với nút Thử lại và role="status" cho warning', () => {
+      const onRetry = vi.fn()
+      const { rerender } = render(<InlineErrorBanner message="Lỗi tải" onRetry={onRetry} />)
+      const banner = screen.getByTestId('inline-error-banner')
+      expect(banner.getAttribute('role')).toBe('alert')
+      fireEvent.click(screen.getByRole('button', { name: 'Thử lại' }))
+      expect(onRetry).toHaveBeenCalledTimes(1)
+
+      rerender(<InlineErrorBanner message="Mất kết nối" tone="warning" />)
+      expect(screen.getByTestId('inline-error-banner').getAttribute('role')).toBe('status')
+    })
+
+    it('InAppConfirmDialog đặt nút Hủy bên trái và Hành động chính bên phải', () => {
+      const onClose = vi.fn()
+      const onConfirm = vi.fn()
+      render(
+        <InAppConfirmDialog
+          isOpen
+          onClose={onClose}
+          onConfirm={onConfirm}
+          title="Xác nhận"
+          message="Bạn có chắc?"
+          cancelLabel="Hủy"
+          confirmLabel="Đồng ý"
+        />
+      )
+      const cancelBtn = screen.getByTestId('in-app-confirm-cancel-btn')
+      const confirmBtn = screen.getByTestId('in-app-confirm-primary-btn')
+      expect(cancelBtn.textContent).toBe('Hủy')
+      expect(confirmBtn.textContent).toBe('Đồng ý')
+      expect(cancelBtn.compareDocumentPosition(confirmBtn) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+      fireEvent.click(confirmBtn)
+      expect(onConfirm).toHaveBeenCalledTimes(1)
+    })
+  })
+
+  describe('Phase 0 Layout Consistency Primitives (WEB-LAYOUT-CONSISTENCY-20261214)', () => {
+    it('Input hỗ trợ wrapperClassName="w-auto" và inputSize="sm" dùng h-9 max-sm:min-h-[44px] không có sm:h-8', () => {
+      render(
+        <Input
+          type="date"
+          inputSize="sm"
+          wrapperClassName="w-auto"
+          data-testid="compact-date-input"
+          aria-label="Ngày lọc"
+        />
+      )
+      const input = screen.getByTestId('compact-date-input')
+      expect(input.parentElement?.className).toContain('w-auto')
+      expect(input.parentElement?.className).not.toContain('w-full')
+      expect(input.className).toContain('h-9')
+      expect(input.className).toContain('max-sm:min-h-[44px]')
+      expect(input.className).not.toContain('sm:h-8')
+    })
+
+    it('Button size="sm" kèm className="h-9" không còn sm:h-8 để khớp chiều cao FilterToolbar', () => {
+      render(
+        <Button size="sm" className="h-9" data-testid="toolbar-sm-btn">
+          Đặt lại
+        </Button>
+      )
+      const btn = screen.getByTestId('toolbar-sm-btn')
+      expect(btn.className).toContain('h-9')
+      expect(btn.className).not.toContain('sm:h-8')
+    })
+
+    it('FilterToolbar.DateRange giữ layout ngang sm:flex-nowrap và 2 input ngày có wrapper w-auto', () => {
+      render(<FilterToolbar.DateRange from="2026-12-01" to="2026-12-14" />)
+      const container = screen.getByTestId('filter-toolbar-date-range')
+      expect(container.className).toContain('sm:flex-nowrap')
+      const fromInput = screen.getByTestId('filter-date-from')
+      const toInput = screen.getByTestId('filter-date-to')
+      expect(fromInput.parentElement?.className).toContain('w-auto')
+      expect(toInput.parentElement?.className).toContain('w-auto')
+    })
+
+    it('SearchableCombobox size="sm" dùng h-9 rounded-lg, mặc định md giữ h-10 rounded-xl', () => {
+      const options = [{ value: '1', label: 'Trụ sở chính' }]
+      render(
+        <div>
+          <SearchableCombobox
+            value=""
+            onChange={() => {}}
+            options={options}
+            size="sm"
+            data-testid="combo-sm"
+          />
+          <SearchableCombobox
+            value=""
+            onChange={() => {}}
+            options={options}
+            data-testid="combo-md"
+          />
+        </div>
+      )
+      const sm = screen.getByTestId('combo-sm')
+      const md = screen.getByTestId('combo-md')
+      expect(sm.className).toContain('h-9')
+      expect(sm.className).toContain('rounded-lg')
+      expect(md.className).toContain('h-10')
+      expect(md.className).toContain('rounded-lg')
+    })
+
+    it('PageHeader, KpiCardGrid/KpiCard (kể cả loading skeleton h-9) và TabBar render đúng ngữ nghĩa', () => {
+      render(
+        <div>
+          <PageHeader
+            testId="sample-page-header"
+            title="Chấm công trực tiếp"
+            subtitle="Theo dõi chấm công trong ngày."
+            actions={<Button size="md">Làm mới</Button>}
+          />
+          <KpiCardGrid testId="sample-kpi-grid">
+            <KpiCard
+              label="Tổng nhân sự"
+              value={120}
+              valueTestId="sample-kpi-val"
+              icon={<span>I</span>}
+              isLoading
+            />
+          </KpiCardGrid>
+          <Tabs.Root value="t1">
+            <TabBarList aria-label="Danh mục thử nghiệm">
+              <TabBarTrigger value="t1" label="Tab một" count={3} isActive testId="tab-1" />
+            </TabBarList>
+          </Tabs.Root>
+        </div>
+      )
+      expect(screen.getByRole('heading', { level: 1, name: 'Chấm công trực tiếp' })).toBeDefined()
+      const skeleton = screen.getByTestId('sample-kpi-val').querySelector('.animate-pulse')
+      expect(skeleton?.className).toContain('h-9')
+      expect(screen.getByTestId('tab-1').textContent).toContain('Tab một')
+      expect(screen.getByTestId('tab-1').textContent).toContain('3')
+    })
+
+    it('UXE-MAJ-02/03 & UXE-MIN-02: InAppConfirmDialog hỗ trợ error/loadingText; Dialog/Sheet/ToastCard/Card bỏ backdrop-blur và SheetClose đạt 44px', () => {
+      render(
+        <div>
+          <InAppConfirmDialog
+            isOpen
+            onClose={() => {}}
+            onConfirm={() => {}}
+            title="Xác nhận"
+            message="Nội dung xác nhận"
+            error="Có lỗi xảy ra"
+            errorTestId="confirm-err"
+            loadingText="Đang xử lý..."
+            isLoading
+            cancelId="btn-cancel-test"
+            confirmId="btn-confirm-test"
+          />
+          <ToastCard
+            toast={{
+              id: 't1',
+              type: 'info',
+              message: 'Thông báo',
+              duration: 3000,
+            }}
+          />
+          <Sheet open>
+            <SheetContent>
+              <SheetTitle>Tiêu đề Sheet</SheetTitle>
+            </SheetContent>
+          </Sheet>
+          <Dialog open>
+            <DialogContent>
+              <DialogTitle>Tiêu đề Dialog</DialogTitle>
+            </DialogContent>
+          </Dialog>
+        </div>
+      )
+
+      const err = screen.getByTestId('confirm-err')
+      expect(err.getAttribute('role')).toBe('alert')
+      expect(err.textContent).toBe('Có lỗi xảy ra')
+      expect(screen.getByTestId('in-app-confirm-primary-btn').textContent).toContain('Đang xử lý...')
+      expect(screen.getByTestId('in-app-confirm-cancel-btn').getAttribute('id')).toBe('btn-cancel-test')
+      expect(screen.getByTestId('in-app-confirm-primary-btn').getAttribute('id')).toBe('btn-confirm-test')
+
+      expect(screen.getByTestId('toast-info').className).not.toContain('backdrop-blur')
+
+      const closeSheetBtn = screen.getByRole('button', { name: 'Đóng ngăn kéo', hidden: true })
+      expect(closeSheetBtn.className).toContain('min-w-[44px]')
+      expect(closeSheetBtn.className).toContain('min-h-[44px]')
+
+      document.querySelectorAll('[class*="backdrop-blur"]').forEach((el) => {
+        expect(el.className).not.toContain('backdrop-blur')
+      })
+    })
+
+    it('UI-MAJ-01..06 & UI-MIN-02/04/05: Button asChild/isError, Badge span, FilterToolbarSearch focus, SearchableCombobox Home/End & a11y', () => {
+      render(
+        <div>
+          <Button asChild data-testid="btn-as-child">
+            <a href="#test-link">Liên kết nút</a>
+          </Button>
+          <Button isError data-testid="btn-err">
+            Lỗi nút
+          </Button>
+          <Badge data-testid="badge-span">Nhãn</Badge>
+          <FilterToolbar.Search value="abc" onChange={() => {}} />
+          <SearchableCombobox
+            value="1"
+            onChange={() => {}}
+            options={[
+              { value: '1', label: 'Mục một' },
+              { value: '2', label: 'Mục hai' },
+              { value: '3', label: 'Mục ba' },
+            ]}
+            data-testid="combo-kbd"
+          />
+          <EmptyState title="Trống" headingLevel="h2" dataTestId="empty-h2" />
+        </div>
+      )
+
+      const linkBtn = screen.getByTestId('btn-as-child')
+      expect(linkBtn.tagName).toBe('A')
+      expect(linkBtn.getAttribute('href')).toBe('#test-link')
+
+      const errBtn = screen.getByTestId('btn-err')
+      expect(errBtn.className).toContain('border ')
+      expect(errBtn.className).toContain('border-status-danger')
+
+      const badge = screen.getByTestId('badge-span')
+      expect(badge.tagName).toBe('SPAN')
+      expect(badge.className).toContain('focus-visible:ring-brand-primary')
+
+      const searchClear = screen.getByTestId('filter-toolbar-search-clear')
+      expect(searchClear.className).toContain('focus-visible:ring-2')
+
+      const comboClear = screen.getByTestId('combo-kbd-clear')
+      expect(comboClear.className).toContain('min-w-[24px]')
+      expect(comboClear.className).toContain('min-h-[24px]')
+
+      const comboInput = screen.getByTestId('combo-kbd')
+      expect(comboInput.tagName).toBe('BUTTON')
+      expect(comboInput.getAttribute('aria-haspopup')).toBe('listbox')
+      fireEvent.keyDown(comboInput, { key: 'End' })
+      const comboSearch = screen.getByTestId('combo-kbd-search')
+      expect(comboSearch.getAttribute('aria-activedescendant')).toContain('opt-2')
+      expect(comboSearch.getAttribute('aria-controls')).toBeTruthy()
+      fireEvent.keyDown(comboSearch, { key: 'Home' })
+      expect(comboSearch.getAttribute('aria-activedescendant')).toContain('opt-0')
+
+      expect(screen.getByRole('heading', { level: 2, name: 'Trống' })).toBeDefined()
+    })
+
+    it('Pha 0 Reconstruct: DataTable, EntityCell, TableRowActions, Dialog fixed precedence, Modal xl/badge/headerActions, Badge inline-flex và SearchableCombobox', () => {
+      const onRowAction = vi.fn()
+      const onOverflowAction = vi.fn()
+      const onEntityClick = vi.fn()
+
+      render(
+        <TooltipProvider>
+          <div>
+            <DataTable<{ id: number; name: string; code: string }>
+            tableTestId="test-data-table"
+            columns={[
+              {
+                key: 'entity',
+                header: 'Nhân sự',
+                render: (row) => (
+                  <EntityCell
+                    primary={row.name}
+                    secondary={row.code}
+                    onClick={onEntityClick}
+                    linkTestId={`entity-link-${row.id}`}
+                  />
+                ),
+              },
+            ]}
+            data={[{ id: 1, name: 'Nguyễn Văn A', code: 'NV-001' }]}
+            rowKey={(r) => r.id}
+            emptyState={<EmptyState title="Không có" />}
+            renderRowActions={(row) => (
+              <TableRowActions
+                primaryActions={[
+                  {
+                    key: 'edit',
+                    label: 'Sửa',
+                    kind: 'icon',
+                    icon: <span>E</span>,
+                    onClick: onRowAction,
+                    dataTestId: `edit-row-${row.id}`,
+                  },
+                ]}
+                overflowActions={[
+                  {
+                    key: 'more',
+                    label: 'Thao tác phụ',
+                    kind: 'button',
+                    onClick: onOverflowAction,
+                    dataTestId: `more-row-${row.id}`,
+                  },
+                ]}
+                overflowTriggerTestId={`overflow-trigger-${row.id}`}
+              />
+            )}
+          />
+
+          <Badge icon={<span data-testid="b-icon">I</span>} data-testid="b-inline">
+            Đang hoạt động
+          </Badge>
+
+          <SearchableCombobox
+            value="a"
+            onChange={() => {}}
+            searchable={false}
+            options={[{ value: 'a', label: 'Lựa chọn A' }]}
+            data-testid="combo-no-search"
+          />
+          <SearchableCombobox
+            value="a"
+            onChange={() => {}}
+            searchable={true}
+            options={[{ value: 'a', label: 'Lựa chọn A' }]}
+            data-testid="combo-with-search"
+          />
+
+          <Dialog open>
+            <DialogContent className="relative" data-testid="dialog-fixed-check">
+              <DialogTitle>Fixed Test</DialogTitle>
+            </DialogContent>
+          </Dialog>
+
+            <Modal
+              isOpen
+              onClose={() => {}}
+              size="xl"
+              title="Modal Chi tiết"
+              badge={<Badge>Mới</Badge>}
+              headerActions={<Button size="sm">Trước</Button>}
+              dataTestId="modal-xl-check"
+            >
+              Nội dung
+            </Modal>
+          </div>
+        </TooltipProvider>
+      )
+
+      const table = screen.getByTestId('test-data-table')
+      expect(table.textContent).toContain('Thao tác')
+      fireEvent.click(screen.getByTestId('entity-link-1'))
+      expect(onEntityClick).toHaveBeenCalledTimes(1)
+      fireEvent.click(screen.getByTestId('edit-row-1'))
+      expect(onRowAction).toHaveBeenCalledTimes(1)
+
+      const overflowTrigger = screen.getByTestId('overflow-trigger-1')
+      expect(overflowTrigger).toBeDefined()
+
+      const badgeTextSpan = screen.getByText('Đang hoạt động')
+      expect(badgeTextSpan.className).toContain('inline-flex')
+      expect(badgeTextSpan.className).toContain('items-center')
+
+      const comboNoSearch = screen.getByTestId('combo-no-search')
+      expect(comboNoSearch.textContent).toBe('Lựa chọn A')
+      fireEvent.click(comboNoSearch)
+      expect(screen.queryByTestId('combo-no-search-search')).toBeNull()
+
+      const comboWithSearch = screen.getByTestId('combo-with-search')
+      fireEvent.click(comboWithSearch)
+      expect(screen.getByTestId('combo-with-search-search')).toBeDefined()
+
+      const dialogFixed = screen.getByTestId('dialog-fixed-check')
+      expect(dialogFixed.className).toContain('fixed')
+
+      const modalXl = screen.getByTestId('modal-xl-check')
+      expect(modalXl.className).toContain('sm:max-w-2xl')
+      expect(modalXl.textContent).toContain('Trước')
+      expect(modalXl.textContent).toContain('Mới')
+    })
+
+    it('Pha 0 Vá Lõi UI: Modal aria-describedby/leading-snug, Combobox Portal/clearable, RowActions disabled tooltip, DataTable scope/indeterminate/sticky, EntityCell title, DestructiveConfirmDialog error, TabBar/KpiCard/EmptyState/Toast', () => {
+      const { container } = render(
+        <TooltipProvider>
+          <div>
+            <Modal
+              isOpen
+              onClose={() => {}}
+              title="Tiêu đề rất dài cần xuống dòng tự nhiên"
+              description="Mô tả hộp thoại"
+              headerActions={<Button size="sm">Hành động</Button>}
+              dataTestId="modal-desc-check"
+            >
+              Nội dung
+            </Modal>
+
+            <SearchableCombobox
+              value=""
+              onChange={() => {}}
+              clearable={false}
+              searchable={false}
+              placeholder="Chọn mục"
+              options={[
+                { value: 'a', label: 'Mục A' },
+                { value: 'b', label: 'Mục B' },
+              ]}
+              data-testid="combo-portal-check"
+            />
+
+            <DataTable<{ id: number; name: string }>
+              tableTestId="dt-p0"
+              columns={[
+                {
+                  key: 'name',
+                  header: 'Họ tên',
+                  render: (r) => <EntityCell primary={r.name} secondary="EMP-01" onClick={() => {}} linkTestId={`ec-${r.id}`} />,
+                },
+              ]}
+              data={[
+                { id: 1, name: 'Nguyễn Văn Một' },
+                { id: 2, name: 'Trần Thị Hai' },
+              ]}
+              rowKey={(r) => r.id}
+              selectable={{
+                selectedIds: [1],
+                onToggleRow: () => {},
+                onToggleAll: () => {},
+              }}
+              emptyState={<EmptyState title="Trống" icon={<span>I</span>} />}
+              renderRowActions={(row) => (
+                <TableRowActions
+                  primaryActions={[
+                    {
+                      key: 'dis',
+                      label: 'Bị khóa',
+                      kind: 'icon',
+                      icon: <span>D</span>,
+                      disabled: true,
+                      onClick: () => {},
+                      dataTestId: `row-disabled-icon-${row.id}`,
+                    },
+                  ]}
+                />
+              )}
+            />
+
+            <DestructiveConfirmDialog
+              isOpen
+              onClose={() => {}}
+              onConfirm={() => {}}
+              title="Xóa dữ liệu"
+              confirmationPhrase="XOA"
+              dataTestId="dcd-err-check"
+            />
+
+            <KpiCard label="Thông tin" value={10} tone="info" icon={<span>K</span>} />
+            <Tabs.Root value="t1">
+              <TabBarList aria-label="Tab test" className="tab-list-check">
+                <TabBarTrigger value="t1" label="Tab dài" isActive testId="tab-nowrap" />
+              </TabBarList>
+            </Tabs.Root>
+            <EmptyState title="Không có" icon={<span data-testid="es-icon">E</span>} dataTestId="es-p0" />
+            <ToastCard toast={{ id: 't-info', type: 'info', message: 'Tin nhắn' }} />
+          </div>
+        </TooltipProvider>
+      )
+
+      // Modal
+      const modal = screen.getByTestId('modal-desc-check')
+      expect(modal.className).toContain('sm:flex')
+      expect(modal.className).toContain('sm:flex-col')
+      expect(modal.className).toContain('sm:overflow-hidden')
+      expect(modal.getAttribute('aria-describedby')).toBeTruthy()
+      const modalTitle = screen.getByText('Tiêu đề rất dài cần xuống dòng tự nhiên')
+      expect(modalTitle.className).toContain('leading-snug')
+      expect(modalTitle.className).toContain('break-words')
+
+      // SearchableCombobox portal + clearable=false + searchable=false
+      const combo = screen.getByTestId('combo-portal-check')
+      expect(combo.className).toContain('text-slate-700')
+      expect(combo.className).toContain('pr-9')
+      expect(screen.queryByTestId('combo-portal-check-clear')).toBeNull()
+      fireEvent.keyDown(combo, { key: 'ArrowDown' })
+      expect(combo.getAttribute('aria-controls')).toBeTruthy()
+      expect(combo.getAttribute('aria-activedescendant')).toContain('opt-0')
+      const listbox = screen.getByTestId('combo-portal-check-listbox')
+      expect(document.body.contains(listbox)).toBe(true)
+      expect(listbox.parentElement?.className).toContain('z-70')
+      expect(listbox.parentElement?.className).toContain('pointer-events-auto')
+
+      // DataTable scope="col", indeterminate, sticky border & selected bg
+      const dt = screen.getByTestId('dt-p0')
+      dt.querySelectorAll('th').forEach((th) => {
+        expect(th.getAttribute('scope')).toBe('col')
+      })
+      const selectAll = screen.getByTestId('data-table-select-all') as HTMLInputElement
+      expect(selectAll.indeterminate).toBe(true)
+      expect(selectAll.getAttribute('aria-checked')).toBe('mixed')
+
+      // TableRowActions disabled icon wrapped in span[tabIndex=0]
+      const disabledBtn = screen.getByTestId('row-disabled-icon-1')
+      expect(disabledBtn.parentElement?.tagName).toBe('SPAN')
+      expect(disabledBtn.parentElement?.getAttribute('tabindex')).toBe('0')
+
+      // EntityCell title & truncate block
+      const ecLink = screen.getByTestId('ec-1')
+      expect(ecLink.getAttribute('title')).toBe('Nguyễn Văn Một')
+      expect(ecLink.querySelector('span')?.className).toContain('truncate')
+
+      // DestructiveConfirmDialog phrase mismatch error
+      const phraseInput = screen.getByTestId('dcd-err-check-phrase-input')
+      fireEvent.change(phraseInput, { target: { value: 'SAI' } })
+      expect(screen.getByText('Cụm từ chưa khớp. Vui lòng nhập chính xác: XOA')).toBeDefined()
+
+      // TabBar, KpiCard, EmptyState, ToastCard
+      expect(container.querySelector('.tab-list-check')?.className).toContain('py-1')
+      expect(screen.getByTestId('tab-nowrap').className).toContain('whitespace-nowrap')
+      expect(screen.getByTestId('es-icon').parentElement?.getAttribute('aria-hidden')).toBe('true')
+      expect(screen.getByTestId('es-icon').parentElement?.className).toContain('text-slate-500')
+      expect(screen.getByTestId('toast-info').className).toContain('border-brand-200')
+    })
+
+    it('SearchableCombobox trong <Modal> (searchable=false & searchable=true) chọn được mục mà không đóng Modal, icon ChevronDown không chặn click', () => {
+      const onModalClose = vi.fn()
+      const onSelectSimple = vi.fn()
+      const onSelectSearchable = vi.fn()
+
+      render(
+        <Modal isOpen={true} onClose={onModalClose} title="Modal chứa Combobox">
+          <div className="space-y-4">
+            <SearchableCombobox
+              value="OPT_1"
+              onChange={onSelectSimple}
+              searchable={false}
+              clearable={true}
+              options={[
+                { value: 'OPT_1', label: 'Lựa chọn một' },
+                { value: 'OPT_2', label: 'Lựa chọn hai' },
+              ]}
+              data-testid="modal-combo-simple"
+            />
+            <SearchableCombobox
+              value=""
+              onChange={onSelectSearchable}
+              searchable={true}
+              options={[
+                { value: 'R1', label: 'Quên chấm công' },
+                { value: 'R2', label: 'Lỗi nhận diện' },
+              ]}
+              data-testid="modal-combo-searchable"
+            />
+          </div>
+        </Modal>
+      )
+
+      const simpleTrigger = screen.getByTestId('modal-combo-simple')
+      const simpleClear = screen.getByTestId('modal-combo-simple-clear')
+      expect(simpleClear.className).toContain('pointer-events-auto')
+      expect(simpleClear.parentElement?.className).toContain('pointer-events-none')
+
+      fireEvent.click(simpleTrigger)
+      const simpleListbox = screen.getByTestId('modal-combo-simple-listbox')
+      fireEvent.click(simpleListbox.querySelectorAll('[role="option"]')[1])
+      expect(onSelectSimple).toHaveBeenCalledWith('OPT_2')
+      expect(onModalClose).not.toHaveBeenCalled()
+
+      const searchableTrigger = screen.getByTestId('modal-combo-searchable')
+      fireEvent.click(searchableTrigger)
+      const searchInput = screen.getByTestId('modal-combo-searchable-search')
+      fireEvent.change(searchInput, { target: { value: 'Lỗi' } })
+      const searchableListbox = screen.getByTestId('modal-combo-searchable-listbox')
+      fireEvent.mouseDown(searchableListbox.querySelectorAll('[role="option"]')[0])
+      expect(onSelectSearchable).toHaveBeenCalledWith('R2')
+      expect(onModalClose).not.toHaveBeenCalled()
     })
   })
 })

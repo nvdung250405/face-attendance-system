@@ -6,18 +6,24 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
+import type MockAdapter from 'axios-mock-adapter'
+import { AxiosError } from 'axios'
 import { ConsentWithdrawalModal } from '@/components/consent/ConsentWithdrawalModal'
 import { ConsentWithdrawalTimeline } from '@/components/consent/ConsentWithdrawalTimeline'
 import { EmployeeConsentView } from '@/views/employee/EmployeeConsentView'
 import { EmployeeDataRequestsView } from '@/views/employee/EmployeeDataRequestsView'
+import { EmployeeExcuseHistoryView } from '@/views/employee/EmployeeExcuseHistoryView'
 import { EmployeeDetailDrawer } from '@/components/account/EmployeeDetailDrawer'
 import { NotificationDrawer } from '@/components/notification/NotificationDrawer'
 import { TopHeader } from '@/components/layout/TopHeader'
 import { Toaster } from '@/components/ui'
+import { apiClient } from '@/services/apiClient'
 import { useAuthStore } from '@/store/authStore'
 import { useNotificationStore } from '@/store/notificationStore'
 import { dataSubjectService } from '@/services/dataSubjectService'
 import { notificationService } from '@/services/notificationService'
+import { credentialService } from '@/services/credentialService'
+import { createMockServer, resetMockServer, restoreMockServer, setupDefaultMockHandlers } from '@tests/mocks'
 import type { UserProfile, NotificationItem, DataSubjectRequestItem, WithdrawConsentResponse, EmployeeItem } from '@/types'
 
 const mockEmployeeUser: UserProfile = {
@@ -26,6 +32,9 @@ const mockEmployeeUser: UserProfile = {
   fullName: 'Nguyễn Văn A',
   email: 'nguyenvana@example.com',
   role: 'EMPLOYEE',
+  siteId: 1,
+  employmentStatus: 'ACTIVE',
+  biometricStatus: 'ENROLLED',
   status: 'ACTIVE',
   hasBiometric: true,
   hasPin: true,
@@ -33,8 +42,12 @@ const mockEmployeeUser: UserProfile = {
 }
 
 describe('Module Rút Consent & Trung tâm Thông báo (TASK-WEB-026)', () => {
+  let mock: MockAdapter
+
   beforeEach(() => {
     vi.restoreAllMocks()
+    mock = createMockServer(apiClient)
+    setupDefaultMockHandlers(mock)
     useNotificationStore.getState().clearStore()
     useAuthStore.setState({
       session: {
@@ -52,12 +65,13 @@ describe('Module Rút Consent & Trung tâm Thông báo (TASK-WEB-026)', () => {
 
   afterEach(() => {
     vi.restoreAllMocks()
+    restoreMockServer(mock)
   })
 
   // ────────────────────────────────────────────────────────────────────────────
-  // 1. ConsentWithdrawalModal Tests
+  // 1. ConsentWithdrawalModal Tests (SPRUCE DestructiveConfirmDialog)
   // ────────────────────────────────────────────────────────────────────────────
-  describe('1. ConsentWithdrawalModal (Rút Informed Consent 2 Bước - DD-WEB-015)', () => {
+  describe('1. ConsentWithdrawalModal (Rút Informed Consent SPRUCE - DD-WEB-015)', () => {
     it('không hiển thị khi isOpen = false', () => {
       const { container } = render(
         <ConsentWithdrawalModal isOpen={false} onClose={vi.fn()} />
@@ -65,62 +79,44 @@ describe('Module Rút Consent & Trung tâm Thông báo (TASK-WEB-026)', () => {
       expect(container.firstChild).toBeNull()
     })
 
-    it('hiển thị đầy đủ 3 hệ quả pháp lý & vận hành tại Bước 1 (Cảnh báo)', () => {
-      render(<ConsentWithdrawalModal isOpen={true} onClose={vi.fn()} />)
+    it('hiển thị đầy đủ 3 hệ quả pháp lý & vận hành và yêu cầu tick xác nhận SPRUCE', () => {
+      render(<ConsentWithdrawalModal isOpen={true} onClose={vi.fn()} hasPinConfigured={true} />)
 
-      expect(screen.getByText('Rút Lại Cam Kết Sinh Trắc Học')).toBeTruthy()
-      expect(screen.getByText(/Bước 1\/2: Cảnh báo hệ quả pháp lý & vận hành/i)).toBeTruthy()
+      expect(screen.getByText('Rút Lại Chấp Thuận Sinh Trắc Học')).toBeTruthy()
+      expect(screen.getByText(/Ngừng nhận diện khuôn mặt tại toàn bộ trạm chấm công ngay lập tức/i)).toBeTruthy()
+      expect(screen.getByText(/Chuyển sang sử dụng Mã PIN 6 chữ số dự phòng/i)).toBeTruthy()
+      expect(screen.getByText(/lên lịch tiêu hủy vĩnh viễn trong vòng 7 ngày/i)).toBeTruthy()
 
-      // 3 hệ quả
-      expect(screen.getByText(/Ngừng quét mặt Kiosk:/i)).toBeTruthy()
-      expect(screen.getByText(/Chuyển sang PIN dự phòng:/i)).toBeTruthy()
-      expect(screen.getByText(/Tiêu hủy trong 7 ngày:/i)).toBeTruthy()
-      expect(screen.getByText(/Nghị định 13\/2023\/NĐ-CP/i)).toBeTruthy()
-
-      // Ô nhập lý do tùy chọn
       expect(screen.getByTestId('withdrawal-reason-input')).toBeTruthy()
-      expect(screen.getByTestId('withdrawal-next-step-btn')).toBeTruthy()
+      const confirmBtn = screen.getByTestId('consent-withdrawal-modal-confirm') as HTMLButtonElement
+      expect(confirmBtn.disabled).toBe(true)
+
+      fireEvent.click(screen.getByTestId('consent-withdrawal-modal-ack-checkbox'))
+      expect(confirmBtn.disabled).toBe(false)
     })
 
     it('nút Hủy bỏ gọi callback onClose', () => {
       const handleClose = vi.fn()
       render(<ConsentWithdrawalModal isOpen={true} onClose={handleClose} />)
 
-      fireEvent.click(screen.getByTestId('withdrawal-cancel-btn'))
+      fireEvent.click(screen.getByTestId('consent-withdrawal-modal-cancel'))
       expect(handleClose).toHaveBeenCalledTimes(1)
     })
 
-    it('chuyển sang Bước 2 và yêu cầu tích checkbox trước khi bấm Xác nhận', async () => {
-      render(<ConsentWithdrawalModal isOpen={true} onClose={vi.fn()} />)
+    it('hiển thị cảnh báo khi chưa cấu hình PIN dự phòng', () => {
+      render(<ConsentWithdrawalModal isOpen={true} onClose={vi.fn()} hasPinConfigured={false} />)
 
-      // Nhập lý do tùy chọn
-      fireEvent.change(screen.getByTestId('withdrawal-reason-input'), {
-        target: { value: 'Chuyển sang dùng mã PIN' },
-      })
-
-      // Bấm Tiếp tục sang Bước 2
-      fireEvent.click(screen.getByTestId('withdrawal-next-step-btn'))
-      expect(screen.getByText(/Bước 2\/2: Xác nhận hủy dữ liệu nhận diện/i)).toBeTruthy()
-
-      // Nút xác nhận bị disabled nếu chưa tick checkbox
-      const submitBtn = screen.getByTestId('confirm-withdraw-submit-btn') as HTMLButtonElement
-      expect(submitBtn.disabled).toBe(true)
-
-      // Tick checkbox
-      const checkbox = screen.getByTestId('confirm-withdrawal-checkbox') as HTMLInputElement
-      fireEvent.click(checkbox)
-      expect(checkbox.checked).toBe(true)
-      expect(submitBtn.disabled).toBe(false)
-
-      // Nút Quay lại chuyển về Bước 1
-      fireEvent.click(screen.getByTestId('withdrawal-back-btn'))
-      expect(screen.getByText(/Bước 1\/2: Cảnh báo hệ quả pháp lý & vận hành/i)).toBeTruthy()
+      expect(screen.getByTestId('missing-pin-warning')).toBeTruthy()
     })
 
-    it('gọi dataSubjectService.withdrawConsent, cập nhật hasBiometric=false và hiển thị hạn 7 ngày tại Bước 3', async () => {
-      const mockResult = {
+    it('gọi dataSubjectService.withdrawConsent, cập nhật biometricStatus=WITHDRAWN và hiển thị hạn tiêu hủy', async () => {
+      const mockResult: WithdrawConsentResponse = {
+        id: 1,
+        userId: 1042,
         withdrawnAt: '2026-10-14T10:00:00.000+07:00',
+        biometricDisposalDueAt: '2026-10-21T10:00:00.000+07:00',
         retentionDeadline: '2026-10-21T10:00:00.000+07:00',
+        status: 'PENDING_DISPOSAL',
         message: 'Rút cam kết sinh trắc học thành công.',
       }
       vi.spyOn(dataSubjectService, 'withdrawConsent').mockResolvedValueOnce(mockResult)
@@ -130,29 +126,28 @@ describe('Module Rút Consent & Trung tâm Thông báo (TASK-WEB-026)', () => {
         <ConsentWithdrawalModal
           isOpen={true}
           onClose={vi.fn()}
+          hasPinConfigured={true}
           onSuccess={handleSuccess}
         />
       )
 
-      // Sang Bước 2
-      fireEvent.click(screen.getByTestId('withdrawal-next-step-btn'))
-      fireEvent.click(screen.getByTestId('confirm-withdrawal-checkbox'))
-
-      // Thực thi rút cam kết
-      fireEvent.click(screen.getByTestId('confirm-withdraw-submit-btn'))
+      fireEvent.change(screen.getByTestId('withdrawal-reason-input'), {
+        target: { value: 'Chuyển sang dùng mã PIN' },
+      })
+      fireEvent.click(screen.getByTestId('consent-withdrawal-modal-ack-checkbox'))
+      fireEvent.click(screen.getByTestId('consent-withdrawal-modal-confirm'))
 
       await waitFor(() => {
         expect(dataSubjectService.withdrawConsent).toHaveBeenCalledTimes(1)
       })
 
-      // Bước 3: Thông báo thành công & hạn tiêu hủy
       await waitFor(() => {
-        expect(screen.getByText('Rút Cam Kết Thành Công')).toBeTruthy()
+        expect(screen.getByText('Rút Chấp Thuận Sinh Trắc Học Thành Công')).toBeTruthy()
         expect(screen.getByText(/Thời hạn tiêu hủy dữ liệu sinh trắc học \(7 ngày\):/i)).toBeTruthy()
       })
 
-      // Xác nhận useAuthStore đã cập nhật hasBiometric = false
       expect(useAuthStore.getState().user?.hasBiometric).toBe(false)
+      expect(useAuthStore.getState().user?.biometricStatus).toBe('WITHDRAWN')
       expect(handleSuccess).toHaveBeenCalledWith(mockResult)
     })
 
@@ -161,11 +156,10 @@ describe('Module Rút Consent & Trung tâm Thông báo (TASK-WEB-026)', () => {
         new Error('Hệ thống đang bảo trì, vui lòng thử lại sau.')
       )
 
-      render(<ConsentWithdrawalModal isOpen={true} onClose={vi.fn()} />)
+      render(<ConsentWithdrawalModal isOpen={true} onClose={vi.fn()} hasPinConfigured={true} />)
 
-      fireEvent.click(screen.getByTestId('withdrawal-next-step-btn'))
-      fireEvent.click(screen.getByTestId('confirm-withdrawal-checkbox'))
-      fireEvent.click(screen.getByTestId('confirm-withdraw-submit-btn'))
+      fireEvent.click(screen.getByTestId('consent-withdrawal-modal-ack-checkbox'))
+      fireEvent.click(screen.getByTestId('consent-withdrawal-modal-confirm'))
 
       await waitFor(() => {
         const alert = screen.getByRole('alert')
@@ -178,42 +172,59 @@ describe('Module Rút Consent & Trung tâm Thông báo (TASK-WEB-026)', () => {
   // 2. EmployeeConsentView Tests
   // ────────────────────────────────────────────────────────────────────────────
   describe('2. EmployeeConsentView (Màn hình Cam kết & Rút cam kết)', () => {
-    it('hiển thị trạng thái ĐÃ KÍCH HOẠT và nút Rút cam kết khi user đã có sinh trắc', () => {
-      render(
+    it('hiển thị trạng thái ĐÃ KÍCH HOẠT và nút Rút cam kết khi user đã có sinh trắc', async () => {
+      const { container } = render(
         <MemoryRouter>
           <EmployeeConsentView />
         </MemoryRouter>
       )
 
-      expect(screen.getByTestId('biometric-status-active').textContent).toContain('ĐÃ KÍCH HOẠT')
-      expect(screen.getByTestId('open-withdraw-modal-btn')).toBeTruthy()
-    })
-
-    it('hiển thị trạng thái CHƯA KÍCH HOẠT và nút Ký cam kết ngay khi user chưa có sinh trắc', () => {
-      useAuthStore.setState({
-        user: { ...mockEmployeeUser, hasBiometric: false },
+      await waitFor(() => {
+        expect(screen.getByTestId('biometric-status-active').textContent).toContain('Đã đăng ký khuôn mặt')
+        expect(screen.getByTestId('open-withdraw-modal-btn')).toBeTruthy()
       })
-
-      render(
-        <MemoryRouter>
-          <EmployeeConsentView />
-        </MemoryRouter>
-      )
-
-      expect(screen.getByTestId('biometric-status-inactive').textContent).toContain('CHƯA KÍCH HOẠT')
-      expect(screen.getByTestId('open-consent-modal-btn')).toBeTruthy()
+      expect(screen.getByTestId('employee-consent-header')).toBeTruthy()
+      expect(container.querySelectorAll('.badge-info, .badge-success, .badge-warning, .badge-danger').length).toBe(0)
     })
 
-    it('click nút Rút cam kết mở hộp thoại ConsentWithdrawalModal', () => {
+    it('hiển thị trạng thái CHƯA ĐĂNG KÝ và nút Ký chấp thuận ngay khi user chưa có sinh trắc', async () => {
+      const notConsentedUser: UserProfile = {
+        ...mockEmployeeUser,
+        biometricStatus: 'NOT_CONSENTED',
+        hasBiometric: false,
+      }
+      resetMockServer(mock)
+      mock.onGet(/\/api\/v1\/auth\/me$/).reply(200, {
+        success: true,
+        code: 'OK',
+        data: notConsentedUser,
+      })
+      setupDefaultMockHandlers(mock)
+      useAuthStore.setState({ user: notConsentedUser })
+
       render(
         <MemoryRouter>
           <EmployeeConsentView />
         </MemoryRouter>
       )
 
-      fireEvent.click(screen.getByTestId('open-withdraw-modal-btn'))
-      expect(screen.getByRole('dialog')).toBeTruthy()
-      expect(screen.getByText('Rút Lại Cam Kết Sinh Trắc Học')).toBeTruthy()
+      await waitFor(() => {
+        expect(screen.getByTestId('biometric-status-inactive').textContent).toContain('Chưa đồng thuận')
+        expect(screen.getByTestId('open-consent-modal-btn')).toBeTruthy()
+      })
+    })
+
+    it('click nút Rút cam kết mở hộp thoại ConsentWithdrawalModal', async () => {
+      render(
+        <MemoryRouter>
+          <EmployeeConsentView />
+        </MemoryRouter>
+      )
+
+      const withdrawBtn = await screen.findByTestId('open-withdraw-modal-btn')
+      fireEvent.click(withdrawBtn)
+      expect(screen.getByTestId('consent-withdrawal-modal')).toBeTruthy()
+      expect(screen.getByText('Rút Lại Chấp Thuận Sinh Trắc Học')).toBeTruthy()
     })
 
     it('tải và hiển thị ConsentWithdrawalTimeline khi có thông tin rút cam kết', async () => {
@@ -237,8 +248,182 @@ describe('Module Rút Consent & Trung tâm Thông báo (TASK-WEB-026)', () => {
 
       await waitFor(() => {
         expect(screen.getByTestId('consent-withdrawal-timeline')).toBeTruthy()
-        expect(screen.getByText(/Lộ trình Xử lý Rút Cam kết & Tiêu hủy Sinh trắc/i)).toBeTruthy()
+        expect(screen.getByText(/Lộ trình Xử lý Rút Chấp thuận & Tiêu hủy Sinh trắc/i)).toBeTruthy()
         expect(screen.getByTestId('disposal-countdown-badge')).toBeTruthy()
+      })
+    })
+
+    it('PinManagementModal: đổi mã PIN thành công qua credentialService.setOrChangePin', async () => {
+      const setOrChangeSpy = vi.spyOn(credentialService, 'setOrChangePin')
+
+      render(
+        <MemoryRouter>
+          <EmployeeConsentView />
+        </MemoryRouter>
+      )
+
+      const openPinBtn = await screen.findByTestId('open-pin-management-modal-btn')
+      await waitFor(() => {
+        expect((openPinBtn as HTMLButtonElement).disabled).toBe(false)
+      })
+      fireEvent.click(openPinBtn)
+
+      await waitFor(() => {
+        expect(screen.getByTestId('pin-management-modal')).toBeTruthy()
+      })
+
+      // Bước 1: Nhập 6 số PIN hiện tại (123456)
+      for (const d of ['1', '2', '3', '4', '5', '6']) {
+        fireEvent.click(screen.getByTestId(`keypad-btn-${d}`))
+      }
+
+      // Chờ chuyển sang bước nhập PIN mới (timeout 200ms)
+      await waitFor(() => {
+        expect(screen.getByText(/Nhập 6 số PIN mới/i)).toBeTruthy()
+      })
+
+      // Bước 2: Nhập 6 số PIN mới (654321)
+      for (const d of ['6', '5', '4', '3', '2', '1']) {
+        fireEvent.click(screen.getByTestId(`keypad-btn-${d}`))
+      }
+
+      // Chờ chuyển sang bước xác nhận PIN mới (timeout 250ms)
+      await waitFor(() => {
+        expect(screen.getByTestId('submit-pin-confirm-btn')).toBeTruthy()
+      })
+
+      // Bước 3: Nhập lại 6 số PIN mới (654321) và xác nhận
+      for (const d of ['6', '5', '4', '3', '2', '1']) {
+        fireEvent.click(screen.getByTestId(`keypad-btn-${d}`))
+      }
+
+      fireEvent.click(screen.getByTestId('submit-pin-confirm-btn'))
+
+      await waitFor(() => {
+        expect(setOrChangeSpy).toHaveBeenCalledWith({
+          currentPin: '123456',
+          newPin: '654321',
+        })
+      })
+
+      await waitFor(() => {
+        expect(screen.queryByTestId('pin-management-modal')).toBeNull()
+      })
+    })
+
+    it('PinManagementModal: tự đặt lại mã PIN bằng mật khẩu tài khoản qua credentialService.resetPin', async () => {
+      const resetPinSpy = vi.spyOn(credentialService, 'resetPin')
+
+      render(
+        <MemoryRouter>
+          <EmployeeConsentView />
+        </MemoryRouter>
+      )
+
+      const openResetBtn = await screen.findByTestId('open-pin-reset-btn')
+      fireEvent.click(openResetBtn)
+
+      await waitFor(() => {
+        expect(screen.getByTestId('pin-verify-password-input')).toBeTruthy()
+      })
+
+      fireEvent.change(screen.getByTestId('pin-verify-password-input'), {
+        target: { value: 'StrongPass@2026' },
+      })
+      fireEvent.click(screen.getByTestId('submit-verify-password-btn'))
+
+      await waitFor(() => {
+        expect(screen.getByTestId('virtual-numeric-keypad')).toBeTruthy()
+      })
+
+      for (const d of ['2', '4', '6', '8', '1', '3']) {
+        fireEvent.click(screen.getByTestId(`keypad-btn-${d}`))
+      }
+
+      await waitFor(() => {
+        expect(screen.getByTestId('submit-pin-confirm-btn')).toBeTruthy()
+      })
+
+      for (const d of ['2', '4', '6', '8', '1', '3']) {
+        fireEvent.click(screen.getByTestId(`keypad-btn-${d}`))
+      }
+
+      fireEvent.click(screen.getByTestId('submit-pin-confirm-btn'))
+
+      await waitFor(() => {
+        expect(resetPinSpy).toHaveBeenCalledWith({
+          accountPassword: 'StrongPass@2026',
+          newPin: '246813',
+        })
+      })
+
+      await waitFor(() => {
+        expect(screen.queryByTestId('pin-management-modal')).toBeNull()
+      })
+    })
+
+    it('PinManagementModal: hiển thị cảnh báo PIN_LOCKED và bộ đếm ngược khi API trả về 423 PIN_LOCKED', async () => {
+      vi.spyOn(credentialService, 'setOrChangePin').mockRejectedValueOnce(
+        new AxiosError(
+          'Locked',
+          'ERR_BAD_REQUEST',
+          undefined,
+          undefined,
+          {
+            status: 423,
+            statusText: 'Locked',
+            headers: { 'retry-after': '180' },
+            config: {} as never,
+            data: {
+              success: false,
+              code: 'PIN_LOCKED',
+              message: 'Mã PIN đang tạm khóa do nhập sai nhiều lần.',
+            },
+          }
+        )
+      )
+
+      render(
+        <MemoryRouter>
+          <EmployeeConsentView />
+        </MemoryRouter>
+      )
+
+      const openPinBtn = await screen.findByTestId('open-pin-management-modal-btn')
+      await waitFor(() => {
+        expect((openPinBtn as HTMLButtonElement).disabled).toBe(false)
+      })
+      fireEvent.click(openPinBtn)
+
+      await waitFor(() => {
+        expect(screen.getByTestId('pin-management-modal')).toBeTruthy()
+      })
+
+      for (const d of ['1', '1', '1', '1', '1', '1']) {
+        fireEvent.click(screen.getByTestId(`keypad-btn-${d}`))
+      }
+
+      await waitFor(() => {
+        expect(screen.getByText(/Nhập 6 số PIN mới/i)).toBeTruthy()
+      })
+
+      for (const d of ['6', '5', '4', '3', '2', '1']) {
+        fireEvent.click(screen.getByTestId(`keypad-btn-${d}`))
+      }
+
+      await waitFor(() => {
+        expect(screen.getByTestId('submit-pin-confirm-btn')).toBeTruthy()
+      })
+
+      for (const d of ['6', '5', '4', '3', '2', '1']) {
+        fireEvent.click(screen.getByTestId(`keypad-btn-${d}`))
+      }
+
+      fireEvent.click(screen.getByTestId('submit-pin-confirm-btn'))
+
+      await waitFor(() => {
+        expect(screen.getByTestId('pin-locked-countdown-alert')).toBeTruthy()
+        expect(screen.getByTestId('pin-modal-countdown-timer').textContent).toMatch(/02:59|03:00/)
       })
     })
   })
@@ -250,32 +435,50 @@ describe('Module Rút Consent & Trung tâm Thông báo (TASK-WEB-026)', () => {
     const mockList: DataSubjectRequestItem[] = [
       {
         id: 1,
+        userId: 1042,
         employeeId: 1042,
         requestType: 'ACCESS',
+        description: 'Yêu cầu trích xuất dữ liệu điểm danh tháng 9',
         details: 'Yêu cầu trích xuất dữ liệu điểm danh tháng 9',
-        status: 'COMPLETED',
+        status: 'FULFILLED',
+        dueAt: '2026-10-04T08:00:00.000+07:00',
+        createdAt: '2026-10-01T08:00:00.000+07:00',
         submittedAt: '2026-10-01T08:00:00.000+07:00',
+        respondedAt: '2026-10-02T10:00:00.000+07:00',
         handledAt: '2026-10-02T10:00:00.000+07:00',
         handledBy: 'DPO Officer',
+        reviewNote: 'Đã gửi file trích xuất',
         adminNote: 'Đã gửi file trích xuất',
       },
       {
         id: 2,
+        userId: 1042,
         employeeId: 1042,
-        requestType: 'ERASURE',
-        details: 'Yêu cầu xóa dữ liệu cũ',
-        status: 'PENDING',
+        requestType: 'CORRECTION',
+        description: 'Yêu cầu đính chính thông tin cá nhân',
+        details: 'Yêu cầu đính chính thông tin cá nhân',
+        status: 'RECEIVED',
+        dueAt: '2026-10-13T09:00:00.000+07:00',
+        createdAt: '2026-10-10T09:00:00.000+07:00',
         submittedAt: '2026-10-10T09:00:00.000+07:00',
         handledAt: null,
         handledBy: null,
+        reviewNote: null,
         adminNote: null,
       },
     ]
 
     it('tải và hiển thị danh sách yêu cầu dữ liệu cá nhân với các badge tương ứng', async () => {
-      vi.spyOn(dataSubjectService, 'getEmployeeDataRequests').mockResolvedValueOnce(mockList)
+      vi.spyOn(dataSubjectService, 'getEmployeeDataRequests').mockResolvedValueOnce(
+        Object.assign([...mockList], {
+          page: 0,
+          size: 10,
+          totalElements: mockList.length,
+          totalPages: 1,
+        })
+      )
 
-      render(
+      const { container } = render(
         <MemoryRouter>
           <Toaster />
           <EmployeeDataRequestsView />
@@ -287,19 +490,67 @@ describe('Module Rút Consent & Trung tâm Thông báo (TASK-WEB-026)', () => {
         expect(screen.getByTestId('data-request-row-2')).toBeTruthy()
       })
 
-      expect(screen.getByText('Đã hoàn tất')).toBeTruthy()
-      expect(screen.getByText('Chờ tiếp nhận')).toBeTruthy()
-      expect(screen.getByText('Đã gửi file trích xuất')).toBeTruthy()
+      expect(screen.getAllByText('Đã hoàn tất').length).toBeGreaterThanOrEqual(1)
+      expect(screen.getAllByText('Đã tiếp nhận').length).toBeGreaterThanOrEqual(1)
+      fireEvent.click(screen.getByTestId('data-request-row-1'))
+      expect(await screen.findByText('Đã gửi file trích xuất')).toBeTruthy()
+      expect(container.querySelectorAll('.badge-info, .badge-success, .badge-warning, .badge-danger').length).toBe(0)
+
+      // Phase 4: PageHeader chuẩn với nút size="md" và FilterToolbar h-9 rounded-lg text-xs
+      const header = screen.getByTestId('employee-data-requests-header')
+      const headerButtons = header.querySelectorAll('button')
+      expect(headerButtons.length).toBe(2)
+      headerButtons.forEach((btn) => {
+        expect(btn.className).toContain('h-10')
+        expect(btn.className).not.toContain('h-8')
+      })
+      const searchInput = screen.getByLabelText(/Lọc trên trang hiện tại/i)
+      expect(searchInput.className).toContain('h-9')
+      expect(searchInput.className).toContain('rounded-lg')
+      expect(searchInput.className).toContain('text-xs')
     })
 
-    it('gửi yêu cầu dữ liệu mới thành công và chèn vào đầu bảng', async () => {
-      vi.spyOn(dataSubjectService, 'getEmployeeDataRequests').mockResolvedValueOnce([])
+    it('EmployeeExcuseHistoryView dùng PageHeader với nút size="md" và FilterToolbar h-9 rounded-lg text-xs (Phase 4)', async () => {
+      render(
+        <MemoryRouter>
+          <EmployeeExcuseHistoryView />
+        </MemoryRouter>
+      )
+
+      const header = await screen.findByTestId('employee-excuse-history-header')
+      expect(header).toBeTruthy()
+      const headerButtons = header.querySelectorAll('button')
+      expect(headerButtons.length).toBe(2)
+      headerButtons.forEach((btn) => {
+        expect(btn.className).toContain('h-10')
+        expect(btn.className).not.toContain('h-8')
+      })
+
+      const searchInput = screen.getByLabelText(/Lọc trên trang hiện tại/i)
+      expect(searchInput.className).toContain('h-9')
+      expect(searchInput.className).toContain('rounded-lg')
+      expect(searchInput.className).toContain('text-xs')
+    })
+
+    it('gửi yêu cầu dữ liệu mới thành công qua CreateDsrModal và chèn vào đầu bảng', async () => {
+      vi.spyOn(dataSubjectService, 'getEmployeeDataRequests').mockResolvedValueOnce(
+        Object.assign([] as DataSubjectRequestItem[], {
+          page: 0,
+          size: 10,
+          totalElements: 0,
+          totalPages: 1,
+        })
+      )
       const newRequest: DataSubjectRequestItem = {
         id: 99,
+        userId: 1042,
         employeeId: 1042,
-        requestType: 'RECTIFICATION',
+        requestType: 'CORRECTION',
+        description: 'Đính chính số điện thoại liên hệ',
         details: 'Đính chính số điện thoại liên hệ',
-        status: 'PENDING',
+        status: 'RECEIVED',
+        dueAt: '2026-10-17T11:00:00.000+07:00',
+        createdAt: '2026-10-14T11:00:00.000+07:00',
         submittedAt: '2026-10-14T11:00:00.000+07:00',
       }
       vi.spyOn(dataSubjectService, 'createEmployeeDataRequest').mockResolvedValueOnce(newRequest)
@@ -315,35 +566,83 @@ describe('Module Rút Consent & Trung tâm Thông báo (TASK-WEB-026)', () => {
         expect(screen.getByText('Bạn chưa gửi yêu cầu dữ liệu cá nhân nào')).toBeTruthy()
       })
 
-      // Chọn loại yêu cầu
-      fireEvent.change(screen.getByTestId('request-type-select'), {
-        target: { value: 'RECTIFICATION' },
-      })
+      // Mở modal tạo DSR mới
+      fireEvent.click(screen.getByTestId('open-create-dsr-modal-btn'))
 
-      // Nhập nội dung
-      const detailsInput = screen.getByTestId('request-details-input') as HTMLTextAreaElement
-      fireEvent.change(detailsInput, {
+      // Chọn loại yêu cầu và nhập nội dung
+      fireEvent.click(screen.getByTestId('dsr-type-select'))
+      fireEvent.mouseDown(screen.getByRole('option', { name: 'Chỉnh sửa thông tin cá nhân' }))
+      fireEvent.change(screen.getByTestId('dsr-description-input'), {
         target: { value: 'Đính chính số điện thoại liên hệ' },
       })
 
-      // Bấm submit
-      fireEvent.click(screen.getByTestId('submit-data-request-btn'))
+      fireEvent.click(screen.getByTestId('dsr-modal-submit-btn'))
 
       await waitFor(() => {
         expect(dataSubjectService.createEmployeeDataRequest).toHaveBeenCalledWith({
-          requestType: 'RECTIFICATION',
-          details: 'Đính chính số điện thoại liên hệ',
+          requestType: 'CORRECTION',
+          description: 'Đính chính số điện thoại liên hệ',
         })
       })
 
-      // Thông báo thành công và hàng mới xuất hiện trong bảng
       await waitFor(() => {
-        expect(screen.getByText(/Yêu cầu dữ liệu cá nhân của bạn đã được gửi tới DPO thành công/i)).toBeTruthy()
         expect(screen.getByTestId('data-request-row-99')).toBeTruthy()
       })
+    })
 
-      // Ô nhập nội dung được làm sạch
-      expect(detailsInput.value).toBe('')
+    it('Phase 1 Polish: EmployeeDataRequestsView đặt dsr-error-banner trước [role="search"] và dùng Sentence case + EmptyState khi lọc rỗng', async () => {
+      vi.spyOn(dataSubjectService, 'getEmployeeDataRequests').mockRejectedValueOnce(
+        new Error('Lỗi tải DSR')
+      )
+
+      const { unmount } = render(
+        <MemoryRouter>
+          <Toaster />
+          <EmployeeDataRequestsView />
+        </MemoryRouter>
+      )
+
+      const errorBanner = await screen.findByTestId('dsr-error-banner')
+      const searchRegion = screen.getByRole('search')
+      expect(
+        Boolean(errorBanner.compareDocumentPosition(searchRegion) & Node.DOCUMENT_POSITION_FOLLOWING)
+      ).toBe(true)
+
+      expect(screen.getByText('Yêu cầu')).toBeTruthy()
+      expect(screen.getByText('Hạn phản hồi (72 giờ)')).toBeTruthy()
+
+      unmount()
+
+      vi.spyOn(dataSubjectService, 'getEmployeeDataRequests').mockResolvedValueOnce(
+        Object.assign([...mockList], {
+          page: 0,
+          size: 10,
+          totalElements: mockList.length,
+          totalPages: 1,
+        })
+      )
+
+      render(
+        <MemoryRouter>
+          <Toaster />
+          <EmployeeDataRequestsView />
+        </MemoryRouter>
+      )
+
+      await waitFor(() => {
+        expect(screen.getByTestId('data-request-row-1')).toBeTruthy()
+      })
+
+      fireEvent.change(screen.getByLabelText(/Lọc trên trang hiện tại/i), {
+        target: { value: 'khong-ton-tai-xyz' },
+      })
+
+      await waitFor(() => {
+        expect(screen.getByTestId('empty-state')).toBeTruthy()
+        expect(
+          screen.getByText('Không tìm thấy yêu cầu dữ liệu cá nhân nào phù hợp')
+        ).toBeTruthy()
+      })
     })
   })
 
@@ -419,6 +718,10 @@ describe('Module Rút Consent & Trung tâm Thông báo (TASK-WEB-026)', () => {
 
       expect(screen.getByTestId('notification-drawer')).toBeTruthy()
       expect(screen.getByText('Trung tâm thông báo')).toBeTruthy()
+      const dialog = screen.getByRole('dialog')
+      const labelledBy = dialog.getAttribute('aria-labelledby')
+      expect(labelledBy).toBeTruthy()
+      expect(document.getElementById(labelledBy!)).toBeTruthy()
 
       // Đóng qua nút X
       fireEvent.click(screen.getByTestId('close-notification-drawer-btn'))
@@ -526,12 +829,12 @@ describe('Module Rút Consent & Trung tâm Thông báo (TASK-WEB-026)', () => {
   })
 
   // ────────────────────────────────────────────────────────────────────────────
-  // 5. ConsentWithdrawalTimeline Tests (Lộ trình Tiêu hủy Sinh trắc 20 ngày)
+  // 5. ConsentWithdrawalTimeline Tests (Lộ trình Tiêu hủy Sinh trắc 7 ngày)
   // ────────────────────────────────────────────────────────────────────────────
-  describe('5. ConsentWithdrawalTimeline (Lộ trình Xử lý & Đếm ngược 20 ngày NĐ 356)', () => {
-    it('hiển thị ngày rút, đếm ngược luật định 20 ngày và trạng thái ĐANG CHỜ TIÊU HỦY', () => {
-      // Đặt hạn chót sau 15 ngày
-      const targetDate = new Date(Date.now() + 15 * 86400000).toISOString()
+  describe('5. ConsentWithdrawalTimeline (Lộ trình Xử lý & Đếm ngược 7 ngày NĐ 356)', () => {
+    it('hiển thị ngày rút, đếm ngược luật định 7 ngày và trạng thái ĐANG CHỜ TIÊU HỦY', () => {
+      // Đặt hạn chót sau 5 ngày
+      const targetDate = new Date(Date.now() + 5 * 86400000).toISOString()
       const withdrawal: WithdrawConsentResponse = {
         id: 10,
         userId: 1042,
@@ -546,7 +849,7 @@ describe('Module Rút Consent & Trung tâm Thông báo (TASK-WEB-026)', () => {
 
       expect(screen.getByTestId('consent-withdrawal-timeline')).toBeTruthy()
       expect(screen.getByTestId('withdrawal-status-badge').textContent).toContain('ĐANG CHỜ TIÊU HỦY')
-      expect(screen.getByTestId('disposal-countdown-badge').textContent).toContain('Còn 15 ngày đến hạn tiêu hủy')
+      expect(screen.getByTestId('disposal-countdown-badge').textContent).toContain('Còn 5 ngày đến hạn tiêu hủy')
       expect(screen.getByTestId('timeline-withdrawn-date')).toBeTruthy()
       expect(screen.getByText('Chuyển sang dùng mã PIN')).toBeTruthy()
       expect(screen.getAllByText(/Nghị định 356\/2025\/NĐ-CP/i).length).toBeGreaterThanOrEqual(1)
@@ -564,8 +867,8 @@ describe('Module Rút Consent & Trung tâm Thông báo (TASK-WEB-026)', () => {
       render(<ConsentWithdrawalTimeline withdrawal={withdrawal} />)
 
       expect(screen.getByTestId('withdrawal-status-badge').textContent).toContain('ĐÃ TIÊU HỦY DỮ LIỆU')
-      expect(screen.getByTestId('disposal-countdown-badge').textContent).toContain('Đã hoàn tất tiêu hủy an toàn')
-      expect(screen.getByText(/Dữ liệu vector ArcFace 512D mã hóa AES-256-GCM đã được tiêu hủy vĩnh viễn/i)).toBeTruthy()
+      expect(screen.getByTestId('disposal-countdown-badge').textContent).toContain('Đã hoàn tất tiêu hủy')
+      expect(screen.getByText(/Dữ liệu đặc trưng khuôn mặt đã được tiêu hủy vĩnh viễn/i)).toBeTruthy()
     })
 
     it('hiển thị cảnh báo quá hạn tiêu hủy khi ngày hạn đã qua', () => {
@@ -621,8 +924,14 @@ describe('Module Rút Consent & Trung tâm Thông báo (TASK-WEB-026)', () => {
       employeeCode: 'EMP-1042',
       fullName: 'Trần Văn Bảo',
       email: 'bao.tv@example.com',
+      siteId: 1,
+      allowedSiteIds: [1],
+      departmentId: 4,
+      departmentName: 'Phòng Phát Triển AI',
       department: 'Phòng Phát Triển AI',
       role: 'EMPLOYEE',
+      employmentStatus: 'ACTIVE',
+      biometricStatus: 'ENROLLED',
       status: 'ACTIVE',
       hasBiometric: true,
       hasPin: true,
@@ -630,17 +939,17 @@ describe('Module Rút Consent & Trung tâm Thông báo (TASK-WEB-026)', () => {
     }
 
     it('không hiển thị khi isOpen = false', () => {
-      const { container } = render(
+      render(
         <EmployeeDetailDrawer
           isOpen={false}
           onClose={vi.fn()}
           employee={mockDetailEmployee}
         />
       )
-      expect(container.querySelector('[data-testid="employee-detail-drawer"]')).toBeNull()
+      expect(screen.queryByTestId('employee-detail-drawer')).toBeNull()
     })
 
-    it('hiển thị đầy đủ thông tin nhân sự, trạng thái sinh trắc, PIN dự phòng, ca làm việc và phiên bản consent', () => {
+    it('hiển thị đầy đủ thông tin nhân sự, trạng thái làm việc và trạng thái sinh trắc', () => {
       render(
         <EmployeeDetailDrawer
           isOpen={true}
@@ -653,18 +962,11 @@ describe('Module Rút Consent & Trung tâm Thông báo (TASK-WEB-026)', () => {
       expect(screen.getAllByText('Trần Văn Bảo').length).toBeGreaterThanOrEqual(1)
       expect(screen.getByText('bao.tv@example.com')).toBeTruthy()
       expect(screen.getByText('Phòng Phát Triển AI')).toBeTruthy()
-      expect(screen.getByTestId('employee-detail-status-badge').textContent).toContain('ĐANG HOẠT ĐỘNG')
-
-      // Sinh trắc & PIN
-      expect(screen.getByTestId('detail-biometric-status').textContent).toContain('ĐÃ KÍCH HOẠT')
-      expect(screen.getByTestId('detail-pin-status').textContent).toContain('ĐÃ THIẾT LẬP')
-
-      // Ca làm việc & Phiên bản consent
-      expect(screen.getByTestId('detail-active-shift').textContent).toContain('Ca Hành Chính (08:00 - 17:00)')
-      expect(screen.getByTestId('detail-consent-version').textContent).toContain('v2.0')
+      expect(screen.getByText('Đang làm việc')).toBeTruthy()
+      expect(screen.getByText('Đã đăng ký mặt')).toBeTruthy()
     })
 
-    it('hiển thị CHƯA KÍCH HOẠT và CHƯA THIẾT LẬP khi nhân sự chưa có khuôn mặt/PIN', () => {
+    it('hiển thị Chưa cam kết khi nhân sự chưa ký cam kết sinh trắc', () => {
       render(
         <EmployeeDetailDrawer
           isOpen={true}
@@ -673,39 +975,36 @@ describe('Module Rút Consent & Trung tâm Thông báo (TASK-WEB-026)', () => {
             ...mockDetailEmployee,
             hasBiometric: false,
             hasPin: false,
-            status: 'PENDING_CONSENT',
+            biometricStatus: 'NOT_CONSENTED',
           }}
         />
       )
 
-      expect(screen.getByTestId('detail-biometric-status').textContent).toContain('CHƯA KÍCH HOẠT')
-      expect(screen.getByTestId('detail-pin-status').textContent).toContain('CHƯA THIẾT LẬP')
-      expect(screen.getByTestId('employee-detail-status-badge').textContent).toContain('CHỜ KÝ CAM KẾT')
+      expect(screen.getByText('Chưa cam kết')).toBeTruthy()
     })
 
-    it('nút chuyển vai trò cho phép đổi vai trò và gọi callback onRoleSwitch', () => {
-      const handleRoleSwitch = vi.fn()
+    it('nút Đổi vai trò hiển thị cho ADMIN và gọi callback onOpenChangeRole', () => {
+      useAuthStore.setState({
+        user: {
+          ...mockEmployeeUser,
+          id: 1,
+          role: 'ADMIN',
+        },
+      })
+      const handleOpenChangeRole = vi.fn()
       render(
         <EmployeeDetailDrawer
           isOpen={true}
           onClose={vi.fn()}
           employee={mockDetailEmployee}
-          onRoleSwitch={handleRoleSwitch}
+          onOpenChangeRole={handleOpenChangeRole}
         />
       )
 
-      // Click nút "Chuyển vai trò"
       fireEvent.click(screen.getByTestId('employee-role-switch-btn'))
 
-      // Dropdown chọn vai trò mới
-      const select = screen.getByLabelText(/Chọn vai trò mới cho nhân sự:/i) as HTMLSelectElement
-      fireEvent.change(select, { target: { value: 'HR_MANAGER' } })
-
-      // Click "Lưu vai trò mới"
-      fireEvent.click(screen.getByText('Lưu vai trò mới'))
-
-      expect(handleRoleSwitch).toHaveBeenCalledTimes(1)
-      expect(handleRoleSwitch).toHaveBeenCalledWith(mockDetailEmployee, 'HR_MANAGER')
+      expect(handleOpenChangeRole).toHaveBeenCalledTimes(1)
+      expect(handleOpenChangeRole).toHaveBeenCalledWith(mockDetailEmployee)
     })
 
     it('nút Chỉnh sửa hồ sơ gọi callback onEdit và nút Đóng gọi onClose', () => {

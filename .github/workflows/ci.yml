@@ -262,6 +262,16 @@ jobs:
         working-directory: apps/web-portal
         run: npm run lint -- --max-warnings 0
 
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Web Portal UI/UX Design Hygiene & Glossary Gate
+        run: |
+          pip install pyyaml
+          python scripts/check_web_ui_hygiene.py
+
       - name: TypeScript Type Checking
         working-directory: apps/web-portal
         run: npx tsc -b --noEmit
@@ -381,6 +391,10 @@ jobs:
             echo "Executing Full Dual-Platform E2E Suite (Profiles: desktop-chrome + mobile-chrome)..."
             node tests/web-portal/runner-e2e.mjs --config tests/web-portal/playwright.config.ts
           fi
+
+      - name: Run Playwright UI Geometric Audit (Chromium Mock)
+        working-directory: apps/web-portal
+        run: npm run test:ui
 
       - name: Upload E2E Test Report on Failure
         uses: actions/upload-artifact@v4

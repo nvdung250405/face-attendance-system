@@ -26,6 +26,9 @@ describe('Token Refresh Interceptor & Mutex Queue (TASK-WEB-014, TST-WEB-010)', 
       fullName: 'Ngô Văn Dũng',
       email: 'dung.nv@company.com',
       role: 'EMPLOYEE',
+      siteId: 1,
+      employmentStatus: 'ACTIVE',
+      biometricStatus: 'ENROLLED',
       status: 'ACTIVE',
       department: 'Phòng Kỹ thuật',
     },
@@ -187,9 +190,13 @@ describe('Token Refresh Interceptor & Mutex Queue (TASK-WEB-014, TST-WEB-010)', 
         }
       }
 
-      // Giả lập refresh request có độ trễ 20ms
+      let resolveRefresh!: () => void
+      const refreshGate = new Promise<void>((r) => {
+        resolveRefresh = r
+      })
+
       const refreshSpy = vi.spyOn(refreshClient, 'post').mockImplementation(async () => {
-        await new Promise((r) => setTimeout(r, 20))
+        await refreshGate
         return {
           data: refreshedResponse,
           status: 200,
@@ -204,13 +211,18 @@ describe('Token Refresh Interceptor & Mutex Queue (TASK-WEB-014, TST-WEB-010)', 
       })
 
       // Bắn đồng thời 5 request
-      const results = await Promise.all([
+      const pending = Promise.all([
         client.get('/api/v1/resource-1'),
         client.get('/api/v1/resource-2'),
         client.get('/api/v1/resource-3'),
         client.get('/api/v1/resource-4'),
         client.get('/api/v1/resource-5'),
       ])
+      await vi.waitFor(() => {
+        expect(refreshSpy).toHaveBeenCalledTimes(1)
+      })
+      resolveRefresh()
+      const results = await pending
 
       // 1. Chỉ gọi refresh duy nhất 1 lần (Mutex lock ngăn Race Condition)
       expect(refreshSpy).toHaveBeenCalledTimes(1)
@@ -279,8 +291,13 @@ describe('Token Refresh Interceptor & Mutex Queue (TASK-WEB-014, TST-WEB-010)', 
         }
       }
 
+      let resolveRefresh!: () => void
+      const refreshGate = new Promise<void>((r) => {
+        resolveRefresh = r
+      })
+
       const refreshSpy = vi.spyOn(refreshClient, 'post').mockImplementation(async () => {
-        await new Promise((r) => setTimeout(r, 20))
+        await refreshGate
         return {
           data: refreshedResponse,
           status: 200,
@@ -294,10 +311,15 @@ describe('Token Refresh Interceptor & Mutex Queue (TASK-WEB-014, TST-WEB-010)', 
         customRefreshClient: refreshClient,
       })
 
-      await Promise.all([
+      const pending = Promise.all([
         client.get('/api/v1/resource-a'),
         client.get('/api/v1/resource-b'),
       ])
+      await vi.waitFor(() => {
+        expect(refreshSpy).toHaveBeenCalledTimes(1)
+      })
+      resolveRefresh()
+      await pending
 
       expect(refreshSpy).toHaveBeenCalledTimes(1)
 

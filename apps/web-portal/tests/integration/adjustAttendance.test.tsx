@@ -13,16 +13,23 @@ vi.mock('@/services/attendanceService', () => ({
 
 describe('AdjustAttendanceModal Component (API-BE-048, API-WEB-021)', () => {
   const mockRecord: AttendanceRecord = {
+    id: 101,
     recordId: 101,
+    userId: 1,
     employeeId: 1,
     employeeCode: 'NV-001',
     fullName: 'Nguyễn Văn A',
     department: 'Phòng Kỹ thuật',
+    captureSource: 'KIOSK_FACE',
     punchTimestamp: '2026-10-15T08:45:00.000Z',
+    siteTimezone: 'Asia/Ho_Chi_Minh',
+    workDate: '2026-10-15',
     punchType: 'CHECK_IN',
     verificationMethod: 'VERIFICATION_FACE',
     status: 'LATE',
     lateMinutes: 15,
+    overtimeMinutes: 0,
+    isOfflineSync: false,
     kioskId: 'KIOSK-01',
   }
 
@@ -38,6 +45,9 @@ describe('AdjustAttendanceModal Component (API-BE-048, API-WEB-021)', () => {
           periodYear: 2026,
           periodMonth: 10,
           status: 'OPEN',
+          pendingExcuses: 0,
+          incompleteLogs: 0,
+          openConflicts: 0,
           createdAt: '2026-10-01T00:00:00Z',
         },
       ],
@@ -50,6 +60,7 @@ describe('AdjustAttendanceModal Component (API-BE-048, API-WEB-021)', () => {
         isOpen={true}
         onClose={mockOnClose}
         record={mockRecord}
+        onSubmitAdjust={attendanceService.adjustAttendance}
         onSuccess={mockOnSuccess}
       />
     )
@@ -57,8 +68,16 @@ describe('AdjustAttendanceModal Component (API-BE-048, API-WEB-021)', () => {
     expect(screen.getByText('Điều Chỉnh Giờ Công #101')).toBeTruthy()
     expect(screen.getByText('Nguyễn Văn A')).toBeTruthy()
     expect(screen.getByText('NV-001')).toBeTruthy()
-    expect((screen.getByTestId('adjust-status-select') as HTMLSelectElement).value).toBe('LATE')
+    expect(screen.getByTestId('adjust-status-select').textContent).toContain('Đi muộn')
     expect((screen.getByTestId('late-minutes-input') as HTMLInputElement).value).toBe('15')
+
+    // UXE-14: Không rò rỉ raw enum/DTO string trong nhãn hiển thị
+    const modalText = screen.getByTestId('adjust-attendance-form').textContent ?? ''
+    expect(modalText).not.toContain('punchType')
+    expect(modalText).not.toContain('(CHECK_IN)')
+    expect(modalText).not.toContain('(CHECK_OUT)')
+    expect(modalText).not.toContain('(ON_TIME)')
+    expect(modalText).not.toContain('(LATE)')
   })
 
   it('2. Báo lỗi và không submit khi để trống lý do điều chỉnh', async () => {
@@ -67,6 +86,7 @@ describe('AdjustAttendanceModal Component (API-BE-048, API-WEB-021)', () => {
         isOpen={true}
         onClose={mockOnClose}
         record={mockRecord}
+        onSubmitAdjust={attendanceService.adjustAttendance}
         onSuccess={mockOnSuccess}
       />
     )
@@ -87,14 +107,14 @@ describe('AdjustAttendanceModal Component (API-BE-048, API-WEB-021)', () => {
         isOpen={true}
         onClose={mockOnClose}
         record={mockRecord}
+        onSubmitAdjust={attendanceService.adjustAttendance}
         onSuccess={mockOnSuccess}
       />
     )
 
     // Đổi trạng thái sang ON_TIME
-    fireEvent.change(screen.getByTestId('adjust-status-select'), {
-      target: { value: 'ON_TIME' },
-    })
+    fireEvent.click(screen.getByTestId('adjust-status-select'))
+    fireEvent.mouseDown(screen.getByRole('option', { name: 'Đúng giờ' }))
 
     // Nhập lý do điều chỉnh
     fireEvent.change(screen.getByTestId('adjust-reason-input'), {
@@ -129,6 +149,9 @@ describe('AdjustAttendanceModal Component (API-BE-048, API-WEB-021)', () => {
           periodYear: 2026,
           periodMonth: 10,
           status: 'LOCKED',
+          pendingExcuses: 0,
+          incompleteLogs: 0,
+          openConflicts: 0,
           createdAt: '2026-10-01T00:00:00Z',
         },
       ],
@@ -139,12 +162,13 @@ describe('AdjustAttendanceModal Component (API-BE-048, API-WEB-021)', () => {
         isOpen={true}
         onClose={mockOnClose}
         record={mockRecord}
+        onSubmitAdjust={attendanceService.adjustAttendance}
         onSuccess={mockOnSuccess}
       />
     )
 
     expect(
-      screen.getByText('Kỳ công của ngày này đã bị CHỐT (LOCKED)')
+      screen.getByText('Kỳ công của ngày này đã bị chốt')
     ).toBeTruthy()
 
     expect((screen.getByTestId('punch-datetime-input') as HTMLInputElement).disabled).toBe(true)

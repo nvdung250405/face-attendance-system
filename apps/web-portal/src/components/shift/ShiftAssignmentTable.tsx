@@ -1,7 +1,13 @@
 import React, { useState, useMemo } from 'react'
-import { Trash2 } from 'lucide-react'
-import { PaginationBar } from '@/components/ui/pagination-bar'
-import { TableSkeleton } from '@/components/ui/table-skeleton'
+import { Pencil, Trash2 } from 'lucide-react'
+import {
+  DataTable,
+  EmptyState,
+  EntityCell,
+  TableRowActions,
+  type DataTableColumn,
+  type RowActionItem,
+} from '@/components/ui'
 import { isOvernightShift } from '@/utils/date'
 import type { EmployeeShiftAssignment, ShiftItem } from '@/types'
 
@@ -11,9 +17,13 @@ export interface ShiftAssignmentTableProps {
   isLoadingAssignments: boolean
   isAdjustmentLocked: boolean
   deletingAssignmentId?: number | null
+  updatingAssignmentId?: number | null
+  onEditAssignment?: (assignment: EmployeeShiftAssignment) => void
   onRemoveAssignment: (assignment: EmployeeShiftAssignment) => void
   page?: number
   pageSize?: number
+  totalElements?: number
+  totalPages?: number
   onPageChange?: (newPage: number) => void
   onPageSizeChange?: (newPageSize: number) => void
 }
@@ -24,9 +34,13 @@ export const ShiftAssignmentTable: React.FC<ShiftAssignmentTableProps> = ({
   isLoadingAssignments,
   isAdjustmentLocked,
   deletingAssignmentId,
+  updatingAssignmentId,
+  onEditAssignment,
   onRemoveAssignment,
   page,
   pageSize,
+  totalElements: serverTotalElements,
+  totalPages: serverTotalPages,
   onPageChange,
   onPageSizeChange,
 }) => {
@@ -38,9 +52,10 @@ export const ShiftAssignmentTable: React.FC<ShiftAssignmentTableProps> = ({
   const handlePageChange = onPageChange || setLocalPage
   const handlePageSizeChange = onPageSizeChange || setLocalPageSize
 
-  const totalElements = filteredAssignments.length
-  const totalPages = Math.max(1, Math.ceil(totalElements / currentPageSize))
-  const activePage = Math.min(Math.max(0, currentPage), totalPages - 1)
+  const totalElements = serverTotalElements ?? filteredAssignments.length
+  const totalPages =
+    serverTotalPages ?? Math.max(1, Math.ceil(totalElements / Math.max(1, currentPageSize)))
+  const activePage = Math.min(Math.max(0, currentPage), Math.max(0, totalPages - 1))
 
   const displayedAssignments = useMemo(() => {
     if (page !== undefined) return filteredAssignments
@@ -48,117 +63,147 @@ export const ShiftAssignmentTable: React.FC<ShiftAssignmentTableProps> = ({
     return filteredAssignments.slice(start, start + currentPageSize)
   }, [filteredAssignments, page, activePage, currentPageSize])
 
-  return (
-    <div className="card-surface overflow-hidden">
-      <div className="overflow-x-auto">
-        <table className="w-full text-left border-collapse text-sm">
-          <thead>
-            <tr className="bg-slate-50/95 sticky top-0 z-10 border-b border-slate-200 text-[11px] font-bold text-slate-500 uppercase tracking-wider">
-              <th scope="col" className="py-3 px-4">Nhân Sự</th>
-              <th scope="col" className="py-3 px-4">Ca Áp Dụng</th>
-              <th scope="col" className="py-3 px-4">Khung Giờ</th>
-              <th scope="col" className="py-3 px-4">Ngày Bắt Đầu</th>
-              <th scope="col" className="py-3 px-4">Ngày Kết Thúc</th>
-              <th scope="col" className="py-3 px-4 text-right sticky right-0 bg-slate-50/95 shadow-[-6px_0_10px_-4px_rgba(0,0,0,0.06)] z-20">
-                Thao Tác
-              </th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-border-subtle">
-            {isLoadingAssignments ? (
-              <TableSkeleton columns={6} rows={5} hasActionColumn ariaLabel="Đang tải lịch phân ca..." />
-            ) : filteredAssignments.length === 0 ? (
-              <tr>
-                <td colSpan={6} className="py-8 text-center text-text-secondary">
-                  Không có lịch phân ca nào phù hợp. Bấm "Phân Ca Nhân Sự" để tạo lịch mới.
-                </td>
-              </tr>
-            ) : (
-              displayedAssignments.map((item) => {
-                const matchedShift = shiftsMap.get(item.shiftId)
-                return (
-                  <tr
-                    key={item.id}
-                    data-testid={`assignment-row-${item.id}`}
-                    className="hover:bg-slate-50/80 transition-colors"
+  const columns = useMemo<DataTableColumn<EmployeeShiftAssignment>[]>(
+    () => [
+      {
+        key: 'employee',
+        header: 'Nhân sự',
+        render: (item) => (
+          <EntityCell
+            primary={item.fullName || `Nhân sự #${item.userId}`}
+            secondary={item.employeeCode || `ID: ${item.userId}`}
+          />
+        ),
+      },
+      {
+        key: 'shift',
+        header: 'Ca áp dụng',
+        render: (item) => {
+          const matchedShift = shiftsMap.get(item.shiftId)
+          const shiftName = item.shiftName || matchedShift?.shiftName || `Ca #${item.shiftId}`
+          const shiftCode = item.shiftCode || matchedShift?.shiftCode
+          return (
+            <div className="text-xs">
+              <span
+                className="font-semibold text-text-secondary truncate max-w-[200px] inline-block align-middle"
+                title={shiftName}
+              >
+                {shiftName}
+              </span>
+              {shiftCode && (
+                <span className="ml-1 text-2xs font-mono text-indigo-600 font-bold shrink-0">
+                  ({shiftCode})
+                </span>
+              )}
+            </div>
+          )
+        },
+      },
+      {
+        key: 'timeRange',
+        header: 'Khung giờ',
+        render: (item) => {
+          const matchedShift = shiftsMap.get(item.shiftId)
+          return (
+            <div className="inline-flex items-center gap-1.5 flex-wrap text-text-secondary text-xs font-mono">
+              <span>
+                {matchedShift ? `${matchedShift.startTime} - ${matchedShift.endTime}` : 'Theo ca'}
+              </span>
+              {matchedShift &&
+                (Boolean(matchedShift.isOvernight) ||
+                  isOvernightShift(matchedShift.startTime, matchedShift.endTime)) && (
+                  <span
+                    data-testid={`overnight-badge-${item.id}`}
+                    className="inline-flex items-center px-1.5 py-0.5 rounded text-2xs font-semibold bg-purple-50 text-purple-700 border border-purple-200 shrink-0"
+                    title="Ca làm việc qua đêm (kết thúc vào ngày hôm sau)"
                   >
-                    <td className="py-3.5 px-4">
-                      <div>
-                        <span
-                          className="font-semibold text-text-primary block text-xs truncate max-w-[200px]"
-                          title={item.fullName}
-                        >
-                          {item.fullName}
-                        </span>
-                        <span className="text-2xs font-mono text-slate-400">
-                          {item.employeeCode}
-                        </span>
-                      </div>
-                    </td>
-                    <td className="py-3.5 px-4 text-xs">
-                      <span
-                        className="font-semibold text-text-secondary truncate max-w-[200px] inline-block align-middle"
-                        title={item.shiftName}
-                      >
-                        {item.shiftName}
-                      </span>
-                      <span className="ml-1 text-2xs font-mono text-indigo-600 font-bold shrink-0">
-                        ({item.shiftCode})
-                      </span>
-                    </td>
-                    <td className="py-3.5 px-4 text-text-secondary text-xs font-mono">
-                      <div className="inline-flex items-center gap-1.5 flex-wrap">
-                        <span>{matchedShift ? `${matchedShift.startTime} - ${matchedShift.endTime}` : 'Theo ca'}</span>
-                        {matchedShift &&
-                          (Boolean(matchedShift.isOvernight) ||
-                            isOvernightShift(matchedShift.startTime, matchedShift.endTime)) && (
-                            <span
-                              data-testid={`overnight-badge-${item.id}`}
-                              className="inline-flex items-center px-1.5 py-0.5 rounded text-2xs font-semibold bg-purple-50 text-purple-700 border border-purple-200 shrink-0"
-                              title="Ca làm việc qua đêm (kết thúc vào ngày hôm sau)"
-                            >
-                              +1 ngày
-                            </span>
-                          )}
-                      </div>
-                    </td>
-                    <td className="py-3.5 px-4 font-mono text-text-secondary text-xs">
-                      {item.effectiveStartDate || item.effectiveFrom || '—'}
-                    </td>
-                    <td className="py-3.5 px-4 font-mono text-text-secondary text-xs">
-                      {item.effectiveEndDate || item.effectiveTo || 'Vô thời hạn'}
-                    </td>
-                    <td className="py-3.5 px-4 text-right sticky right-0 bg-white group-hover:bg-bg-app shadow-[-6px_0_10px_-4px_rgba(0,0,0,0.06)] z-10 whitespace-nowrap">
-                      <button
-                        type="button"
-                        onClick={() => onRemoveAssignment(item)}
-                        disabled={isAdjustmentLocked || deletingAssignmentId === item.id}
-                        data-testid={`remove-assignment-btn-${item.id}`}
-                        title="Hủy lịch phân ca"
-                        className="p-1.5 rounded-lg border border-slate-200 text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors disabled:opacity-40 shrink-0"
-                      >
-                        <Trash2 className="w-3.5 h-3.5 shrink-0" />
-                      </button>
-                    </td>
-                  </tr>
-                )
-              })
-            )}
-          </tbody>
-        </table>
-      </div>
-      {!isLoadingAssignments && totalElements > 0 && (
-        <PaginationBar
-          page={activePage}
-          pageSize={currentPageSize}
-          totalElements={totalElements}
-          totalPages={totalPages}
-          onPageChange={handlePageChange}
-          onPageSizeChange={handlePageSizeChange}
-          pageSizeOptions={[10, 20, 50]}
-          itemLabel="lịch phân ca"
+                    +1 ngày
+                  </span>
+                )}
+            </div>
+          )
+        },
+      },
+      {
+        key: 'effectiveRange',
+        header: 'Hiệu lực',
+        render: (item) => {
+          const from = item.effectiveFrom || item.effectiveStartDate || '—'
+          const to = item.effectiveTo || item.effectiveEndDate || 'Vô thời hạn'
+          return (
+            <span className="font-mono text-text-secondary text-xs whitespace-nowrap">
+              {from} → {to}
+            </span>
+          )
+        },
+      },
+    ],
+    [shiftsMap]
+  )
+
+  return (
+    <DataTable
+      columns={columns}
+      data={displayedAssignments}
+      rowKey={(item) => item.id}
+      rowTestId={(item) => `assignment-row-${item.id}`}
+      isLoading={isLoadingAssignments}
+      loadingLabel="Đang tải lịch phân ca..."
+      emptyState={
+        <EmptyState
+          title="Không có lịch phân ca nào phù hợp"
+          description='Bấm "Phân ca nhân sự" để tạo lịch mới.'
         />
-      )}
-    </div>
+      }
+      renderRowActions={(item) => {
+        const actions: RowActionItem[] = []
+        if (onEditAssignment) {
+          actions.push({
+            key: 'edit',
+            kind: 'icon',
+            label: 'Sửa',
+            title: 'Chỉnh sửa ngày kết thúc hiệu lực',
+            ariaLabel: 'Chỉnh sửa ngày kết thúc hiệu lực',
+            icon: <Pencil className="w-3.5 h-3.5" aria-hidden="true" />,
+            disabled:
+              isAdjustmentLocked ||
+              updatingAssignmentId === item.id ||
+              deletingAssignmentId === item.id,
+            dataTestId: `edit-assignment-btn-${item.id}`,
+            onClick: () => onEditAssignment(item),
+          })
+        }
+        actions.push({
+          key: 'remove',
+          kind: 'icon',
+          label: 'Hủy phân ca',
+          title: 'Hủy lịch phân ca',
+          ariaLabel: 'Hủy lịch phân ca',
+          tone: 'danger',
+          icon: <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />,
+          disabled:
+            isAdjustmentLocked ||
+            deletingAssignmentId === item.id ||
+            updatingAssignmentId === item.id,
+          dataTestId: `remove-assignment-btn-${item.id}`,
+          onClick: () => onRemoveAssignment(item),
+        })
+        return <TableRowActions primaryActions={actions} />
+      }}
+      pagination={
+        !isLoadingAssignments && totalElements > 0
+          ? {
+              page: activePage,
+              pageSize: currentPageSize,
+              totalElements,
+              totalPages,
+              onPageChange: handlePageChange,
+              onPageSizeChange: handlePageSizeChange,
+              pageSizeOptions: [10, 20, 50],
+              itemLabel: 'lịch phân ca',
+            }
+          : undefined
+      }
+    />
   )
 }

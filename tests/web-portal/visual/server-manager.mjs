@@ -132,6 +132,7 @@ export async function startServer(port = DEFAULT_PORT) {
 
   serverProcess = spawn(npmCmd, ['run', 'dev', '--', '--port', String(port), '--host', '127.0.0.1'], {
     cwd: webPortalDir,
+    env: { ...process.env, VITE_ENABLE_MOCK: 'false' },
     stdio: ['ignore', 'ignore', 'ignore'],
     shell: isWin,
     detached: false,

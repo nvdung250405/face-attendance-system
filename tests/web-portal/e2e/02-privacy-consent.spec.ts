@@ -14,6 +14,20 @@ test.describe('FAS — Privacy & Informed Consent Compliance', () => {
   test.beforeEach(async ({ page }) => {
     if (isCI || process.env.USE_MOCK === 'true') {
       await setupMockApi(page);
+      await page.route('**/api/v1/auth/login', async (route) => {
+        const postData = route.request().postDataJSON() as Record<string, unknown> | null;
+        if (postData?.identifier && !postData.username && !postData.email) {
+          await route.fallback({
+            postData: JSON.stringify({
+              ...postData,
+              username: postData.identifier,
+              email: postData.identifier,
+            }),
+          });
+          return;
+        }
+        await route.fallback();
+      });
     }
   });
 
@@ -24,22 +38,22 @@ test.describe('FAS — Privacy & Informed Consent Compliance', () => {
     test('TC-PRIV-01: Quy trình Ký cam kết dữ liệu Nghị định 13/2023, cổng cuộn đáy (scroll-to-bottom gate), mã OTP & QR kích hoạt Kiosk', async ({ page }) => {
       // Step 1: Login as intern.hung
       await page.goto('/login');
-      await page.fill('#email-input', 'intern.hung@fas.company.com');
+      await page.fill('#identifier-input', 'intern.hung@fas.company.com');
       await page.fill('#password-input', PASSWORD);
       await page.click('button[type="submit"]');
 
       // Directed to employee portal
       await page.waitForURL(/.*\/employee\/.*/, { timeout: 10000 });
 
-      // Navigate to /employee/consent
-      await page.goto('/employee/consent');
-      await page.waitForLoadState('networkidle');
+      // Navigate to /employee/consent via SPA sidebar to preserve RAM-only session
+      await page.locator('aside a[href="/employee/consent"]').click();
+      await page.waitForURL(/.*\/employee\/consent/, { timeout: 10000 });
 
-      // Verify page title and Decree 13/2023 legal notice banner
-      await expect(page.locator('h1.page-title')).toContainText('Đăng ký sinh trắc');
-      await expect(page.getByText(/Nghị định 13\/2023\/NĐ-CP/i).first()).toBeVisible();
+      // Verify page title and Law 91/2025/QH15 + Decree 356/2025/ND-CP legal notice banner
+      await expect(page.getByRole('heading', { name: /sinh trắc học & mã pin/i })).toBeVisible();
+      await expect(page.getByText(/91\/2025\/QH15|356\/2025\/NĐ-CP/i).first()).toBeVisible();
 
-      // Verify biometric status is currently CHƯA KÍCH HOẠT
+      // Verify biometric status is currently Chưa kích hoạt
       await expect(page.locator('[data-testid="biometric-status-inactive"]')).toBeVisible();
 
       // Open Consent Modal if not already open
@@ -49,13 +63,15 @@ test.describe('FAS — Privacy & Informed Consent Compliance', () => {
       }
 
       // Verify Modal Title & Terms Container
-      const modalTitle = page.locator('#consent-modal-title');
-      await expect(modalTitle).toBeVisible({ timeout: 5000 });
-      await expect(modalTitle).toContainText('Cam kết');
+      const consentModal = page.locator('[data-testid="consent-modal"]');
+      await expect(consentModal).toBeVisible({ timeout: 5000 });
+      await expect(
+        consentModal.getByRole('heading', { name: /chấp thuận thu thập & xử lý dữ liệu sinh trắc học/i })
+      ).toBeVisible();
 
       const termsContainer = page.locator('[data-testid="terms-container"]');
       await expect(termsContainer).toBeVisible();
-      await expect(termsContainer).toContainText('13/2023/NĐ-CP');
+      await expect(termsContainer).toContainText('91/2025/QH15');
 
       // Verify initial state: Checkbox and Submit button are DISABLED before scrolling
       const checkbox = page.locator('[data-testid="consent-agreement-checkbox"]');
@@ -72,7 +88,7 @@ test.describe('FAS — Privacy & Informed Consent Compliance', () => {
 
       // After scrolling to bottom, Checkbox must become ENABLED
       await expect(checkbox).toBeEnabled({ timeout: 5000 });
-      await checkbox.check();
+      await checkbox.check({ force: true });
       await expect(checkbox).toBeChecked();
 
       // Submit button must now be ENABLED
@@ -82,8 +98,10 @@ test.describe('FAS — Privacy & Informed Consent Compliance', () => {
       await submitBtn.click();
 
       // Verify transition to OTP / QR display step
-      await expect(modalTitle).toContainText('Mã OTP Kích hoạt tại Trạm Kiosk', { timeout: 10000 });
-      await expect(page.getByRole('button', { name: /Sao chép mã OTP/i })).toBeVisible();
+      await expect(
+        consentModal.getByRole('heading', { name: /mã xác nhận kích hoạt tại trạm chấm công/i })
+      ).toBeVisible({ timeout: 10000 });
+      await expect(page.getByRole('button', { name: /sao chép mã xác nhận/i })).toBeVisible();
 
       // Verify OTP container displays 6-digit PIN
       const otpElement = page.locator('[data-testid="otp-display-box"]');
@@ -101,27 +119,51 @@ test.describe('FAS — Privacy & Informed Consent Compliance', () => {
   // ============================================================================
   test.describe('2. CONSENT_WITHDRAWN: worker.thao@fas.company.com', () => {
     test('TC-PRIV-02: Vô hiệu hóa sinh trắc học và cho phép mã PIN dự phòng', async ({ page }) => {
+      if (isCI || process.env.USE_MOCK === 'true') {
+        await page.route('**/api/v1/employee/pin', async (route) => {
+          if (route.request().method() === 'GET') {
+            await route.fulfill({
+              status: 200,
+              contentType: 'application/json',
+              body: JSON.stringify({
+                success: true,
+                code: 'OK',
+                data: {
+                  pinConfigured: true,
+                  hasPin: true,
+                  isLocked: false,
+                  failedAttempts: 0,
+                  maxAttempts: 5,
+                },
+              }),
+            });
+            return;
+          }
+          await route.fallback();
+        });
+      }
+
       // Step 1: Login as worker.thao
       await page.goto('/login');
-      await page.fill('#email-input', 'worker.thao@fas.company.com');
+      await page.fill('#identifier-input', 'worker.thao@fas.company.com');
       await page.fill('#password-input', PASSWORD);
       await page.click('button[type="submit"]');
 
       await page.waitForURL(/.*\/employee\/.*/, { timeout: 10000 });
 
-      // Navigate to /employee/consent
-      await page.goto('/employee/consent');
-      await page.waitForLoadState('networkidle');
+      // Navigate to /employee/consent via SPA sidebar
+      await page.locator('aside a[href="/employee/consent"]').click();
+      await page.waitForURL(/.*\/employee\/consent/, { timeout: 10000 });
 
-      // Verify biometric status card shows CHƯA KÍCH HOẠT (since consent was withdrawn)
+      // Verify biometric status card shows Chưa đồng thuận (domainLabels NOT_CONSENTED)
       const bioStatus = page.locator('[data-testid="biometric-status-inactive"]');
       await expect(bioStatus).toBeVisible();
-      await expect(bioStatus).toHaveText('CHƯA KÍCH HOẠT');
+      await expect(bioStatus).toHaveText('Chưa đồng thuận');
 
       // Verify Fallback PIN card is active and configured
-      const pinCardTitle = page.getByRole('heading', { name: 'Mã PIN dự phòng' });
+      const pinCardTitle = page.getByRole('heading', { name: 'Mã PIN dự phòng (6 chữ số)' });
       await expect(pinCardTitle).toBeVisible();
-      await expect(page.getByText('ĐÃ THIẾT LẬP')).toBeVisible();
+      await expect(page.getByText('Đã thiết lập')).toBeVisible();
     });
 
     test('TC-PRIV-03: Trạm Kiosk — Xác thực mã PIN dự phòng cho nhân viên đã rút đồng thuận (worker.thao)', async ({ page }) => {
@@ -158,22 +200,19 @@ test.describe('FAS — Privacy & Informed Consent Compliance', () => {
     test('TC-PRIV-04: Kiểm tra Nhật ký kiểm toán, Hồ sơ cam kết và Lịch tiêu hủy sinh trắc học 20 ngày (Nghị định 356/2025)', async ({ page }) => {
       // Step A: Login as DPO officer
       await page.goto('/login');
-      await page.fill('#email-input', 'dpo.officer@fas.company.com');
+      await page.fill('#identifier-input', 'dpo.officer@fas.company.com');
       await page.fill('#password-input', PASSWORD);
       await page.click('button[type="submit"]');
 
       await page.waitForURL(/.*\/admin\/.*/, { timeout: 10000 });
 
-      // Navigate to /admin/audit-logs
-      await page.goto('/admin/audit-logs');
-      await page.waitForLoadState('networkidle');
+      // Navigate to /admin/compliance via SPA sidebar
+      await page.locator('aside a[href="/admin/compliance"]').click();
+      await page.waitForURL(/.*\/admin\/compliance/, { timeout: 10000 });
 
-      // Verify Read-Only compliance banner
-      const banner = page.locator('[data-testid="read-only-compliance-banner"]');
-      await expect(banner).toBeVisible();
-      await expect(banner).toContainText('Chế độ Tra cứu Chỉ Đọc');
+      await expect(page.getByRole('heading', { name: /kiểm toán & tuân thủ/i })).toBeVisible();
 
-      // Verify Tab 2: Hồ sơ Cam kết DPO
+      // Verify Tab: Hồ sơ đồng thuận DPO
       const consentsTab = page.locator('[data-testid="tab-dpo-consents"]');
       await expect(consentsTab).toBeVisible();
       await consentsTab.click();
@@ -181,7 +220,7 @@ test.describe('FAS — Privacy & Informed Consent Compliance', () => {
       const consentsTable = page.locator('[data-testid="dpo-consents-table"]');
       await expect(consentsTable).toBeVisible({ timeout: 5000 });
 
-      // Verify Tab 3: Lịch Tiêu hủy Sinh trắc học (Decree 356/2025 20-day retention & Decree 13/2023)
+      // Verify Tab: Lịch tiêu hủy sinh trắc học 20 ngày (Luật 91/2025/QH15 & NĐ 356/2025/NĐ-CP)
       const retentionTab = page.locator('[data-testid="tab-retention-schedule"]');
       await expect(retentionTab).toBeVisible();
       await retentionTab.click();

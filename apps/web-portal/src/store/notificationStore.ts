@@ -1,14 +1,17 @@
 /**
- * NotificationStateStore (DTD-WEB-004, DATA-WEB-005, DD-WEB-020, BLD-WEB-025, TASK-WEB-022).
+ * NotificationStateStore (openapi.yaml, DTD-WEB-004, DATA-WEB-005, DD-WEB-020).
  *
  * Quản lý trạng thái thông báo trong ứng dụng phía Client:
- * - Lưu trữ in-memory, phân tách hoàn toàn theo `userId` (loại bỏ nguy cơ rò rỉ thông báo của user trước).
- * - Cập nhật lạc quan (Optimistic Update) số lượng chưa đọc khi người dùng click xem.
- * - Tự động xóa sạch toàn bộ danh sách và badge khi người dùng đăng xuất.
+ * - Lưu trữ in-memory, phân tách hoàn toàn theo `userId`.
+ * - Hỗ trợ đồng bộ readAt (OpenAPI) lẫn isRead (tương thích tạm thời).
  */
 
 import { create } from 'zustand'
 import type { NotificationItem } from '@/types'
+
+function isNotificationRead(item: NotificationItem): boolean {
+  return Boolean(item.readAt ?? item.isRead)
+}
 
 export interface NotificationState {
   userId: number | string | null
@@ -19,6 +22,7 @@ export interface NotificationState {
   // Actions
   initUser: (userId: number | string | null) => void
   setNotifications: (items: NotificationItem[], unreadCount?: number) => void
+  setUnreadCount: (unreadCount: number) => void
   addNotification: (item: NotificationItem) => void
   markAsRead: (id: number) => void
   markAllAsRead: () => void
@@ -35,10 +39,6 @@ export const useNotificationStore = create<NotificationState>((set, get) => ({
   unreadCount: 0,
   isOpen: false,
 
-  /**
-   * Khởi tạo hoặc chuyển đổi định danh người dùng.
-   * Nếu đổi sang user khác hoặc logout (null), xóa sạch toàn bộ danh sách để đảm bảo tính riêng tư (DD-WEB-020).
-   */
   initUser: (userId: number | string | null) => {
     const currentUserId = get().userId
     if (currentUserId !== userId) {
@@ -51,14 +51,11 @@ export const useNotificationStore = create<NotificationState>((set, get) => ({
     }
   },
 
-  /**
-   * Nạp danh sách thông báo từ API máy chủ
-   */
   setNotifications: (items: NotificationItem[], explicitUnreadCount?: number) => {
     const calculatedUnread =
       explicitUnreadCount !== undefined
         ? explicitUnreadCount
-        : items.filter((n) => !n.isRead).length
+        : items.filter((n) => !isNotificationRead(n)).length
 
     set({
       notifications: items,
@@ -66,19 +63,19 @@ export const useNotificationStore = create<NotificationState>((set, get) => ({
     })
   },
 
-  /**
-   * Tiếp nhận thông báo mới thời gian thực từ STOMP WebSocket
-   */
+  setUnreadCount: (unreadCount: number) => {
+    set({ unreadCount: Math.max(0, unreadCount) })
+  },
+
   addNotification: (item: NotificationItem) => {
     set((state) => {
-      // Tránh trùng lặp id nếu tin nhắn bị gửi lại
       const exists = state.notifications.some((n) => n.id === item.id)
       if (exists) {
         return state
       }
 
       const updated = [item, ...state.notifications]
-      const increment = item.isRead ? 0 : 1
+      const increment = isNotificationRead(item) ? 0 : 1
 
       return {
         notifications: updated,
@@ -87,18 +84,16 @@ export const useNotificationStore = create<NotificationState>((set, get) => ({
     })
   },
 
-  /**
-   * Cập nhật lạc quan (Optimistic Update) trạng thái đã đọc của một thông báo
-   */
   markAsRead: (id: number) => {
     set((state) => {
       const target = state.notifications.find((n) => n.id === id)
-      if (!target || target.isRead) {
+      if (!target || isNotificationRead(target)) {
         return state
       }
 
+      const nowIso = new Date().toISOString()
       const updated = state.notifications.map((n) =>
-        n.id === id ? { ...n, isRead: true } : n
+        n.id === id ? { ...n, readAt: n.readAt ?? nowIso, isRead: true } : n
       )
 
       return {
@@ -108,20 +103,18 @@ export const useNotificationStore = create<NotificationState>((set, get) => ({
     })
   },
 
-  /**
-   * Đánh dấu toàn bộ thông báo hiện tại là đã đọc
-   */
   markAllAsRead: () => {
+    const nowIso = new Date().toISOString()
     set((state) => ({
-      notifications: state.notifications.map((n) => ({ ...n, isRead: true })),
+      notifications: state.notifications.map((n) => ({
+        ...n,
+        readAt: n.readAt ?? nowIso,
+        isRead: true,
+      })),
       unreadCount: 0,
     }))
   },
 
-  /**
-   * Hoàn tác trạng thái đã đọc chỉ cho các ID thông báo mục tiêu khi API thất bại,
-   * bảo toàn các thông báo STOMP mới đến đồng thời (F-SPEC-05).
-   */
   rollbackMarkAsRead: (ids: number | number[]) => {
     const targetIds = new Set(Array.isArray(ids) ? ids : [ids])
     if (targetIds.size === 0) return
@@ -129,9 +122,9 @@ export const useNotificationStore = create<NotificationState>((set, get) => ({
     set((state) => {
       let revertedCount = 0
       const updated = state.notifications.map((n) => {
-        if (targetIds.has(n.id) && n.isRead) {
+        if (targetIds.has(n.id) && isNotificationRead(n)) {
           revertedCount += 1
-          return { ...n, isRead: false }
+          return { ...n, readAt: null, isRead: false }
         }
         return n
       })
@@ -147,14 +140,11 @@ export const useNotificationStore = create<NotificationState>((set, get) => ({
     })
   },
 
-  /**
-   * Khôi phục trạng thái thông báo từ snapshot (giữ lại các thông báo mới phát sinh đồng thời - F-SPEC-05)
-   */
   restoreState: (snapshot: { notifications: NotificationItem[]; unreadCount: number }) => {
     set((state) => {
       const snapshotIds = new Set(snapshot.notifications.map((n) => n.id))
       const concurrentAdded = state.notifications.filter((n) => !snapshotIds.has(n.id))
-      const concurrentUnread = concurrentAdded.filter((n) => !n.isRead).length
+      const concurrentUnread = concurrentAdded.filter((n) => !isNotificationRead(n)).length
       return {
         notifications: [...concurrentAdded, ...snapshot.notifications],
         unreadCount: snapshot.unreadCount + concurrentUnread,
@@ -162,16 +152,10 @@ export const useNotificationStore = create<NotificationState>((set, get) => ({
     })
   },
 
-  /**
-   * Bật/tắt thanh Drawer/Popover trung tâm thông báo
-   */
   setIsOpen: (isOpen: boolean) => {
     set({ isOpen })
   },
 
-  /**
-   * Xóa sạch toàn bộ dữ liệu thông báo khỏi RAM (gọi khi Logout)
-   */
   clearStore: () => {
     set({
       userId: null,
@@ -181,9 +165,6 @@ export const useNotificationStore = create<NotificationState>((set, get) => ({
     })
   },
 
-  /**
-   * Đặt lại trạng thái về ban đầu (alias cho clearStore)
-   */
   reset: () => {
     get().clearStore()
   },

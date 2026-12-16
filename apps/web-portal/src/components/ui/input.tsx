@@ -18,13 +18,14 @@ export interface InputProps
   leftIcon?: React.ReactNode
   rightIcon?: React.ReactNode
   inputSize?: 'sm' | 'md' | 'lg'
+  wrapperClassName?: string
   hasError?: boolean
   isError?: boolean
   isLoading?: boolean
 }
 
 const sizeStyles = {
-  sm: 'h-8 sm:h-8 max-sm:min-h-[40px] text-xs max-sm:text-sm px-2.5',
+  sm: 'h-9 max-sm:min-h-[44px] text-xs max-sm:text-sm px-3',
   md: 'h-10 min-h-[44px] text-sm px-3.5',
   lg: 'h-12 min-h-[48px] text-base px-4',
 }
@@ -40,6 +41,7 @@ const Input = React.forwardRef<HTMLInputElement, InputProps>(
       leftIcon,
       rightIcon,
       inputSize = 'md',
+      wrapperClassName = 'w-full',
       hasError = false,
       isError = false,
       isLoading = false,
@@ -57,7 +59,7 @@ const Input = React.forwardRef<HTMLInputElement, InputProps>(
     const isDisabled = Boolean(disabled || isLoading)
 
     const inputElement = (
-      <div className="relative flex items-center w-full">
+      <div className={cn('relative flex items-center', wrapperClassName)}>
         {leftIcon && (
           <div className="absolute left-3 flex items-center pointer-events-none text-slate-400 shrink-0">
             {leftIcon}
@@ -127,7 +129,7 @@ const Input = React.forwardRef<HTMLInputElement, InputProps>(
     }
 
     return (
-      <div className="flex flex-col gap-1.5 w-full font-sans">
+      <div className={cn('flex flex-col gap-1.5 font-sans', wrapperClassName)}>
         {label && (
           <Label
             htmlFor={inputId}

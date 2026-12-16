@@ -14,6 +14,9 @@ const mockOpenPeriod: PayrollPeriodResponse = {
   periodYear: 2026,
   periodMonth: 10,
   status: 'OPEN',
+  pendingExcuses: 0,
+  incompleteLogs: 0,
+  openConflicts: 0,
   createdAt: '2026-10-01T00:00:00.000+07:00',
 }
 
@@ -22,6 +25,9 @@ const mockLockedPeriod: PayrollPeriodResponse = {
   periodYear: 2026,
   periodMonth: 9,
   status: 'LOCKED',
+  pendingExcuses: 0,
+  incompleteLogs: 0,
+  openConflicts: 0,
   lockedByName: 'HR Manager',
   lockedAt: '2026-10-05T17:00:00.000+07:00',
   createdAt: '2026-09-01T00:00:00.000+07:00',

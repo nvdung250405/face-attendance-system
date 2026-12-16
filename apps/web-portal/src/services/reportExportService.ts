@@ -1,33 +1,26 @@
 /**
- * Dịch vụ Kết xuất Báo cáo Bảng công (ReportExportService - APD-WEB-012, API-WEB-018, DD-WEB-017, FR-WEB-006, TASK-WEB-020).
- *
- * Tính năng chính:
- * 1. exportTimesheetReport: Gọi REST API backend GET /api/v1/admin/reports/export (Excel .xlsx / .csv / .pdf).
- * 2. sanitizeFormula: Phòng chống Formula Injection (CWE-1236, chèn dấu ' trước =, +, -, @).
- * 3. generateClientExcelReport: Kết xuất báo cáo bảng công định dạng CSV/Excel (.csv) có UTF-8 BOM, tiêu đề, mốc thời gian, tên công ty và số liệu chấm công.
- * 4. generateClientPdfReport: Kết xuất báo cáo PDF chuẩn (%PDF-1.4) có tiêu đề công ty, mốc thời gian, số liệu thống kê KPI và bảng chi tiết.
- * 5. generatePrintableHtml & printReport: Trình bày báo cáo in ấn chuyên nghiệp với giao diện doanh nghiệp đầy đủ chữ ký.
- * 6. triggerDownload: Kích hoạt tải tệp nhị phân xuống trình duyệt an toàn.
+ * Dịch vụ Kết xuất Báo cáo Bảng công (ReportExportService)
+ * (openapi.yaml: GET /api/v1/admin/reports/export) [FR-18].
  */
 
 import { apiClient } from './apiClient'
 import { normalizeApiError } from './errorNormalizer'
 import { sanitizeFormula } from '@/utils/security'
+import { formatDateTime } from '@/utils/date'
+import { reportExportColors } from '@/theme/tokens'
+import {
+  getAttendanceStatusLabel,
+  getCaptureSourceLabel,
+  getPunchTypeLabel,
+} from '@/constants/domainLabels'
 import type {
   ExportReportParams,
   ExportReportResult,
   ClientReportOptions,
 } from '@/types'
 
-/**
- * Phòng chống mã độc chèn công thức Excel (Anti-Formula Injection / CWE-1236, DD-WEB-017, TST-SYS-019).
- * Tái sử dụng sanitizeFormula tập trung từ utils/security.
- */
 export { sanitizeFormula }
 
-/**
- * Loại bỏ dấu tiếng Việt để xuất văn bản ASCII an toàn cho PDF Type1 Helvetica
- */
 export function stripVietnameseDiacritics(str: string): string {
   return str
     .normalize('NFD')
@@ -36,10 +29,6 @@ export function stripVietnameseDiacritics(str: string): string {
     .replace(/Đ/g, 'D')
 }
 
-/**
- * Chống XSS khi tạo HTML in ấn: escape toàn bộ ký tự đặc biệt (&, <, >, ", ')
- * trước khi nội suy vào chuỗi HTML (generatePrintableHtml / printReport).
- */
 export function escapeHtml(value: unknown): string {
   if (value === null || value === undefined) return ''
   return String(value)
@@ -50,16 +39,8 @@ export function escapeHtml(value: unknown): string {
     .replace(/'/g, '&#39;')
 }
 
-/**
- * Tạo tài liệu PDF chuẩn 1.4 tối giản hỗ trợ hiển thị bảng dữ liệu và tiêu đề doanh nghiệp
- */
 function createMinimalPdf(lines: string[]): Uint8Array {
-  const contentStream = [
-    'BT',
-    '/F1 9 Tf',
-    '40 800 Td',
-    '12 TL',
-  ]
+  const contentStream = ['BT', '/F1 9 Tf', '40 800 Td', '12 TL']
 
   lines.forEach((line) => {
     const escaped = line
@@ -109,25 +90,24 @@ function createMinimalPdf(lines: string[]): Uint8Array {
 
 export class ReportExportService {
   /**
-   * Kết xuất báo cáo bảng công từ Backend dạng file nhị phân Blob (GET /api/v1/admin/reports/export)
+   * Kết xuất báo cáo bảng công .xlsx an toàn từ Backend (GET /api/v1/admin/reports/export)
    */
-  async exportTimesheetReport(params: ExportReportParams): Promise<ExportReportResult> {
+  async exportTimesheetReport(params: ExportReportParams = {}): Promise<ExportReportResult> {
     try {
+      const queryParams: Record<string, string | number> = {}
+      if (params.fromDate) queryParams.fromDate = params.fromDate
+      if (params.toDate) queryParams.toDate = params.toDate
+      if (params.siteId !== undefined) queryParams.siteId = params.siteId
+      if (params.departmentId !== undefined) queryParams.departmentId = params.departmentId
+      if (params.userId !== undefined) queryParams.userId = params.userId
+
       const response = await apiClient.get<Blob>('/api/v1/admin/reports/export', {
-        params: {
-          period: params.period,
-          departmentId: params.departmentId,
-          keyword: params.keyword,
-          status: params.status,
-          fromDate: params.fromDate,
-          toDate: params.toDate,
-          format: params.format || 'xlsx',
-        },
+        params: queryParams,
         responseType: 'blob',
       })
 
-      // Trích xuất tên tệp từ header Content-Disposition nếu có
-      let filename = `attendance-report-${params.period}.${params.format || 'xlsx'}`
+      const fallbackTag = params.fromDate || params.period || 'export'
+      let filename = `attendance-report-${fallbackTag}.xlsx`
       const disposition = response.headers?.['content-disposition']
       if (disposition && typeof disposition === 'string') {
         const match = disposition.match(/filename[^;=\n]*=((['"]).*?\2|[^;\n]*)/)
@@ -145,21 +125,14 @@ export class ReportExportService {
     }
   }
 
-  /**
-   * Khử mã độc công thức Excel (Anti-Formula Injection)
-   */
   sanitizeFormula(value: unknown): string {
     return sanitizeFormula(value)
   }
 
-  /**
-   * Tạo báo cáo Excel/CSV từ dữ liệu bảng hiện tại ở phía Client (DD-WEB-017, TASK-WEB-020).
-   * Bao gồm: Tên công ty, Tiêu đề, Mốc thời gian, Thống kê KPI, và Chi tiết chấm công có phòng chống Formula Injection.
-   */
   generateClientExcelReport(options: ClientReportOptions): ExportReportResult {
     const companyName = options.companyName || 'CÔNG TY CỔ PHẦN CÔNG NGHỆ FAS'
     const reportTitle = options.reportTitle || 'BÁO CÁO BẢNG CHẤM CÔNG NHÂN SỰ'
-    const generatedAt = options.generatedAt || new Date().toLocaleString('vi-VN')
+    const generatedAt = options.generatedAt || formatDateTime(new Date().toISOString())
     const period = options.period || 'Hiện tại'
     const departmentName = options.departmentName || 'Toàn bộ phòng ban'
 
@@ -179,7 +152,6 @@ export class ReportExportService {
       '',
     ]
 
-    // Khối tóm tắt thống kê KPI (nếu có)
     if (options.stats) {
       metaLines.push(
         'TỔNG QUAN CHỈ SỐ KPI CHẤM CÔNG',
@@ -201,30 +173,9 @@ export class ReportExportService {
       'Loại điểm danh',
       'Trạng thái',
       'Đi muộn (phút)',
-      'Trạm Kiosk',
+      'Trạm chấm công',
       'Phương thức xác thực',
     ]
-
-    const statusLabels: Record<string, string> = {
-      ON_TIME: 'Đúng giờ',
-      LATE: 'Đi muộn',
-      EARLY_LEAVE: 'Về sớm',
-      ABSENT: 'Vắng mặt',
-      REST_DAY: 'Nghỉ tuần',
-      HOLIDAY: 'Nghỉ lễ',
-      EXCUSE_PENDING: 'Chờ duyệt giải trình',
-    }
-
-    const methodLabels: Record<string, string> = {
-      VERIFICATION_FACE: 'Khuôn mặt',
-      VERIFICATION_PIN: 'Mã PIN',
-      MANUAL: 'Điều chỉnh thủ công',
-    }
-
-    const typeLabels: Record<string, string> = {
-      CHECK_IN: 'Vào ca',
-      CHECK_OUT: 'Tan ca',
-    }
 
     const rows = options.records.map((r, idx) => [
       String(idx + 1),
@@ -232,15 +183,15 @@ export class ReportExportService {
       sanitizeFormula(r.fullName),
       sanitizeFormula(r.department || 'Chung'),
       sanitizeFormula(r.punchTimestamp),
-      sanitizeFormula(typeLabels[r.punchType || ''] || r.punchType || 'CHECK_IN'),
-      sanitizeFormula(statusLabels[r.status] || r.status),
+      sanitizeFormula(getPunchTypeLabel(r.punchType || 'CHECK_IN')),
+      sanitizeFormula(getAttendanceStatusLabel(r.status)),
       sanitizeFormula(r.lateMinutes ? `${r.lateMinutes}` : '0'),
       sanitizeFormula(r.kioskId || 'N/A'),
-      sanitizeFormula(methodLabels[r.verificationMethod || ''] || r.verificationMethod || 'Khuôn mặt'),
+      sanitizeFormula(getCaptureSourceLabel(r.verificationMethod)),
     ])
 
     const csvContent =
-      '\uFEFF' + // UTF-8 BOM
+      '\uFEFF' +
       metaLines.join('\n') +
       headers.map(escapeCell).join(',') +
       '\n' +
@@ -253,13 +204,10 @@ export class ReportExportService {
     return { blob, filename }
   }
 
-  /**
-   * Tạo báo cáo PDF chuẩn (%PDF-1.4) có tiêu đề công ty, mốc thời gian, số liệu chấm công (DD-WEB-017, TASK-WEB-020).
-   */
   generateClientPdfReport(options: ClientReportOptions): ExportReportResult {
     const companyName = options.companyName || 'CONG TY CO PHAN CONG NGHE FAS'
     const reportTitle = options.reportTitle || 'BAO CAO BANG CHAM CONG NHAN SU'
-    const generatedAt = options.generatedAt || new Date().toLocaleString('vi-VN')
+    const generatedAt = options.generatedAt || formatDateTime(new Date().toISOString())
     const period = options.period || 'Hien tai'
     const departmentName = options.departmentName || 'Toan bo'
 
@@ -289,10 +237,13 @@ export class ReportExportService {
       ON_TIME: 'Dung gio',
       LATE: 'Di muon',
       EARLY_LEAVE: 'Ve som',
+      OVERTIME: 'Tang ca',
+      INCOMPLETE: 'Thieu ra',
+      ANOMALOUS: 'Bat thuong',
       ABSENT: 'Vang mat',
       REST_DAY: 'Nghi tuan',
       HOLIDAY: 'Nghi le',
-      EXCUSE_PENDING: 'Cho duyet',
+      ON_LEAVE: 'Nghi phep',
     }
 
     options.records.slice(0, 35).forEach((r, idx) => {
@@ -302,7 +253,10 @@ export class ReportExportService {
       const dept = stripVietnameseDiacritics(r.department || 'Chung').padEnd(16, ' ').slice(0, 16)
       const time = (r.punchTimestamp.slice(11, 19) || '--:--:--').padEnd(9, ' ')
       const st = (statusAscii[r.status] || r.status).padEnd(10, ' ').slice(0, 10)
-      const method = r.verificationMethod === 'VERIFICATION_PIN' ? 'PIN' : 'Face'
+      const method =
+        r.verificationMethod === 'KIOSK_PIN' || r.verificationMethod === 'VERIFICATION_PIN'
+          ? 'PIN'
+          : 'Face'
       lines.push(`${stt} | ${code} | ${name} | ${dept} | ${time} | ${st} | ${method}`)
     })
 
@@ -325,24 +279,24 @@ export class ReportExportService {
     return { blob, filename }
   }
 
-  /**
-   * Tạo mã HTML in ấn báo cáo chuẩn trang trọng (doanh nghiệp)
-   */
   generatePrintableHtml(options: ClientReportOptions): string {
     const companyName = escapeHtml(options.companyName || 'CÔNG TY CỔ PHẦN CÔNG NGHỆ FAS')
     const reportTitle = escapeHtml(options.reportTitle || 'BÁO CÁO BẢNG CHẤM CÔNG NHÂN SỰ')
-    const generatedAt = escapeHtml(options.generatedAt || new Date().toLocaleString('vi-VN'))
+    const generatedAt = escapeHtml(options.generatedAt || formatDateTime(new Date().toISOString()))
     const period = escapeHtml(options.period || 'Hiện tại')
     const departmentName = escapeHtml(options.departmentName || 'Toàn bộ phòng ban')
 
-    const statusLabels: Record<string, { label: string; color: string }> = {
-      ON_TIME: { label: 'Đúng giờ', color: '#10b981' },
-      LATE: { label: 'Đi muộn', color: '#f59e0b' },
-      EARLY_LEAVE: { label: 'Về sớm', color: '#f97316' },
-      ABSENT: { label: 'Vắng mặt', color: '#ef4444' },
-      REST_DAY: { label: 'Nghỉ tuần', color: '#64748b' },
-      HOLIDAY: { label: 'Nghỉ lễ', color: '#8b5cf6' },
-      EXCUSE_PENDING: { label: 'Chờ duyệt', color: '#3b82f6' },
+    const statusColors: Record<string, string> = {
+      ON_TIME: reportExportColors.statusOnTime,
+      LATE: reportExportColors.statusLate,
+      EARLY_LEAVE: reportExportColors.statusEarlyLeave,
+      OVERTIME: reportExportColors.statusOvertime,
+      INCOMPLETE: reportExportColors.statusIncomplete,
+      ANOMALOUS: reportExportColors.statusAnomalous,
+      ABSENT: reportExportColors.statusAbsent,
+      REST_DAY: reportExportColors.statusRestDay,
+      HOLIDAY: reportExportColors.statusHoliday,
+      ON_LEAVE: reportExportColors.statusOnLeave,
     }
 
     return `<!DOCTYPE html>
@@ -351,20 +305,20 @@ export class ReportExportService {
   <meta charset="utf-8">
   <title>${reportTitle}</title>
   <style>
-    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif; margin: 30px; color: #1e293b; font-size: 12px; }
-    .header { border-bottom: 2px solid #0284c7; padding-bottom: 12px; margin-bottom: 20px; display: flex; justify-content: space-between; align-items: flex-start; }
-    .company-title { font-size: 14px; font-weight: 800; color: #0284c7; text-transform: uppercase; }
-    .report-title { font-size: 18px; font-weight: 800; text-align: center; margin: 15px 0 5px; color: #0f172a; text-transform: uppercase; }
-    .meta { font-size: 11px; color: #64748b; text-align: center; margin-bottom: 20px; }
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif; margin: 30px; color: ${reportExportColors.textBody}; font-size: 12px; }
+    .header { border-bottom: 2px solid ${reportExportColors.accent}; padding-bottom: 12px; margin-bottom: 20px; display: flex; justify-content: space-between; align-items: flex-start; }
+    .company-title { font-size: 14px; font-weight: 800; color: ${reportExportColors.accent}; text-transform: uppercase; }
+    .report-title { font-size: 18px; font-weight: 800; text-align: center; margin: 15px 0 5px; color: ${reportExportColors.textHeading}; text-transform: uppercase; }
+    .meta { font-size: 11px; color: ${reportExportColors.textMuted}; text-align: center; margin-bottom: 20px; }
     .kpi-grid { display: flex; gap: 12px; margin-bottom: 20px; }
-    .kpi-card { flex: 1; padding: 10px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; text-align: center; }
-    .kpi-value { font-size: 16px; font-weight: 700; color: #0f172a; }
-    .kpi-label { font-size: 10px; color: #64748b; text-transform: uppercase; }
+    .kpi-card { flex: 1; padding: 10px; background: ${reportExportColors.surfaceSubtle}; border: 1px solid ${reportExportColors.borderLight}; border-radius: 8px; text-align: center; }
+    .kpi-value { font-size: 16px; font-weight: 700; color: ${reportExportColors.textHeading}; }
+    .kpi-label { font-size: 10px; color: ${reportExportColors.textMuted}; text-transform: uppercase; }
     table { width: 100%; border-collapse: collapse; margin-top: 10px; }
-    th { background: #f1f5f9; color: #334155; font-weight: 700; text-align: left; padding: 8px 10px; border: 1px solid #cbd5e1; font-size: 11px; }
-    td { padding: 6px 10px; border: 1px solid #e2e8f0; font-size: 11px; }
-    tr:nth-child(even) { background: #f8fafc; }
-    .badge { display: inline-block; padding: 2px 6px; border-radius: 4px; font-size: 10px; font-weight: 600; color: #fff; }
+    th { background: ${reportExportColors.surfaceTableHeader}; color: ${reportExportColors.textTableHeader}; font-weight: 700; text-align: left; padding: 8px 10px; border: 1px solid ${reportExportColors.borderTableHeader}; font-size: 11px; }
+    td { padding: 6px 10px; border: 1px solid ${reportExportColors.borderLight}; font-size: 11px; }
+    tr:nth-child(even) { background: ${reportExportColors.surfaceSubtle}; }
+    .badge { display: inline-block; padding: 2px 6px; border-radius: 4px; font-size: 10px; font-weight: 600; color: ${reportExportColors.textBadge}; }
     .footer { margin-top: 40px; display: flex; justify-content: space-between; text-align: center; page-break-inside: avoid; }
     .sign-box { width: 220px; }
     @media print {
@@ -377,9 +331,9 @@ export class ReportExportService {
   <div class="header">
     <div>
       <div class="company-title">${companyName}</div>
-      <div style="font-size: 10px; color: #64748b;">Hệ Thống Điểm Danh Sinh Trắc Học FAS Enterprise</div>
+      <div style="font-size: 10px; color: ${reportExportColors.textMuted};">Hệ Thống Điểm Danh Sinh Trắc Học FAS Enterprise</div>
     </div>
-    <div style="text-align: right; font-size: 10px; color: #64748b;">
+    <div style="text-align: right; font-size: 10px; color: ${reportExportColors.textMuted};">
       <div>Thời điểm xuất: ${generatedAt}</div>
       <div>Phòng ban: ${departmentName}</div>
     </div>
@@ -392,9 +346,9 @@ export class ReportExportService {
     options.stats
       ? `<div class="kpi-grid">
     <div class="kpi-card"><div class="kpi-value">${options.records.length}</div><div class="kpi-label">Tổng lượt quét</div></div>
-    <div class="kpi-card"><div class="kpi-value" style="color: #10b981;">${options.stats.onTimeCount ?? 0}</div><div class="kpi-label">Đúng giờ</div></div>
-    <div class="kpi-card"><div class="kpi-value" style="color: #f59e0b;">${options.stats.lateCount ?? 0}</div><div class="kpi-label">Đi muộn</div></div>
-    <div class="kpi-card"><div class="kpi-value" style="color: #0284c7;">${options.stats.faceRecognitionRate ? `${options.stats.faceRecognitionRate}%` : '100%'}</div><div class="kpi-label">Tỷ lệ quét mặt</div></div>
+    <div class="kpi-card"><div class="kpi-value" style="color: ${reportExportColors.statusOnTime};">${options.stats.onTimeCount ?? 0}</div><div class="kpi-label">Đúng giờ</div></div>
+    <div class="kpi-card"><div class="kpi-value" style="color: ${reportExportColors.statusLate};">${options.stats.lateCount ?? 0}</div><div class="kpi-label">Đi muộn</div></div>
+    <div class="kpi-card"><div class="kpi-value" style="color: ${reportExportColors.accent};">${options.stats.faceRecognitionRate ? `${options.stats.faceRecognitionRate}%` : '100%'}</div><div class="kpi-label">Tỷ lệ quét mặt</div></div>
   </div>`
       : ''
   }
@@ -409,7 +363,7 @@ export class ReportExportService {
         <th>Thời gian quét</th>
         <th>Loại</th>
         <th>Trạng thái</th>
-        <th>Trạm Kiosk</th>
+        <th>Trạm chấm công</th>
         <th>Phương thức</th>
       </tr>
     </thead>
@@ -420,19 +374,21 @@ export class ReportExportService {
           const fullName = escapeHtml(r.fullName)
           const department = escapeHtml(r.department || 'Chung')
           const punchTime = escapeHtml(r.punchTimestamp.slice(0, 19).replace('T', ' '))
-          const statusLabel = escapeHtml(statusLabels[r.status]?.label || r.status)
-          const statusColor = statusLabels[r.status]?.color || '#64748b'
-          const kioskId = escapeHtml(r.kioskId || 'Kiosk')
+          const statusLabel = escapeHtml(getAttendanceStatusLabel(r.status))
+          const statusColor = statusColors[r.status] || reportExportColors.textMuted
+          const kioskId = escapeHtml(r.kioskId || 'Trạm chấm công')
+          const isPin =
+            r.verificationMethod === 'KIOSK_PIN' || r.verificationMethod === 'VERIFICATION_PIN'
           return `<tr>
         <td style="text-align: center;">${idx + 1}</td>
         <td style="font-family: monospace; font-weight: 700;">${employeeCode}</td>
         <td>${fullName}</td>
         <td>${department}</td>
         <td style="font-family: monospace;">${punchTime}</td>
-        <td>${r.punchType === 'CHECK_OUT' ? 'Tan ca' : 'Vào ca'}</td>
+        <td>${escapeHtml(getPunchTypeLabel(r.punchType || 'CHECK_IN'))}</td>
         <td><span class="badge" style="background: ${statusColor};">${statusLabel}</span></td>
         <td>${kioskId}</td>
-        <td>${r.verificationMethod === 'VERIFICATION_PIN' ? 'Mã PIN' : 'Khuôn mặt'}</td>
+        <td>${isPin ? 'Mã PIN' : 'Khuôn mặt'}</td>
       </tr>`
         })
         .join('')}
@@ -455,9 +411,6 @@ export class ReportExportService {
 </html>`
   }
 
-  /**
-   * Mở cửa sổ in ấn báo cáo chuyên nghiệp
-   */
   printReport(options: ClientReportOptions): void {
     if (typeof window === 'undefined') return
     const html = this.generatePrintableHtml(options)
@@ -473,9 +426,6 @@ export class ReportExportService {
     }
   }
 
-  /**
-   * Kích hoạt trình duyệt tải xuống tệp nhị phân
-   */
   triggerDownload(blob: Blob, filename: string): void {
     if (typeof window === 'undefined') return
     const url = window.URL.createObjectURL(blob)

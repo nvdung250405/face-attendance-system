@@ -15,7 +15,7 @@ import { useAuthStore } from '@/store/authStore'
 
 describe('Bộ Client Dịch vụ Vòng đời (TASK-WEB-023, BLD-WEB-022, APD-WEB-004..012)', () => {
   beforeEach(() => {
-    vi.clearAllMocks()
+    vi.restoreAllMocks()
     safeLocalStorage.clear()
     safeSessionStorage.clear()
     useAuthStore.getState().clearSession()
@@ -43,10 +43,19 @@ describe('Bộ Client Dịch vụ Vòng đời (TASK-WEB-023, BLD-WEB-022, APD-W
       expect(res.content[0].employeeCode).toBe('NV-001')
     })
 
-    it('createEmployee nhận temporaryPassword và không lưu vào Storage', async () => {
+    it('createEmployee nhận EmployeeItem và không lưu mật khẩu vào Storage', async () => {
       const mockData = {
-        employee: { id: 2, employeeCode: 'NV-002', fullName: 'Trần B', email: 'b@c.com', department: 'HR', role: 'HR_MANAGER', status: 'ACTIVE', hasBiometric: false, hasPin: false, createdAt: '2026-10-01' },
-        temporaryPassword: 'TempPassword@123',
+        id: 2,
+        employeeCode: 'NV-002',
+        fullName: 'Trần B',
+        email: 'b@c.com',
+        siteId: 1,
+        departmentId: 2,
+        departmentName: 'HR',
+        role: 'EMPLOYEE',
+        employmentStatus: 'ACTIVE',
+        biometricStatus: 'NOT_CONSENTED',
+        createdAt: '2026-10-01',
       }
       vi.spyOn(apiClient, 'post').mockResolvedValueOnce({ data: { success: true, data: mockData } })
 
@@ -54,35 +63,84 @@ describe('Bộ Client Dịch vụ Vòng đời (TASK-WEB-023, BLD-WEB-022, APD-W
         employeeCode: 'NV-002',
         fullName: 'Trần B',
         email: 'b@c.com',
-        department: 'HR',
-        role: 'HR_MANAGER',
+        siteId: 1,
+        departmentId: 2,
       })
 
-      expect(apiClient.post).toHaveBeenCalledWith('/api/v1/admin/employees', expect.any(Object))
-      expect(res.temporaryPassword).toBe('TempPassword@123')
-      // Đảm bảo mật khẩu tạm không bị lọt vào storage
+      const [, sentPayload] = vi.mocked(apiClient.post).mock.calls[0]
+      expect(apiClient.post).toHaveBeenCalledWith(
+        '/api/v1/admin/employees',
+        expect.objectContaining({
+          employeeCode: 'NV-002',
+          siteId: 1,
+          departmentId: 2,
+        })
+      )
+      expect(sentPayload).not.toHaveProperty('initialPassword')
+      expect(res.id).toBe(2)
+      expect(res.employmentStatus).toBe('ACTIVE')
       expect(safeLocalStorage.getItem('temporaryPassword')).toBeNull()
       expect(safeSessionStorage.getItem('temporaryPassword')).toBeNull()
     })
 
     it('updateEmployee & updateEmployeeStatus & resetCredentials hoạt động chính xác', async () => {
-      vi.spyOn(apiClient, 'patch').mockResolvedValueOnce({
-        data: { success: true, data: { id: 1, fullName: 'Tên Mới' } },
+      vi.spyOn(apiClient, 'put').mockResolvedValueOnce({
+        data: {
+          success: true,
+          data: {
+            id: 1,
+            fullName: 'Tên Mới',
+            email: 'a@c.com',
+            siteId: 1,
+            employmentStatus: 'ACTIVE',
+            biometricStatus: 'NOT_CONSENTED',
+          },
+        },
       })
-      const updated = await adminEmployeeService.updateEmployee(1, { fullName: 'Tên Mới' })
+      const updated = await adminEmployeeService.updateEmployee(1, {
+        fullName: 'Tên Mới',
+        email: 'a@c.com',
+        siteId: 1,
+      })
       expect(updated.fullName).toBe('Tên Mới')
 
       vi.spyOn(apiClient, 'patch').mockResolvedValueOnce({
-        data: { success: true, data: { id: 1, status: 'INACTIVE' } },
+        data: {
+          success: true,
+          data: {
+            id: 1,
+            employmentStatus: 'TERMINATED',
+            terminatedDate: '2026-10-14',
+            biometricStatus: 'WITHDRAWN',
+          },
+        },
       })
-      const statusUpdated = await adminEmployeeService.updateEmployeeStatus(1, 'INACTIVE')
-      expect(statusUpdated.status).toBe('INACTIVE')
+      const statusUpdated = await adminEmployeeService.updateEmployeeStatus(1, {
+        employmentStatus: 'TERMINATED',
+        terminatedDate: '2026-10-14',
+        reason: 'Nghỉ việc theo đơn',
+      })
+      expect(statusUpdated.employmentStatus).toBe('TERMINATED')
 
       vi.spyOn(apiClient, 'post').mockResolvedValueOnce({
-        data: { success: true, data: { temporaryPassword: 'NewTemp@456', message: 'Cấp lại thành công' } },
+        data: {
+          success: true,
+          data: {
+            userId: 1,
+            resetType: 'PASSWORD',
+            sessionsRevoked: true,
+            passwordResetEmailQueued: true,
+          },
+        },
       })
-      const reset = await adminEmployeeService.resetCredentials(1)
-      expect(reset.temporaryPassword).toBe('NewTemp@456')
+      const reset = await adminEmployeeService.resetCredentials(1, {
+        resetType: 'PASSWORD',
+      })
+      const [, resetPayload] = vi.mocked(apiClient.post).mock.calls.at(-1) ?? []
+      expect(resetPayload).not.toHaveProperty('newPassword')
+      expect(reset.userId).toBe(1)
+      expect(reset.sessionsRevoked).toBe(true)
+      expect(reset.passwordResetEmailQueued).toBe(true)
     })
   })
 
@@ -90,19 +148,50 @@ describe('Bộ Client Dịch vụ Vòng đời (TASK-WEB-023, BLD-WEB-022, APD-W
   describe('2. ShiftAdminService', () => {
     it('getShifts & createShift & updateShift gọi đúng endpoint', async () => {
       vi.spyOn(apiClient, 'get').mockResolvedValueOnce({
-        data: { success: true, data: [{ id: 1, shiftCode: 'CA_SANG', name: 'Ca sáng', startTime: '08:00', endTime: '17:30', gracePeriodMinutes: 15, isActive: true }] },
+        data: {
+          success: true,
+          data: [
+            {
+              id: 1,
+              shiftCode: 'CA_SANG',
+              shiftName: 'Ca sáng',
+              startTime: '08:00:00',
+              endTime: '17:30:00',
+              workingDays: ['MON', 'TUE', 'WED', 'THU', 'FRI'],
+              gracePeriodMinutes: 15,
+              maxPairingWindowHours: 16,
+              isOvernight: false,
+              isActive: true,
+            },
+          ],
+        },
       })
       const shifts = await shiftAdminService.getShifts()
       expect(shifts.length).toBe(1)
 
       vi.spyOn(apiClient, 'post').mockResolvedValueOnce({
-        data: { success: true, data: { id: 2, shiftCode: 'CA_CHIEU', name: 'Ca chiều', startTime: '13:00', endTime: '21:00', gracePeriodMinutes: 10, isActive: true } },
+        data: {
+          success: true,
+          data: {
+            id: 2,
+            shiftCode: 'CA_CHIEU',
+            shiftName: 'Ca chiều',
+            startTime: '13:00:00',
+            endTime: '21:00:00',
+            workingDays: ['MON', 'TUE', 'WED', 'THU', 'FRI'],
+            gracePeriodMinutes: 10,
+            maxPairingWindowHours: 16,
+            isOvernight: false,
+            isActive: true,
+          },
+        },
       })
       const created = await shiftAdminService.createShift({
         shiftCode: 'CA_CHIEU',
-        name: 'Ca chiều',
+        shiftName: 'Ca chiều',
         startTime: '13:00',
         endTime: '21:00',
+        workingDays: ['MON', 'TUE', 'WED', 'THU', 'FRI'],
       })
       expect(created.shiftCode).toBe('CA_CHIEU')
     })
@@ -110,21 +199,21 @@ describe('Bộ Client Dịch vụ Vòng đời (TASK-WEB-023, BLD-WEB-022, APD-W
     it('assignShift phân ca và removeShiftAssignment gỡ ca', async () => {
       const mockAssignment = {
         id: 10,
-        employeeId: 1,
+        userId: 1,
         employeeCode: 'NV-001',
         fullName: 'Nguyễn Văn A',
         shiftId: 1,
         shiftCode: 'CA_SANG',
         shiftName: 'Ca sáng',
-        effectiveStartDate: '2026-10-01',
-        effectiveEndDate: '2026-10-31',
+        effectiveFrom: '2026-10-01',
+        effectiveTo: '2026-10-31',
       }
       vi.spyOn(apiClient, 'post').mockResolvedValueOnce({ data: { success: true, data: mockAssignment } })
       const res = await shiftAdminService.assignShift({
-        employeeId: 1,
+        userId: 1,
         shiftId: 1,
-        effectiveStartDate: '2026-10-01',
-        effectiveEndDate: '2026-10-31',
+        effectiveFrom: '2026-10-01',
+        effectiveTo: '2026-10-31',
       })
       expect(res.id).toBe(10)
 
@@ -180,7 +269,7 @@ describe('Bộ Client Dịch vụ Vòng đời (TASK-WEB-023, BLD-WEB-022, APD-W
       vi.spyOn(apiClient, 'post').mockResolvedValueOnce({
         data: { success: true, data: { id: 1, periodYear: 2026, periodMonth: 10, status: 'OPEN', unlockReason: 'Điều chỉnh bổ sung', createdAt: '2026-10-01' } },
       })
-      const unlocked = await payrollPeriodService.unlockPeriod('2026-10', { reason: 'Điều chỉnh bổ sung' })
+      const unlocked = await payrollPeriodService.unlockPeriod('2026-10', { unlockReason: 'Điều chỉnh bổ sung' })
       expect(unlocked.status).toBe('OPEN')
     })
   })
@@ -201,11 +290,22 @@ describe('Bộ Client Dịch vụ Vòng đời (TASK-WEB-023, BLD-WEB-022, APD-W
 
     it('quản lý yêu cầu dữ liệu cá nhân cho Employee và DPO', async () => {
       vi.spyOn(apiClient, 'post').mockResolvedValueOnce({
-        data: { success: true, data: { id: 5, employeeId: 1, requestType: 'ACCESS', details: 'Trích xuất dữ liệu', status: 'PENDING', submittedAt: '2026-10-12' } },
+        data: {
+          success: true,
+          data: {
+            id: 5,
+            userId: 1,
+            requestType: 'ACCESS',
+            description: 'Trích xuất dữ liệu',
+            status: 'RECEIVED',
+            dueAt: '2026-11-11',
+            createdAt: '2026-10-12',
+          },
+        },
       })
       const created = await dataSubjectService.createEmployeeDataRequest({
         requestType: 'ACCESS',
-        details: 'Trích xuất dữ liệu',
+        description: 'Trích xuất dữ liệu',
       })
       expect(created.id).toBe(5)
 
@@ -216,16 +316,16 @@ describe('Bộ Client Dịch vụ Vòng đời (TASK-WEB-023, BLD-WEB-022, APD-W
       expect(list.length).toBe(1)
 
       vi.spyOn(apiClient, 'patch').mockResolvedValueOnce({
-        data: { success: true, data: { ...created, status: 'COMPLETED', adminNote: 'Đã trích xuất xong' } },
+        data: { success: true, data: { ...created, status: 'FULFILLED', reviewNote: 'Đã trích xuất xong' } },
       })
       const updated = await dataSubjectService.updateDataRequestStatus(5, {
-        status: 'COMPLETED',
-        adminNote: 'Đã trích xuất xong',
+        status: 'FULFILLED',
+        reviewNote: 'Đã trích xuất xong',
       })
-      expect(updated.status).toBe('COMPLETED')
+      expect(updated.status).toBe('FULFILLED')
     })
 
-    it('createEmployeeDataRequest gửi detail và map RECTIFICATION sang CORRECTION', async () => {
+    it('createEmployeeDataRequest gửi description với requestType CORRECTION', async () => {
       vi.spyOn(apiClient, 'post').mockResolvedValueOnce({
         data: {
           success: true,
@@ -233,53 +333,57 @@ describe('Bộ Client Dịch vụ Vòng đời (TASK-WEB-023, BLD-WEB-022, APD-W
             id: 6,
             userId: 1042,
             requestType: 'CORRECTION',
-            detail: 'Đính chính email',
+            description: 'Đính chính email',
             status: 'RECEIVED',
+            dueAt: '2026-12-20T10:00:00Z',
             createdAt: '2026-11-20T10:00:00Z',
           },
         },
       })
 
       const res = await dataSubjectService.createEmployeeDataRequest({
-        requestType: 'RECTIFICATION',
-        details: 'Đính chính email',
+        requestType: 'CORRECTION',
+        description: 'Đính chính email',
       })
 
       expect(apiClient.post).toHaveBeenCalledWith('/api/v1/employee/data-requests', {
         requestType: 'CORRECTION',
-        detail: 'Đính chính email',
+        description: 'Đính chính email',
       })
       expect(res.id).toBe(6)
-      expect(res.employeeId).toBe(1042)
-      expect(res.detail).toBe('Đính chính email')
+      expect(res.userId).toBe(1042)
+      expect(res.description).toBe('Đính chính email')
     })
 
-    it('updateDataRequestStatus gửi response và map COMPLETED sang FULFILLED', async () => {
+    it('updateDataRequestStatus gửi reviewNote với status FULFILLED', async () => {
       vi.spyOn(apiClient, 'patch').mockResolvedValueOnce({
         data: {
           success: true,
           data: {
             id: 6,
+            userId: 1042,
             requestType: 'CORRECTION',
-            detail: 'Đính chính email',
+            description: 'Đính chính email',
             status: 'FULFILLED',
-            response: 'Đã đính chính thành công',
+            reviewNote: 'Đã đính chính thành công',
+            dueAt: '2026-12-20T10:00:00Z',
             respondedAt: '2026-11-20T11:00:00Z',
+            createdAt: '2026-11-20T10:00:00Z',
           },
         },
       })
 
       const res = await dataSubjectService.updateDataRequestStatus(6, {
-        status: 'COMPLETED',
-        adminNote: 'Đã đính chính thành công',
+        status: 'FULFILLED',
+        reviewNote: 'Đã đính chính thành công',
       })
 
       expect(apiClient.patch).toHaveBeenCalledWith('/api/v1/dpo/data-requests/6', {
         status: 'FULFILLED',
-        response: 'Đã đính chính thành công',
+        reviewNote: 'Đã đính chính thành công',
       })
       expect(res.status).toBe('FULFILLED')
-      expect(res.response).toBe('Đã đính chính thành công')
+      expect(res.reviewNote).toBe('Đã đính chính thành công')
     })
   })
 
@@ -410,68 +514,96 @@ describe('Bộ Client Dịch vụ Vòng đời (TASK-WEB-023, BLD-WEB-022, APD-W
           success: true,
           data: [
             {
-              sourceId: 505,
+              userId: 505,
               employeeCode: 'NV-003',
               fullName: 'Lê C',
-              email: 'c@c.com',
-              triggerDate: '2026-10-01',
-              scheduledDisposalDate: '2026-10-21',
-              isDisposed: true,
-              processedAt: '2026-10-20T15:00:00Z',
-              retentionType: 'CONSENT_WITHDRAWAL',
+              terminatedDate: '2026-10-01',
+              purgeDueDate: '2026-10-21',
+              pendingPurgeTemplatesCount: 0,
+              actualDestructionDate: '2026-10-20T15:00:00Z',
+              status: 'COMPLETED',
             },
           ],
         },
       })
       const retention = await complianceAdminService.getDpoRetentionSchedule()
       expect(retention.length).toBe(1)
-      expect(retention[0].id).toBe(505)
-      expect(retention[0].employeeId).toBe(505)
-      expect(retention[0].resignedAt).toBe('2026-10-01')
-      expect(retention[0].scheduledDestructionDate).toBe('2026-10-21')
+      expect(retention[0].userId).toBe(505)
+      expect(retention[0].terminatedDate).toBe('2026-10-01')
+      expect(retention[0].purgeDueDate).toBe('2026-10-21')
+      expect(retention[0].pendingPurgeTemplatesCount).toBe(0)
       expect(retention[0].actualDestructionDate).toBe('2026-10-20T15:00:00Z')
       expect(retention[0].status).toBe('COMPLETED')
     })
 
-    it('registerKiosk nhận secretToken và không lưu vào storage', async () => {
+    it('registerKiosk nhận kioskSecret và không lưu vào storage', async () => {
       const mockKioskRes = {
-        kiosk: { id: 1, kioskId: 'KSK-01', name: 'Trạm Cổng', location: 'Tầng 1', status: 'ONLINE' as const },
-        secretToken: 'ksk_sec_abcdef123456',
+        kiosk: {
+          id: 'KSK-01',
+          siteId: 1,
+          locationName: 'Tầng 1',
+          isActive: true,
+          offlineCacheTtlHours: 24,
+          dlqCount: 0,
+          status: 'ACTIVE_OFFLINE' as const,
+        },
+        kioskSecret: 'ksk_sec_abcdef123456',
       }
       vi.spyOn(apiClient, 'post').mockResolvedValueOnce({ data: { success: true, data: mockKioskRes } })
 
       const res = await complianceAdminService.registerKiosk({
-        kioskId: 'KSK-01',
-        name: 'Trạm Cổng',
-        location: 'Tầng 1',
+        id: 'KSK-01',
+        siteId: 1,
+        locationName: 'Tầng 1',
+        offlineCacheTtlHours: 24,
       })
+      expect(apiClient.post).toHaveBeenCalledWith('/api/v1/admin/kiosks', {
+        id: 'KSK-01',
+        siteId: 1,
+        locationName: 'Tầng 1',
+        offlineCacheTtlHours: 24,
+      })
+      expect(res.kiosk.dlqCount).toBe(0)
+      expect(res.kioskSecret).toBe('ksk_sec_abcdef123456')
       expect(res.secretToken).toBe('ksk_sec_abcdef123456')
       expect(safeLocalStorage.getItem('secretToken')).toBeNull()
       expect(safeSessionStorage.getItem('secretToken')).toBeNull()
     })
 
-    it('updateKiosk resetSecretToken nhận đúng trường newSecretToken từ backend', async () => {
+    it('rotateKioskSecret nhận đúng trường kioskSecret/newSecretToken từ backend', async () => {
       const mockRotateRes = {
-        id: 1,
-        kioskCode: 'KSK-01',
-        name: 'Trạm Cổng',
-        location: 'Tầng 1',
-        status: 'ONLINE',
-        newSecretToken: 'ksk_rotated_live_secret_token_777',
+        id: 'KSK-01',
+        siteId: 1,
+        locationName: 'Tầng 1',
+        status: 'ACTIVE_ONLINE',
+        kioskSecret: 'ksk_rotated_live_secret_token_777',
       }
       vi.spyOn(apiClient, 'post').mockResolvedValueOnce({ data: { success: true, data: mockRotateRes } })
 
-      const res = await complianceAdminService.updateKiosk(1, { resetSecretToken: true })
-      expect(apiClient.post).toHaveBeenCalledWith('/api/v1/admin/kiosks/1/rotate-secret')
-      expect(res.secretToken).toBe('ksk_rotated_live_secret_token_777')
+      const res = await complianceAdminService.rotateKioskSecret('KSK-01')
+      expect(apiClient.post).toHaveBeenCalledWith('/api/v1/admin/kiosks/KSK-01/rotate-secret')
+      expect(res.kioskSecret).toBe('ksk_rotated_live_secret_token_777')
     })
 
-    it('getKioskHealth, getDpoConsents và getDpoRetentionSchedule hoạt động', async () => {
+    it('getKiosks, getDpoConsents và getDpoRetentionSchedule hoạt động', async () => {
       vi.spyOn(apiClient, 'get').mockResolvedValueOnce({
-        data: { success: true, data: { kioskId: 'KSK-01', status: 'ONLINE', isStale: false } },
+        data: {
+          success: true,
+          data: [
+            {
+              id: 'KSK-01',
+              siteId: 1,
+              locationName: 'Sảnh chính',
+              isActive: true,
+              status: 'ACTIVE_ONLINE',
+              offlineCacheTtlHours: 24,
+            },
+          ],
+        },
       })
-      const health = await complianceAdminService.getKioskHealth('KSK-01')
-      expect(health.isStale).toBe(false)
+      const kiosks = await complianceAdminService.getKiosks({ siteId: 1 })
+      expect(kiosks).toHaveLength(1)
+      expect(kiosks[0].status).toBe('ACTIVE_ONLINE')
 
       vi.spyOn(apiClient, 'get').mockResolvedValueOnce({
         data: { success: true, data: [{ id: 1, employeeId: 2, employeeCode: 'NV-002', fullName: 'B', agreedAt: '2026-10-12', ipAddress: '127.0.0.1', consentVersion: 'v1.0', status: 'ACTIVE' }] },
@@ -480,10 +612,11 @@ describe('Bộ Client Dịch vụ Vòng đời (TASK-WEB-023, BLD-WEB-022, APD-W
       expect(consents.length).toBe(1)
 
       vi.spyOn(apiClient, 'get').mockResolvedValueOnce({
-        data: { success: true, data: [{ id: 1, employeeId: 3, employeeCode: 'NV-003', fullName: 'C', scheduledDestructionDate: '2026-10-19', status: 'SCHEDULED' }] },
+        data: { success: true, data: [{ userId: 3, employeeCode: 'NV-003', fullName: 'C', terminatedDate: '2026-09-29', purgeDueDate: '2026-10-19', pendingPurgeTemplatesCount: 2, status: 'SCHEDULED' }] },
       })
       const retention = await complianceAdminService.getDpoRetentionSchedule()
       expect(retention.length).toBe(1)
+      expect(retention[0].pendingPurgeTemplatesCount).toBe(2)
     })
   })
 
@@ -499,12 +632,13 @@ describe('Bộ Client Dịch vụ Vòng đời (TASK-WEB-023, BLD-WEB-022, APD-W
       })
 
       const res = await reportExportService.exportTimesheetReport({
-        period: '2026-10',
-        format: 'xlsx',
+        fromDate: '2026-10-01',
+        toDate: '2026-10-31',
+        siteId: 1,
       })
 
       expect(apiClient.get).toHaveBeenCalledWith('/api/v1/admin/reports/export', {
-        params: { period: '2026-10', departmentId: undefined, format: 'xlsx' },
+        params: { fromDate: '2026-10-01', toDate: '2026-10-31', siteId: 1 },
         responseType: 'blob',
       })
       expect(res.filename).toBe('timesheet-2026-10.xlsx')
@@ -532,33 +666,64 @@ describe('Bộ Client Dịch vụ Vòng đời (TASK-WEB-023, BLD-WEB-022, APD-W
 
   // 10. AttendanceService
   describe('10. AttendanceService', () => {
-    it('getPersonalAttendance adapt chính xác checkInTime/checkOutTime thành checkIn/checkOut', async () => {
-      const mockBackendData = {
-        month: 10,
-        year: 2026,
-        totalWorkDays: 1,
-        totalOnTimeDays: 1,
-        totalLateDays: 0,
-        records: [
+    it('getMyAttendance & getMyAttendanceCalendar gọi đúng endpoint OpenAPI', async () => {
+      const mockPage = {
+        content: [
           {
-            date: '2026-10-25',
-            checkInTime: '08:15:00',
-            checkOutTime: '17:30:00',
+            id: 101,
+            userId: 1042,
+            employeeCode: 'NV-1042',
+            fullName: 'Ngô Văn Dũng',
+            captureSource: 'KIOSK_FACE',
+            punchType: 'CHECK_IN',
+            punchTimestamp: '2026-10-25T08:15:00+07:00',
+            siteTimezone: 'Asia/Ho_Chi_Minh',
+            workDate: '2026-10-25',
             status: 'ON_TIME',
             lateMinutes: 0,
-            checkInLogId: 101,
-            checkOutLogId: 102,
+            overtimeMinutes: 0,
+            isOfflineSync: false,
           },
         ],
+        page: 0,
+        size: 20,
+        totalElements: 1,
+        totalPages: 1,
+        first: true,
+        last: true,
       }
-      vi.spyOn(apiClient, 'get').mockResolvedValueOnce({ data: { success: true, data: mockBackendData } })
+      vi.spyOn(apiClient, 'get').mockResolvedValueOnce({ data: { success: true, data: mockPage } })
 
-      const res = await attendanceService.getPersonalAttendance({ month: 10, year: 2026 })
-      expect(apiClient.get).toHaveBeenCalledWith('/api/v1/employee/attendance', { params: { month: 10, year: 2026 } })
-      expect(res.records[0].checkIn).toBe('08:15:00')
-      expect(res.records[0].checkOut).toBe('17:30:00')
-      expect(res.records[0].checkInLogId).toBe(101)
-      expect(res.records[0].checkOutLogId).toBe(102)
+      const pageRes = await attendanceService.getMyAttendance({ fromDate: '2026-10-01', toDate: '2026-10-31' })
+      expect(apiClient.get).toHaveBeenCalledWith('/api/v1/employee/attendance', {
+        params: { fromDate: '2026-10-01', toDate: '2026-10-31' },
+      })
+      expect(pageRes.content[0].id).toBe(101)
+
+      vi.spyOn(apiClient, 'get').mockResolvedValueOnce({
+        data: {
+          success: true,
+          data: {
+            year: 2026,
+            month: 10,
+            days: [
+              {
+                workDate: '2026-10-25',
+                dayStatus: 'ON_TIME',
+                checkInAt: '2026-10-25T08:15:00+07:00',
+                checkOutAt: '2026-10-25T17:30:00+07:00',
+                lateMinutes: 0,
+                overtimeMinutes: 0,
+              },
+            ],
+          },
+        },
+      })
+      const calRes = await attendanceService.getMyAttendanceCalendar({ year: 2026, month: 10 })
+      expect(apiClient.get).toHaveBeenCalledWith('/api/v1/employee/attendance/calendar', {
+        params: { year: 2026, month: 10 },
+      })
+      expect(calRes.days[0].dayStatus).toBe('ON_TIME')
     })
   })
 })

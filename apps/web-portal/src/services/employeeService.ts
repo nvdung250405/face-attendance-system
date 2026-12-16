@@ -1,25 +1,19 @@
 /**
  * Dịch vụ Quản lý Vai trò Người dùng (User Role Management)
- * (APD-BE-025, API-BE-043, FR-BE-023, DD-BE-026, TASK-WEB-028)
+ * (openapi.yaml: PATCH /api/v1/admin/users/{id}/role) [FR-19].
  */
 
 import { apiClient } from './apiClient'
 import { normalizeApiError } from './errorNormalizer'
-import type { ApiResponse, UserRole } from '@/types'
+import { unwrapApiResponse, type ApiResponse, type EmployeeItem, type UserRole } from '@/types'
 
-export interface UserRoleResponse {
-  userId: number
-  employeeCode: string
-  fullName: string
-  email: string
-  role: UserRole
-}
-
-export async function updateUserRole(userId: number, role: UserRole): Promise<void> {
+export async function updateUserRole(userId: number, role: UserRole): Promise<EmployeeItem> {
   try {
-    await apiClient.patch<ApiResponse<UserRoleResponse>>(`/api/v1/admin/users/${userId}/role`, {
-      role,
-    })
+    const response = await apiClient.patch<ApiResponse<EmployeeItem> | EmployeeItem>(
+      `/api/v1/admin/users/${userId}/role`,
+      { role }
+    )
+    return unwrapApiResponse(response.data)
   } catch (error) {
     throw normalizeApiError(error)
   }

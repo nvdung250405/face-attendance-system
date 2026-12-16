@@ -77,3 +77,37 @@ export const Z_INDEX_TOKENS = {
 export type ColorTokenKey = keyof typeof COLOR_TOKENS
 export type LayoutTokenKey = keyof typeof LAYOUT_TOKENS
 export type ZIndexTokenKey = keyof typeof Z_INDEX_TOKENS
+
+export const confettiPalette = [
+  '#6366f1',
+  '#10b981',
+  '#f59e0b',
+  '#ec4899',
+  '#8b5cf6',
+  '#06b6d4',
+  '#3b82f6',
+  '#ef4444',
+] as const
+
+export const reportExportColors = {
+  accent: '#0284c7',
+  textBody: '#1e293b',
+  textHeading: '#0f172a',
+  textMuted: '#64748b',
+  textTableHeader: '#334155',
+  textBadge: '#fff',
+  surfaceSubtle: '#f8fafc',
+  surfaceTableHeader: '#f1f5f9',
+  borderLight: '#e2e8f0',
+  borderTableHeader: '#cbd5e1',
+  statusOnTime: '#10b981',
+  statusLate: '#f59e0b',
+  statusEarlyLeave: '#f97316',
+  statusOvertime: '#0284c7',
+  statusIncomplete: '#ea580c',
+  statusAnomalous: '#dc2626',
+  statusAbsent: '#ef4444',
+  statusRestDay: '#64748b',
+  statusHoliday: '#8b5cf6',
+  statusOnLeave: '#14b8a6',
+} as const

@@ -1,7 +1,6 @@
 import React, { useState } from 'react'
-import { Button, Input, Badge, Checkbox, Switch } from '@/components/ui'
+import { Button, Input, Badge, Checkbox, Switch, SearchableCombobox } from '@/components/ui'
 import { Tooltip, TooltipTrigger, TooltipContent, TooltipProvider } from '@/components/ui/tooltip'
-import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from '@/components/ui/select'
 import {
   Sparkles,
   Eye,
@@ -17,6 +16,7 @@ export const DesignSystemShowcaseView: React.FC = () => {
   const [checkboxChecked, setCheckboxChecked] = useState(true)
   const [switchChecked, setSwitchChecked] = useState(true)
   const [selectedRole, setSelectedRole] = useState('ADMIN')
+  const [selectedSite, setSelectedSite] = useState('HQ')
   const [showPassword, setShowPassword] = useState(false)
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [textareaValue, setTextareaValue] = useState('Đơn xin giải trình ca làm việc ngày 15/11/2026 do thiết bị Kiosk quét vân tay gặp trục trặc kỹ thuật.')
@@ -66,11 +66,12 @@ export const DesignSystemShowcaseView: React.FC = () => {
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
           {/* Trường Tiêu Chuẩn */}
           <div className="space-y-1.5 bg-slate-950/40 p-4 rounded-2xl border border-slate-800/80">
-            <label className="text-xs font-semibold text-slate-200 flex items-center justify-between">
+            <label htmlFor="showcase-full-name" className="text-xs font-semibold text-slate-200 flex items-center justify-between">
               <span>Họ và tên <span className="text-rose-500">*</span></span>
               <span className="text-[10px] text-slate-500 font-normal">Mặc định</span>
             </label>
             <Input
+              id="showcase-full-name"
               placeholder="Nhập họ và tên..."
               defaultValue="Nguyễn Văn Dũng"
               className="min-h-[44px] bg-slate-900 border-slate-700 text-slate-100"
@@ -80,12 +81,13 @@ export const DesignSystemShowcaseView: React.FC = () => {
 
           {/* Trường Báo Lỗi Validation */}
           <div className="space-y-1.5 bg-slate-950/40 p-4 rounded-2xl border border-rose-500/30">
-            <label className="text-xs font-semibold text-rose-300 flex items-center justify-between">
+            <label htmlFor="showcase-email" className="text-xs font-semibold text-rose-300 flex items-center justify-between">
               <span>Email công vụ <span className="text-rose-500">*</span></span>
               <span className="text-[10px] text-rose-400 font-normal">Trạng thái lỗi</span>
             </label>
             <div className="relative">
               <Input
+                id="showcase-email"
                 placeholder="email@company.vn"
                 defaultValue="sai_dinh_dang_email"
                 error="Email không hợp lệ (cần đuôi @company.vn)"
@@ -100,12 +102,13 @@ export const DesignSystemShowcaseView: React.FC = () => {
 
           {/* Trường Xác Thực Thành Công */}
           <div className="space-y-1.5 bg-slate-950/40 p-4 rounded-2xl border border-emerald-500/30">
-            <label className="text-xs font-semibold text-emerald-300 flex items-center justify-between">
+            <label htmlFor="showcase-employee-code" className="text-xs font-semibold text-emerald-300 flex items-center justify-between">
               <span>Mã nhân viên</span>
               <span className="text-[10px] text-emerald-400 font-normal">Hợp lệ</span>
             </label>
             <div className="relative">
               <Input
+                id="showcase-employee-code"
                 defaultValue="NV-2026-8899"
                 readOnly
                 className="min-h-[44px] bg-slate-900 border-emerald-500 text-slate-100 pr-10 font-mono"
@@ -120,11 +123,12 @@ export const DesignSystemShowcaseView: React.FC = () => {
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2">
           {/* Ô Nhập Mật Khẩu với Eye Toggle 40px */}
           <div className="space-y-1.5 bg-slate-950/40 p-4 rounded-2xl border border-slate-800/80">
-            <label className="text-xs font-semibold text-slate-200">
+            <label htmlFor="showcase-password" className="text-xs font-semibold text-slate-200">
               Mật khẩu xác thực <span className="text-rose-500">*</span>
             </label>
             <div className="relative">
               <Input
+                id="showcase-password"
                 type={showPassword ? 'text' : 'password'}
                 defaultValue="MatKhauBaoMat@2026"
                 className="min-h-[44px] bg-slate-900 border-slate-700 text-slate-100 pr-12 text-sm"
@@ -141,23 +145,46 @@ export const DesignSystemShowcaseView: React.FC = () => {
             <p className="text-[11px] text-slate-400">Eye toggle kích thước 40px dễ chạm trên màn hình điện thoại</p>
           </div>
 
-          {/* Trường Dropdown Select */}
-          <div className="space-y-1.5 bg-slate-950/40 p-4 rounded-2xl border border-slate-800/80">
-            <label className="text-xs font-semibold text-slate-200">
-              Phân quyền tài khoản (Select Control) <span className="text-rose-500">*</span>
-            </label>
-            <Select value={selectedRole} onValueChange={setSelectedRole}>
-              <SelectTrigger className="min-h-[44px] bg-slate-900 border-slate-700 text-slate-200">
-                <SelectValue placeholder="Chọn vai trò..." />
-              </SelectTrigger>
-              <SelectContent className="bg-slate-900 border-slate-700 text-slate-100">
-                <SelectItem value="ADMIN">Quản trị viên (Admin)</SelectItem>
-                <SelectItem value="HR_MANAGER">Quản lý Nhân sự (HR)</SelectItem>
-                <SelectItem value="DPO">Cán bộ DPO</SelectItem>
-                <SelectItem value="EMPLOYEE">Nhân viên (Employee)</SelectItem>
-              </SelectContent>
-            </Select>
-            <p className="text-[11px] text-slate-400">Dropdown chuẩn accessibility WCAG AAA</p>
+          {/* Trường Dropdown Combobox */}
+          <div className="space-y-3 bg-slate-950/40 p-4 rounded-2xl border border-slate-800/80">
+            <div className="space-y-1.5">
+              <label htmlFor="showcase-role-select" className="text-xs font-semibold text-slate-200">
+                Phân quyền tài khoản (searchable=false) <span className="text-rose-500">*</span>
+              </label>
+              <SearchableCombobox
+                id="showcase-role-select"
+                value={selectedRole}
+                onChange={setSelectedRole}
+                options={[
+                  { value: 'ADMIN', label: 'Quản trị viên (Admin)' },
+                  { value: 'HR_MANAGER', label: 'Quản lý Nhân sự (HR)' },
+                  { value: 'DPO', label: 'Cán bộ DPO' },
+                  { value: 'EMPLOYEE', label: 'Nhân viên (Employee)' },
+                ]}
+                searchable={false}
+                clearable={false}
+                aria-label="Phân quyền tài khoản"
+              />
+            </div>
+            <div className="space-y-1.5">
+              <label htmlFor="showcase-site-select" className="text-xs font-semibold text-slate-200">
+                Cơ sở làm việc (searchable=true)
+              </label>
+              <SearchableCombobox
+                id="showcase-site-select"
+                value={selectedSite}
+                onChange={setSelectedSite}
+                options={[
+                  { value: 'HQ', label: 'Trụ sở chính (HQ-HCM)' },
+                  { value: 'HN', label: 'Chi nhánh Hà Nội (CN-HN)' },
+                  { value: 'DN', label: 'Chi nhánh Đà Nẵng (CN-DN)' },
+                  { value: 'CT', label: 'Chi nhánh Cần Thơ (CN-CT)' },
+                ]}
+                searchable={true}
+                aria-label="Cơ sở làm việc"
+              />
+            </div>
+            <p className="text-[11px] text-slate-400">SearchableCombobox chuẩn accessibility WCAG AA</p>
           </div>
         </div>
       </section>
@@ -176,7 +203,7 @@ export const DesignSystemShowcaseView: React.FC = () => {
               onChange={(e) => setCheckboxChecked(e.target.checked)}
             />
             <label htmlFor="showcase-checkbox" className="text-xs sm:text-sm text-slate-200 font-medium cursor-pointer">
-              Đồng ý điều khoản NĐ 13/2023
+              Đồng ý điều khoản Luật 91/2025/QH15 &amp; NĐ 356/2025/NĐ-CP
             </label>
           </div>
 

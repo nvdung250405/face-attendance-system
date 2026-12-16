@@ -1,18 +1,23 @@
 /**
- * Hợp đồng dữ liệu Đơn Giải trình Công (Excuse Requests)
- * (FR-BE-014, FR-BE-015, API-BE-026, API-BE-027, API-BE-028, API-BE-029, APD-BE-015, APD-BE-016).
+ * Hợp đồng dữ liệu Đơn Giải trình Công (openapi.yaml) [FR-15].
  */
 
+import type { PunchType } from './attendance'
+
+export type ExcuseType = 'ADJUST_PUNCH' | 'MISSING_PUNCH'
 export type ExcuseRequestStatus = 'PENDING' | 'APPROVED' | 'REJECTED'
 
 export interface SubmitExcuseRequestPayload {
-  attendanceLogId: number
+  excuseType: ExcuseType
+  attendanceLogId?: number | null // Bắt buộc khi ADJUST_PUNCH; null khi MISSING_PUNCH
+  targetDate: string // YYYY-MM-DD
+  punchType: PunchType
+  requestedPunchTimestamp?: string | null // Bắt buộc khi MISSING_PUNCH (ISO-8601)
   reason: string
-  requestedPunchTimestamp?: string // ISO-8601
 }
 
 export interface ApproveExcuseRequestPayload {
-  reviewNote?: string
+  note?: string
 }
 
 export interface RejectExcuseRequestPayload {
@@ -20,26 +25,42 @@ export interface RejectExcuseRequestPayload {
 }
 
 export interface ExcuseRequestItem {
-  id: number
-  userId: number
-  employeeCode: string
-  fullName: string
-  attendanceLogId: number
-  originalPunchTimestamp: string | null
-  requestedPunchTimestamp: string | null
-  reason: string
-  status: ExcuseRequestStatus
-  decidedById: number | null
-  decidedByName: string | null
-  decidedAt: string | null
-  rejectionReason: string | null
-  createdAt: string
-  updatedAt: string
+  readonly id: number
+  readonly userId: number
+  readonly employeeCode?: string
+  readonly fullName?: string
+  readonly excuseType: ExcuseType
+  readonly attendanceLogId: number | null
+  readonly targetDate: string // YYYY-MM-DD
+  readonly punchType: PunchType
+  readonly requestedPunchTimestamp: string | null
+  readonly reason: string
+  readonly status: ExcuseRequestStatus
+  readonly rejectionReason: string | null
+  readonly decidedBy: number | null
+  readonly decidedAt: string | null
+  readonly createdAt: string
+  /** @deprecated Alias hiển thị tạm thời tới Wave 2; luôn đọc `decidedBy` */
+  readonly decidedById?: number | null
+  readonly decidedByName?: string | null
+  readonly originalPunchTimestamp?: string | null
+  readonly updatedAt?: string
 }
 
-export interface ExcuseQueryParams {
+export interface AdminExcuseQueryParams {
+  status?: ExcuseRequestStatus
+  siteId?: number
+  departmentId?: number
+  page?: number
+  size?: number
+  sort?: string
+}
+
+export interface EmployeeExcuseQueryParams {
   status?: ExcuseRequestStatus
   page?: number
   size?: number
   sort?: string
 }
+
+export type ExcuseQueryParams = AdminExcuseQueryParams

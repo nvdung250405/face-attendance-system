@@ -1,25 +1,55 @@
 /**
- * Dịch vụ Thông tin Xác thực & Quản lý PIN (CredentialService - APD-WEB-006, API-WEB-012, DD-WEB-018).
- *
- * Xử lý đổi mật khẩu tự nguyện (không chặn điều hướng), thiết lập PIN và đặt lại PIN.
- * Thông báo các phiên cũ đã bị thu hồi sau khi đổi mật khẩu/đặt lại PIN thành công.
+ * Dịch vụ Thông tin Xác thực, Khôi phục Mật khẩu & Quản lý PIN
+ * (openapi.yaml, FR-05, FR-19, FR-23).
  */
 
 import { apiClient } from './apiClient'
 import { normalizeApiError } from './errorNormalizer'
-import type {
-  ApiResponse,
-  ChangePasswordRequest,
-  ChangePasswordResponse,
-  SetupPinRequest,
-  ResetPinRequest,
-  PinStatusResponse,
+import {
+  unwrapApiResponse,
+  type ApiResponse,
+  type ChangePasswordRequest,
+  type ChangePasswordResponse,
+  type ForgotPasswordRequest,
+  type ForgotPasswordResponse,
+  type ResetPasswordRequest,
+  type SetupPinRequest,
+  type ResetPinRequest,
+  type PinStatusResponse,
 } from '@/types'
+
+export interface SetPinPayload {
+  currentPin?: string | null
+  newPin: string
+}
+
+export interface SelfResetPinPayload {
+  accountPassword: string
+  newPin: string
+}
+
+export interface EmployeePinStatus extends PinStatusResponse {
+  readonly pinConfigured?: boolean
+  readonly isLocked?: boolean
+  readonly pinLockedUntil?: string | null
+  readonly pinUpdatedAt?: string | null
+}
+
+function normalizePinStatus(raw: Partial<EmployeePinStatus> | undefined): EmployeePinStatus {
+  const pinConfigured = Boolean(raw?.pinConfigured ?? raw?.hasPin ?? false)
+  return {
+    hasPin: Boolean(raw?.hasPin ?? pinConfigured),
+    pinConfigured,
+    isLocked: Boolean(raw?.isLocked ?? false),
+    pinLockedUntil: raw?.pinLockedUntil ?? null,
+    pinUpdatedAt: raw?.pinUpdatedAt ?? null,
+    message: raw?.message,
+  }
+}
 
 export class CredentialService {
   /**
    * Đổi mật khẩu tự nguyện (POST /api/v1/auth/change-password)
-   * Không chặn điều hướng; sau khi đổi thành công các phiên cũ tự động bị thu hồi.
    */
   async changePassword(data: ChangePasswordRequest): Promise<ChangePasswordResponse> {
     try {
@@ -27,13 +57,14 @@ export class CredentialService {
         currentPassword: data.currentPassword || data.oldPassword,
         newPassword: data.newPassword,
       }
-      const response = await apiClient.post<ApiResponse<ChangePasswordResponse>>(
-        '/api/v1/auth/change-password',
-        payload
-      )
+      const response = await apiClient.post<
+        ApiResponse<ChangePasswordResponse> | ChangePasswordResponse
+      >('/api/v1/auth/change-password', payload)
+      const unwrapped = response.data ? unwrapApiResponse(response.data) : undefined
       return (
-        response.data.data || {
-          message: response.data.message || 'Đổi mật khẩu thành công. Các phiên đăng nhập khác đã được thu hồi.',
+        unwrapped || {
+          message:
+            'Đổi mật khẩu thành công. Các phiên đăng nhập khác đã được thu hồi.',
           sessionsRevoked: true,
         }
       )
@@ -43,21 +74,18 @@ export class CredentialService {
   }
 
   /**
-   * Thiết lập mã PIN dự phòng lần đầu cho Kiosk (POST /api/v1/employee/pin)
+   * Yêu cầu gửi liên kết đặt lại mật khẩu / kích hoạt tài khoản qua email (POST /api/v1/auth/forgot-password)
    */
-  async setupPin(data: SetupPinRequest): Promise<PinStatusResponse> {
+  async forgotPassword(data: ForgotPasswordRequest): Promise<ForgotPasswordResponse> {
     try {
-      const payload = {
-        pin: data.pin,
-      }
-      const response = await apiClient.post<ApiResponse<PinStatusResponse>>(
-        '/api/v1/employee/pin',
-        payload
-      )
+      const response = await apiClient.post<
+        ApiResponse<ForgotPasswordResponse> | ForgotPasswordResponse
+      >('/api/v1/auth/forgot-password', { email: data.email.trim() })
+      const unwrapped = unwrapApiResponse(response.data)
       return (
-        response.data.data || {
-          hasPin: true,
-          message: response.data.message || 'Thiết lập mã PIN dự phòng thành công.',
+        unwrapped || {
+          message:
+            'Nếu email hợp lệ và tài khoản đang hoạt động, liên kết đặt lại mật khẩu đã được gửi.',
         }
       )
     } catch (error) {
@@ -66,25 +94,78 @@ export class CredentialService {
   }
 
   /**
-   * Đặt lại mã PIN dự phòng khi quên (POST /api/v1/employee/pin/reset)
-   * Yêu cầu cung cấp mật khẩu tài khoản hiện tại để xác thực.
+   * Xác nhận token một lần (TTL 15 phút) để đặt mật khẩu mới (POST /api/v1/auth/reset-password)
    */
-  async resetPin(data: ResetPinRequest): Promise<PinStatusResponse> {
+  async resetPassword(data: ResetPasswordRequest): Promise<void> {
     try {
-      const payload = {
-        currentPassword: data.currentPassword,
+      await apiClient.post('/api/v1/auth/reset-password', {
+        token: data.token.trim(),
+        newPassword: data.newPassword,
+      })
+    } catch (error) {
+      throw normalizeApiError(error)
+    }
+  }
+
+  /**
+   * Xem trạng thái cấu hình và khóa mã PIN 6 chữ số cá nhân (GET /api/v1/employee/pin)
+   */
+  async getPinStatus(): Promise<EmployeePinStatus> {
+    try {
+      const response = await apiClient.get<ApiResponse<EmployeePinStatus> | EmployeePinStatus>(
+        '/api/v1/employee/pin'
+      )
+      return normalizePinStatus(unwrapApiResponse(response.data))
+    } catch (error) {
+      throw normalizeApiError(error)
+    }
+  }
+
+  /**
+   * Thiết lập mới hoặc đổi mã PIN 6 chữ số cá nhân (POST /api/v1/employee/pin)
+   */
+  async setOrChangePin(data: SetPinPayload): Promise<EmployeePinStatus> {
+    try {
+      const payload: { currentPin?: string; newPin: string } = {
         newPin: data.newPin,
       }
-      const response = await apiClient.post<ApiResponse<PinStatusResponse>>(
-        '/api/v1/employee/pin/reset',
+      if (data.currentPin) {
+        payload.currentPin = data.currentPin
+      }
+      const response = await apiClient.post<ApiResponse<EmployeePinStatus> | EmployeePinStatus>(
+        '/api/v1/employee/pin',
         payload
       )
-      return (
-        response.data.data || {
-          hasPin: true,
-          message: response.data.message || 'Đặt lại mã PIN dự phòng thành công.',
+      return normalizePinStatus(unwrapApiResponse(response.data))
+    } catch (error) {
+      throw normalizeApiError(error)
+    }
+  }
+
+  /**
+   * Thiết lập mã PIN dự phòng (hỗ trợ cả SetupPinRequest cũ và SetPinPayload OpenAPI)
+   */
+  async setupPin(data: SetupPinRequest | SetPinPayload): Promise<EmployeePinStatus> {
+    const newPin = 'newPin' in data && data.newPin ? data.newPin : (data as SetupPinRequest).pin
+    const currentPin = 'currentPin' in data ? data.currentPin : undefined
+    return this.setOrChangePin({ currentPin, newPin })
+  }
+
+  /**
+   * Tự đặt lại mã PIN dự phòng bằng mật khẩu tài khoản (POST /api/v1/employee/pin/reset)
+   */
+  async resetPin(data: SelfResetPinPayload | ResetPinRequest): Promise<EmployeePinStatus> {
+    try {
+      const accountPassword =
+        'accountPassword' in data ? data.accountPassword : data.currentPassword
+      const response = await apiClient.post<ApiResponse<EmployeePinStatus> | EmployeePinStatus>(
+        '/api/v1/employee/pin/reset',
+        {
+          accountPassword,
+          newPin: data.newPin,
         }
       )
+      return normalizePinStatus(unwrapApiResponse(response.data))
     } catch (error) {
       throw normalizeApiError(error)
     }

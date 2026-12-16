@@ -3,22 +3,25 @@
  * (TASK-WEB-024, BLD-WEB-018, SOL-WEB-006, SOL-WEB-010, DD-WEB-018, DD-WEB-004, UXD-WEB-006, UXD-WEB-008).
  *
  * Kiểm thử:
- * 1. TemporaryPasswordModal: Hiển thị duy nhất một lần, sao chép clipboard, không cache storage.
- * 2. ChangePasswordModal: Tính toán độ mạnh mật khẩu, validation, đổi tự nguyện không chặn điều hướng, cảnh báo thu hồi phiên.
- * 3. EmployeeDrawer: Form tạo/sửa hồ sơ nhân sự, bóc tách lỗi 409, truyền mật khẩu tạm cho modal.
- * 4. EmployeeManagementView: Tra cứu danh sách, bộ lọc, thao tác vô hiệu hóa và cấp lại mật khẩu.
- * 5. LogoutService & Multi-Tab Sync: Thu hồi phiên tại backend, dọn dẹp storage, đồng bộ đa tab, fallback khi lỗi mạng.
- * 6. Tích hợp TopHeader & Sidebar: Kích hoạt đổi mật khẩu và đăng xuất qua LogoutService.
+ * 1. ChangePasswordModal & Password Policy: Tính toán độ mạnh mật khẩu, meetsFr23PasswordPolicy, validation, đổi tự nguyện.
+ * 2. EmployeeDrawer: Form tạo/sửa hồ sơ nhân sự (không có initialPassword, FR-23 email kích hoạt).
+ * 3. EmployeeManagementView: Tra cứu danh sách, bộ lọc, thao tác vô hiệu hóa và đặt lại mật khẩu/PIN qua email FR-23.
+ * 4. LogoutService & Multi-Tab Sync: Thu hồi phiên tại backend, dọn dẹp storage, đồng bộ đa tab, fallback khi lỗi mạng.
+ * 5. Tích hợp TopHeader & Sidebar: Kích hoạt đổi mật khẩu và đăng xuất qua LogoutService.
  */
 
+import React from 'react'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/react'
+import { render, screen, fireEvent, waitFor, cleanup, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
+import { TooltipProvider } from '@/components/ui/tooltip'
+import type MockAdapter from 'axios-mock-adapter'
 import {
-  TemporaryPasswordModal,
   ChangePasswordModal,
   EmployeeDrawer,
+  PinManagementModal,
   calculatePasswordStrength,
+  meetsFr23PasswordPolicy,
 } from '@/components/account'
 import { EmployeeManagementView } from '@/views/admin/EmployeeManagementView'
 import { TopHeader } from '@/components/layout/TopHeader'
@@ -29,13 +32,16 @@ import { logoutService } from '@/services/logoutService'
 import { apiClient, AUTH_STORAGE_KEY } from '@/services/apiClient'
 import { safeLocalStorage, safeSessionStorage, STORAGE_KEYS } from '@/services/storage'
 import { useAuthStore, setupMultiTabAuthSync } from '@/store/authStore'
+import { createMockServer, restoreMockServer, setupDefaultMockHandlers } from '@tests/mocks'
 import {
   mockEmployeeList,
   mockPaginatedEmployees,
   mockCreateEmployeeSuccess,
   mockResetCredentialsSuccess,
+  mockSiteList,
+  mockDepartmentList,
 } from '@tests/mocks/fixtures'
-import type { UserProfile, EmployeeItem } from '@/types'
+import type { UserProfile } from '@/types'
 
 // Mock STOMP Connection store cho TopHeader
 vi.mock('@/store/stompConnectionStore', () => ({
@@ -45,6 +51,8 @@ vi.mock('@/store/stompConnectionStore', () => ({
   },
 }))
 
+const renderUi = (ui: React.ReactElement) => render(<TooltipProvider>{ui}</TooltipProvider>)
+
 // Helper thiết lập auth user
 const setupAuthUser = (role: 'HR_MANAGER' | 'ADMIN' | 'EMPLOYEE' = 'HR_MANAGER') => {
   const mockUser: UserProfile = {
@@ -53,6 +61,9 @@ const setupAuthUser = (role: 'HR_MANAGER' | 'ADMIN' | 'EMPLOYEE' = 'HR_MANAGER')
     fullName: 'Nguyễn Quản Trị Nhân Sự',
     email: 'hr.manager@company.com',
     role,
+    siteId: 1,
+    employmentStatus: 'ACTIVE',
+    biometricStatus: 'ENROLLED',
     status: 'ACTIVE',
     department: 'Phòng Nhân sự',
     hasBiometric: true,
@@ -83,8 +94,12 @@ const setupAuthUser = (role: 'HR_MANAGER' | 'ADMIN' | 'EMPLOYEE' = 'HR_MANAGER')
 }
 
 describe('Module Vòng đời Tài khoản & Phiên (TASK-WEB-024, BLD-WEB-018)', () => {
+  let mock: MockAdapter
+
   beforeEach(() => {
     vi.restoreAllMocks()
+    mock = createMockServer(apiClient)
+    setupDefaultMockHandlers(mock)
     safeLocalStorage.clear()
     safeSessionStorage.clear()
     useAuthStore.setState({
@@ -97,101 +112,27 @@ describe('Module Vòng đời Tài khoản & Phiên (TASK-WEB-024, BLD-WEB-018)'
 
   afterEach(() => {
     cleanup()
-  })
-
-  // ────────────────────────────────────────────────────────────────────────────
-  // 1. TemporaryPasswordModal (DD-WEB-018, SOL-WEB-006)
-  // ────────────────────────────────────────────────────────────────────────────
-  describe('1. TemporaryPasswordModal (Hộp thoại Mật khẩu Tạm thời Hiển thị 1 Lần)', () => {
-    it('hiển thị đúng thông tin mật khẩu tạm và cảnh báo bảo mật khi mở', () => {
-      render(
-        <TemporaryPasswordModal
-          isOpen={true}
-          temporaryPassword="InitTempPassword@123"
-          employeeName="Ngô Văn Dũng"
-          employeeCode="NV-1042"
-          onClose={vi.fn()}
-        />
-      )
-
-      expect(screen.getByTestId('temporary-password-modal')).toBeDefined()
-      expect(screen.getByText('Mật khẩu tạm thời khởi tạo')).toBeDefined()
-      expect(screen.getByText('InitTempPassword@123')).toBeDefined()
-      expect(screen.getByText(/Ngô Văn Dũng/i)).toBeDefined()
-      expect(screen.getByText(/NV-1042/i)).toBeDefined()
-      expect(screen.getByText(/Cảnh báo hiển thị một lần/i)).toBeDefined()
-    })
-
-    it('không hiển thị gì nếu isOpen=false hoặc temporaryPassword null', () => {
-      const { container } = render(
-        <TemporaryPasswordModal
-          isOpen={false}
-          temporaryPassword="InitTempPassword@123"
-          onClose={vi.fn()}
-        />
-      )
-      expect(container.firstChild).toBeNull()
-    })
-
-    it('sao chép mật khẩu vào clipboard khi bấm nút Sao chép', async () => {
-      const writeTextMock = vi.fn().mockResolvedValue(undefined)
-      Object.defineProperty(navigator, 'clipboard', {
-        value: {
-          writeText: writeTextMock,
-        },
-        configurable: true,
-        writable: true,
-      })
-
-      render(
-        <TemporaryPasswordModal
-          isOpen={true}
-          temporaryPassword="InitTempPassword@123"
-          onClose={vi.fn()}
-        />
-      )
-
-      const copyBtn = screen.getByTestId('btn-copy-temp-password')
-      fireEvent.click(copyBtn)
-
-      expect(writeTextMock).toHaveBeenCalledWith('InitTempPassword@123')
-      await waitFor(() => {
-        expect(screen.getByText(/Đã chép/i)).toBeDefined()
-      })
-    })
-
-    it('gọi onClose khi nhấn nút đóng và tuyệt đối không ghi mật khẩu vào storage', () => {
-      const onClose = vi.fn()
-      render(
-        <TemporaryPasswordModal
-          isOpen={true}
-          temporaryPassword="SecretTempPassword!999"
-          onClose={onClose}
-        />
-      )
-
-      const closeBtn = screen.getByTestId('btn-close-temp-password')
-      fireEvent.click(closeBtn)
-
-      expect(onClose).toHaveBeenCalledTimes(1)
-
-      // RÀNG BUỘC BẢO MẬT: Mật khẩu tạm không được lưu trong storage
-      expect(safeLocalStorage.getItem('temporaryPassword')).toBeNull()
-      expect(safeSessionStorage.getItem('temporaryPassword')).toBeNull()
-    })
+    restoreMockServer(mock)
   })
 
   // ────────────────────────────────────────────────────────────────────────────
   // 2. ChangePasswordModal & Password Strength (UXD-WEB-008, DD-WEB-018)
   // ────────────────────────────────────────────────────────────────────────────
   describe('2. ChangePasswordModal (Luồng Đổi Mật khẩu Tự nguyện & Độ mạnh)', () => {
-    it('calculatePasswordStrength tính toán đúng thang điểm và nhãn độ mạnh', () => {
+    it('calculatePasswordStrength và meetsFr23PasswordPolicy kiểm tra đúng độ mạnh và chính sách FR-23', () => {
       expect(calculatePasswordStrength('').score).toBe(0)
       expect(calculatePasswordStrength('12345').label).toBe('Rất yếu')
       expect(calculatePasswordStrength('Abcdefgh').label).toBe('Yếu')
       expect(calculatePasswordStrength('Abcdef12').label).toBe('Trung bình')
       expect(calculatePasswordStrength('Abcdef12@').label).toBe('Mạnh')
       expect(calculatePasswordStrength('Abcdef12@SuperStrong').label).toBe('Rất mạnh')
+
+      expect(meetsFr23PasswordPolicy('Ab1@xyz')).toBe(false) // < 8 chars
+      expect(meetsFr23PasswordPolicy('abcdef1@')).toBe(false) // missing upper
+      expect(meetsFr23PasswordPolicy('ABCDEF1@')).toBe(false) // missing lower
+      expect(meetsFr23PasswordPolicy('Abcdefg@')).toBe(false) // missing digit
+      expect(meetsFr23PasswordPolicy('Abcdef12')).toBe(false) // missing special
+      expect(meetsFr23PasswordPolicy('Abcdef1@')).toBe(true)
     })
 
     it('hiển thị hộp thoại kèm cảnh báo thu hồi phiên khi isOpen=true', () => {
@@ -247,11 +188,22 @@ describe('Module Vòng đời Tài khoản & Phiên (TASK-WEB-024, BLD-WEB-018)'
       })
 
       const onSuccess = vi.fn()
-      render(<ChangePasswordModal isOpen={true} onClose={vi.fn()} onSuccess={onSuccess} />)
+      render(
+        <ChangePasswordModal
+          isOpen={true}
+          onClose={vi.fn()}
+          onSuccess={onSuccess}
+          onSubmitChangePassword={(payload) => credentialService.changePassword(payload)}
+        />
+      )
 
       fireEvent.change(screen.getByTestId('input-old-password'), { target: { value: 'OldPass@123' } })
       fireEvent.change(screen.getByTestId('input-new-password'), { target: { value: 'NewPass@456' } })
       fireEvent.change(screen.getByTestId('input-confirm-password'), { target: { value: 'NewPass@456' } })
+
+      const progressBar = screen.getByRole('progressbar')
+      expect(progressBar.getAttribute('aria-valuemax')).toBe('5')
+
       fireEvent.click(screen.getByTestId('btn-submit-change-password'))
 
       await waitFor(() => {
@@ -279,10 +231,12 @@ describe('Module Vòng đời Tài khoản & Phiên (TASK-WEB-024, BLD-WEB-018)'
   // ────────────────────────────────────────────────────────────────────────────
   describe('3. EmployeeDrawer (Khung Nhập liệu Tạo & Sửa Nhân sự)', () => {
     it('hiển thị form tạo mới và kiểm tra validation các trường bắt buộc', async () => {
-      render(
+      renderUi(
         <EmployeeDrawer
           isOpen={true}
           mode="create"
+          sites={mockSiteList}
+          departments={mockDepartmentList}
           onClose={vi.fn()}
           onSuccess={vi.fn()}
         />
@@ -291,85 +245,65 @@ describe('Module Vòng đời Tài khoản & Phiên (TASK-WEB-024, BLD-WEB-018)'
       expect(screen.getByTestId('employee-drawer')).toBeDefined()
       expect(screen.getByText('Tạo mới hồ sơ nhân sự')).toBeDefined()
       expect(screen.getByTestId('employee-code-preview')).toBeDefined()
+      expect(screen.queryByTestId('drawer-employee-code')).toBeNull()
+      expect(screen.queryByTestId('drawer-initial-password')).toBeNull()
 
-      // Bấm lưu khi form rỗng (Mã nhân viên là tùy chọn, không bị báo lỗi bắt buộc)
+      // Bấm lưu khi form rỗng -> kiểm tra validation bắt buộc theo OpenAPI CreateEmployeeRequest
       fireEvent.click(screen.getByTestId('drawer-btn-submit'))
 
       await waitFor(() => {
-        expect(screen.queryByText('Mã nhân viên không được để trống')).toBeNull()
         expect(screen.getByText('Họ và tên không được để trống')).toBeDefined()
         expect(screen.getByText('Email không được để trống')).toBeDefined()
       })
     })
 
-    it('gọi adminEmployeeService.createEmployee với employeeCode undefined khi để trống', async () => {
+    it('gọi adminEmployeeService.createEmployee không gửi initialPassword và trả về employee', async () => {
       const createSpy = vi.spyOn(adminEmployeeService, 'createEmployee').mockResolvedValueOnce(
         mockCreateEmployeeSuccess.data
       )
       const onSuccess = vi.fn()
       const onClose = vi.fn()
 
-      render(
+      renderUi(
         <EmployeeDrawer
           isOpen={true}
           mode="create"
+          sites={mockSiteList}
+          departments={mockDepartmentList}
           onClose={onClose}
           onSuccess={onSuccess}
+          onCreateEmployee={(payload) => adminEmployeeService.createEmployee(payload)}
         />
       )
 
-      fireEvent.change(screen.getByTestId('drawer-full-name'), { target: { value: 'Nguyễn Văn Tự Động' } })
-      fireEvent.change(screen.getByTestId('drawer-email'), { target: { value: 'tudong.nv@company.com' } })
-      fireEvent.change(screen.getByTestId('drawer-department'), { target: { value: 'Phòng Kỹ thuật' } })
+      expect(screen.getByTestId('employee-code-preview')).toBeDefined()
+      expect(screen.queryByTestId('drawer-employee-code')).toBeNull()
+
+      fireEvent.change(screen.getByTestId('drawer-full-name'), { target: { value: 'Hoàng Minh Tuấn' } })
+      fireEvent.change(screen.getByTestId('drawer-email'), { target: { value: 'tuan.hm@company.com' } })
+      fireEvent.click(screen.getByTestId('drawer-department'))
+      fireEvent.mouseDown(
+        screen.getByRole('option', {
+          name: `${mockDepartmentList[0].departmentName} (${mockDepartmentList[0].departmentCode})`,
+        })
+      )
 
       fireEvent.click(screen.getByTestId('drawer-btn-submit'))
 
       await waitFor(() => {
         expect(createSpy).toHaveBeenCalledWith(
           expect.objectContaining({
-            employeeCode: undefined,
-            fullName: 'Nguyễn Văn Tự Động',
-            email: 'tudong.nv@company.com',
+            fullName: 'Hoàng Minh Tuấn',
+            email: 'tuan.hm@company.com',
+            siteId: mockSiteList[0].id,
+            departmentId: mockDepartmentList[0].id,
           })
         )
-      })
-    })
-
-    it('gọi adminEmployeeService.createEmployee và trả về temporaryPassword khi thành công', async () => {
-      const createSpy = vi.spyOn(adminEmployeeService, 'createEmployee').mockResolvedValueOnce(
-        mockCreateEmployeeSuccess.data
-      )
-      const onSuccess = vi.fn()
-      const onClose = vi.fn()
-
-      render(
-        <EmployeeDrawer
-          isOpen={true}
-          mode="create"
-          onClose={onClose}
-          onSuccess={onSuccess}
-        />
-      )
-
-      fireEvent.change(screen.getByTestId('drawer-employee-code'), { target: { value: 'NV-1045' } })
-      fireEvent.change(screen.getByTestId('drawer-full-name'), { target: { value: 'Hoàng Minh Tuấn' } })
-      fireEvent.change(screen.getByTestId('drawer-email'), { target: { value: 'tuan.hm@company.com' } })
-      fireEvent.change(screen.getByTestId('drawer-department'), { target: { value: 'Phòng Kỹ thuật' } })
-      fireEvent.change(screen.getByTestId('drawer-role'), { target: { value: 'EMPLOYEE' } })
-
-      fireEvent.click(screen.getByTestId('drawer-btn-submit'))
-
-      await waitFor(() => {
-        expect(createSpy).toHaveBeenCalledWith({
-          employeeCode: 'NV-1045',
-          fullName: 'Hoàng Minh Tuấn',
-          email: 'tuan.hm@company.com',
-          department: 'Phòng Kỹ thuật',
-          role: 'EMPLOYEE',
-        })
+        const calledPayload = createSpy.mock.calls[0]?.[0] as unknown as Record<string, unknown>
+        expect(calledPayload).not.toHaveProperty('employeeCode')
+        expect(calledPayload).not.toHaveProperty('initialPassword')
         expect(onSuccess).toHaveBeenCalledWith({
-          employee: mockCreateEmployeeSuccess.data.employee,
-          temporaryPassword: 'TempPassword@123',
+          employee: mockCreateEmployeeSuccess.data,
         })
         expect(onClose).toHaveBeenCalled()
       })
@@ -382,13 +316,16 @@ describe('Module Vòng đời Tài khoản & Phiên (TASK-WEB-024, BLD-WEB-018)'
       })
 
       const onSuccess = vi.fn()
-      render(
+      renderUi(
         <EmployeeDrawer
           isOpen={true}
           mode="edit"
           initialData={mockEmployeeList[0]}
+          sites={mockSiteList}
+          departments={mockDepartmentList}
           onClose={vi.fn()}
           onSuccess={onSuccess}
+          onUpdateEmployee={(id, payload) => adminEmployeeService.updateEmployee(id, payload)}
         />
       )
 
@@ -402,38 +339,32 @@ describe('Module Vòng đời Tài khoản & Phiên (TASK-WEB-024, BLD-WEB-018)'
       fireEvent.click(screen.getByTestId('drawer-btn-submit'))
 
       await waitFor(() => {
-        expect(updateSpy).toHaveBeenCalledWith(1, {
-          fullName: 'Ngô Văn Dũng (Updated)',
-          department: 'Phòng Kỹ thuật',
-          role: 'EMPLOYEE',
-        })
+        expect(updateSpy).toHaveBeenCalledWith(
+          1,
+          expect.objectContaining({
+            fullName: 'Ngô Văn Dũng (Updated)',
+            siteId: mockEmployeeList[0].siteId,
+          })
+        )
         expect(onSuccess).toHaveBeenCalled()
       })
     })
 
-    it('vô hiệu hóa đổi vai trò và hiển thị huy hiệu khi là ADMIN duy nhất (isLastActiveAdmin)', () => {
-      const adminEmployee: EmployeeItem = {
-        ...mockEmployeeList[0],
-        role: 'ADMIN',
-      }
-
-      render(
+    it('tuân thủ SoD: EmployeeDrawer không hiển thị trường chọn vai trò RBAC', () => {
+      setupAuthUser('HR_MANAGER')
+      renderUi(
         <EmployeeDrawer
           isOpen={true}
           mode="edit"
-          initialData={adminEmployee}
-          isLastActiveAdmin={true}
+          initialData={mockEmployeeList[0]}
+          sites={mockSiteList}
+          departments={mockDepartmentList}
           onClose={vi.fn()}
           onSuccess={vi.fn()}
         />
       )
 
-      expect(screen.getByText('ADMIN duy nhất')).toBeDefined()
-      expect(
-        screen.getByText('Hệ thống yêu cầu duy trì ít nhất 1 Quản trị viên (ADMIN) đang hoạt động. Không thể chuyển sang vai trò khác.')
-      ).toBeDefined()
-      const roleSelect = screen.getByTestId('drawer-role') as HTMLSelectElement
-      expect(roleSelect.disabled).toBe(true)
+      expect(screen.queryByTestId('drawer-role')).toBeNull()
     })
   })
 
@@ -444,7 +375,7 @@ describe('Module Vòng đời Tài khoản & Phiên (TASK-WEB-024, BLD-WEB-018)'
     it('tải danh sách nhân sự và hiển thị các hàng trong bảng', async () => {
       vi.spyOn(adminEmployeeService, 'getEmployees').mockResolvedValueOnce(mockPaginatedEmployees)
 
-      render(<EmployeeManagementView />)
+      renderUi(<MemoryRouter><EmployeeManagementView /></MemoryRouter>)
 
       expect(screen.getByText('Đang tải danh sách nhân sự...')).toBeDefined()
 
@@ -459,88 +390,89 @@ describe('Module Vòng đời Tài khoản & Phiên (TASK-WEB-024, BLD-WEB-018)'
     it('tìm kiếm và lọc danh sách nhân sự theo từ khóa, phòng ban, vai trò', async () => {
       const getSpy = vi.spyOn(adminEmployeeService, 'getEmployees').mockResolvedValue(mockPaginatedEmployees)
 
-      render(<EmployeeManagementView />)
+      renderUi(<MemoryRouter><EmployeeManagementView /></MemoryRouter>)
 
       await waitFor(() => {
         expect(screen.getByTestId('employee-table')).toBeDefined()
       })
 
-      // Gõ từ khóa tìm kiếm
+      // Gõ từ khóa tìm kiếm (param search theo OpenAPI)
       const searchInput = screen.getByTestId('search-input')
       fireEvent.change(searchInput, { target: { value: 'Dũng' } })
 
       await waitFor(() => {
         expect(getSpy).toHaveBeenCalledWith(
           expect.objectContaining({
-            keyword: 'Dũng',
+            search: 'Dũng',
           })
         )
       })
 
-      // Chọn lọc phòng ban
+      // Chọn lọc phòng ban theo departmentId
       const deptFilter = screen.getByTestId('filter-department')
-      fireEvent.change(deptFilter, { target: { value: 'Phòng Kỹ thuật' } })
+      await waitFor(() => {
+        fireEvent.click(deptFilter)
+        const listbox = screen.getByTestId('filter-department-listbox')
+        expect(within(listbox).getAllByRole('option').length).toBeGreaterThan(1)
+      })
+      const deptOptions = within(screen.getByTestId('filter-department-listbox')).getAllByRole('option')
+      fireEvent.mouseDown(deptOptions[1])
 
       await waitFor(() => {
         expect(getSpy).toHaveBeenCalledWith(
           expect.objectContaining({
-            department: 'Phòng Kỹ thuật',
+            departmentId: mockDepartmentList[0].id,
           })
         )
       })
     })
 
-    it('bấm Cấp lại mật khẩu gọi resetCredentials và mở TemporaryPasswordModal', async () => {
+    it('bấm Đặt lại mật khẩu / PIN gọi resetCredentials với ResetCredentialsRequest', async () => {
       vi.spyOn(adminEmployeeService, 'getEmployees').mockResolvedValue(mockPaginatedEmployees)
       const resetSpy = vi.spyOn(adminEmployeeService, 'resetCredentials').mockResolvedValueOnce(
         mockResetCredentialsSuccess.data
       )
-      window.confirm = vi.fn().mockReturnValue(true)
 
-      render(<EmployeeManagementView />)
+      renderUi(<MemoryRouter><EmployeeManagementView /></MemoryRouter>)
 
       await waitFor(() => {
         expect(screen.getByTestId('employee-row-1')).toBeDefined()
       })
 
-      // Nút cấp lại mật khẩu cho nhân sự đầu tiên
-      const resetBtn = screen.getByLabelText('Cấp lại mật khẩu cho Ngô Văn Dũng')
+      fireEvent.pointerDown(screen.getByTestId('employee-actions-menu-1'), { button: 0, ctrlKey: false })
+      const resetBtn = await screen.findByTestId('employee-reset-btn-1')
       fireEvent.click(resetBtn)
 
-      // Xác nhận cấp lại mật khẩu trong Modal
       const confirmResetBtn = screen.getByTestId('btn-confirm-action')
       fireEvent.click(confirmResetBtn)
 
       await waitFor(() => {
-        expect(resetSpy).toHaveBeenCalledWith(1)
-        expect(screen.getByTestId('temporary-password-modal')).toBeDefined()
-        expect(screen.getByText('ResetTempPass#456')).toBeDefined()
+        expect(resetSpy).toHaveBeenCalledWith(1, { resetType: 'PASSWORD' })
       })
     })
 
-    it('bấm Vô hiệu hóa/Kích hoạt gọi updateEmployeeStatus', async () => {
+    it('bấm Đình chỉ / Nghỉ việc gọi updateEmployeeStatus với UpdateEmploymentStatusRequest', async () => {
       vi.spyOn(adminEmployeeService, 'getEmployees').mockResolvedValue(mockPaginatedEmployees)
       const statusSpy = vi.spyOn(adminEmployeeService, 'updateEmployeeStatus').mockResolvedValueOnce({
         ...mockEmployeeList[0],
-        status: 'INACTIVE',
+        employmentStatus: 'SUSPENDED',
       })
-      window.confirm = vi.fn().mockReturnValue(true)
 
-      render(<EmployeeManagementView />)
+      renderUi(<MemoryRouter><EmployeeManagementView /></MemoryRouter>)
 
       await waitFor(() => {
         expect(screen.getByTestId('employee-row-1')).toBeDefined()
       })
 
-      const toggleBtn = screen.getByLabelText('Vô hiệu hóa Ngô Văn Dũng')
+      fireEvent.pointerDown(screen.getByTestId('employee-actions-menu-1'), { button: 0, ctrlKey: false })
+      const toggleBtn = await screen.findByTestId('employee-toggle-btn-1')
       fireEvent.click(toggleBtn)
 
-      // Xác nhận vô hiệu hóa trong Modal
       const confirmToggleBtn = screen.getByTestId('btn-confirm-action')
       fireEvent.click(confirmToggleBtn)
 
       await waitFor(() => {
-        expect(statusSpy).toHaveBeenCalledWith(1, 'INACTIVE')
+        expect(statusSpy).toHaveBeenCalledWith(1, { employmentStatus: 'SUSPENDED' })
       })
     })
   })
@@ -670,6 +602,52 @@ describe('Module Vòng đời Tài khoản & Phiên (TASK-WEB-024, BLD-WEB-018)'
       await waitFor(() => {
         expect(logoutSpy).toHaveBeenCalledTimes(1)
       })
+    })
+  })
+
+  // ────────────────────────────────────────────────────────────────────────────
+  // 7. PinManagementModal dưới React 19 StrictMode
+  // ────────────────────────────────────────────────────────────────────────────
+  describe('7. PinManagementModal hoạt động ổn định dưới React.StrictMode', () => {
+    it('không bị kẹt isLoadingStatus và cho phép chuyển đổi qua lại giữa 2 tab ngay lập tức', async () => {
+      setupAuthUser('EMPLOYEE')
+      const onLoadPinStatus = vi.fn().mockResolvedValue({
+        pinConfigured: true,
+        hasPin: true,
+        isLocked: false,
+        failedAttempts: 0,
+        pinLockedUntil: null,
+      })
+
+      render(
+        <React.StrictMode>
+          <PinManagementModal
+            isOpen={true}
+            onClose={vi.fn()}
+            onLoadPinStatus={onLoadPinStatus}
+          />
+        </React.StrictMode>
+      )
+
+      const changeBtn = (await screen.findByTestId('pin-mode-change-btn')) as HTMLButtonElement
+      const resetBtn = screen.getByTestId('pin-mode-reset-btn') as HTMLButtonElement
+
+      expect(changeBtn.disabled).toBe(false)
+      expect(resetBtn.disabled).toBe(false)
+
+      await waitFor(() => {
+        expect(onLoadPinStatus).toHaveBeenCalled()
+      })
+
+      expect(changeBtn.disabled).toBe(false)
+      expect(resetBtn.disabled).toBe(false)
+      expect(screen.getByTestId('virtual-numeric-keypad')).toBeTruthy()
+
+      fireEvent.click(resetBtn)
+      expect(screen.getByTestId('pin-verify-password-input')).toBeTruthy()
+
+      fireEvent.click(changeBtn)
+      expect(screen.getByTestId('virtual-numeric-keypad')).toBeTruthy()
     })
   })
 })

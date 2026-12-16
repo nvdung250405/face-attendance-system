@@ -1,4 +1,4 @@
-﻿import { test, expect } from '@playwright/test';
+import { test, expect } from '@playwright/test';
 import { setupMockApi, injectAuthSession } from '../fixtures/mockApi';
 
 const isCI = !!process.env.CI;
@@ -7,6 +7,26 @@ test.describe('FAS — Bảng Điều Khiển Điểm Danh Trực Tiếp (Live S
   test.beforeEach(async ({ page }) => {
     if (isCI || process.env.USE_MOCK === 'true') {
       await setupMockApi(page, { role: 'ADMIN' });
+      await page.route('**/api/v1/admin/dashboard/summary*', async (route) => {
+        await route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({
+            success: true,
+            code: 'OK',
+            data: {
+              totalActiveEmployees: 120,
+              totalEmployees: 120,
+              checkedInCount: 85,
+              presentCount: 85,
+              onTimeCount: 78,
+              lateCount: 7,
+              absentCount: 28,
+              onLeaveCount: 7,
+            },
+          }),
+        });
+      });
       await injectAuthSession(page, 'ADMIN');
     }
   });
@@ -53,6 +73,6 @@ test.describe('FAS — Bảng Điều Khiển Điểm Danh Trực Tiếp (Live S
     // Verify live attendance card container is mounted with real-time listening capacity
     const liveCard = page.locator('[data-testid="live-attendance-card"]');
     await expect(liveCard).toBeVisible();
-    await expect(page.getByText(/sự kiện điểm danh trực tiếp/i)).toBeVisible();
+    await expect(page.getByText(/sự kiện chấm công trực tiếp/i)).toBeVisible();
   });
 });

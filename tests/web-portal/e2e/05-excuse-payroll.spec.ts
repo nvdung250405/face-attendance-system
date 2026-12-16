@@ -18,7 +18,7 @@ test.describe('FAS — Quản Lý Đơn Giải Trình & Chốt Kỳ Công (Excus
     await page.goto('/admin/excuse-requests');
     await page.waitForLoadState('networkidle');
 
-    await expect(page.getByRole('heading', { name: /quản lý & duyệt đơn giải trình công|quản lý đơn giải trình/i })).toBeVisible({ timeout: 10000 });
+    await expect(page.getByRole('heading', { name: /duyệt giải trình|quản lý & duyệt đơn giải trình công|quản lý đơn giải trình/i })).toBeVisible({ timeout: 10000 });
 
     // Click Tab Tất cả đơn
     const tabAll = page.locator('[data-testid="tab-all"]');
@@ -89,7 +89,7 @@ test.describe('FAS — Quản Lý Đơn Giải Trình & Chốt Kỳ Công (Excus
     await page.goto('/admin/payroll-periods');
     await page.waitForLoadState('networkidle');
 
-    await expect(page.getByRole('heading', { name: /quản lý & chốt kỳ công|quản lý kỳ công/i })).toBeVisible({ timeout: 10000 });
+    await expect(page.getByRole('heading', { name: /chốt kỳ công|quản lý & chốt kỳ công|quản lý kỳ công/i })).toBeVisible({ timeout: 10000 });
 
     // Verify periods 10/2026 and 11/2026
     await expect(page.getByText(/10\/2026/i).first()).toBeVisible();
@@ -105,13 +105,17 @@ test.describe('FAS — Quản Lý Đơn Giải Trình & Chốt Kỳ Công (Excus
     if (await lockBtn.isVisible()) {
       await lockBtn.click();
 
-      // Modal cảnh báo hiển thị
+      // Modal cảnh báo SPRUCE 2 bước hiển thị
       const lockModal = page.locator('[data-testid="lock-payroll-modal"]');
       await expect(lockModal).toBeVisible();
-      await expect(page.getByText(/Cảnh báo hệ quả quan trọng/i)).toBeVisible();
+      await expect(lockModal.getByText(/tóm tắt tác động hệ thống/i)).toBeVisible();
 
-      // Bấm xác nhận chốt kỳ
-      const confirmBtn = page.locator('[data-testid="confirm-lock-period-btn"]');
+      // Xác nhận checkbox SPRUCE trước khi bấm Chốt kỳ
+      const ackCheckbox = page.locator('[data-testid="lock-payroll-modal-ack-checkbox"]');
+      await ackCheckbox.check({ force: true });
+
+      const confirmBtn = page.locator('[data-testid="lock-payroll-modal-confirm"]');
+      await expect(confirmBtn).toBeEnabled();
       await confirmBtn.click();
 
       // Thông báo thành công và chuyển trạng thái
@@ -132,14 +136,15 @@ test.describe('FAS — Quản Lý Đơn Giải Trình & Chốt Kỳ Công (Excus
       const unlockModal = page.locator('[data-testid="unlock-payroll-modal"]');
       await expect(unlockModal).toBeVisible();
 
-      // Thử bấm xác nhận khi chưa nhập lý do -> báo lỗi validation
-      const confirmBtn = page.locator('[data-testid="confirm-unlock-period-btn"]');
-      await confirmBtn.click();
-      await expect(page.getByText(/Bắt buộc phải nhập lý do/i)).toBeVisible();
+      // Nút xác nhận bị khóa khi chưa nhập lý do >= 5 ký tự và chưa tích checkbox SPRUCE
+      const confirmBtn = page.locator('[data-testid="unlock-payroll-modal-confirm"]');
+      await expect(confirmBtn).toBeDisabled();
 
-      // Nhập lý do hợp lệ >= 5 ký tự
+      // Nhập lý do hợp lệ >= 5 ký tự và tích checkbox xác nhận kiểm toán
       const reasonInput = page.locator('[data-testid="input-unlock-reason"]');
       await reasonInput.fill('Bổ sung giờ làm việc cho bộ phận Kỹ thuật theo phê duyệt số 15/QĐ');
+      await page.locator('[data-testid="unlock-payroll-modal-ack-checkbox"]').check({ force: true });
+      await expect(confirmBtn).toBeEnabled();
       await confirmBtn.click();
 
       // Thông báo mở lại thành công

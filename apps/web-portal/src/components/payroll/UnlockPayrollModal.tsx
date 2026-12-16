@@ -1,136 +1,99 @@
+/**
+ * UnlockPayrollModal: Xác nhận Mở lại Kỳ Công theo chuẩn SPRUCE 2 bước (DestructiveConfirmDialog)
+ * bắt buộc nhập unlockReason phục vụ kiểm toán (ADMIN only) [UI-11, FR-17].
+ */
+
 import React, { useState } from 'react'
-import { Unlock, AlertTriangle, ShieldCheck } from 'lucide-react'
-import { Button } from '@/components/ui/button'
-import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
+import { ShieldCheck } from 'lucide-react'
+import { DestructiveConfirmDialog, Label, Textarea } from '@/components/ui'
 import type { PayrollPeriodResponse } from '@/types'
 
 export interface UnlockPayrollModalProps {
   period: PayrollPeriodResponse | null
   isUnlocking: boolean
-  onConfirm: (reason: string) => Promise<void> | void
+  onConfirm: (unlockReason: string) => Promise<void> | void
   onCancel: () => void
 }
 
-interface UnlockPayrollModalContentProps {
-  period: PayrollPeriodResponse
-  isUnlocking: boolean
-  onConfirm: (reason: string) => Promise<void> | void
-  onCancel: () => void
-}
-
-const UnlockPayrollModalContent: React.FC<UnlockPayrollModalContentProps> = ({
-  period,
-  isUnlocking,
-  onConfirm,
-  onCancel,
-}) => {
+const UnlockPayrollModalInner: React.FC<
+  Omit<UnlockPayrollModalProps, 'period'> & { period: PayrollPeriodResponse }
+> = ({ period, isUnlocking, onConfirm, onCancel }) => {
   const [unlockReason, setUnlockReason] = useState('')
   const [unlockError, setUnlockError] = useState<string | null>(null)
 
+  const periodLabel = `Tháng ${String(period.periodMonth).padStart(2, '0')}/${period.periodYear}`
+  const trimmedReason = unlockReason.trim()
+  const isReasonValid = trimmedReason.length >= 5
+
   const handleConfirm = async () => {
-    const trimmedReason = unlockReason.trim()
-    if (!trimmedReason) {
-      setUnlockError('Bắt buộc phải nhập lý do mở lại kỳ công theo quy định kiểm toán tuân thủ.')
-      return
-    }
-    if (trimmedReason.length < 5) {
+    if (!isReasonValid) {
       setUnlockError('Lý do mở lại kỳ công phải có độ dài tối thiểu 5 ký tự.')
       return
     }
     try {
+      setUnlockError(null)
       await onConfirm(trimmedReason)
     } catch (err: unknown) {
       const error = err as { message?: string }
-      setUnlockError(error?.message || 'Không thể mở lại kỳ công. Vui lòng thử lại.')
+      setUnlockError(error.message || 'Không thể mở lại kỳ công. Vui lòng thử lại.')
     }
   }
 
   return (
-    <DialogContent
-      data-testid="unlock-payroll-modal"
-      hideCloseButton
-      aria-describedby="unlock-payroll-desc"
-      className="w-full max-w-md p-6 space-y-4 max-h-[85vh] overflow-y-auto"
+    <DestructiveConfirmDialog
+      isOpen={true}
+      onClose={onCancel}
+      onConfirm={handleConfirm}
+      title="Mở lại kỳ công đã chốt"
+      description={`Mở khóa kỳ công ${periodLabel} để cho phép điều chỉnh bổ sung dữ liệu.`}
+      severity="danger"
+      impactItems={[
+        'Kỳ công sẽ chuyển về trạng thái Đang mở, cho phép chỉnh sửa công, duyệt giải trình và phân ca lại.',
+        'Hành động mở khóa được ghi nhận bất biến kèm danh tính Quản trị viên và lý do giải trình.',
+      ]}
+      requireAcknowledgeCheckbox={true}
+      acknowledgeLabel="Tôi chịu trách nhiệm kiểm toán đối với việc mở lại kỳ công đã chốt này."
+      confirmLabel="Xác Nhận Mở Lại"
+      cancelLabel="Hủy"
+      isLoading={isUnlocking}
+      isConfirmDisabled={!isReasonValid}
+      error={unlockError}
+      dataTestId="unlock-payroll-modal"
     >
-      <div className="flex items-center gap-3">
-        <div className="p-3 rounded-xl bg-emerald-100 text-emerald-700 shrink-0">
-          <Unlock className="w-6 h-6 shrink-0" />
-        </div>
-        <div className="min-w-0 flex-1">
-          <DialogTitle className="font-bold text-base text-slate-900 truncate">Mở Lại Kỳ Công Đã Chốt</DialogTitle>
-          <span id="unlock-payroll-desc" className="text-xs text-slate-500">
-            Kỳ Tháng {String(period.periodMonth).padStart(2, '0')}/{period.periodYear}
-          </span>
-        </div>
-      </div>
-
-      {unlockError && (
-        <div
-          data-testid="unlock-modal-error"
-          className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs flex items-center gap-2"
-        >
-          <AlertTriangle className="w-4 h-4 shrink-0" />
-          <span>{unlockError}</span>
-        </div>
-      )}
-
-      <div className="space-y-1.5">
-        <label
+      <div className="space-y-1.5 text-xs">
+        <Label
           htmlFor="unlock-reason"
-          className="text-xs font-semibold text-slate-700 flex items-center justify-between"
+          className="font-semibold text-slate-700 flex items-center justify-between"
         >
           <span>
             Lý do mở lại kỳ công <span className="text-rose-600">*</span>
           </span>
-          <span className="text-2xs text-slate-400">Bắt buộc theo quy định kiểm toán</span>
-        </label>
-        <textarea
+          <span className="text-2xs text-slate-600">Tối thiểu 5 ký tự</span>
+        </Label>
+        <Textarea
           id="unlock-reason"
           rows={3}
           maxLength={500}
           value={unlockReason}
-          onChange={(e) => setUnlockReason(e.target.value)}
+          onChange={(e) => {
+            setUnlockReason(e.target.value)
+            if (unlockError) setUnlockError(null)
+          }}
+          disabled={isUnlocking}
+          hasError={Boolean(unlockError)}
           data-testid="input-unlock-reason"
           placeholder="Ví dụ: Điều chỉnh bổ sung giờ công cho nhân viên phòng Kỹ thuật theo biên bản phê duyệt số 12/BB-NS..."
-          className="w-full p-3 text-xs rounded-xl border border-slate-200 bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-600 shadow-2xs"
+          className="p-3 text-xs rounded-xl shadow-2xs"
         />
       </div>
 
-      <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 text-slate-600 text-2xs space-y-1">
-        <div className="flex items-center gap-1.5 font-semibold text-slate-800">
-          <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-          <span>Quy định kiểm toán tuân thủ (DPO / Audit Log)</span>
-        </div>
-        <p>
-          Thao tác mở lại kỳ công sẽ được hệ thống lưu vết vĩnh viễn kèm danh tính Quản trị viên và lý do giải trình.
-        </p>
+      <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 text-slate-600 text-2xs flex items-start gap-2">
+        <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 shrink-0 mt-0.5" />
+        <span>
+          Quy định kiểm toán tuân thủ: Toàn bộ nhật ký mở khóa kỳ công không thể xóa hay sửa đổi.
+        </span>
       </div>
-
-      <div className="pt-2 flex items-center justify-end gap-2.5">
-        <Button
-          type="button"
-          variant="secondary"
-          size="sm"
-          onClick={onCancel}
-          disabled={isUnlocking}
-        >
-          Hủy bỏ
-        </Button>
-        <Button
-          type="button"
-          variant="primary"
-          size="sm"
-          onClick={handleConfirm}
-          isLoading={isUnlocking}
-          disabled={isUnlocking}
-          data-testid="confirm-unlock-period-btn"
-          leftIcon={<Unlock className="w-3.5 h-3.5 shrink-0" />}
-          className="bg-emerald-600 hover:bg-emerald-700 text-white"
-        >
-          Xác Nhận Mở Lại
-        </Button>
-      </div>
-    </DialogContent>
+    </DestructiveConfirmDialog>
   )
 }
 
@@ -140,17 +103,14 @@ export const UnlockPayrollModal: React.FC<UnlockPayrollModalProps> = ({
   onConfirm,
   onCancel,
 }) => {
+  if (!period) return null
   return (
-    <Dialog open={Boolean(period)} onOpenChange={(open) => !open && !isUnlocking && onCancel()}>
-      {period && (
-        <UnlockPayrollModalContent
-          key={period.id}
-          period={period}
-          isUnlocking={isUnlocking}
-          onConfirm={onConfirm}
-          onCancel={onCancel}
-        />
-      )}
-    </Dialog>
+    <UnlockPayrollModalInner
+      key={period.id}
+      period={period}
+      isUnlocking={isUnlocking}
+      onConfirm={onConfirm}
+      onCancel={onCancel}
+    />
   )
 }

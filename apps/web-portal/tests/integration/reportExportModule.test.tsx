@@ -28,9 +28,12 @@ import { ExportReportModal } from '@/components/report/ExportReportModal'
 import { AdminAttendanceView } from '@/views/admin/AdminAttendanceView'
 import { AdminPayrollPeriodView } from '@/views/admin/AdminPayrollPeriodView'
 import { useAuthStore } from '@/store/authStore'
+import { toast } from '@/components/ui'
 import { attendanceService } from '@/services/attendanceService'
 import { payrollPeriodService } from '@/services/payrollPeriodService'
 import * as useLiveAttendanceModule from '@/services/hooks/useLiveAttendance'
+import { createMockServer, restoreMockServer, setupDefaultMockHandlers } from '@tests/mocks'
+import type MockAdapter from 'axios-mock-adapter'
 import type { AttendanceRecord, AttendanceStats, UserProfile, PageResponse, PayrollPeriodResponse } from '@/types'
 
 const mockAdminUser: UserProfile = {
@@ -39,6 +42,9 @@ const mockAdminUser: UserProfile = {
   fullName: 'Nguyễn Quản Trị Nhân Sự',
   email: 'hr.manager@company.com',
   role: 'ADMIN',
+  siteId: 1,
+  employmentStatus: 'ACTIVE',
+  biometricStatus: 'ENROLLED',
   status: 'ACTIVE',
   hasBiometric: true,
   hasPin: true,
@@ -46,38 +52,58 @@ const mockAdminUser: UserProfile = {
 }
 
 const mockStats: AttendanceStats = {
+  date: '2026-10-14',
+  totalActiveEmployees: 100,
+  checkedInCount: 90,
   totalEmployees: 100,
   presentCount: 90,
   onTimeCount: 80,
   lateCount: 10,
   absentCount: 10,
+  onLeaveCount: 0,
+  incompleteCount: 0,
+  openDlqCount: 0,
 }
 
 const mockRecords: AttendanceRecord[] = [
   {
+    id: 101,
     recordId: 101,
+    userId: 1001,
     employeeId: 1001,
     employeeCode: 'NV-1001',
     fullName: 'Trần Văn An',
     department: 'Khối Công nghệ',
+    captureSource: 'KIOSK_FACE',
     punchTimestamp: '2026-10-14T08:15:00.000+07:00',
+    siteTimezone: 'Asia/Ho_Chi_Minh',
+    workDate: '2026-10-14',
     punchType: 'CHECK_IN',
     verificationMethod: 'VERIFICATION_FACE',
     status: 'ON_TIME',
     lateMinutes: 0,
+    overtimeMinutes: 0,
+    isOfflineSync: false,
     kioskId: 'KSK-01',
   },
   {
+    id: 102,
     recordId: 102,
+    userId: 1002,
     employeeId: 1002,
     employeeCode: 'NV-1002',
     fullName: 'Lê Thị Bình',
     department: 'Phòng Kinh Doanh',
+    captureSource: 'KIOSK_PIN',
     punchTimestamp: '2026-10-14T08:45:00.000+07:00',
+    siteTimezone: 'Asia/Ho_Chi_Minh',
+    workDate: '2026-10-14',
     punchType: 'CHECK_IN',
     verificationMethod: 'VERIFICATION_PIN',
     status: 'LATE',
     lateMinutes: 15,
+    overtimeMinutes: 0,
+    isOfflineSync: false,
     kioskId: 'KSK-02',
   },
 ]
@@ -98,6 +124,9 @@ const mockPayrollPeriods: PayrollPeriodResponse[] = [
     periodYear: 2026,
     periodMonth: 10,
     status: 'OPEN',
+    pendingExcuses: 0,
+    incompleteLogs: 0,
+    openConflicts: 0,
     createdAt: '2026-10-01T00:00:00Z',
   },
   {
@@ -105,6 +134,9 @@ const mockPayrollPeriods: PayrollPeriodResponse[] = [
     periodYear: 2026,
     periodMonth: 9,
     status: 'LOCKED',
+    pendingExcuses: 0,
+    incompleteLogs: 0,
+    openConflicts: 0,
     lockedById: 1,
     lockedByName: 'Nguyễn Quản Trị Nhân Sự',
     lockedAt: '2026-10-05T17:00:00Z',
@@ -113,8 +145,12 @@ const mockPayrollPeriods: PayrollPeriodResponse[] = [
 ]
 
 describe('TASK-WEB-020: Report Export Module (Excel & PDF)', () => {
+  let mock: MockAdapter
+
   beforeEach(() => {
     vi.clearAllMocks()
+    mock = createMockServer(apiClient)
+    setupDefaultMockHandlers(mock)
     useAuthStore.setState({
       session: {
         accessToken: 'mock-admin-token',
@@ -147,6 +183,7 @@ describe('TASK-WEB-020: Report Export Module (Excel & PDF)', () => {
 
   afterEach(() => {
     vi.restoreAllMocks()
+    restoreMockServer(mock)
   })
 
   // ──────────────────────────────────────────────────────────────────────────
@@ -213,6 +250,8 @@ describe('TASK-WEB-020: Report Export Module (Excel & PDF)', () => {
       expect(html).not.toContain('<svg onload=alert(1)>')
       expect(html).toContain('&lt;script&gt;alert(1)&lt;/script&gt;')
       expect(html).toContain('&lt;img src=x onerror=alert(1)&gt;')
+      expect(html).toContain('<th>Trạm chấm công</th>')
+      expect(html).not.toContain('Trạm Kiosk')
     })
   })
 
@@ -270,6 +309,9 @@ describe('TASK-WEB-020: Report Export Module (Excel & PDF)', () => {
       expect(text).toContain("'=PAYLOAD_TEST")
       expect(text).toContain('Lê Văn Cường')
       expect(text).toContain('Khuôn mặt')
+      // Tiêu đề cột xuất CSV chuẩn Plain Language (Phase 4)
+      expect(text).toContain('Trạm chấm công')
+      expect(text).not.toContain('Trạm Kiosk')
     })
   })
 
@@ -323,18 +365,11 @@ describe('TASK-WEB-020: Report Export Module (Excel & PDF)', () => {
       const res = await reportExportService.exportTimesheetReport({
         period: '2026-10',
         departmentId: 5,
-        format: 'xlsx',
       })
 
       expect(getSpy).toHaveBeenCalledWith('/api/v1/admin/reports/export', {
         params: {
-          period: '2026-10',
           departmentId: 5,
-          keyword: undefined,
-          status: undefined,
-          fromDate: undefined,
-          toDate: undefined,
-          format: 'xlsx',
         },
         responseType: 'blob',
       })
@@ -373,7 +408,7 @@ describe('TASK-WEB-020: Report Export Module (Excel & PDF)', () => {
       )
 
       expect(screen.getByTestId('export-report-modal')).toBeTruthy()
-      expect(screen.getByText('Xuất Báo Cáo Bảng Công')).toBeTruthy()
+      expect(screen.getByText('Xuất báo cáo bảng công')).toBeTruthy()
       expect(screen.getByText(/45 bản ghi/)).toBeTruthy()
 
       // Chuyển sang định dạng PDF
@@ -442,6 +477,48 @@ describe('TASK-WEB-020: Report Export Module (Excel & PDF)', () => {
       fireEvent.click(cancelBtn)
       expect(handleClose).toHaveBeenCalled()
     })
+
+    it('UXE-11: cho phép chọn nhân sự qua SearchableCombobox và truyền userId khi xuất báo cáo', async () => {
+      const handleExport = vi.fn().mockResolvedValue(undefined)
+      render(
+        <ExportReportModal
+          isOpen={true}
+          onClose={vi.fn()}
+          onExport={handleExport}
+          currentPeriod="2026-10"
+          recordsCount={10}
+          records={[]}
+          employees={[
+            {
+              id: 2001,
+              employeeCode: 'NV-2001',
+              fullName: 'Hoàng Kim Chi',
+              email: 'chi@fas.local',
+              role: 'EMPLOYEE',
+              siteId: 1,
+              employmentStatus: 'ACTIVE',
+              biometricStatus: 'ENROLLED',
+              status: 'ACTIVE',
+            },
+          ]}
+        />
+      )
+
+      const combobox = screen.getByTestId('export-user-combobox')
+      fireEvent.focus(combobox)
+      fireEvent.keyDown(combobox, { key: 'ArrowDown' })
+      fireEvent.keyDown(combobox, { key: 'Enter' })
+
+      fireEvent.click(screen.getByTestId('confirm-export-btn'))
+
+      await waitFor(() => {
+        expect(handleExport).toHaveBeenCalledWith(
+          expect.objectContaining({
+            userId: 2001,
+          })
+        )
+      })
+    })
   })
 
   // ──────────────────────────────────────────────────────────────────────────
@@ -461,7 +538,7 @@ describe('TASK-WEB-020: Report Export Module (Excel & PDF)', () => {
 
     it('xuất báo cáo trực tiếp thành công qua exportTimesheetReport', async () => {
       vi.spyOn(attendanceService, 'getAdminAttendance').mockResolvedValue(mockPageResponse)
-      vi.spyOn(attendanceService, 'getAttendanceStats').mockResolvedValue(mockStats)
+      vi.spyOn(attendanceService, 'getDashboardSummary').mockResolvedValue(mockStats)
 
       const exportSpy = vi.spyOn(reportExportService, 'exportTimesheetReport').mockResolvedValueOnce({
         blob: new Blob(['test-xlsx']),
@@ -478,17 +555,13 @@ describe('TASK-WEB-020: Report Export Module (Excel & PDF)', () => {
       fireEvent.click(exportBtn)
 
       await waitFor(() => {
-        expect(exportSpy).toHaveBeenCalledWith(
-          expect.objectContaining({
-            format: 'xlsx',
-          })
-        )
+        expect(exportSpy).toHaveBeenCalledTimes(1)
       })
     })
 
     it('mở modal nâng cao khi click nút open-export-modal-btn', async () => {
       vi.spyOn(attendanceService, 'getAdminAttendance').mockResolvedValue(mockPageResponse)
-      vi.spyOn(attendanceService, 'getAttendanceStats').mockResolvedValue(mockStats)
+      vi.spyOn(attendanceService, 'getDashboardSummary').mockResolvedValue(mockStats)
 
       renderAdminAttendance()
 
@@ -499,6 +572,35 @@ describe('TASK-WEB-020: Report Export Module (Excel & PDF)', () => {
       fireEvent.click(screen.getByTestId('open-export-modal-btn'))
 
       expect(screen.getByTestId('export-report-modal')).toBeTruthy()
+    })
+
+    it('không fallback sang xuất CSV/Excel cục bộ khi API export thất bại (FR-18) và hiển thị toast.error', async () => {
+      vi.spyOn(attendanceService, 'getAdminAttendance').mockResolvedValue(mockPageResponse)
+      vi.spyOn(attendanceService, 'getDashboardSummary').mockResolvedValue(mockStats)
+
+      const clientFallbackSpy = vi.spyOn(reportExportService, 'generateClientExcelReport')
+      const toastErrorSpy = vi.spyOn(toast, 'error')
+
+      vi.spyOn(reportExportService, 'exportTimesheetReport').mockRejectedValueOnce({
+        isAxiosError: true,
+        response: {
+          status: 400,
+          data: { message: 'Vượt quá giới hạn 5.000 dòng xuất báo cáo' },
+        },
+      })
+
+      renderAdminAttendance()
+
+      await waitFor(() => {
+        expect(screen.getByTestId('export-attendance-report-btn')).toBeTruthy()
+      })
+
+      fireEvent.click(screen.getByTestId('export-attendance-report-btn'))
+
+      await waitFor(() => {
+        expect(toastErrorSpy).toHaveBeenCalled()
+      })
+      expect(clientFallbackSpy).not.toHaveBeenCalled()
     })
   })
 
@@ -528,18 +630,49 @@ describe('TASK-WEB-020: Report Export Module (Excel & PDF)', () => {
       renderAdminPayrollPeriod()
 
       await waitFor(() => {
-        expect(screen.getByTestId('export-period-btn-1')).toBeTruthy()
+        expect(screen.getByTestId('period-overflow-btn-1')).toBeTruthy()
       })
 
-      const exportBtn = screen.getByTestId('export-period-btn-1')
+      fireEvent.pointerDown(screen.getByTestId('period-overflow-btn-1'), {
+        button: 0,
+        ctrlKey: false,
+      })
+      const exportBtn = await screen.findByTestId('export-period-btn-1')
       fireEvent.click(exportBtn)
 
       await waitFor(() => {
         expect(exportSpy).toHaveBeenCalledWith({
+          fromDate: '2026-10-01',
+          toDate: '2026-10-31',
           period: '2026-10',
-          format: 'xlsx',
         })
       })
+    })
+  })
+
+  it('ExportReportModal chuẩn hóa lỗi khi xuất thất bại và không làm rò rỉ thông báo lỗi kỹ thuật thô', async () => {
+    const failingExport = vi.fn().mockRejectedValueOnce({
+      isAxiosError: true,
+      response: {
+        status: 500,
+        data: { message: 'SQL syntax error at line 42', code: 'INTERNAL_ERROR' },
+      },
+    })
+    render(
+      <ExportReportModal
+        isOpen={true}
+        onClose={vi.fn()}
+        recordsCount={0}
+        records={[]}
+        onExport={failingExport}
+      />
+    )
+
+    fireEvent.click(screen.getByTestId('confirm-export-btn'))
+
+    await waitFor(() => {
+      const errorBox = screen.getByTestId('export-modal-error')
+      expect(errorBox.textContent).not.toContain('SQL syntax error')
     })
   })
 })

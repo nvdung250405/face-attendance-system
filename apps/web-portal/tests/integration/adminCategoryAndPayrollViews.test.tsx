@@ -27,17 +27,24 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { QueryClientProvider } from '@tanstack/react-query'
+import { TooltipProvider } from '@/components/ui/tooltip'
+import type MockAdapter from 'axios-mock-adapter'
 import { createQueryClient } from '@/services/queryClient'
+import { getUserRoleLabel } from '@/constants/domainLabels'
 import { EmployeeManagementView } from '@/views/admin/EmployeeManagementView'
 import { AdminShiftManagementView } from '@/views/admin/AdminShiftManagementView'
 import { AdminPayrollPeriodView } from '@/views/admin/AdminPayrollPeriodView'
+import { LeaveRecordFormModal } from '@/components/holidays/LeaveRecordFormModal'
+import { toast } from '@/components/ui'
+import { apiClient } from '@/services/apiClient'
 import { useAuthStore } from '@/store/authStore'
 import { usePayrollPeriodStore } from '@/store/payrollPeriodStore'
 import { adminEmployeeService } from '@/services/adminEmployeeService'
-import { employeeService } from '@/services/employeeService'
 import { shiftAdminService } from '@/services/shiftAdminService'
 import { payrollPeriodService } from '@/services/payrollPeriodService'
 import { reportExportService } from '@/services/reportExportService'
+import { createMockServer, restoreMockServer, setupDefaultMockHandlers } from '@tests/mocks'
+import { mockDepartmentList } from '@tests/mocks/fixtures'
 import type {
   EmployeeItem,
   ShiftItem,
@@ -52,6 +59,9 @@ const mockAdminUser: UserProfile = {
   fullName: 'Nguyễn Quản Trị Hệ Thống',
   email: 'admin@company.com',
   role: 'ADMIN',
+  siteId: 1,
+  employmentStatus: 'ACTIVE',
+  biometricStatus: 'ENROLLED',
   status: 'ACTIVE',
   hasBiometric: true,
   hasPin: true,
@@ -64,8 +74,14 @@ const mockEmployees: EmployeeItem[] = [
     employeeCode: 'NV-101',
     fullName: 'Đỗ Hoàng Nam',
     email: 'nam.dh@company.com',
+    siteId: 1,
+    allowedSiteIds: [1],
+    departmentId: 4,
+    departmentName: 'Phòng Kỹ thuật',
     department: 'Phòng Kỹ thuật',
     role: 'EMPLOYEE',
+    employmentStatus: 'ACTIVE',
+    biometricStatus: 'ENROLLED',
     status: 'ACTIVE',
     hasBiometric: true,
     hasPin: true,
@@ -76,8 +92,14 @@ const mockEmployees: EmployeeItem[] = [
     employeeCode: 'NV-102',
     fullName: 'Vũ Minh Hằng',
     email: 'hang.vm@company.com',
+    siteId: 1,
+    allowedSiteIds: [1],
+    departmentId: 2,
+    departmentName: 'Phòng Nhân sự',
     department: 'Phòng Nhân sự',
     role: 'HR_MANAGER',
+    employmentStatus: 'ACTIVE',
+    biometricStatus: 'NOT_CONSENTED',
     status: 'ACTIVE',
     hasBiometric: false,
     hasPin: false,
@@ -89,19 +111,27 @@ const mockShifts: ShiftItem[] = [
   {
     id: 1,
     shiftCode: 'CA_SANG',
+    shiftName: 'Ca Sáng Hành Chính',
     name: 'Ca Sáng Hành Chính',
     startTime: '08:00',
     endTime: '12:00',
     gracePeriodMinutes: 15,
+    maxPairingWindowHours: 14,
+    workingDays: ['MON', 'TUE', 'WED', 'THU', 'FRI'],
+    isOvernight: false,
     isActive: true,
   },
   {
     id: 2,
     shiftCode: 'CA_CHIEU',
+    shiftName: 'Ca Chiều',
     name: 'Ca Chiều',
     startTime: '13:00',
     endTime: '17:30',
     gracePeriodMinutes: 10,
+    maxPairingWindowHours: 14,
+    workingDays: ['MON', 'TUE', 'WED', 'THU', 'FRI'],
+    isOvernight: false,
     isActive: true,
   },
 ]
@@ -121,12 +151,15 @@ function getMondayISO(offsetDays = 0): string {
 const mockAssignments: EmployeeShiftAssignment[] = [
   {
     id: 201,
+    userId: 101,
     employeeId: 101,
     employeeCode: 'NV-101',
     fullName: 'Đỗ Hoàng Nam',
     shiftId: 1,
     shiftCode: 'CA_SANG',
     shiftName: 'Ca Sáng Hành Chính',
+    effectiveFrom: getMondayISO(0),
+    effectiveTo: getMondayISO(4),
     effectiveStartDate: getMondayISO(0),
     effectiveEndDate: getMondayISO(4), // Thứ Sáu
   },
@@ -138,6 +171,9 @@ const mockPayrollPeriods: PayrollPeriodResponse[] = [
     periodYear: 2026,
     periodMonth: 10,
     status: 'OPEN',
+    pendingExcuses: 0,
+    incompleteLogs: 0,
+    openConflicts: 0,
     createdAt: '2026-10-01T00:00:00Z',
   },
   {
@@ -145,6 +181,9 @@ const mockPayrollPeriods: PayrollPeriodResponse[] = [
     periodYear: 2026,
     periodMonth: 9,
     status: 'LOCKED',
+    pendingExcuses: 0,
+    incompleteLogs: 0,
+    openConflicts: 0,
     lockedById: 1,
     lockedByName: 'Nguyễn Quản Trị Hệ Thống',
     lockedAt: '2026-10-05T17:00:00Z',
@@ -153,11 +192,12 @@ const mockPayrollPeriods: PayrollPeriodResponse[] = [
 ]
 
 describe('TASK-WEB-028: Màn Hình Quản Trị Danh Mục & Kỳ Công (UXD-WEB-006, BLD-WEB-023)', () => {
+  let mock: MockAdapter
+
   beforeEach(() => {
     vi.clearAllMocks()
-
-    // Mock confirm
-    window.confirm = vi.fn().mockReturnValue(true)
+    mock = createMockServer(apiClient)
+    setupDefaultMockHandlers(mock)
 
     // Khởi tạo Auth Store
     useAuthStore.setState({
@@ -191,12 +231,21 @@ describe('TASK-WEB-028: Màn Hình Quản Trị Danh Mục & Kỳ Công (UXD-WEB
     })
 
     vi.spyOn(shiftAdminService, 'getShifts').mockResolvedValue(mockShifts)
-    vi.spyOn(shiftAdminService, 'getEmployeeShifts').mockResolvedValue(mockAssignments)
+    vi.spyOn(shiftAdminService, 'getEmployeeShifts').mockResolvedValue({
+      content: mockAssignments,
+      page: 0,
+      size: 100,
+      totalElements: mockAssignments.length,
+      totalPages: 1,
+      first: true,
+      last: true,
+    })
     vi.spyOn(payrollPeriodService, 'getPayrollPeriods').mockResolvedValue(mockPayrollPeriods)
   })
 
   afterEach(() => {
     vi.restoreAllMocks()
+    restoreMockServer(mock)
   })
 
   // ──────────────────────────────────────────────────────────────────────────
@@ -207,9 +256,11 @@ describe('TASK-WEB-028: Màn Hình Quản Trị Danh Mục & Kỳ Công (UXD-WEB
       const qc = createQueryClient()
       return render(
         <QueryClientProvider client={qc}>
-          <MemoryRouter>
-            <EmployeeManagementView />
-          </MemoryRouter>
+          <TooltipProvider>
+            <MemoryRouter>
+              <EmployeeManagementView />
+            </MemoryRouter>
+          </TooltipProvider>
         </QueryClientProvider>
       )
     }
@@ -223,8 +274,8 @@ describe('TASK-WEB-028: Màn Hình Quản Trị Danh Mục & Kỳ Công (UXD-WEB
         expect(screen.getByText('Vũ Minh Hằng')).toBeTruthy()
       })
 
-      // Kiểm tra tiêu đề cột Hành động có class sticky right-0
-      const actionHeader = screen.getByText('Hành động')
+      // Kiểm tra tiêu đề cột Thao tác có class sticky right-0
+      const actionHeader = screen.getByText('Thao tác')
       expect(actionHeader.className).toContain('sticky')
       expect(actionHeader.className).toContain('right-0')
     })
@@ -240,37 +291,52 @@ describe('TASK-WEB-028: Màn Hình Quản Trị Danh Mục & Kỳ Công (UXD-WEB
       fireEvent.change(searchInput, { target: { value: 'NV-101' } })
 
       const deptSelect = screen.getByTestId('filter-department')
-      fireEvent.change(deptSelect, { target: { value: 'Phòng Kỹ thuật' } })
+      fireEvent.click(deptSelect)
+      const deptOption = await screen.findByRole('option', {
+        name: new RegExp(mockDepartmentList[0].departmentName, 'i'),
+      })
+      fireEvent.mouseDown(deptOption)
 
       const roleSelect = screen.getByTestId('filter-role')
-      fireEvent.change(roleSelect, { target: { value: 'EMPLOYEE' } })
+      fireEvent.click(roleSelect)
+      const roleOption = await screen.findByRole('option', {
+        name: getUserRoleLabel('EMPLOYEE'),
+      })
+      fireEvent.mouseDown(roleOption)
 
       await waitFor(() => {
         expect(adminEmployeeService.getEmployees).toHaveBeenCalledWith(
           expect.objectContaining({
-            keyword: 'NV-101',
-            department: 'Phòng Kỹ thuật',
+            search: 'NV-101',
+            departmentId: mockDepartmentList[0].id,
+            role: 'EMPLOYEE',
           })
         )
       })
     })
 
-    it('mở Drawer tạo mới nhân viên và hiển thị TemporaryPasswordModal một lần duy nhất khi tạo thành công (DD-WEB-018)', async () => {
-      const createSpy = vi.spyOn(adminEmployeeService, 'createEmployee').mockResolvedValueOnce({
-        employee: {
-          id: 103,
-          employeeCode: 'NV-103',
-          fullName: 'Trịnh Thăng Bình',
-          email: 'binh.tt@company.com',
-          department: 'Phòng Kinh doanh',
-          role: 'EMPLOYEE',
-          status: 'ACTIVE',
-          hasBiometric: false,
-          hasPin: false,
-          createdAt: '2026-01-01T00:00:00Z',
-        },
-        temporaryPassword: 'TempPassword@123',
-      })
+    it('mở Drawer tạo mới nhân viên không cần initialPassword và gọi createEmployee', async () => {
+      const createdEmployee: EmployeeItem = {
+        id: 103,
+        employeeCode: 'NV-103',
+        fullName: 'Trịnh Thăng Bình',
+        email: 'binh.tt@company.com',
+        siteId: 1,
+        allowedSiteIds: [1],
+        departmentId: mockDepartmentList[0].id,
+        departmentName: mockDepartmentList[0].departmentName,
+        department: mockDepartmentList[0].departmentName,
+        role: 'EMPLOYEE',
+        employmentStatus: 'ACTIVE',
+        biometricStatus: 'NOT_CONSENTED',
+        status: 'ACTIVE',
+        hasBiometric: false,
+        hasPin: false,
+        createdAt: '2026-01-01T00:00:00Z',
+      }
+      const createSpy = vi
+        .spyOn(adminEmployeeService, 'createEmployee')
+        .mockResolvedValueOnce(createdEmployee)
 
       renderEmployeeView()
 
@@ -281,11 +347,14 @@ describe('TASK-WEB-028: Màn Hình Quản Trị Danh Mục & Kỳ Công (UXD-WEB
       // Click nút thêm nhân viên
       fireEvent.click(screen.getByTestId('btn-add-employee'))
 
-      // Drawer hiển thị
+      // Drawer hiển thị (SoD: không có dropdown role trong EmployeeDrawer)
       expect(screen.getByText('Tạo mới hồ sơ nhân sự')).toBeTruthy()
+      expect(screen.queryByTestId('drawer-role')).toBeNull()
 
-      // Nhập form trong Drawer
-      fireEvent.change(screen.getByLabelText(/Mã nhân viên/i), { target: { value: 'NV-103' } })
+      // Nhập form trong Drawer (không còn trường initialPassword theo FR-23 và không nhập tay mã NV)
+      expect(screen.queryByTestId('drawer-initial-password')).toBeNull()
+      expect(screen.getByTestId('employee-code-preview')).toBeTruthy()
+      expect(screen.queryByLabelText(/Mã nhân viên/i)).toBeNull()
       fireEvent.change(screen.getByLabelText(/Họ và tên/i), { target: { value: 'Trịnh Thăng Bình' } })
       fireEvent.change(screen.getByLabelText(/Email/i), { target: { value: 'binh.tt@company.com' } })
 
@@ -295,62 +364,58 @@ describe('TASK-WEB-028: Màn Hình Quản Trị Danh Mục & Kỳ Công (UXD-WEB
       await waitFor(() => {
         expect(createSpy).toHaveBeenCalledWith(
           expect.objectContaining({
-            employeeCode: 'NV-103',
             fullName: 'Trịnh Thăng Bình',
+            email: 'binh.tt@company.com',
           })
         )
-      })
-
-      // Modal mật khẩu tạm thời xuất hiện (Single display - DD-WEB-018)
-      await waitFor(() => {
-        expect(screen.getByTestId('temporary-password-modal')).toBeTruthy()
-        expect(screen.getByTestId('temporary-password-display')).toBeTruthy()
-        expect(screen.getByText('TempPassword@123')).toBeTruthy()
-      })
-
-      // Nút sao chép và cảnh báo đóng
-      expect(screen.getByTestId('btn-copy-temp-password')).toBeTruthy()
-      expect(screen.getByText(/Cảnh báo hiển thị một lần/i)).toBeTruthy()
-      expect(screen.getByText(/duy nhất một lần/i)).toBeTruthy()
-
-      // Đóng modal mật khẩu tạm
-      fireEvent.click(screen.getByTestId('btn-close-temp-password'))
-      await waitFor(() => {
-        expect(screen.queryByTestId('temporary-password-modal')).toBeNull()
+        const calledPayload = createSpy.mock.calls[0]?.[0] as unknown as Record<string, unknown>
+        expect(calledPayload).not.toHaveProperty('employeeCode')
+        expect(calledPayload).not.toHaveProperty('initialPassword')
       })
     })
 
-    it('cấp lại mật khẩu tạm khi click nút reset credentials', async () => {
+    it('đặt lại thông tin đăng nhập khi click nút reset credentials', async () => {
       const resetSpy = vi.spyOn(adminEmployeeService, 'resetCredentials').mockResolvedValueOnce({
-        temporaryPassword: 'NewResetPass#456',
-        message: 'Cấp lại thành công',
+        userId: 101,
+        resetType: 'PASSWORD',
+        sessionsRevoked: true,
+        passwordResetEmailQueued: true,
       })
 
       renderEmployeeView()
 
       await waitFor(() => {
-        expect(screen.getByLabelText('Cấp lại mật khẩu cho Đỗ Hoàng Nam')).toBeTruthy()
+        expect(screen.getByTestId('employee-actions-menu-101')).toBeTruthy()
       })
 
-      fireEvent.click(screen.getByLabelText('Cấp lại mật khẩu cho Đỗ Hoàng Nam'))
+      fireEvent.pointerDown(screen.getByTestId('employee-actions-menu-101'), {
+        button: 0,
+        ctrlKey: false,
+      })
+      const resetBtn = await screen.findByTestId('employee-reset-btn-101')
+      fireEvent.click(resetBtn)
       fireEvent.click(screen.getByTestId('btn-confirm-action'))
 
       await waitFor(() => {
-        expect(resetSpy).toHaveBeenCalledWith(101)
-        expect(screen.getByTestId('temporary-password-modal')).toBeTruthy()
-        expect(screen.getByText('NewResetPass#456')).toBeTruthy()
+        expect(resetSpy).toHaveBeenCalledWith(101, { resetType: 'PASSWORD' })
       })
     })
 
-    it('vô hiệu hóa hồ sơ nhân sự khi click nút chuyển trạng thái', async () => {
+    it('chuyển trạng thái hồ sơ nhân sự khi click nút Đình chỉ / Nghỉ việc', async () => {
       const statusSpy = vi.spyOn(adminEmployeeService, 'updateEmployeeStatus').mockResolvedValueOnce({
         id: 101,
         employeeCode: 'NV-101',
         fullName: 'Đỗ Hoàng Nam',
         email: 'nam.dh@company.com',
+        siteId: 1,
+        allowedSiteIds: [1],
+        departmentId: 4,
+        departmentName: 'Phòng Kỹ thuật',
         department: 'Phòng Kỹ thuật',
         role: 'EMPLOYEE',
-        status: 'INACTIVE',
+        employmentStatus: 'SUSPENDED',
+        biometricStatus: 'ENROLLED',
+        status: 'ACTIVE',
         hasBiometric: true,
         hasPin: true,
         createdAt: '2026-01-01T00:00:00Z',
@@ -359,14 +424,19 @@ describe('TASK-WEB-028: Màn Hình Quản Trị Danh Mục & Kỳ Công (UXD-WEB
       renderEmployeeView()
 
       await waitFor(() => {
-        expect(screen.getByLabelText('Vô hiệu hóa Đỗ Hoàng Nam')).toBeTruthy()
+        expect(screen.getByTestId('employee-actions-menu-101')).toBeTruthy()
       })
 
-      fireEvent.click(screen.getByLabelText('Vô hiệu hóa Đỗ Hoàng Nam'))
+      fireEvent.pointerDown(screen.getByTestId('employee-actions-menu-101'), {
+        button: 0,
+        ctrlKey: false,
+      })
+      const toggleBtn = await screen.findByTestId('employee-toggle-btn-101')
+      fireEvent.click(toggleBtn)
       fireEvent.click(screen.getByTestId('btn-confirm-action'))
 
       await waitFor(() => {
-        expect(statusSpy).toHaveBeenCalledWith(101, 'INACTIVE')
+        expect(statusSpy).toHaveBeenCalledWith(101, { employmentStatus: 'SUSPENDED' })
       })
     })
 
@@ -395,15 +465,20 @@ describe('TASK-WEB-028: Màn Hình Quản Trị Danh Mục & Kỳ Công (UXD-WEB
       })
     })
 
-    it('mở EmployeeDrawer từ nút chỉnh sửa trong EmployeeDetailDrawer và cập nhật vai trò người dùng (updateUserRole)', async () => {
-      const updateRoleSpy = vi.spyOn(employeeService, 'updateUserRole').mockResolvedValue(undefined)
+    it('mở EmployeeDrawer từ nút chỉnh sửa trong EmployeeDetailDrawer và ChangeRoleModal từ nút Đổi vai trò', async () => {
       const updateEmployeeSpy = vi.spyOn(adminEmployeeService, 'updateEmployee').mockResolvedValue({
         id: 101,
         employeeCode: 'NV-101',
-        fullName: 'Đỗ Hoàng Nam',
+        fullName: 'Đỗ Hoàng Nam (Updated)',
         email: 'nam.dh@company.com',
+        siteId: 1,
+        allowedSiteIds: [1],
+        departmentId: 4,
+        departmentName: 'Phòng Kỹ thuật',
         department: 'Phòng Kỹ thuật',
-        role: 'HR_MANAGER',
+        role: 'EMPLOYEE',
+        employmentStatus: 'ACTIVE',
+        biometricStatus: 'ENROLLED',
         status: 'ACTIVE',
         hasBiometric: true,
         hasPin: true,
@@ -423,31 +498,28 @@ describe('TASK-WEB-028: Màn Hình Quản Trị Danh Mục & Kỳ Công (UXD-WEB
         const drawer = screen.getByTestId('employee-detail-drawer')
         expect(drawer).toBeTruthy()
         expect(within(drawer).getByTestId('employee-detail-edit-btn')).toBeTruthy()
+        expect(within(drawer).getByTestId('employee-role-switch-btn')).toBeTruthy()
       })
 
       // 2. Click nút "Chỉnh sửa hồ sơ" bên trong EmployeeDetailDrawer
       fireEvent.click(screen.getByTestId('employee-detail-edit-btn'))
 
-      // EmployeeDetailDrawer đóng và EmployeeDrawer mở
       await waitFor(() => {
         expect(screen.queryByTestId('employee-detail-drawer')).toBeNull()
         expect(screen.getByTestId('employee-drawer')).toBeTruthy()
         expect(screen.getByText('Chỉnh sửa hồ sơ nhân sự')).toBeTruthy()
       })
 
-      // 3. Thay đổi vai trò người dùng sang HR_MANAGER
-      const roleSelect = screen.getByTestId('drawer-role')
-      fireEvent.change(roleSelect, { target: { value: 'HR_MANAGER' } })
-
-      // 4. Lưu hồ sơ
+      fireEvent.change(screen.getByTestId('drawer-full-name'), {
+        target: { value: 'Đỗ Hoàng Nam (Updated)' },
+      })
       fireEvent.click(screen.getByTestId('drawer-btn-submit'))
 
       await waitFor(() => {
-        expect(updateRoleSpy).toHaveBeenCalledWith(101, 'HR_MANAGER')
         expect(updateEmployeeSpy).toHaveBeenCalledWith(
           101,
           expect.objectContaining({
-            role: 'HR_MANAGER',
+            fullName: 'Đỗ Hoàng Nam (Updated)',
           })
         )
       })
@@ -462,9 +534,11 @@ describe('TASK-WEB-028: Màn Hình Quản Trị Danh Mục & Kỳ Công (UXD-WEB
       const qc = createQueryClient()
       return render(
         <QueryClientProvider client={qc}>
-          <MemoryRouter>
-            <AdminShiftManagementView />
-          </MemoryRouter>
+          <TooltipProvider>
+            <MemoryRouter>
+              <AdminShiftManagementView />
+            </MemoryRouter>
+          </TooltipProvider>
         </QueryClientProvider>
       )
     }
@@ -478,8 +552,8 @@ describe('TASK-WEB-028: Màn Hình Quản Trị Danh Mục & Kỳ Công (UXD-WEB
         expect(screen.getByText('CA_SANG')).toBeTruthy()
       })
 
-      // Tiêu đề Thao Tác có class sticky right-0
-      const actionHeader = screen.getAllByText('Thao Tác')[0]
+      // Tiêu đề Thao tác có class sticky right-0
+      const actionHeader = screen.getAllByText('Thao tác')[0]
       expect(actionHeader?.className).toContain('sticky')
       expect(actionHeader?.className).toContain('right-0')
     })
@@ -488,10 +562,14 @@ describe('TASK-WEB-028: Màn Hình Quản Trị Danh Mục & Kỳ Công (UXD-WEB
       const createShiftSpy = vi.spyOn(shiftAdminService, 'createShift').mockResolvedValueOnce({
         id: 3,
         shiftCode: 'CA_TOI',
+        shiftName: 'Ca Tối',
         name: 'Ca Tối',
         startTime: '18:00',
         endTime: '22:00',
         gracePeriodMinutes: 15,
+        maxPairingWindowHours: 14,
+        workingDays: ['MON', 'TUE', 'WED', 'THU', 'FRI'],
+        isOvernight: false,
         isActive: true,
       })
 
@@ -504,15 +582,12 @@ describe('TASK-WEB-028: Màn Hình Quản Trị Danh Mục & Kỳ Công (UXD-WEB
       fireEvent.click(screen.getByTestId('open-create-shift-drawer-btn'))
 
       expect(screen.getByTestId('shift-drawer')).toBeTruthy()
-      expect(screen.getByText('Tạo Mới Ca Làm Việc')).toBeTruthy()
+      expect(screen.getByText('Tạo mới ca làm việc')).toBeTruthy()
       expect(screen.getByTestId('shift-code-preview')).toBeTruthy()
-      expect(screen.getByTestId('toggle-custom-shift-code')).toBeTruthy()
+      expect(screen.queryByTestId('toggle-custom-shift-code')).toBeNull()
+      expect(screen.queryByTestId('input-shift-code')).toBeNull()
 
-      // Mở toggle tùy chỉnh mã ca thủ công
-      fireEvent.click(screen.getByTestId('toggle-custom-shift-code'))
-
-      // Nhập form Drawer
-      fireEvent.change(screen.getByTestId('input-shift-code'), { target: { value: 'CA_TOI' } })
+      // Nhập form Modal không cần điền tay mã ca
       fireEvent.change(screen.getByTestId('input-shift-name'), { target: { value: 'Ca Tối' } })
       fireEvent.change(screen.getByTestId('input-shift-start-time'), { target: { value: '18:00' } })
       fireEvent.change(screen.getByTestId('input-shift-end-time'), { target: { value: '22:00' } })
@@ -523,10 +598,11 @@ describe('TASK-WEB-028: Màn Hình Quản Trị Danh Mục & Kỳ Công (UXD-WEB
       await waitFor(() => {
         expect(createShiftSpy).toHaveBeenCalledWith(
           expect.objectContaining({
-            shiftCode: 'CA_TOI',
-            name: 'Ca Tối',
+            shiftName: 'Ca Tối',
           })
         )
+        const calledPayload = createShiftSpy.mock.calls[0]?.[0] as unknown as Record<string, unknown>
+        expect(calledPayload).not.toHaveProperty('shiftCode')
       })
     })
 
@@ -592,7 +668,7 @@ describe('TASK-WEB-028: Màn Hình Quản Trị Danh Mục & Kỳ Công (UXD-WEB
       // Drawer Phân ca mở ra với ngày được điền sẵn
       await waitFor(() => {
         expect(screen.getByTestId('assign-shift-drawer')).toBeTruthy()
-        expect(screen.getByText('Phân Ca Nhân Sự Theo Khoảng Ngày')).toBeTruthy()
+        expect(screen.getByText('Phân ca nhân sự theo khoảng ngày')).toBeTruthy()
       })
     })
 
@@ -632,9 +708,11 @@ describe('TASK-WEB-028: Màn Hình Quản Trị Danh Mục & Kỳ Công (UXD-WEB
       const qc = createQueryClient()
       return render(
         <QueryClientProvider client={qc}>
-          <MemoryRouter>
-            <AdminPayrollPeriodView />
-          </MemoryRouter>
+          <TooltipProvider>
+            <MemoryRouter>
+              <AdminPayrollPeriodView />
+            </MemoryRouter>
+          </TooltipProvider>
         </QueryClientProvider>
       )
     }
@@ -647,9 +725,17 @@ describe('TASK-WEB-028: Màn Hình Quản Trị Danh Mục & Kỳ Công (UXD-WEB
         expect(screen.getByTestId('payroll-period-row-2')).toBeTruthy()
       })
 
-      const header = screen.getByText('Thao Tác Quản Trị')
+      const header = screen.getByText('Thao tác')
       expect(header.className).toContain('sticky')
       expect(header.className).toContain('right-0')
+
+      // Phase 2 (PLAN-REV-03): bộ chọn năm tách khỏi PageHeader xuống FilterToolbar (SearchableCombobox h-9) và nút Làm mới dùng size="md"
+      const yearSelect = screen.getByTestId('select-payroll-year')
+      expect(yearSelect.getAttribute('role')).toBe('combobox')
+      expect(yearSelect.className).toContain('h-9')
+      const heading = screen.getByRole('heading', { level: 1 })
+      expect(heading.closest('div')?.parentElement?.contains(yearSelect)).toBe(false)
+      expect(screen.getByTestId('refresh-payroll-periods-btn').className).toContain('h-10')
     })
 
     it('hiển thị cảnh báo nghiệp vụ trên đầu bảng khi chọn kỳ đã chốt (UXD-WEB-006)', async () => {
@@ -674,6 +760,9 @@ describe('TASK-WEB-028: Màn Hình Quản Trị Danh Mục & Kỳ Công (UXD-WEB
         periodYear: 2026,
         periodMonth: 10,
         status: 'LOCKED',
+        pendingExcuses: 0,
+        incompleteLogs: 0,
+        openConflicts: 0,
         lockedByName: 'Nguyễn Quản Trị Hệ Thống',
         lockedAt: new Date().toISOString(),
         createdAt: '2026-10-01T00:00:00Z',
@@ -688,23 +777,30 @@ describe('TASK-WEB-028: Màn Hình Quản Trị Danh Mục & Kỳ Công (UXD-WEB
       // Click nút chốt kỳ
       fireEvent.click(screen.getByTestId('lock-period-btn-1'))
 
-      // Modal xác nhận chốt
+      // Modal xác nhận chốt SPRUCE 2 bước
       expect(screen.getByTestId('lock-payroll-modal')).toBeTruthy()
 
-      // Xác nhận chốt
-      fireEvent.click(screen.getByTestId('confirm-lock-period-btn'))
+      const confirmBtn = screen.getByTestId('lock-payroll-modal-confirm') as HTMLButtonElement
+      expect(confirmBtn.disabled).toBe(true)
+
+      fireEvent.click(screen.getByTestId('lock-payroll-modal-ack-checkbox'))
+      expect(confirmBtn.disabled).toBe(false)
+      fireEvent.click(confirmBtn)
 
       await waitFor(() => {
         expect(lockSpy).toHaveBeenCalledWith('2026-10')
       })
     })
 
-    it('yêu cầu nhập lý do kiểm toán khi mở lại kỳ công đã chốt', async () => {
+    it('yêu cầu nhập lý do kiểm toán và xác nhận SPRUCE khi mở lại kỳ công đã chốt', async () => {
       const unlockSpy = vi.spyOn(payrollPeriodService, 'unlockPeriod').mockResolvedValueOnce({
         id: 2,
         periodYear: 2026,
         periodMonth: 9,
         status: 'OPEN',
+        pendingExcuses: 0,
+        incompleteLogs: 0,
+        openConflicts: 0,
         createdAt: '2026-09-01T00:00:00Z',
       })
 
@@ -718,26 +814,25 @@ describe('TASK-WEB-028: Màn Hình Quản Trị Danh Mục & Kỳ Công (UXD-WEB
 
       // Modal mở lại kỳ công
       expect(screen.getByTestId('unlock-payroll-modal')).toBeTruthy()
+      expect(screen.getByText('Mở lại kỳ công đã chốt')).toBeTruthy()
+      expect(screen.queryByText('Mở Lại Kỳ Công Đã Chốt')).toBeNull()
 
-      const submitBtn = screen.getByTestId('confirm-unlock-period-btn')
+      const submitBtn = screen.getByTestId('unlock-payroll-modal-confirm') as HTMLButtonElement
+      expect(submitBtn.disabled).toBe(true)
 
-      // Nếu không nhập lý do -> báo lỗi kiểm toán
-      fireEvent.click(submitBtn)
-      await waitFor(() => {
-        expect(screen.getByTestId('unlock-modal-error')).toBeTruthy()
-      })
-
-      // Nhập lý do hợp lệ (> 5 ký tự)
+      // Nhập lý do hợp lệ (>= 5 ký tự) & tick checkbox SPRUCE
       const reasonInput = screen.getByTestId('input-unlock-reason')
       fireEvent.change(reasonInput, {
         target: { value: 'Bổ sung giải trình công tác của phòng kinh doanh theo biên bản HR' },
       })
+      fireEvent.click(screen.getByTestId('unlock-payroll-modal-ack-checkbox'))
 
+      expect(submitBtn.disabled).toBe(false)
       fireEvent.click(submitBtn)
 
       await waitFor(() => {
         expect(unlockSpy).toHaveBeenCalledWith('2026-09', {
-          reason: 'Bổ sung giải trình công tác của phòng kinh doanh theo biên bản HR',
+          unlockReason: 'Bổ sung giải trình công tác của phòng kinh doanh theo biên bản HR',
         })
       })
     })
@@ -751,16 +846,167 @@ describe('TASK-WEB-028: Màn Hình Quản Trị Danh Mục & Kỳ Công (UXD-WEB
       renderPayrollPeriodView()
 
       await waitFor(() => {
-        expect(screen.getByTestId('export-period-btn-1')).toBeTruthy()
+        expect(screen.getByTestId('period-overflow-btn-1')).toBeTruthy()
       })
 
-      fireEvent.click(screen.getByTestId('export-period-btn-1'))
+      fireEvent.pointerDown(screen.getByTestId('period-overflow-btn-1'), {
+        button: 0,
+        ctrlKey: false,
+      })
+      const exportBtn = await screen.findByTestId('export-period-btn-1')
+      fireEvent.click(exportBtn)
 
       await waitFor(() => {
         expect(exportSpy).toHaveBeenCalledWith({
+          fromDate: '2026-10-01',
+          toDate: '2026-10-31',
           period: '2026-10',
-          format: 'xlsx',
         })
+      })
+    })
+
+    it('hiển thị lỗi rõ ràng và không tải CSV rỗng khi xuất báo cáo kỳ công thất bại (FR-18)', async () => {
+      const exportSpy = vi
+        .spyOn(reportExportService, 'exportTimesheetReport')
+        .mockRejectedValueOnce(new Error('Vượt quá giới hạn 5.000 dòng'))
+      const fallbackSpy = vi.spyOn(reportExportService, 'generateClientExcelReport')
+
+      renderPayrollPeriodView()
+
+      await waitFor(() => {
+        expect(screen.getByTestId('period-overflow-btn-1')).toBeTruthy()
+      })
+
+      fireEvent.pointerDown(screen.getByTestId('period-overflow-btn-1'), {
+        button: 0,
+        ctrlKey: false,
+      })
+      const exportBtn = await screen.findByTestId('export-period-btn-1')
+      fireEvent.click(exportBtn)
+
+      await waitFor(() => {
+        expect(exportSpy).toHaveBeenCalledTimes(1)
+        expect(fallbackSpy).not.toHaveBeenCalled()
+      })
+    })
+
+    it('UXE-12/16/17: AdminPayrollPeriodView dùng Badge chuẩn, <tr> có class group, và không toast.error trùng khi unlock lỗi', async () => {
+      vi.spyOn(payrollPeriodService, 'unlockPeriod').mockRejectedValueOnce(
+        new Error('Mở khóa thất bại từ backend')
+      )
+      const toastErrorSpy = vi.spyOn(toast, 'error')
+
+      renderPayrollPeriodView()
+
+      await waitFor(() => {
+        expect(screen.getByTestId('payroll-period-row-2')).toBeTruthy()
+      })
+
+      // UXE-17: <tr> có className="group"
+      expect(screen.getByTestId('payroll-period-row-2').className).toContain('group')
+
+      // UXE-16: period-status-badge-2 là Badge component (data-slot="badge")
+      expect(screen.getByTestId('period-status-badge-2').getAttribute('data-slot')).toBe('badge')
+
+      // UXE-12: mở lại kỳ công thất bại không gọi toast.error trùng
+      fireEvent.click(screen.getByTestId('unlock-period-btn-2'))
+      await waitFor(() => {
+        expect(screen.getByTestId('unlock-payroll-modal')).toBeTruthy()
+      })
+      fireEvent.change(screen.getByTestId('input-unlock-reason'), {
+        target: { value: 'Cập nhật lại dữ liệu bảng công theo yêu cầu.' },
+      })
+      fireEvent.click(screen.getByTestId('unlock-payroll-modal-ack-checkbox'))
+      fireEvent.click(screen.getByTestId('unlock-payroll-modal-confirm'))
+
+      await waitFor(() => {
+        expect(screen.getByText(/Mở khóa thất bại từ backend/)).toBeTruthy()
+      })
+      expect(toastErrorSpy).not.toHaveBeenCalled()
+    })
+
+    it('không bắn trùng toast.error khi InlineErrorBanner hiển thị lỗi tải danh sách kỳ công và hỗ trợ Thử lại', async () => {
+      const toastErrorSpy = vi.spyOn(toast, 'error')
+      const getPeriodsSpy = vi
+        .spyOn(payrollPeriodService, 'getPayrollPeriods')
+        .mockRejectedValueOnce(new Error('Lỗi tải kỳ công từ server'))
+        .mockResolvedValueOnce([
+          {
+            id: 1,
+            periodYear: 2026,
+            periodMonth: 12,
+            status: 'OPEN',
+            pendingExcuses: 0,
+            incompleteLogs: 0,
+            openConflicts: 0,
+          },
+        ])
+
+      renderPayrollPeriodView()
+
+      await waitFor(() => {
+        expect(screen.getByTestId('payroll-error-alert')).toBeTruthy()
+      })
+      expect(screen.getByTestId('payroll-error-alert').textContent).toContain('Lỗi tải kỳ công từ server')
+      expect(toastErrorSpy).not.toHaveBeenCalled()
+
+      fireEvent.click(
+        within(screen.getByTestId('payroll-error-alert')).getByRole('button', { name: /Thử lại/i })
+      )
+
+      await waitFor(() => {
+        expect(getPeriodsSpy).toHaveBeenCalledTimes(2)
+        expect(screen.getByTestId('payroll-period-row-1')).toBeTruthy()
+      })
+    })
+
+    it('UXE-05: LeaveRecordFormModal gắn aria-invalid + aria-describedby và xóa lỗi ngày cũ khi đổi input ngày', async () => {
+      render(
+        <LeaveRecordFormModal
+          isOpen={true}
+          onClose={vi.fn()}
+          employees={[
+            {
+              id: 201,
+              employeeCode: 'NV-201',
+              fullName: 'Trần Văn B',
+              email: 'b@example.com',
+              role: 'EMPLOYEE',
+              siteId: 1,
+              employmentStatus: 'ACTIVE',
+              biometricStatus: 'ENROLLED',
+              status: 'ACTIVE',
+            },
+          ]}
+          onSuccess={vi.fn()}
+          onCreateLeaveRecord={vi.fn()}
+        />
+      )
+
+      fireEvent.click(screen.getByTestId('leave-employee-select'))
+      fireEvent.mouseDown(screen.getByRole('option', { name: /Trần Văn B/ }))
+      fireEvent.change(screen.getByTestId('leave-start-date-input'), {
+        target: { value: '2026-11-20' },
+      })
+      fireEvent.change(screen.getByTestId('leave-end-date-input'), {
+        target: { value: '2026-11-10' },
+      })
+      fireEvent.click(screen.getByTestId('submit-leave-btn'))
+
+      await waitFor(() => {
+        const startInput = screen.getByTestId('leave-start-date-input')
+        expect(startInput.getAttribute('aria-invalid')).toBe('true')
+        expect(startInput.getAttribute('aria-describedby')).toBeTruthy()
+      })
+
+      // Đổi ngày kết thúc hợp lệ -> xóa lỗi ngày cũ
+      fireEvent.change(screen.getByTestId('leave-end-date-input'), {
+        target: { value: '2026-11-25' },
+      })
+
+      await waitFor(() => {
+        expect(screen.getByTestId('leave-start-date-input').getAttribute('aria-invalid')).toBeNull()
+        expect(screen.queryByTestId('leave-form-error')).toBeNull()
       })
     })
   })
