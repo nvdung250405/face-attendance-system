@@ -65,6 +65,7 @@ describe('New Modals Coverage (CreateManualAttendance, BulkImportEmployees, Chan
       )
 
       const userCombobox = await screen.findByLabelText(/Nhân sự/i)
+      await waitFor(() => expect((userCombobox as HTMLButtonElement).disabled).toBe(false))
       fireEvent.click(userCombobox)
       const opt1042 = await screen.findByRole('option', { name: /NV-1042/i })
       fireEvent.mouseDown(opt1042)
@@ -118,6 +119,7 @@ describe('New Modals Coverage (CreateManualAttendance, BulkImportEmployees, Chan
       )
 
       const userCombobox2 = await screen.findByLabelText(/Nhân sự/i)
+      await waitFor(() => expect((userCombobox2 as HTMLButtonElement).disabled).toBe(false))
       fireEvent.click(userCombobox2)
       const opt1042Again = await screen.findByRole('option', { name: /NV-1042/i })
       fireEvent.mouseDown(opt1042Again)
