@@ -287,6 +287,10 @@ editorial_and_ux_standards:
     modal_safety_and_a11y:
       dialog_content_invariant: "Cấm ghi đè thuộc tính position (như relative) hoặc bóp kích thước trên DialogContent."
       unified_dialog_primitives: "Mọi hộp thoại Tạo mới, Chỉnh sửa, Xóa / Xác nhận và Xem chi tiết bắt buộc đi qua Modal, InAppConfirmDialog hoặc DestructiveConfirmDialog."
+    auto_generated_business_codes:
+      summary: "Mã định danh của 5 đối tượng (UI-04 Nhân sự, UI-05 Cơ sở, UI-06 Phòng ban, UI-07 Ca làm việc, UI-12 Trạm chấm công) do hệ thống tự động cấp; mọi biểu mẫu tạo mới tuyệt đối không có ô nhập mã thủ công và không có mục 'Tùy chỉnh mã (nâng cao)'."
+      create_mode_preview: "Ở chế độ tạo mới (create), chỉ hiển thị 1 khung chỉ đọc thống nhất 'Mã dự kiến do hệ thống cấp' tính theo tên/phòng ban/vị trí đang nhập (mã chính thức do máy chủ cấp và bảo đảm duy nhất)."
+      edit_mode_readonly: "Ở chế độ chỉnh sửa (edit), chỉ hiển thị mã đã cấp ở dạng chỉ đọc (không cho sửa)."
 
 # ==============================================================================
 # 3. KHUNG MẪU TRANG (PAGE TEMPLATES)
@@ -698,6 +702,7 @@ screens:
     description: "Thiết lập danh mục cơ sở làm việc, múi giờ chuẩn theo từng địa điểm và bật hoặc tạm ngừng hoạt động cơ sở."
     behavioral_rules:
       - "Múi giờ cơ sở dùng làm mốc xác định ngày công cho toàn bộ trạm gắn với cơ sở đó."
+      - "Mã cơ sở do hệ thống tự động cấp duy nhất theo tên cơ sở khi tạo mới và cố định ở dạng chỉ đọc khi chỉnh sửa."
     interaction_spec:
       primary_cta: "Thêm cơ sở"
       filters:
@@ -727,7 +732,7 @@ screens:
     traces: ["[FR-11]"]
     description: "Quản lý cơ cấu phòng ban theo từng cơ sở làm việc để phân loại nhân sự, theo dõi bảng công và xuất báo cáo."
     behavioral_rules:
-      - "Cho phép lọc danh sách theo cơ sở và trạng thái hoạt động; mã phòng ban là duy nhất."
+      - "Cho phép lọc danh sách theo cơ sở và trạng thái hoạt động; mã phòng ban do hệ thống tự động cấp duy nhất theo tên phòng ban và không thay đổi khi chỉnh sửa."
     interaction_spec:
       primary_cta: "Thêm phòng ban"
       filters:
@@ -937,7 +942,7 @@ screens:
     description: "Đăng ký trạm chấm công mới theo cơ sở, cấu hình thời hạn ngoại tuyến, xoay vòng khóa kết nối và theo dõi tình trạng trực tuyến của toàn bộ thiết bị."
     behavioral_rules:
       - "Cập nhật trạng thái trực tuyến và số bản ghi lỗi chờ xử lý của từng trạm theo thời gian thực; hiển thị cảnh báo gọn khi mất kết nối kênh cập nhật."
-      - "Mã trạm do quản trị viên chỉ định là duy nhất; khi xoay vòng khóa chỉ hiển thị khóa mới một lần duy nhất trong ReissuedTokenDialog."
+      - "Mã trạm do hệ thống tự động cấp duy nhất theo vị trí lắp đặt; khi xoay vòng khóa chỉ hiển thị khóa mới một lần duy nhất trong ReissuedTokenDialog."
     interaction_spec:
       primary_cta: "Đăng ký trạm"
       filters:

@@ -3031,9 +3031,13 @@ components:
 
     SiteRequest:
       type: object
-      required: [siteCode, siteName, timezone]
+      required: [siteName, timezone]
       properties:
-        siteCode: { type: string, maxLength: 32 }
+        siteCode:
+          type: string
+          maxLength: 32
+          nullable: true
+          description: Tùy chọn; hệ thống tự động cấp duy nhất bởi BusinessCodeGenerator theo chuẩn SITE-[SLUG]-[STT] khi tạo mới (không nhận mã nhập thủ công từ giao diện tạo mới); không thay đổi khi cập nhật.
         siteName: { type: string, maxLength: 128 }
         timezone: { type: string, default: Asia/Ho_Chi_Minh }
         isActive: { type: boolean, default: true }
@@ -3057,9 +3061,13 @@ components:
 
     DepartmentRequest:
       type: object
-      required: [departmentCode, departmentName]
+      required: [departmentName]
       properties:
-        departmentCode: { type: string, maxLength: 32 }
+        departmentCode:
+          type: string
+          maxLength: 32
+          nullable: true
+          description: Tùy chọn; hệ thống tự động cấp duy nhất bởi BusinessCodeGenerator theo chuẩn DEPT-[SLUG]-[STT] khi tạo mới (không nhận mã nhập thủ công từ giao diện tạo mới); không thay đổi khi cập nhật.
         departmentName: { type: string, maxLength: 128 }
         siteId: { type: integer, format: int64, nullable: true }
         isActive: { type: boolean, default: true }
@@ -3090,9 +3098,13 @@ components:
 
     ShiftRequest:
       type: object
-      required: [shiftCode, shiftName, startTime, endTime, workingDays]
+      required: [shiftName, startTime, endTime, workingDays]
       properties:
-        shiftCode: { type: string, maxLength: 32 }
+        shiftCode:
+          type: string
+          maxLength: 32
+          nullable: true
+          description: Tùy chọn; hệ thống tự động cấp duy nhất bởi BusinessCodeGenerator theo chuẩn SHF-[TYPE]-[HHmmHHmm] khi tạo mới (không nhận mã nhập thủ công từ giao diện tạo mới); không thay đổi khi cập nhật.
         shiftName: { type: string, maxLength: 64 }
         startTime: { type: string, example: '08:00:00' }
         endTime: { type: string, example: '17:00:00' }
@@ -3382,9 +3394,13 @@ components:
         luôn mặc định role = EMPLOYEE; chỉ ADMIN mới có thể nâng/đổi vai trò qua PATCH /api/v1/admin/users/{id}/role.
         Không nhận mật khẩu tạm: mặc định password_hash = NULL (đồng bộ FR-22) và Backend tự động xếp hàng
         gửi email kích hoạt tài khoản qua luồng FR-23.
-      required: [employeeCode, fullName, email, siteId]
+      required: [fullName, email, siteId]
       properties:
-        employeeCode: { type: string, maxLength: 32 }
+        employeeCode:
+          type: string
+          maxLength: 32
+          nullable: true
+          description: Tùy chọn; hệ thống tự động cấp duy nhất bởi BusinessCodeGenerator theo chuẩn EMP-[DEPT]-[YY][SEQ] khi tạo mới (không nhận mã nhập thủ công từ giao diện tạo mới; luồng nhập hàng loạt từ tệp vẫn hỗ trợ cột tùy chọn này).
         fullName: { type: string, maxLength: 128 }
         email: { type: string, format: email }
         siteId: { type: integer, format: int64 }
@@ -3455,14 +3471,15 @@ components:
 
     KioskRequest:
       type: object
-      required: [id, siteId, locationName]
+      required: [siteId, locationName]
       properties:
         id:
           type: string
           maxLength: 64
+          nullable: true
           pattern: '^[A-Z0-9][A-Z0-9_-]{2,63}$'
-          example: KSK-HCM-01
-          description: Mã định danh Kiosk duy nhất khớp 1:1 với kiosks.id; trả 409 CONFLICT khi trùng (tuyệt đối không âm thầm sinh mã thay thế).
+          example: KSK-LOBBY-01
+          description: Tùy chọn khi đăng ký mới; hệ thống tự động cấp duy nhất bởi BusinessCodeGenerator theo chuẩn KSK-[LOC]-[STT/FLxx] (không nhận mã nhập thủ công từ giao diện tạo mới); trả 409 CONFLICT nếu cung cấp mã trùng.
         siteId: { type: integer, format: int64 }
         locationName: { type: string, maxLength: 128 }
         offlineCacheTtlHours: { type: integer, minimum: 1, maximum: 168, default: 24 }
