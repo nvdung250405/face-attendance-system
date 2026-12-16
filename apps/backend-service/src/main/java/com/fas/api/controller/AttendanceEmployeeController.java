@@ -75,21 +75,4 @@ public class AttendanceEmployeeController {
         Long userId = currentUserService.getCurrentUserId(principal);
         return employeeAttendanceQueryService.getMonthlyAttendanceCalendar(userId, year, month);
     }
-
-    /**
-     * Legacy alias for paginated personal attendance logs ({@code GET /api/v1/employee/attendance/logs}).
-     */
-    @Deprecated(forRemoval = true)
-    @GetMapping("/logs")
-    @ResponseStatus(HttpStatus.OK)
-    public PageResponse<AttendanceLogItem> getPersonalAttendanceLogs(
-            @RequestParam(name = "year", required = false) Integer year,
-            @RequestParam(name = "month", required = false) Integer month,
-            @PageableDefault(size = 20, sort = "punchTimestamp", direction = Sort.Direction.DESC) Pageable pageable,
-            Principal principal) {
-        Long userId = currentUserService.getCurrentUserId(principal);
-        Page<AttendanceLogItem> page = employeeAttendanceQueryService
-                .getPersonalAttendanceLogs(userId, year, month, pageable);
-        return PageResponse.from(page);
-    }
 }

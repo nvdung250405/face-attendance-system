@@ -197,6 +197,9 @@ public class AuditQueryService {
             if (activeTemplatesCount == 0 && hasActiveTemplates) {
                 activeTemplatesCount = 1;
             }
+            int pendingPurgeTemplatesCount = !allTemplates.isEmpty()
+                    ? allTemplates.size()
+                    : (hasActiveTemplates ? 1 : 0);
 
             return new RetentionScheduleItem(
                     user.getId(),
@@ -209,6 +212,7 @@ public class AuditQueryService {
                     scheduledDateStr,
                     scheduledDateStr,
                     activeTemplatesCount,
+                    pendingPurgeTemplatesCount,
                     isDisposed,
                     isDisposed && termDate != null && !termDate.plusDays(20).isAfter(today) ? user.getUpdatedAt() : null,
                     "EMPLOYEE_TERMINATION"

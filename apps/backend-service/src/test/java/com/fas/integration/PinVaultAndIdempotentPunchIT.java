@@ -76,7 +76,7 @@ class PinVaultAndIdempotentPunchIT extends AbstractPostgresIT {
 
         // Employee sets 6-digit PIN -> Argon2id hash stored
         HttpResponse<String> pinSetupResp = postJson("/api/v1/employee/pin",
-                new PinManagementRequest(null, PIN_CODE, null, PIN_CODE),
+                new PinManagementRequest(null, PIN_CODE),
                 empJwt);
         assertThat(pinSetupResp.statusCode()).isEqualTo(200);
         assertThat(objectMapper.readTree(pinSetupResp.body()).get("hasPin").asBoolean()).isTrue();

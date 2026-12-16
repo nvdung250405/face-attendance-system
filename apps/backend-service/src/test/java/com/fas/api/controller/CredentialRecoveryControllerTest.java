@@ -62,8 +62,8 @@ class CredentialRecoveryControllerTest {
     @DisplayName("Admin đặt lại thông tin xác thực (BOTH) thành công -> trả về userId, resetType, sessionsRevoked")
     void resetCredentials_WithBody_Success() throws Exception {
         ResetCredentialsRequest request = new ResetCredentialsRequest(
-                ResetCredentialsRequest.ResetType.BOTH, "NewPass@123", "654321");
-        ResetCredentialsResponse response = new ResetCredentialsResponse(1042L, "BOTH", true, null);
+                ResetCredentialsRequest.ResetType.BOTH, "654321");
+        ResetCredentialsResponse response = new ResetCredentialsResponse(1042L, "BOTH", true, true);
 
         when(currentUserService.getCurrentUserId(any())).thenReturn(1L);
         when(credentialRecoveryService.resetCredentials(eq(1042L), any(ResetCredentialsRequest.class), eq(1L)))
@@ -76,7 +76,8 @@ class CredentialRecoveryControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.userId").value(1042))
                 .andExpect(jsonPath("$.resetType").value("BOTH"))
-                .andExpect(jsonPath("$.sessionsRevoked").value(true));
+                .andExpect(jsonPath("$.sessionsRevoked").value(true))
+                .andExpect(jsonPath("$.passwordResetEmailQueued").value(true));
 
         verify(credentialRecoveryService).resetCredentials(eq(1042L), any(ResetCredentialsRequest.class), eq(1L));
     }
@@ -85,7 +86,7 @@ class CredentialRecoveryControllerTest {
     @DisplayName("HR_MANAGER đặt lại cho ADMIN -> trả về 403 SOD_VIOLATION")
     void resetCredentials_SodViolation_Returns403() throws Exception {
         ResetCredentialsRequest request = new ResetCredentialsRequest(
-                ResetCredentialsRequest.ResetType.PASSWORD, null, null);
+                ResetCredentialsRequest.ResetType.PASSWORD, null);
 
         when(currentUserService.getCurrentUserId(any())).thenReturn(10L);
         when(credentialRecoveryService.resetCredentials(eq(1L), any(), eq(10L)))

@@ -65,15 +65,11 @@ public class EmployeePinController {
         Long userId = currentUserService.getCurrentUserId(principal);
 
         String currentPin = request != null ? request.currentPin() : null;
-        String pin = request != null ? request.pin() : null;
         String newPin = request != null ? request.newPin() : null;
-        String confirmPin = request != null ? request.confirmPin() : null;
 
         if (StringUtils.hasText(currentPin)) {
-            String targetNewPin = StringUtils.hasText(newPin) ? newPin : pin;
-            return pinService.changePin(userId, currentPin, targetNewPin, confirmPin);
+            return pinService.changePin(userId, currentPin, newPin, newPin);
         }
-        String targetPin = StringUtils.hasText(pin) ? pin : newPin;
-        return pinService.setupPin(userId, targetPin, confirmPin);
+        return pinService.setupPin(userId, newPin, newPin);
     }
 }

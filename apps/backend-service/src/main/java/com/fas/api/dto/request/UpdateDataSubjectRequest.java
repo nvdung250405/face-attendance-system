@@ -1,7 +1,6 @@
 package com.fas.api.dto.request;
 
 import com.fas.data.enums.DataSubjectRequestStatus;
-import com.fasterxml.jackson.annotation.JsonAlias;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 
@@ -12,8 +11,7 @@ public record UpdateDataSubjectRequest(
         @NotNull(message = "Trạng thái mới không được để trống")
         DataSubjectRequestStatus status,
 
-        @JsonAlias({"response", "reviewNote"})
         @Size(max = 2000, message = "Nội dung phản hồi tối đa 2000 ký tự")
-        String response
+        String reviewNote
 ) {
 }

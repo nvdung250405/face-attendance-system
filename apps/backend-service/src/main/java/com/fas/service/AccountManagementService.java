@@ -229,9 +229,7 @@ public class AccountManagementService {
         }
 
         Department departmentEntity = resolveDepartment(request.departmentId());
-        String departmentName = StringUtils.hasText(request.department())
-                ? request.department().trim()
-                : (departmentEntity != null ? departmentEntity.getDepartmentName() : null);
+        String departmentName = departmentEntity != null ? departmentEntity.getDepartmentName() : null;
 
         String employeeCode;
         if (StringUtils.hasText(request.employeeCode())) {
@@ -255,21 +253,11 @@ public class AccountManagementService {
         Site primarySite = resolveSiteForCreate(request.siteId());
         Set<Site> allowedSites = resolveAllowedSites(request.allowedSiteIds());
 
-        // 2. Sử dụng initialPassword nếu cung cấp, ngược lại sinh mật khẩu tạm ngẫu nhiên
-        String temporaryPassword = null;
-        String rawPassword;
-        if (StringUtils.hasText(request.initialPassword())) {
-            rawPassword = request.initialPassword();
-            if (rawPassword.length() < 8) {
-                throw new ApiException(ApiErrorCode.VALIDATION_FAILED, "Mật khẩu khởi tạo phải có tối thiểu 8 ký tự");
-            }
-        } else {
-            temporaryPassword = generateTemporaryPassword();
-            rawPassword = temporaryPassword;
-        }
-        String passwordHash = passwordEncoder.encode(rawPassword);
+        // 2. Sinh mật khẩu tạm ngẫu nhiên theo FR-22/FR-23 (không nhận mật khẩu khởi tạo từ client)
+        String temporaryPassword = generateTemporaryPassword();
+        String passwordHash = passwordEncoder.encode(temporaryPassword);
 
-        // 3. Khởi tạo đối tượng User theo ADR-0007 (ACTIVE + NOT_CONSENTED)
+        // 3. Khởi tạo đối tượng User theo ADR-0007 (ACTIVE + NOT_CONSENTED, luôn mặc định Role.EMPLOYEE theo SoD)
         User user = User.builder()
                 .employeeCode(employeeCode)
                 .fullName(request.fullName().trim())
@@ -279,7 +267,7 @@ public class AccountManagementService {
                 .allowedSites(allowedSites)
                 .departmentRef(departmentEntity)
                 .department(departmentName)
-                .role(request.role() != null ? request.role() : Role.EMPLOYEE)
+                .role(Role.EMPLOYEE)
                 .status(EmployeeStatus.ACTIVE)
                 .employmentStatus(EmploymentStatus.ACTIVE)
                 .biometricStatus(BiometricStatus.NOT_CONSENTED)
@@ -377,39 +365,13 @@ public class AccountManagementService {
             if (request.departmentId() != null) {
                 Department dept = resolveDepartment(request.departmentId());
                 user.setDepartmentRef(dept);
-                if (request.department() == null && dept != null) {
+                if (dept != null) {
                     user.setDepartment(dept.getDepartmentName());
                 }
-            }
-
-            if (request.department() != null) {
-                user.setDepartment(StringUtils.hasText(request.department()) ? request.department().trim() : null);
-            }
-
-            if (request.role() != null && request.role() != user.getRole()) {
-                User actor = resolveCurrentActor();
-                if (actor != null && actor.getRole() == Role.HR_MANAGER) {
-                    throw new ApiException(ApiErrorCode.SOD_VIOLATION,
-                            "HR_MANAGER không có quyền thay đổi vai trò tài khoản");
-                }
-                Role oldRole = user.getRole();
-                Role newRole = request.role();
-                if (oldRole == Role.ADMIN && newRole != Role.ADMIN && isUserActive(user)) {
-                    ensureNotLastActiveAdmin(employeeId);
-                }
-                user.setRole(newRole);
-                incrementTokenVersion(user);
-                roleChanged = true;
             }
         }
 
         User saved = userRepository.save(user);
-        if (roleChanged) {
-            disconnectStompSessions(employeeId, StompErrorPayload.CODE_ROLE_CHANGED,
-                    "Vai trò tài khoản đã được cập nhật");
-            revokeAllRefreshTokensForUser(employeeId);
-            evictTokenVersionCache(saved);
-        }
         if (siteScopeChanged && saved.getBiometricStatus() == BiometricStatus.ENROLLED) {
             broadcastRemovedSitesIfAny(saved, previousSiteIds);
             broadcastActiveTemplatesIfPresent(saved);

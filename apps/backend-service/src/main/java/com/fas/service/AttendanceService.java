@@ -235,7 +235,7 @@ public class AttendanceService {
                     "Tài khoản nhân viên không ở trạng thái hoạt động: " + employee.getEmploymentStatus());
         }
 
-        ZoneId zoneId = resolvePunchZone(kiosk, request.siteTimezone(), employee);
+        ZoneId zoneId = resolvePunchZone(kiosk, null, employee);
         String siteTimezone = zoneId.getId();
         OffsetDateTime punchTimeOffset = request.punchTimestamp().atZoneSameInstant(zoneId).toOffsetDateTime();
         Instant punchInstant = punchTimeOffset.toInstant();
@@ -365,7 +365,7 @@ public class AttendanceService {
                 ? punchTimestamp
                 : OffsetDateTime.ofInstant(clock.instant(), TimeConstants.VIETNAM_ZONE);
         KioskPunchRequest request = new KioskPunchRequest(
-                userId, effectiveTimestamp, CaptureSource.KIOSK_PIN.name(), null, null, null);
+                userId, effectiveTimestamp, CaptureSource.KIOSK_PIN.name(), null, null);
         return recordPunch(kioskId, request, idempotencyKey);
     }
 

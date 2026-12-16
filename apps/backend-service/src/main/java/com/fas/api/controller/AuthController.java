@@ -7,6 +7,7 @@ import com.fas.api.dto.request.LoginRequest;
 import com.fas.api.dto.request.LogoutRequest;
 import com.fas.api.dto.request.RefreshTokenRequest;
 import com.fas.api.dto.request.ResetPasswordRequest;
+import com.fas.api.dto.response.ForgotPasswordResponse;
 import com.fas.api.dto.response.LoginResponse;
 import com.fas.api.dto.response.TokenResponse;
 import com.fas.common.error.ApiErrorCode;
@@ -36,7 +37,6 @@ import org.springframework.web.bind.annotation.RestController;
 
 import java.security.Principal;
 import java.time.Duration;
-import java.util.Map;
 
 /**
  * REST Controller Xác thực & Quản lý Phiên làm việc Cổng Web Portal
@@ -207,13 +207,13 @@ public class AuthController {
      */
     @PostMapping("/forgot-password")
     @ResponseStatus(HttpStatus.ACCEPTED)
-    public Map<String, String> forgotPassword(
+    public ForgotPasswordResponse forgotPassword(
             @Valid @RequestBody ForgotPasswordRequest request,
             HttpServletRequest httpRequest) {
         if (passwordResetService != null) {
             passwordResetService.forgotPassword(request.email(), resolveClientIp(httpRequest));
         }
-        return Map.of("message", FORGOT_PASSWORD_NEUTRAL_MESSAGE);
+        return new ForgotPasswordResponse(FORGOT_PASSWORD_NEUTRAL_MESSAGE);
     }
 
     /**

@@ -599,10 +599,14 @@ class KioskAttendanceControllerTest {
                 vector.add(0.0f);
             }
 
+            List<PoseTemplateDto> templates = List.of(
+                    new PoseTemplateDto("FRONTAL", vector),
+                    new PoseTemplateDto("LEFT_TILT", vector),
+                    new PoseTemplateDto("RIGHT_TILT", vector)
+            );
             KioskEnrollFaceRequest request = new KioskEnrollFaceRequest(
-                    "123456",
                     "sessionToken123",
-                    vector
+                    templates
             );
 
             EnrollmentResult result = new EnrollmentResult(
@@ -635,10 +639,14 @@ class KioskAttendanceControllerTest {
             List<Float> vector = new ArrayList<>(Collections.nCopies(512, 0.0f));
             vector.set(0, 1.0f);
 
+            List<PoseTemplateDto> templates = List.of(
+                    new PoseTemplateDto("FRONTAL", vector),
+                    new PoseTemplateDto("LEFT_TILT", vector),
+                    new PoseTemplateDto("RIGHT_TILT", vector)
+            );
             KioskEnrollFaceRequest request = new KioskEnrollFaceRequest(
-                    "123456",
                     "sessionToken123",
-                    vector
+                    templates
             );
 
             mockMvc.perform(post("/api/v1/kiosk/enroll-face")
@@ -656,10 +664,14 @@ class KioskAttendanceControllerTest {
             List<Float> vector = new ArrayList<>(Collections.nCopies(512, 0.0f));
             vector.set(0, 1.0f);
 
+            List<PoseTemplateDto> templates = List.of(
+                    new PoseTemplateDto("FRONTAL", vector),
+                    new PoseTemplateDto("LEFT_TILT", vector),
+                    new PoseTemplateDto("RIGHT_TILT", vector)
+            );
             KioskEnrollFaceRequest request = new KioskEnrollFaceRequest(
-                    "123456",
                     "sessionToken123",
-                    vector
+                    templates
             );
 
             when(kioskAuthService.authenticate("KIOSK-HN-01", null))
@@ -689,10 +701,8 @@ class KioskAttendanceControllerTest {
             );
 
             KioskEnrollFaceRequest request = new KioskEnrollFaceRequest(
-                    "839201",
                     "tmp_session_token",
-                    templates,
-                    null
+                    templates
             );
 
             EnrollmentResult result = new EnrollmentResult(
@@ -731,10 +741,8 @@ class KioskAttendanceControllerTest {
             );
 
             KioskEnrollFaceRequest request = new KioskEnrollFaceRequest(
-                    "839201",
                     "tmp_session_token",
-                    templates,
-                    null
+                    templates
             );
 
             when(kioskAuthService.authenticate("KIOSK-HN-01", KIOSK_SECRET)).thenReturn(activeKiosk);

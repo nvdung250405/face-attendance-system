@@ -2,11 +2,8 @@ package com.fas.api.controller;
 
 import com.fas.api.dto.PageResponse;
 import com.fas.api.dto.request.ApproveExcuseRequest;
-import com.fas.api.dto.request.DecideExcuseRequest;
 import com.fas.api.dto.request.RejectExcuseRequest;
 import com.fas.api.dto.response.ExcuseRequestResponse;
-import com.fas.common.error.ApiErrorCode;
-import com.fas.common.error.ApiException;
 import com.fas.data.enums.ExcuseRequestStatus;
 import com.fas.security.CurrentUserService;
 import com.fas.service.ExcuseRequestService;
@@ -17,9 +14,7 @@ import org.springframework.data.domain.Sort;
 import org.springframework.data.web.PageableDefault;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
-import org.springframework.util.StringUtils;
 import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -60,44 +55,6 @@ public class AdminExcuseController {
                 ? excuseRequestService.getExcuseRequests(status, siteId, departmentId, pageable)
                 : excuseRequestService.getExcuseRequests(status, pageable);
         return PageResponse.from(page);
-    }
-
-    /**
-     * Retrieves a single excuse request by ID.
-     */
-    @Deprecated(forRemoval = true)
-    @GetMapping("/{id}")
-    @ResponseStatus(HttpStatus.OK)
-    public ExcuseRequestResponse getExcuseRequestById(@PathVariable("id") Long id) {
-        return excuseRequestService.getExcuseRequestById(id);
-    }
-
-    /**
-     * Legacy PATCH decision endpoint delegating to approve or reject.
-     */
-    @Deprecated(forRemoval = true)
-    @PatchMapping("/{id}")
-    @ResponseStatus(HttpStatus.OK)
-    public ExcuseRequestResponse decideExcuseRequest(
-            @PathVariable("id") Long id,
-            @Valid @RequestBody DecideExcuseRequest request,
-            Principal principal) {
-        Long decidedByUserId = currentUserService.getCurrentUserId(principal);
-
-        if (request.status() == ExcuseRequestStatus.APPROVED) {
-            ApproveExcuseRequest approveRequest = new ApproveExcuseRequest(request.reviewNote());
-            return excuseRequestService.approveExcuseRequest(id, decidedByUserId, approveRequest);
-        } else if (request.status() == ExcuseRequestStatus.REJECTED) {
-            if (!StringUtils.hasText(request.rejectionReason())) {
-                throw new ApiException(ApiErrorCode.VALIDATION_FAILED,
-                        "Lý do từ chối không được để trống khi từ chối đơn");
-            }
-            RejectExcuseRequest rejectRequest = new RejectExcuseRequest(request.rejectionReason());
-            return excuseRequestService.rejectExcuseRequest(id, decidedByUserId, rejectRequest);
-        } else {
-            throw new ApiException(ApiErrorCode.VALIDATION_FAILED,
-                    "Trạng thái quyết định chỉ có thể là APPROVED hoặc REJECTED");
-        }
     }
 
     /**

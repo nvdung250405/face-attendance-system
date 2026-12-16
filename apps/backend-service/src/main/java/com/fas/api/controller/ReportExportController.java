@@ -2,17 +2,19 @@ package com.fas.api.controller;
 
 import com.fas.api.dto.request.AttendanceSearchCriteria;
 import com.fas.service.ReportExportService;
+import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.io.IOException;
+import java.time.LocalDate;
 
 /**
  * REST Controller Kết xuất Báo cáo Bảng công Định dạng Excel An toàn
@@ -43,7 +45,15 @@ public class ReportExportController {
      */
     @GetMapping("/export")
     public ResponseEntity<byte[]> exportAttendanceReport(
-            @ModelAttribute AttendanceSearchCriteria criteria) throws IOException {
+            @RequestParam(name = "fromDate", required = false)
+            @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fromDate,
+            @RequestParam(name = "toDate", required = false)
+            @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate toDate,
+            @RequestParam(name = "siteId", required = false) Long siteId,
+            @RequestParam(name = "departmentId", required = false) Long departmentId,
+            @RequestParam(name = "userId", required = false) Long userId) throws IOException {
+        AttendanceSearchCriteria criteria = new AttendanceSearchCriteria(
+                null, null, fromDate, toDate, null, null, null, siteId, departmentId, userId, null);
         byte[] excelBytes = reportExportService.exportAttendanceReport(criteria);
 
         HttpHeaders headers = new HttpHeaders();

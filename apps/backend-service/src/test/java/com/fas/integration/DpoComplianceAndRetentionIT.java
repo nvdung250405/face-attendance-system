@@ -166,7 +166,7 @@ class DpoComplianceAndRetentionIT extends AbstractPostgresIT {
     private void enrollEmployee(String empJwt, String kioskId, String kioskSecret, int basisIndex)
             throws Exception {
         HttpResponse<String> consentResp = postJson("/api/v1/employee/consent",
-                new ConsentRequest(true, "v2.0", EnrollmentPurpose.INITIAL_ENROLL, true),
+                new ConsentRequest("v2.0", EnrollmentPurpose.INITIAL_ENROLL, true),
                 empJwt);
         assertThat(consentResp.statusCode()).isEqualTo(201);
         String otp = objectMapper.readTree(consentResp.body()).get("otp").asText();
@@ -183,7 +183,7 @@ class DpoComplianceAndRetentionIT extends AbstractPostgresIT {
                 new PoseTemplateDto("RIGHT_TILT", unitVec));
 
         HttpResponse<String> enrollResp = postKioskJson("/api/v1/kiosk/enroll-face",
-                new KioskEnrollFaceRequest(otp, sessionToken, templates, null),
+                new KioskEnrollFaceRequest(sessionToken, templates),
                 kioskId, kioskSecret);
         assertThat(enrollResp.statusCode()).isEqualTo(200);
     }

@@ -4,6 +4,7 @@ import com.fas.api.dto.PageResponse;
 import com.fas.api.dto.request.AssignShiftRequest;
 import com.fas.api.dto.request.BatchAssignShiftRequest;
 import com.fas.api.dto.request.CreateShiftRequest;
+import com.fas.api.dto.request.PatchShiftRequest;
 import com.fas.api.dto.request.UpdateEmployeeShiftRequest;
 import com.fas.api.dto.request.UpdateShiftRequest;
 import com.fas.api.dto.response.EmployeeShiftResponse;
@@ -169,6 +170,28 @@ public class ShiftManagementService {
                     "shiftName, startTime và endTime không được để trống khi cập nhật toàn bộ ca");
         }
         return updateShift(shiftId, request);
+    }
+
+    /**
+     * Partially updates a shift definition via {@code PATCH /api/v1/admin/shifts/{id}}.
+     */
+    @Transactional(rollbackFor = Exception.class, isolation = Isolation.READ_COMMITTED)
+    public ShiftResponse patchShift(Long shiftId, PatchShiftRequest request) {
+        if (request == null) {
+            return getShift(shiftId);
+        }
+        UpdateShiftRequest mapped = new UpdateShiftRequest(
+                null,
+                request.shiftName(),
+                null,
+                null,
+                request.gracePeriodMinutes(),
+                request.isActive(),
+                null,
+                null,
+                request.maxPairingWindowHours()
+        );
+        return updateShift(shiftId, mapped);
     }
 
     /**

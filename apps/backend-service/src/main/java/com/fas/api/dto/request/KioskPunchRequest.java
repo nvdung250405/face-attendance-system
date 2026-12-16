@@ -38,16 +38,14 @@ public record KioskPunchRequest(
 
         @DecimalMin(value = "0.0", message = "livenessScore phải nằm trong khoảng 0.0 đến 1.0")
         @DecimalMax(value = "1.0", message = "livenessScore phải nằm trong khoảng 0.0 đến 1.0")
-        BigDecimal livenessScore,
-
-        String siteTimezone) {
+        BigDecimal livenessScore) {
 
     public KioskPunchRequest(
             Long userId,
             OffsetDateTime punchTimestamp,
             String captureSource,
             BigDecimal similarityScore) {
-        this(userId, punchTimestamp, captureSource, similarityScore, null, null);
+        this(userId, punchTimestamp, captureSource, similarityScore, null);
     }
 
     @JsonIgnore

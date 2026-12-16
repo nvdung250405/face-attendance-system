@@ -5,6 +5,7 @@ import com.fas.api.dto.conflict.OfflineSyncConflictResponse;
 import com.fas.api.dto.conflict.ResolveConflictRequest;
 import com.fas.api.error.GlobalExceptionHandler;
 import com.fas.data.enums.CaptureSource;
+import com.fas.data.enums.ConflictResolution;
 import com.fas.data.enums.OfflineSyncConflictStatus;
 import com.fas.security.CurrentUserService;
 import com.fas.service.OfflineSyncConflictService;
@@ -98,7 +99,7 @@ class OfflineSyncConflictControllerTest {
                 .thenReturn(resolved);
 
         ResolveConflictRequest req = new ResolveConflictRequest(
-                OfflineSyncConflictStatus.RESOLVED_MANUAL, "Đã xử lý bổ sung công", null);
+                ConflictResolution.RESOLVED_MANUAL, "Đã xử lý bổ sung công", null);
 
         mockMvc.perform(post("/api/v1/admin/offline-sync-conflicts/77/resolve")
                         .principal(() -> "admin@company.com")

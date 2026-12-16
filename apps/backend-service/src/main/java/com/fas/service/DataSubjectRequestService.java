@@ -324,7 +324,7 @@ public class DataSubjectRequestService {
                     "Không thể chuyển trạng thái yêu cầu từ " + currentStatus + " sang " + targetStatus);
         }
         if (targetStatus == DataSubjectRequestStatus.REJECTED
-                && (request.response() == null || request.response().isBlank())) {
+                && (request.reviewNote() == null || request.reviewNote().isBlank())) {
             throw new ApiException(ApiErrorCode.VALIDATION_FAILED,
                     "Ghi chú từ chối (reviewNote) không được để trống khi từ chối yêu cầu");
         }
@@ -333,8 +333,8 @@ public class DataSubjectRequestService {
         String beforeStatus = currentStatus.name();
         entity.setStatus(targetStatus);
         entity.setHandledBy(dpoUser);
-        if (request.response() != null) {
-            String trimmedNote = request.response().trim();
+        if (request.reviewNote() != null) {
+            String trimmedNote = request.reviewNote().trim();
             entity.setReviewNote(trimmedNote);
             entity.setResponse(trimmedNote.length() > 1000 ? trimmedNote.substring(0, 1000) : trimmedNote);
         }
@@ -354,7 +354,7 @@ public class DataSubjectRequestService {
                 "Cập nhật yêu cầu dữ liệu cá nhân",
                 "Yêu cầu #" + requestId + " (" + entity.getRequestType() + ") đã chuyển sang trạng thái: "
                         + request.status()
-                        + (request.response() != null ? ". Phản hồi: " + request.response().trim() : ""),
+                        + (request.reviewNote() != null ? ". Phản hồi: " + request.reviewNote().trim() : ""),
                 "DATA_SUBJECT_REQUEST",
                 String.valueOf(saved.getId())
         );

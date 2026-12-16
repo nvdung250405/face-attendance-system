@@ -1,25 +1,24 @@
 package com.fas.api.dto.response;
 
-import com.fasterxml.jackson.annotation.JsonInclude;
+import io.swagger.v3.oas.annotations.media.Schema;
 
 /**
  * Phản hồi đặt lại thông tin xác thực cho nhân sự
  * ({@code POST /api/v1/admin/employees/{id}/credentials/reset}).
  *
- * @param userId            mã định danh nhân viên
- * @param resetType         loại thông tin đã đặt lại (PASSWORD, PIN, BOTH)
- * @param sessionsRevoked   xác nhận toàn bộ phiên đăng nhập cũ đã bị thu hồi
- * @param temporaryPassword mật khẩu tạm nếu hệ thống tự sinh
+ * @param userId                   mã định danh nhân viên
+ * @param resetType                loại thông tin đã đặt lại (PASSWORD, PIN, BOTH)
+ * @param sessionsRevoked          xác nhận toàn bộ phiên đăng nhập cũ đã bị thu hồi
+ * @param passwordResetEmailQueued true khi đã xếp hàng email đặt lại mật khẩu (FR-23)
  */
-@JsonInclude(JsonInclude.Include.NON_NULL)
 public record ResetCredentialsResponse(
+        @Schema(requiredMode = Schema.RequiredMode.REQUIRED)
         Long userId,
+        @Schema(requiredMode = Schema.RequiredMode.REQUIRED)
         String resetType,
+        @Schema(requiredMode = Schema.RequiredMode.REQUIRED)
         boolean sessionsRevoked,
-        String temporaryPassword
+        @Schema(requiredMode = Schema.RequiredMode.REQUIRED)
+        boolean passwordResetEmailQueued
 ) {
-
-    public ResetCredentialsResponse(Long userId, String resetType, boolean sessionsRevoked) {
-        this(userId, resetType, sessionsRevoked, null);
-    }
 }

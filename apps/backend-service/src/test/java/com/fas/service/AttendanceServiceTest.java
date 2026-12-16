@@ -1191,16 +1191,8 @@ class AttendanceServiceTest {
                                         .satisfies(e -> assertThat(((ApiException) e).getErrorCode())
                                                         .isEqualTo(ApiErrorCode.ACCESS_DENIED));
 
-                        // Invalid requested timezone -> VALIDATION_FAILED
+                        // Suspended employment status -> ACCESS_DENIED
                         when(userRepository.findById(sampleEmployee.getId())).thenReturn(Optional.of(sampleEmployee));
-                        assertThatThrownBy(() -> svc.recordPunch(sampleKiosk.getId(),
-                                        new KioskPunchRequest(sampleEmployee.getId(), sampleTime,
-                                                        "VERIFICATION_FACE", BigDecimal.ONE, null, "Bad/Zone")))
-                                        .isInstanceOf(ApiException.class)
-                                        .satisfies(e -> assertThat(((ApiException) e).getErrorCode())
-                                                        .isEqualTo(ApiErrorCode.VALIDATION_FAILED));
-
-                        // Future timestamp > 2 minutes -> VALIDATION_FAILED
                         assertThatThrownBy(() -> svc.recordPunch(sampleKiosk.getId(),
                                         new KioskPunchRequest(sampleEmployee.getId(), sampleTime.plusMinutes(5),
                                                         "VERIFICATION_FACE", BigDecimal.ONE)))

@@ -396,10 +396,8 @@ class BiometricAdversarialChallengeTest {
             EnrollmentResult result = enrollmentService.enrollFace(
                     activeKiosk.getId(),
                     new KioskEnrollFaceRequest(
-                            session.otp(),
                             session.sessionToken(),
-                            templates,
-                            null));
+                            templates));
 
             assertThat(result.templateCount()).isEqualTo(3);
             assertThat(result.status()).isEqualTo(EmployeeStatus.ACTIVE);
@@ -442,12 +440,10 @@ class BiometricAdversarialChallengeTest {
             enrollmentService.enrollFace(
                     activeKiosk.getId(),
                     new KioskEnrollFaceRequest(
-                            session1.otp(),
                             session1.sessionToken(),
                             create3PoseTemplates(createValidNormalizedVector(),
                                     createDistinctNormalizedVector(0.5f),
-                                    createDistinctNormalizedVector(0.8f)),
-                            null));
+                                    createDistinctNormalizedVector(0.8f))));
 
             List<BiometricTemplate> run1Active = biometricTemplateRepository
                     .findByUserIdAndIsActiveTrue(user.getId());
@@ -462,12 +458,10 @@ class BiometricAdversarialChallengeTest {
             enrollmentService.enrollFace(
                     activeKiosk.getId(),
                     new KioskEnrollFaceRequest(
-                            session2.otp(),
                             session2.sessionToken(),
                             create3PoseTemplates(createValidNormalizedVector(),
                                     createDistinctNormalizedVector(1.5f),
-                                    createDistinctNormalizedVector(2.5f)),
-                            null));
+                                    createDistinctNormalizedVector(2.5f))));
 
             // 3. Verify integrity
             List<BiometricTemplate> run2Active = biometricTemplateRepository
@@ -503,12 +497,10 @@ class BiometricAdversarialChallengeTest {
                 enrollmentService.enrollFace(
                         activeKiosk.getId(),
                         new KioskEnrollFaceRequest(
-                                session.otp(),
                                 session.sessionToken(),
                                 create3PoseTemplates(createValidNormalizedVector(),
                                         createDistinctNormalizedVector(round * 0.1f),
-                                        createDistinctNormalizedVector(round * 0.2f)),
-                                null));
+                                        createDistinctNormalizedVector(round * 0.2f))));
 
                 List<BiometricTemplate> active = biometricTemplateRepository
                         .findByUserIdAndIsActiveTrue(user.getId());
@@ -541,22 +533,20 @@ class BiometricAdversarialChallengeTest {
             enrollmentService.enrollFace(
                     activeKiosk.getId(),
                     new KioskEnrollFaceRequest(
-                            sessionA1.otp(), sessionA1.sessionToken(),
+                            sessionA1.sessionToken(),
                             create3PoseTemplates(createValidNormalizedVector(),
                                     createDistinctNormalizedVector(0.1f),
-                                    createDistinctNormalizedVector(0.2f)),
-                            null));
+                                    createDistinctNormalizedVector(0.2f))));
 
             // Enroll User B
             OtpAndSession sessionB = generateOtpAndSessionToken(userB.getId());
             enrollmentService.enrollFace(
                     activeKiosk.getId(),
                     new KioskEnrollFaceRequest(
-                            sessionB.otp(), sessionB.sessionToken(),
+                            sessionB.sessionToken(),
                             create3PoseTemplates(createValidNormalizedVector(),
                                     createDistinctNormalizedVector(0.3f),
-                                    createDistinctNormalizedVector(0.4f)),
-                            null));
+                                    createDistinctNormalizedVector(0.4f))));
 
             assertThat(biometricTemplateRepository.findByUserIdAndIsActiveTrue(userA.getId())).hasSize(3);
             assertThat(biometricTemplateRepository.findByUserIdAndIsActiveTrue(userB.getId())).hasSize(3);
@@ -566,11 +556,10 @@ class BiometricAdversarialChallengeTest {
             enrollmentService.enrollFace(
                     activeKiosk.getId(),
                     new KioskEnrollFaceRequest(
-                            sessionA2.otp(), sessionA2.sessionToken(),
+                            sessionA2.sessionToken(),
                             create3PoseTemplates(createValidNormalizedVector(),
                                     createDistinctNormalizedVector(0.5f),
-                                    createDistinctNormalizedVector(0.6f)),
-                            null));
+                                    createDistinctNormalizedVector(0.6f))));
 
             // Verify User B is completely untouched
             List<BiometricTemplate> userBActive = biometricTemplateRepository
@@ -600,11 +589,10 @@ class BiometricAdversarialChallengeTest {
             enrollmentService.enrollFace(
                     activeKiosk.getId(),
                     new KioskEnrollFaceRequest(
-                            session.otp(), session.sessionToken(),
+                            session.sessionToken(),
                             create3PoseTemplates(createValidNormalizedVector(),
                                     createDistinctNormalizedVector(0.1f),
-                                    createDistinctNormalizedVector(0.2f)),
-                            null));
+                                    createDistinctNormalizedVector(0.2f))));
 
             List<BiometricTemplate> result = biometricTemplateRepository
                     .findByUserIdAndIsActiveTrue(user.getId());
@@ -619,11 +607,10 @@ class BiometricAdversarialChallengeTest {
             enrollmentService.enrollFace(
                     activeKiosk.getId(),
                     new KioskEnrollFaceRequest(
-                            session.otp(), session.sessionToken(),
+                            session.sessionToken(),
                             create3PoseTemplates(createValidNormalizedVector(),
                                     createDistinctNormalizedVector(0.1f),
-                                    createDistinctNormalizedVector(0.2f)),
-                            null));
+                                    createDistinctNormalizedVector(0.2f))));
 
             Optional<BiometricTemplate> firstOpt = biometricTemplateRepository
                     .findFirstByUserIdAndIsActiveTrue(user.getId());
@@ -639,11 +626,10 @@ class BiometricAdversarialChallengeTest {
             enrollmentService.enrollFace(
                     activeKiosk.getId(),
                     new KioskEnrollFaceRequest(
-                            session.otp(), session.sessionToken(),
+                            session.sessionToken(),
                             create3PoseTemplates(createValidNormalizedVector(),
                                     createDistinctNormalizedVector(0.1f),
-                                    createDistinctNormalizedVector(0.2f)),
-                            null));
+                                    createDistinctNormalizedVector(0.2f))));
 
             Optional<BiometricTemplate> frontalOpt = biometricTemplateRepository
                     .findByUserIdAndPoseTypeAndIsActiveTrue(user.getId(), PoseType.FRONTAL);
@@ -706,12 +692,11 @@ class BiometricAdversarialChallengeTest {
             enrollmentService.enrollFace(
                     activeKiosk.getId(),
                     new KioskEnrollFaceRequest(
-                            session.otp(), session.sessionToken(),
+                            session.sessionToken(),
                             create3PoseTemplates(
                                     createValidNormalizedVector(),
                                     createDistinctNormalizedVector(0.3f),
-                                    createDistinctNormalizedVector(0.7f)),
-                            null));
+                                    createDistinctNormalizedVector(0.7f))));
 
             List<BiometricTemplate> templates = biometricTemplateRepository
                     .findByUserIdAndIsActiveTrue(user.getId());
@@ -771,12 +756,11 @@ class BiometricAdversarialChallengeTest {
             enrollmentService.enrollFace(
                     activeKiosk.getId(),
                     new KioskEnrollFaceRequest(
-                            session.otp(), session.sessionToken(),
+                            session.sessionToken(),
                             create3PoseTemplates(
                                     createValidNormalizedVector(),
                                     createDistinctNormalizedVector(0.2f),
-                                    createDistinctNormalizedVector(0.4f)),
-                            null));
+                                    createDistinctNormalizedVector(0.4f))));
 
             List<BiometricTemplate> templates = biometricTemplateRepository
                     .findByUserIdAndIsActiveTrue(user.getId());
@@ -829,9 +813,8 @@ class BiometricAdversarialChallengeTest {
             enrollmentService.enrollFace(
                     activeKiosk.getId(),
                     new KioskEnrollFaceRequest(
-                            session.otp(), session.sessionToken(),
-                            create3PoseTemplates(identicalVector, identicalVector, identicalVector),
-                            null));
+                            session.sessionToken(),
+                            create3PoseTemplates(identicalVector, identicalVector, identicalVector)));
 
             List<BiometricTemplate> templates = biometricTemplateRepository
                     .findByUserIdAndIsActiveTrue(user.getId());
@@ -916,13 +899,11 @@ class BiometricAdversarialChallengeTest {
                         enrollmentService.enrollFace(
                                 activeKiosk.getId(),
                                 new KioskEnrollFaceRequest(
-                                        session.otp(),
                                         session.sessionToken(),
                                         create3PoseTemplates(
                                                 createValidNormalizedVector(),
                                                 createDistinctNormalizedVector(idx * 0.1f),
-                                                createDistinctNormalizedVector(idx * 0.2f)),
-                                        null));
+                                                createDistinctNormalizedVector(idx * 0.2f))));
                         return true;
                     } catch (ApiException ex) {
                         return false;
@@ -983,13 +964,11 @@ class BiometricAdversarialChallengeTest {
                     return enrollmentService.enrollFace(
                             activeKiosk.getId(),
                             new KioskEnrollFaceRequest(
-                                    sessions.get(idx).otp(),
                                     sessions.get(idx).sessionToken(),
                                     create3PoseTemplates(
                                             createValidNormalizedVector(),
                                             createDistinctNormalizedVector(idx * 0.5f),
-                                            createDistinctNormalizedVector(idx * 0.9f)),
-                                    null));
+                                            createDistinctNormalizedVector(idx * 0.9f))));
                 }));
             }
 

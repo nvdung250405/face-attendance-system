@@ -1,5 +1,6 @@
 package com.fas.api.dto.request;
 
+import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.Size;
@@ -18,8 +19,10 @@ public record UpdateShiftRequest(
         @Size(max = 64, message = "Tên ca không được vượt quá 64 ký tự")
         String shiftName,
 
+        @Schema(type = "string", format = "time", example = "08:00:00")
         LocalTime startTime,
 
+        @Schema(type = "string", format = "time", example = "17:00:00")
         LocalTime endTime,
 
         @Min(value = 0, message = "Thời gian ân hạn tối thiểu là 0 phút")

@@ -187,6 +187,23 @@ public class PasswordResetService {
         }
 
         User user = userOpt.get();
+        issueResetEmailForUser(user, normalizedIp);
+    }
+
+    /**
+     * Cấp phát token đặt lại mật khẩu một lần (TTL 15 phút) và xếp hàng gửi email
+     * cho nhân sự (dùng cho luồng admin/HR đặt lại thông tin xác thực FR-23).
+     *
+     * @param user tài khoản mục tiêu
+     */
+    public void issueResetEmailForUser(User user) {
+        issueResetEmailForUser(user, "127.0.0.1");
+    }
+
+    private void issueResetEmailForUser(User user, String normalizedIp) {
+        if (user == null || !isUserActive(user) || !StringUtils.hasText(user.getEmail())) {
+            return;
+        }
         String rawToken = generateRawToken();
         String tokenHash = computeTokenHash(rawToken);
         Instant now = clock.instant();

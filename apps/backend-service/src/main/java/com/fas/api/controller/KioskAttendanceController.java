@@ -10,6 +10,7 @@ import com.fas.api.dto.request.KioskVerifyOtpRequest;
 import com.fas.api.dto.response.BatchSyncResult;
 import com.fas.api.dto.response.EnrollmentResult;
 import com.fas.api.dto.response.GalleryResponse;
+import com.fas.api.dto.response.KioskServerHealthResponse;
 import com.fas.api.dto.response.OtpVerificationResult;
 import com.fas.api.dto.response.PunchResult;
 import com.fas.api.websocket.StompEventBroadcaster;
@@ -38,7 +39,6 @@ import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.util.List;
-import java.util.Map;
 
 /**
  * REST controller handling authenticated Edge Kiosk attendance, heartbeat, gallery,
@@ -103,11 +103,11 @@ public class KioskAttendanceController {
      */
     @GetMapping("/health")
     @ResponseStatus(HttpStatus.OK)
-    public Map<String, Object> checkHealth(
+    public KioskServerHealthResponse checkHealth(
             @RequestHeader(value = "X-Kiosk-Id", required = false) String kioskId,
             @RequestHeader(value = "X-Kiosk-Secret", required = false) String kioskSecret) {
         validateKiosk(kioskId, kioskSecret);
-        return Map.of("status", "UP", "serverTime", Instant.now().toString());
+        return new KioskServerHealthResponse("UP", Instant.now());
     }
 
     /**

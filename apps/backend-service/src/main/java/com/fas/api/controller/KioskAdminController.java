@@ -3,7 +3,6 @@ package com.fas.api.controller;
 import com.fas.api.dto.kiosk.KioskProvisionResponse;
 import com.fas.api.dto.request.RegisterKioskRequest;
 import com.fas.api.dto.request.UpdateKioskRequest;
-import com.fas.api.dto.response.KioskHealthResponse;
 import com.fas.api.dto.response.KioskItemResponse;
 import com.fas.data.enums.KioskStatus;
 import com.fas.service.KioskAdminService;
@@ -11,7 +10,6 @@ import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
@@ -58,33 +56,11 @@ public class KioskAdminController {
     }
 
     /**
-     * Retrieves details of a single kiosk by ID.
-     */
-    @Deprecated(forRemoval = true)
-    @GetMapping("/{id}")
-    @ResponseStatus(HttpStatus.OK)
-    public KioskItemResponse getKioskById(@PathVariable("id") String id) {
-        return kioskAdminService.getKioskById(id);
-    }
-
-    /**
      * Updates a kiosk configuration via {@code PUT /api/v1/admin/kiosks/{id}}.
      */
     @PutMapping("/{id}")
     @ResponseStatus(HttpStatus.OK)
     public KioskItemResponse replaceKiosk(
-            @PathVariable("id") String id,
-            @Valid @RequestBody UpdateKioskRequest request) {
-        return kioskAdminService.updateKiosk(id, request);
-    }
-
-    /**
-     * Updates a kiosk configuration via {@code PATCH /api/v1/admin/kiosks/{id}}.
-     */
-    @Deprecated(forRemoval = true)
-    @PatchMapping("/{id}")
-    @ResponseStatus(HttpStatus.OK)
-    public KioskItemResponse updateKiosk(
             @PathVariable("id") String id,
             @Valid @RequestBody UpdateKioskRequest request) {
         return kioskAdminService.updateKiosk(id, request);
@@ -97,15 +73,5 @@ public class KioskAdminController {
     @ResponseStatus(HttpStatus.OK)
     public KioskProvisionResponse rotateSecretToken(@PathVariable("id") String id) {
         return kioskAdminService.rotateSecretProvision(id);
-    }
-
-    /**
-     * Retrieves kiosk connectivity health and staleness warnings.
-     */
-    @Deprecated(forRemoval = true)
-    @GetMapping("/{id}/health")
-    @ResponseStatus(HttpStatus.OK)
-    public KioskHealthResponse getKioskHealth(@PathVariable("id") String id) {
-        return kioskAdminService.getKioskHealth(id);
     }
 }
