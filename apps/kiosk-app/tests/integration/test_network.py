@@ -415,7 +415,7 @@ def test_all_remaining_kiosk_openapi_endpoints_and_no_plaintext_otp_log(caplog):
 
     dlq = http_client.fetch_dlq_resolutions(since="cur-1")
     assert dlq["resolvedLocalIds"] == ["rec-11"]
-    assert dlq["nextCursor"] == "cur-2"
+    assert "nextCursor" not in dlq
     assert dlq["nextDlqCursor"] == "cur-2"
 
     with pytest.raises(KioskOtpError) as exc_otp:

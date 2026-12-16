@@ -274,3 +274,47 @@ def test_load_gallery_from_backend_401_triggers_kiosk_unauthorized(qapp) -> None
     assert vm.kioskUnauthorized is True
     assert "Invalid secret" in vm.kioskUnauthorizedMessage
     vm.shutdown()
+
+
+@pytest.mark.parametrize(
+    ("raw_url", "expected_url"),
+    [
+        ("http://localhost:8080", "http://localhost:8080/api/v1"),
+        ("http://localhost:8080/", "http://localhost:8080/api/v1"),
+        ("http://localhost:8080/api/v1", "http://localhost:8080/api/v1"),
+        ("https://api.example.com/api/v1", "https://api.example.com/api/v1"),
+        ("https://api.example.com/api/v1/", "https://api.example.com/api/v1"),
+    ],
+)
+def test_normalize_backend_api_url_all_variants(raw_url: str, expected_url: str) -> None:
+    """Verify _normalize_backend_api_url appends /api/v1 when missing and strips trailing slashes."""
+    from config.settings import _normalize_backend_api_url
+
+    assert _normalize_backend_api_url(raw_url) == expected_url
+    cfg = _dev_config(backend_url=raw_url)
+    assert cfg.backend_url == expected_url
+
+
+def test_settings_vite_api_base_url_fallback_normalizes_and_validates_prod(monkeypatch) -> None:
+    """Verify VITE_API_BASE_URL fallback gets /api/v1 suffix and prod validators still apply."""
+    monkeypatch.delenv("KIOSK_BACKEND_URL", raising=False)
+    monkeypatch.setenv("VITE_API_BASE_URL", "http://localhost:8080")
+
+    cfg_dev = _dev_config()
+    assert cfg_dev.backend_url == "http://localhost:8080/api/v1"
+
+    cfg_prod = KioskConfig(
+        app_env="prod",
+        backend_url="https://api.example.com",
+        kiosk_secret_token="Prod_Secret_Token_2026!",
+    )
+    assert cfg_prod.backend_url == "https://api.example.com/api/v1"
+    cfg_prod.validate_production_transport()
+    cfg_prod.validate_production_secret()
+
+    with pytest.raises(ValueError, match="https://"):
+        KioskConfig(
+            app_env="prod",
+            backend_url="http://api.example.com",
+            kiosk_secret_token="Prod_Secret_Token_2026!",
+        )

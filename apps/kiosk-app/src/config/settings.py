@@ -7,7 +7,7 @@ Tài liệu tham chiếu:
 
 import logging
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -47,6 +47,25 @@ def _env_optional_int(name: str) -> int | None:
     return int(raw.strip())
 
 
+def _normalize_backend_api_url(url: str) -> str:
+    """Chuẩn hóa URL gốc backend API về dạng không dấu `/` cuối và có hậu tố `/api/v1`."""
+    cleaned = str(url or "").strip().rstrip("/")
+    if not cleaned:
+        return "http://localhost:8080/api/v1"
+    if not cleaned.endswith("/api/v1"):
+        return f"{cleaned}/api/v1"
+    return cleaned
+
+
+def _resolve_backend_api_url_from_env() -> str:
+    """Đọc `KIOSK_BACKEND_URL` (hoặc fallback `VITE_API_BASE_URL`) và chuẩn hóa hậu tố `/api/v1`."""
+    raw = os.getenv(
+        "KIOSK_BACKEND_URL",
+        os.getenv("VITE_API_BASE_URL", "http://localhost:8080/api/v1"),
+    )
+    return _normalize_backend_api_url(raw)
+
+
 def validate_https_backend_url(url: str, is_production: bool) -> None:
     """Enforce https:// for non-localhost backend URLs when running in production."""
     if not is_production:
@@ -75,10 +94,7 @@ class KioskConfig:
     # 1. Định danh & Kết nối máy chủ
     kiosk_id: str = os.getenv("KIOSK_ID", "KIOSK-LOBBY-01")
     site_id: int | None = _env_optional_int("SITE_ID")
-    backend_url: str = os.getenv(
-        "KIOSK_BACKEND_URL",
-        os.getenv("VITE_API_BASE_URL", "http://localhost:8080/api/v1"),
-    )
+    backend_url: str = field(default_factory=_resolve_backend_api_url_from_env)
     stomp_ws_url: str = os.getenv(
         "KIOSK_WS_URL",
         os.getenv("VITE_WS_BASE_URL", "ws://localhost:8080/ws"),
@@ -144,6 +160,7 @@ class KioskConfig:
 
     def __post_init__(self) -> None:
         """Kiểm tra cấu hình bảo mật và giới hạn tham số Offline Cache TTL (ADR-0002)."""
+        object.__setattr__(self, "backend_url", _normalize_backend_api_url(self.backend_url))
         self.validate_offline_cache_ttl()
         self.validate_site_id()
         self.validate_production_secret(force_prod=False)

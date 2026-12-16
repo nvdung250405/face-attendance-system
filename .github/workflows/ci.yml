@@ -347,6 +347,13 @@ jobs:
         run: |
           pytest tests/ -v --cov=src --cov-fail-under=75
 
+      - name: Run Kiosk Scaling Matrix & Layout Budget Tests
+        working-directory: apps/kiosk-app
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          pytest ../../tests/desktop-kiosk/visual/test_scaling_matrix.py -v
+
   # ----------------------------------------------------------------------------
   # 6. CI Kiểm Thử Đầu Cuối Web Portal (Playwright E2E)
   # ----------------------------------------------------------------------------
