@@ -32,9 +32,12 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.time.DayOfWeek;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
+import java.time.ZoneId;
+import java.time.ZonedDateTime;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -120,7 +123,7 @@ class DpoComplianceAndRetentionIT extends AbstractPostgresIT {
         long dsrId = dsrJson.get("id").asLong();
         OffsetDateTime createdAt = OffsetDateTime.parse(dsrJson.get("createdAt").asText());
         OffsetDateTime dueAt = OffsetDateTime.parse(dsrJson.get("dueAt").asText());
-        assertThat(Duration.between(createdAt, dueAt).toHours()).isEqualTo(72L);
+        assertThat(dueAt.toInstant()).isEqualTo(computeWorkingDueAt(createdAt, 72L).toInstant());
 
         // 3. Non-DPO (ADMIN) rejected with 403 on DPO DSR resolution
         HttpResponse<String> adminResolveAttempt = patchJson(
@@ -258,5 +261,29 @@ class DpoComplianceAndRetentionIT extends AbstractPostgresIT {
                 .POST(HttpRequest.BodyPublishers.ofString(json))
                 .build();
         return httpClient.send(req, HttpResponse.BodyHandlers.ofString());
+    }
+
+    private static OffsetDateTime computeWorkingDueAt(OffsetDateTime start, long workingHours) {
+        ZoneId zone = ZoneId.of("Asia/Ho_Chi_Minh");
+        ZonedDateTime cursor = start.atZoneSameInstant(zone);
+        Duration remaining = Duration.ofHours(workingHours);
+        while (remaining.isPositive()) {
+            LocalDate date = cursor.toLocalDate();
+            ZonedDateTime nextDay = date.plusDays(1).atStartOfDay(zone);
+            DayOfWeek dow = date.getDayOfWeek();
+            if (dow == DayOfWeek.SATURDAY || dow == DayOfWeek.SUNDAY) {
+                cursor = nextDay;
+                continue;
+            }
+            Duration available = Duration.between(cursor, nextDay);
+            if (remaining.compareTo(available) <= 0) {
+                cursor = cursor.plus(remaining);
+                remaining = Duration.ZERO;
+            } else {
+                remaining = remaining.minus(available);
+                cursor = nextDay;
+            }
+        }
+        return cursor.toOffsetDateTime();
     }
 }
