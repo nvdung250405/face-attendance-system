@@ -21,6 +21,7 @@ import {
 } from '@/components/ui'
 import { SiteFormModal } from '@/components/organization'
 import { siteDepartmentService } from '@/services/siteDepartmentService'
+import { queryClient, siteKeys } from '@/services/queryClient'
 import { normalizeApiError } from '@/services/errorNormalizer'
 import { useUrlFilterState } from '@/hooks'
 import type { SiteItem } from '@/types'
@@ -143,6 +144,7 @@ export const AdminSitesView: React.FC = () => {
         isActive: !site.isActive,
       })
       setSites((prev) => prev.map((s) => (s.id === site.id ? updated : s)))
+      void queryClient.invalidateQueries({ queryKey: siteKeys.all })
       toast.success(
         updated.isActive
           ? `Đã kích hoạt cơ sở ${updated.siteName}.`
@@ -157,6 +159,7 @@ export const AdminSitesView: React.FC = () => {
   }
 
   const handleDrawerSuccess = (saved: SiteItem) => {
+    void queryClient.invalidateQueries({ queryKey: siteKeys.all })
     toast.success(
       drawerMode === 'create'
         ? `Đã tạo cơ sở ${saved.siteName} (${saved.siteCode}).`
