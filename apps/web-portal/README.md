@@ -1,8 +1,8 @@
 # Phân Hệ Cổng Web Quản Trị & Tự Phục Vụ (`web-portal`)
 
-> **Cấp độ không gian:** Cấp 2 (Service Workspace)  
-> **Không gian cha:** [`README.md`](../../README.md) (Thư mục Gốc)  
-> **Công nghệ cốt lõi:** React 18, TypeScript, Vite, Tailwind CSS, Zustand (`store/authStore.ts`), Axios, SockJS + `@stomp/stompjs`.
+> **Cấp độ không gian:** Cấp 2 (Service Workspace)
+> **Không gian cha:** [`README.md`](../../README.md) (Thư mục Gốc)
+> **Công nghệ cốt lõi:** React 19, TypeScript, Vite 8, Tailwind CSS v4, TanStack Query v5, Zustand v5, Axios, SockJS + `@stomp/stompjs`.
 
 ---
 
@@ -14,7 +14,7 @@
 | [`tests/`](tests/) | Test Suite & Mocks | Cô lập 100% Unit, Component, Integration Tests và Test Fixtures/Mocks |
 | [`src/views/`](src/views/) | Application Views | Toàn bộ màn hình giao diện chính (Admin Views, Auth Views, Employee Views) |
 | [`src/components/`](src/components/) | UI Components | Components dùng chung (`ui/`), theo nghiệp vụ (`attendance/`, `account/`, `excuse/`, `kiosk/`) |
-| [`src/store/`](src/store/) | State Management | Zustand global stores (`authStore.ts`, `toastStore.ts`) |
+| [`src/store/`](src/store/) | State Management | 7 Zustand global stores (`authStore`, `payrollPeriodStore`, `kioskRegistryStore`, `notificationStore`, `stompConnectionStore`, `toastStore`, `dirtyConfirmStore`) |
 | [`src/hooks/`](src/hooks/) | Custom Hooks | Xử lý WebSocket STOMP, live buffer, window responsive hooks |
 | [`src/services/`](src/services/) | Network Services | Axios HTTP API Clients giao tiếp với Backend (`/api/v1/...`) |
 | [`src/types/`](src/types/) | Type Definitions | TypeScript Interfaces đồng bộ với JSON Schemas trong `docs/design/contracts/` |
@@ -72,16 +72,19 @@ npm run dev
 # 1. Chạy toàn bộ Unit & Component Tests qua Vitest (Bắt buộc)
 npm test
 
-# 2. Kiểm tra chuẩn mã nguồn & cú pháp ESLint (Bắt buộc)
+# 2. Kiểm tra kiểu TypeScript (Bắt buộc)
+npx tsc -b --noEmit
+
+# 3. Kiểm tra chuẩn mã nguồn & cú pháp ESLint (Bắt buộc)
 npm run lint
 
-# 3. Đóng gói bản phát hành Production
+# 4. Đóng gói bản phát hành Production
 npm run build
 ```
 
 * **Địa chỉ truy cập cục bộ:** [http://localhost:5173](http://localhost:5173)
 * **Tài khoản kiểm thử mẫu (Staging DB):**
-  * Quản trị viên (Admin): `staging-admin@fas.company.com` / `StagingAdmin@2026!`
+  * Quản trị viên (Admin): `staging-admin@fas.company.com` / `Staging@FAS2026!`
   * Quản lý Nhân sự (HR): `hr.manager@fas.company.com` / `Staging@FAS2026!`
   * Cán bộ DPO: `dpo.officer@fas.company.com` / `Staging@FAS2026!`
   * Kỹ sư (Employee): `dev.an@fas.company.com` / `Staging@FAS2026!`

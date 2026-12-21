@@ -1,6 +1,6 @@
 # Enterprise Face Attendance System (FAS)
 
-Hệ thống chấm công nhận diện khuôn mặt phân tán 3 tầng dành cho doanh nghiệp, thiết kế theo các nguyên tắc bảo mật và quyền riêng tư sinh trắc học (Nghị định 13/2023/NĐ-CP & Nghị định 356/2025/NĐ-CP):
+Hệ thống chấm công nhận diện khuôn mặt phân tán 3 tầng dành cho doanh nghiệp, thiết kế theo các nguyên tắc bảo mật và quyền riêng tư sinh trắc học (Luật 91/2025/QH15 & Nghị định 356/2025/NĐ-CP):
 
 - **Zero-Photo-Upload:** Không truyền tải qua mạng và không lưu trữ ảnh chụp hay khung hình camera thô. Trạm Kiosk chỉ trích xuất vector đặc trưng 512 chiều (ArcFace) ngay tại biên.
 - **Anti-Spoofing & Anti-Replay:** Kiểm tra thực thể sống (MiniFASNet Liveness) trước khi trích xuất đặc trưng; áp dụng bộ đệm chống điểm danh lặp 120 giây tại Kiosk RAM và máy chủ trung tâm.
@@ -18,10 +18,10 @@ flowchart LR
 
     Web["3. Web Portal<br/>(React 19 / TS / Tailwind v4)<br/>• Live Attendance & Kiosk Status<br/>• Consent & OTP Onboarding<br/>• Shift, Excuse & DPO Portal"]
 
-    DB[("PostgreSQL 16<br/>(Flyway V1–V12)")]
+    DB[("PostgreSQL 16<br/>(Flyway V1–V14)")]
 
     Kiosk -->|"REST: POST /api/v1/kiosk/punch"| BE
-    BE -->|"STOMP: /topic/kiosk-gallery"| Kiosk
+    BE -->|"STOMP: /topic/kiosk-gallery/{siteId}"| Kiosk
     BE -->|"STOMP: /topic/live-attendance, /topic/kiosk-status"| Web
     Web -->|"REST: /api/v1/*"| BE
     BE <--> DB
@@ -33,7 +33,7 @@ flowchart LR
 
 | Thư mục | Vai trò | Công nghệ chính |
 | :--- | :--- | :--- |
-| [`apps/backend-service/`](apps/backend-service/README.md) | Máy chủ nghiệp vụ trung tâm & STOMP broker | Java 21, Spring Boot 4.1.1, PostgreSQL, Flyway (V1–V12) |
+| [`apps/backend-service/`](apps/backend-service/README.md) | Máy chủ nghiệp vụ trung tâm & STOMP broker | Java 21, Spring Boot 4.1.1, PostgreSQL 16, Flyway (V1–V14) |
 | [`apps/kiosk-app/`](apps/kiosk-app/README.md) | Ứng dụng trạm điểm danh biên (Edge HMI) | Python 3.11+, PySide6 (QML), OpenCV, ONNX Runtime, SQLite |
 | [`apps/web-portal/`](apps/web-portal/README.md) | Cổng quản trị HR/DPO & tự phục vụ nhân viên | React 19, TypeScript, Vite, Tailwind CSS v4, Zustand |
 | [`docs/design/contracts/`](docs/design/contracts/) | Hợp đồng giao tiếp liên phân hệ | OpenAPI 3.0.3 (`openapi.yaml`), STOMP 1.2 (`stomp-websocket.yaml`) |
@@ -67,39 +67,43 @@ docker exec -i fas-postgres psql -U fas_admin -d fas_db < database/seeds/seed-st
 - **Backend Health:** [http://localhost:8080/actuator/health](http://localhost:8080/actuator/health)
 - **PostgreSQL:** `localhost:5432` (`fas_db` / `fas_admin`)
 
+Các tệp Docker Compose hiện có: `docker-compose.yml` (dev), `docker-compose.staging.yml` (staging), `docker-compose.prod.yml` (production) và `docker-compose.e2e.yml` (full-stack E2E).
+
 **Tài khoản mặc định:**
-- Bootstrap mặc định (`docker-compose.yml`): `admin@fas.com` / `Admin@123456`
-- Sau khi nạp `seed-staging-data.sql`: `staging-admin@fas.company.com` / `StagingAdmin@2026!`
+- Quản trị viên khởi tạo (bootstrap): cấu hình qua `BOOTSTRAP_ADMIN_EMAIL` và `BOOTSTRAP_ADMIN_PASSWORD` trong `.env` (không còn mật khẩu mặc định cứng trong `docker-compose.yml`).
+- Sau khi nạp `seed-staging-data.sql`: `staging-admin@fas.company.com` / `Staging@FAS2026!`
 
 ### 2. Chạy Web Portal ở chế độ Phát triển (Local Dev)
 
 ```bash
 cd apps/web-portal
 npm install
-npm run dev       # Kết nối Backend tại :8080 (http://localhost:5173)
-# hoặc:
-npm run dev:mock  # Chạy độc lập với Mock Server tích hợp (không cần Backend)
+# Đặt VITE_ENABLE_MOCK=true trong apps/web-portal/.env để chạy độc lập với Mock Server
+# hoặc VITE_ENABLE_MOCK=false để kết nối Backend thực tại :8080
+npm run dev
 ```
 
 ### 3. Khởi chạy Trạm Kiosk Desktop
 
-Tải trọng số các mô hình ONNX (lần đầu) và khởi chạy ứng dụng Kiosk:
+Tải trọng số các mô hình ONNX (lần đầu), cấu hình `apps/kiosk-app/.env` (`APP_ENV=dev|staging|prod`, xem [`apps/kiosk-app/README.md`](apps/kiosk-app/README.md)) và khởi chạy:
 
 ```bash
 python scripts/setup/download_kiosk_models.py
 cd apps/kiosk-app
-python main.py --dev
+python main.py
 ```
 
 ---
 
 ## Kiểm Thử & Kiểm Tra Chất Lượng
 
-Mỗi phân hệ sử dụng chuỗi công cụ kiểm định độc lập tại thư mục con tương ứng:
+Mỗi phân hệ sử dụng chuỗi công cụ kiểm định độc lập tại thư mục con tương ứng (xem thêm [`tests/README.md`](tests/README.md)):
 
 ```bash
-# Backend Service
+# Backend Service (thêm clean verify -B để chạy full IT + JaCoCo)
 cd apps/backend-service && ./mvnw test && ./mvnw checkstyle:check
+# hoặc:
+cd apps/backend-service && ./mvnw clean verify -B
 
 # Kiosk Desktop App
 cd apps/kiosk-app && pytest && ruff check .
