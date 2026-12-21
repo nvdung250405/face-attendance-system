@@ -24,6 +24,7 @@ public class UserAdvisoryLockService {
 
     private final boolean postgresBackend;
     private final ConcurrentHashMap<Long, ReentrantLock> inMemoryLocks = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, ReentrantLock> inMemoryNamespaceLocks = new ConcurrentHashMap<>();
 
     @PersistenceContext
     private EntityManager entityManager;
@@ -48,6 +49,43 @@ public class UserAdvisoryLockService {
             return;
         }
         ReentrantLock lock = inMemoryLocks.computeIfAbsent(userId, ignored -> new ReentrantLock());
+        lock.lock();
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCompletion(int status) {
+                    lock.unlock();
+                }
+            });
+        }
+    }
+
+    /**
+     * Acquires a transaction-scoped two-key advisory lock for the given namespace and key.
+     *
+     * <p>On PostgreSQL, invokes {@code SELECT pg_advisory_xact_lock(:namespace, :key)} which uses
+     * the two-argument {@code (int, int)} keyspace ({@code objsubid = 2}), strictly isolated from
+     * single-argument {@code bigint} locks ({@code objsubid = 1}) such as
+     * {@link #lockForUser(Long)} and {@code BootstrapInitializer.BOOTSTRAP_LOCK_KEY = 0L}.
+     * Requires an active Spring transaction; otherwise throws {@link IllegalStateException}.
+     *
+     * <p>On H2 / non-PostgreSQL backends, acquires a {@link ReentrantLock} stored in a separate
+     * namespace map and releases it in {@link TransactionSynchronization#afterCompletion(int)} when
+     * transaction synchronization is active.
+     */
+    public void lockForNamespaceKey(int namespace, int key) {
+        if (postgresBackend) {
+            if (!TransactionSynchronizationManager.isActualTransactionActive()) {
+                throw new IllegalStateException("Advisory transaction lock requires an active transaction");
+            }
+            entityManager.createNativeQuery("SELECT pg_advisory_xact_lock(:namespace, :key)")
+                    .setParameter("namespace", namespace)
+                    .setParameter("key", key)
+                    .getSingleResult();
+            return;
+        }
+        String lockKey = namespace + ":" + key;
+        ReentrantLock lock = inMemoryNamespaceLocks.computeIfAbsent(lockKey, ignored -> new ReentrantLock());
         lock.lock();
         if (TransactionSynchronizationManager.isSynchronizationActive()) {
             TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {

@@ -212,15 +212,13 @@ public class KioskAdminService {
             throw new ApiException(ApiErrorCode.VALIDATION_FAILED, "Tên vị trí không được để trống");
         }
 
-        String kioskId;
+        String kioskId = null;
         if (StringUtils.hasText(request.id())) {
             kioskId = request.id().trim().toUpperCase();
             if (kioskRepository.existsById(kioskId)) {
                 throw new ApiException(ApiErrorCode.KIOSK_ALREADY_EXISTS,
                         "Mã trạm Kiosk đã tồn tại: " + kioskId);
             }
-        } else {
-            kioskId = businessCodeGenerator.generateKioskId(request.locationName());
         }
 
         Site site = resolveSiteForCreate(request.siteId());
@@ -232,8 +230,13 @@ public class KioskAdminService {
                     "offlineCacheTtlHours phải nằm trong khoảng 1 đến 168");
         }
 
+        // Băm secret trước khi giữ khóa sinh mã (giảm contention BCrypt)
         String secretToken = generateSecretToken();
         String secretTokenHash = passwordEncoder.encode(secretToken);
+
+        if (kioskId == null) {
+            kioskId = businessCodeGenerator.generateKioskId(request.locationName());
+        }
 
         Kiosk kiosk = Kiosk.builder()
                 .id(kioskId)
