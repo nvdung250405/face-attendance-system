@@ -41,6 +41,7 @@ class UserAdvisoryLockServiceTest {
         if (TransactionSynchronizationManager.isSynchronizationActive()) {
             TransactionSynchronizationManager.clearSynchronization();
         }
+        TransactionSynchronizationManager.setActualTransactionActive(false);
     }
 
     private UserAdvisoryLockService createService(String databaseProductName) throws SQLException {
@@ -190,5 +191,127 @@ class UserAdvisoryLockServiceTest {
         assertThatThrownBy(() -> service.executeWithLock(1L, (Runnable) null))
                 .isInstanceOf(NullPointerException.class)
                 .hasMessageContaining("action");
+    }
+
+    @Test
+    @DisplayName("lockForNamespaceKey on PostgreSQL executes two-key advisory lock when tx active")
+    void lockForNamespaceKey_postgresWithActiveTx_executesTwoKeyPgAdvisoryLock() throws Exception {
+        UserAdvisoryLockService service = createService("PostgreSQL");
+        EntityManager entityManager = mock(EntityManager.class);
+        Query nativeQuery = mock(Query.class);
+        when(entityManager.createNativeQuery("SELECT pg_advisory_xact_lock(:namespace, :key)"))
+                .thenReturn(nativeQuery);
+        when(nativeQuery.setParameter("namespace", 0x46415343)).thenReturn(nativeQuery);
+        when(nativeQuery.setParameter("key", 123)).thenReturn(nativeQuery);
+        when(nativeQuery.getSingleResult()).thenReturn(null);
+        ReflectionTestUtils.setField(service, "entityManager", entityManager);
+
+        TransactionSynchronizationManager.setActualTransactionActive(true);
+        service.lockForNamespaceKey(0x46415343, 123);
+
+        verify(entityManager).createNativeQuery("SELECT pg_advisory_xact_lock(:namespace, :key)");
+        verify(nativeQuery).setParameter("namespace", 0x46415343);
+        verify(nativeQuery).setParameter("key", 123);
+        verify(nativeQuery).getSingleResult();
+    }
+
+    @Test
+    @DisplayName("lockForNamespaceKey on PostgreSQL throws when no active transaction exists")
+    void lockForNamespaceKey_postgresWithoutActiveTx_throwsIllegalStateException()
+            throws Exception {
+        UserAdvisoryLockService service = createService("PostgreSQL");
+        TransactionSynchronizationManager.setActualTransactionActive(false);
+
+        assertThatThrownBy(() -> service.lockForNamespaceKey(0x46415343, 123))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("active transaction");
+    }
+
+    @Test
+    @DisplayName("lockForNamespaceKey on H2 serializes same namespace+key and unlocks on completion")
+    void lockForNamespaceKey_nonPostgresConcurrentSameKey_serializesAndUnlocks() throws Exception {
+        UserAdvisoryLockService service = createService("H2");
+        AtomicInteger activeInsideLock = new AtomicInteger(0);
+        AtomicInteger maxConcurrent = new AtomicInteger(0);
+        CountDownLatch startLatch = new CountDownLatch(1);
+
+        try (ExecutorService executor = Executors.newFixedThreadPool(4)) {
+            List<Future<?>> futures = new ArrayList<>();
+            for (int i = 0; i < 6; i++) {
+                futures.add(executor.submit(() -> {
+                    startLatch.await(2, TimeUnit.SECONDS);
+                    TransactionSynchronizationManager.initSynchronization();
+                    try {
+                        service.lockForNamespaceKey(0x46415343, 55);
+                        int active = activeInsideLock.incrementAndGet();
+                        maxConcurrent.accumulateAndGet(active, Math::max);
+                        Thread.sleep(10);
+                    } finally {
+                        activeInsideLock.decrementAndGet();
+                        for (TransactionSynchronization sync
+                                : TransactionSynchronizationManager.getSynchronizations()) {
+                            sync.afterCompletion(TransactionSynchronization.STATUS_COMMITTED);
+                        }
+                        TransactionSynchronizationManager.clearSynchronization();
+                    }
+                    return null;
+                }));
+            }
+            startLatch.countDown();
+            for (Future<?> future : futures) {
+                future.get(5, TimeUnit.SECONDS);
+            }
+        }
+
+        assertThat(maxConcurrent.get()).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("lockForNamespaceKey on H2 uses separate lock map from lockForUser")
+    void lockForNamespaceKey_nonPostgres_isolatedFromLockForUser() throws Exception {
+        UserAdvisoryLockService service = createService("H2");
+        CountDownLatch userLockHeld = new CountDownLatch(1);
+        CountDownLatch releaseUserLock = new CountDownLatch(1);
+        AtomicBoolean namespaceLockAcquired = new AtomicBoolean(false);
+
+        try (ExecutorService executor = Executors.newFixedThreadPool(2)) {
+            Future<?> userLockTask = executor.submit(() -> {
+                TransactionSynchronizationManager.initSynchronization();
+                try {
+                    service.lockForUser(42L);
+                    userLockHeld.countDown();
+                    releaseUserLock.await(5, TimeUnit.SECONDS);
+                } finally {
+                    for (TransactionSynchronization sync
+                            : TransactionSynchronizationManager.getSynchronizations()) {
+                        sync.afterCompletion(TransactionSynchronization.STATUS_COMMITTED);
+                    }
+                    TransactionSynchronizationManager.clearSynchronization();
+                }
+                return null;
+            });
+
+            assertThat(userLockHeld.await(2, TimeUnit.SECONDS)).isTrue();
+            Future<?> namespaceLockTask = executor.submit(() -> {
+                TransactionSynchronizationManager.initSynchronization();
+                try {
+                    service.lockForNamespaceKey(0, 42);
+                    namespaceLockAcquired.set(true);
+                } finally {
+                    for (TransactionSynchronization sync
+                            : TransactionSynchronizationManager.getSynchronizations()) {
+                        sync.afterCompletion(TransactionSynchronization.STATUS_COMMITTED);
+                    }
+                    TransactionSynchronizationManager.clearSynchronization();
+                }
+                return null;
+            });
+
+            namespaceLockTask.get(2, TimeUnit.SECONDS);
+            releaseUserLock.countDown();
+            userLockTask.get(2, TimeUnit.SECONDS);
+        }
+
+        assertThat(namespaceLockAcquired).isTrue();
     }
 }

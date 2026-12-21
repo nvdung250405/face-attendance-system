@@ -11,15 +11,18 @@ import com.fas.data.repository.KioskRepository;
 import com.fas.data.repository.ShiftRepository;
 import com.fas.data.repository.SiteRepository;
 import com.fas.data.repository.UserRepository;
+import com.fas.service.UserAdvisoryLockService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
+import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.util.Optional;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.zip.CRC32;
 
 /**
  * Bộ sinh mã nghiệp vụ thông minh tập trung (Semantic Smart Key Engine).
@@ -29,6 +32,8 @@ import java.util.regex.Pattern;
 @Component
 public class BusinessCodeGenerator {
 
+    public static final int ADVISORY_LOCK_NAMESPACE = 0x46415343; // "FASC"
+
     private static final Pattern FLOOR_PATTERN = Pattern.compile("(?i)(?:tầng|tang|floor|fl)\\s*0*(\\d+)");
 
     private final ShiftRepository shiftRepository;
@@ -37,8 +42,21 @@ public class BusinessCodeGenerator {
     private final SiteRepository siteRepository;
     private final DepartmentRepository departmentRepository;
     private final Clock clock;
+    private final UserAdvisoryLockService advisoryLockService;
 
     @Autowired
+    public BusinessCodeGenerator(
+            ShiftRepository shiftRepository,
+            KioskRepository kioskRepository,
+            UserRepository userRepository,
+            SiteRepository siteRepository,
+            DepartmentRepository departmentRepository,
+            UserAdvisoryLockService advisoryLockService
+    ) {
+        this(shiftRepository, kioskRepository, userRepository, siteRepository, departmentRepository,
+                Clock.systemDefaultZone(), advisoryLockService);
+    }
+
     public BusinessCodeGenerator(
             ShiftRepository shiftRepository,
             KioskRepository kioskRepository,
@@ -47,7 +65,7 @@ public class BusinessCodeGenerator {
             DepartmentRepository departmentRepository
     ) {
         this(shiftRepository, kioskRepository, userRepository, siteRepository, departmentRepository,
-                Clock.systemDefaultZone());
+                Clock.systemDefaultZone(), null);
     }
 
     public BusinessCodeGenerator(
@@ -55,7 +73,7 @@ public class BusinessCodeGenerator {
             KioskRepository kioskRepository,
             UserRepository userRepository
     ) {
-        this(shiftRepository, kioskRepository, userRepository, null, null, Clock.systemDefaultZone());
+        this(shiftRepository, kioskRepository, userRepository, null, null, Clock.systemDefaultZone(), null);
     }
 
     public BusinessCodeGenerator(
@@ -64,7 +82,7 @@ public class BusinessCodeGenerator {
             UserRepository userRepository,
             Clock clock
     ) {
-        this(shiftRepository, kioskRepository, userRepository, null, null, clock);
+        this(shiftRepository, kioskRepository, userRepository, null, null, clock, null);
     }
 
     public BusinessCodeGenerator(
@@ -75,12 +93,41 @@ public class BusinessCodeGenerator {
             DepartmentRepository departmentRepository,
             Clock clock
     ) {
+        this(shiftRepository, kioskRepository, userRepository, siteRepository, departmentRepository, clock, null);
+    }
+
+    public BusinessCodeGenerator(
+            ShiftRepository shiftRepository,
+            KioskRepository kioskRepository,
+            UserRepository userRepository,
+            SiteRepository siteRepository,
+            DepartmentRepository departmentRepository,
+            Clock clock,
+            UserAdvisoryLockService advisoryLockService
+    ) {
         this.shiftRepository = shiftRepository;
         this.kioskRepository = kioskRepository;
         this.userRepository = userRepository;
         this.siteRepository = siteRepository;
         this.departmentRepository = departmentRepository;
         this.clock = clock != null ? clock : Clock.systemDefaultZone();
+        this.advisoryLockService = advisoryLockService;
+    }
+
+    /**
+     * Acquires a transaction-scoped advisory lock for the given code prefix/base key.
+     *
+     * <p>All calling services must run inside {@code @Transactional} with PostgreSQL's default
+     * {@code READ COMMITTED} isolation so that once a waiting transaction acquires the lock, its
+     * subsequent repository reads observe the committed record written by the preceding transaction.
+     */
+    private void acquireCodeLock(String lockScopeKey) {
+        if (advisoryLockService == null) {
+            return;
+        }
+        CRC32 crc32 = new CRC32();
+        crc32.update(lockScopeKey.getBytes(StandardCharsets.UTF_8));
+        advisoryLockService.lockForNamespaceKey(ADVISORY_LOCK_NAMESPACE, (int) crc32.getValue());
     }
 
     /**
@@ -97,6 +144,7 @@ public class BusinessCodeGenerator {
         String shiftSlug = VietnameseStringUtils.extractShiftSlug(shiftName);
         String timeSlug = VietnameseStringUtils.extractTimeSlug(startTime, endTime);
         String baseCode = "SHF-" + shiftSlug + "-" + timeSlug;
+        acquireCodeLock("SHF:" + baseCode);
 
         if (shiftRepository == null || !shiftRepository.existsByShiftCode(baseCode)) {
             return baseCode;
@@ -131,6 +179,7 @@ public class BusinessCodeGenerator {
         if (floorMatcher.find()) {
             int floor = Integer.parseInt(floorMatcher.group(1));
             String baseId = String.format("KSK-%s-FL%02d", locSlug, floor);
+            acquireCodeLock("KSK:" + baseId);
             if (kioskRepository == null || !kioskRepository.existsById(baseId)) {
                 return baseId;
             }
@@ -149,6 +198,7 @@ public class BusinessCodeGenerator {
         }
 
         String prefix = String.format("KSK-%s-", locSlug);
+        acquireCodeLock("KSK:" + prefix);
         int seq = 1;
         if (kioskRepository != null) {
             Optional<Kiosk> topKiosk = kioskRepository.findTopByIdStartingWithOrderByIdDesc(prefix);
@@ -177,6 +227,7 @@ public class BusinessCodeGenerator {
         int year = LocalDate.now(clock).getYear() % 100;
         String yy = String.format("%02d", year);
         String prefix = String.format("EMP-%s-%s", deptSlug, yy);
+        acquireCodeLock("EMP:" + prefix);
 
         int seq = 1;
         if (userRepository != null) {
@@ -203,6 +254,7 @@ public class BusinessCodeGenerator {
     public String generateSiteCode(String siteName) {
         String siteSlug = VietnameseStringUtils.extractSiteSlug(siteName);
         String prefix = String.format("SITE-%s-", siteSlug);
+        acquireCodeLock("SITE:" + prefix);
 
         int seq = 1;
         if (siteRepository != null) {
@@ -229,6 +281,7 @@ public class BusinessCodeGenerator {
     public String generateDepartmentCode(String departmentName) {
         String deptSlug = VietnameseStringUtils.extractDepartmentSlug(departmentName);
         String prefix = String.format("DEPT-%s-", deptSlug);
+        acquireCodeLock("DEPT:" + prefix);
 
         int seq = 1;
         if (departmentRepository != null) {

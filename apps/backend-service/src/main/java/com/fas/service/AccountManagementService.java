@@ -231,15 +231,13 @@ public class AccountManagementService {
         Department departmentEntity = resolveDepartment(request.departmentId());
         String departmentName = departmentEntity != null ? departmentEntity.getDepartmentName() : null;
 
-        String employeeCode;
+        String employeeCode = null;
         if (StringUtils.hasText(request.employeeCode())) {
             employeeCode = request.employeeCode().trim().toUpperCase();
             if (userRepository.existsByEmployeeCode(employeeCode)) {
                 log.warn("Từ chối tạo hồ sơ: Mã nhân viên '{}' đã tồn tại", employeeCode);
                 throw new ApiException(ApiErrorCode.EMPLOYEE_ALREADY_EXISTS, "Mã nhân viên đã tồn tại: " + employeeCode);
             }
-        } else {
-            employeeCode = businessCodeGenerator.generateEmployeeCode(departmentName);
         }
 
         String email = request.email() != null ? request.email().trim().toLowerCase() : "";
@@ -253,9 +251,13 @@ public class AccountManagementService {
         Site primarySite = resolveSiteForCreate(request.siteId());
         Set<Site> allowedSites = resolveAllowedSites(request.allowedSiteIds());
 
-        // 2. Sinh mật khẩu tạm ngẫu nhiên theo FR-22/FR-23 (không nhận mật khẩu khởi tạo từ client)
+        // 2. Sinh mật khẩu tạm ngẫu nhiên theo FR-22/FR-23 trước khi giữ khóa sinh mã (giảm contention BCrypt)
         String temporaryPassword = generateTemporaryPassword();
         String passwordHash = passwordEncoder.encode(temporaryPassword);
+
+        if (employeeCode == null) {
+            employeeCode = businessCodeGenerator.generateEmployeeCode(departmentName);
+        }
 
         // 3. Khởi tạo đối tượng User theo ADR-0007 (ACTIVE + NOT_CONSENTED, luôn mặc định Role.EMPLOYEE theo SoD)
         User user = User.builder()
