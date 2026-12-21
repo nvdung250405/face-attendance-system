@@ -19,7 +19,10 @@ const PRESET_USERS: Record<string, any> = {
     employeeCode: 'STG-ADM-001',
     fullName: 'Quản Trị Viên Staging',
     email: 'staging-admin@fas.company.com',
+    siteId: 1,
     role: 'ADMIN',
+    employmentStatus: 'ACTIVE',
+    biometricStatus: 'ENROLLED',
     status: 'ACTIVE',
     department: 'Ban Giám Đốc',
     hasBiometric: true,
@@ -31,7 +34,10 @@ const PRESET_USERS: Record<string, any> = {
     employeeCode: 'ADM-001',
     fullName: 'Nguyễn Quản Trị',
     email: 'admin@company.com',
+    siteId: 1,
     role: 'ADMIN',
+    employmentStatus: 'ACTIVE',
+    biometricStatus: 'ENROLLED',
     status: 'ACTIVE',
     department: 'Ban Giám Đốc',
     hasBiometric: true,
@@ -43,7 +49,10 @@ const PRESET_USERS: Record<string, any> = {
     employeeCode: 'STG-HR-001',
     fullName: 'Nguyễn Quản Trị Nhân Sự',
     email: 'hr.manager@fas.company.com',
+    siteId: 1,
     role: 'HR_MANAGER',
+    employmentStatus: 'ACTIVE',
+    biometricStatus: 'ENROLLED',
     status: 'ACTIVE',
     department: 'Phòng Nhân sự',
     hasBiometric: true,
@@ -55,7 +64,10 @@ const PRESET_USERS: Record<string, any> = {
     employeeCode: 'STG-DPO-001',
     fullName: 'Cán Bộ DPO',
     email: 'dpo.officer@fas.company.com',
+    siteId: 1,
     role: 'DPO',
+    employmentStatus: 'ACTIVE',
+    biometricStatus: 'ENROLLED',
     status: 'ACTIVE',
     department: 'Ban Pháp Chế & DPO',
     hasBiometric: true,
@@ -67,7 +79,10 @@ const PRESET_USERS: Record<string, any> = {
     employeeCode: 'STG-ENG-001',
     fullName: 'Kỹ Sư Trưởng',
     email: 'tech.lead@fas.company.com',
+    siteId: 1,
     role: 'EMPLOYEE',
+    employmentStatus: 'ACTIVE',
+    biometricStatus: 'ENROLLED',
     status: 'ACTIVE',
     department: 'Phòng Kỹ thuật',
     hasBiometric: true,
@@ -79,7 +94,10 @@ const PRESET_USERS: Record<string, any> = {
     employeeCode: 'STG-OPS-001',
     fullName: 'Thực Tập Sinh Hùng',
     email: 'intern.hung@fas.company.com',
+    siteId: 1,
     role: 'EMPLOYEE',
+    employmentStatus: 'ACTIVE',
+    biometricStatus: 'NOT_CONSENTED',
     status: 'PENDING_CONSENT',
     department: 'Phòng Vận hành',
     hasBiometric: false,
@@ -91,7 +109,10 @@ const PRESET_USERS: Record<string, any> = {
     employeeCode: 'STG-OPS-004',
     fullName: 'Công Nhân Thảo',
     email: 'worker.thao@fas.company.com',
+    siteId: 1,
     role: 'EMPLOYEE',
+    employmentStatus: 'ACTIVE',
+    biometricStatus: 'NOT_CONSENTED',
     status: 'ACTIVE',
     department: 'Phòng Vận hành',
     hasBiometric: false,
@@ -103,7 +124,10 @@ const PRESET_USERS: Record<string, any> = {
     employeeCode: 'NV-101',
     fullName: 'Đỗ Hoàng Nam',
     email: 'nam.dh@company.com',
+    siteId: 1,
     role: 'EMPLOYEE',
+    employmentStatus: 'ACTIVE',
+    biometricStatus: 'ENROLLED',
     status: 'ACTIVE',
     department: 'Phòng Kỹ thuật',
     hasBiometric: true,
@@ -126,7 +150,10 @@ export async function setupMockApi(page: Page, options: MockUserOptions = {}) {
     employeeCode,
     fullName,
     email,
+    siteId: 1,
     role,
+    employmentStatus: status === 'SUSPENDED' || status === 'TERMINATED' ? status : 'ACTIVE',
+    biometricStatus: hasBiometric ? 'ENROLLED' : 'NOT_CONSENTED',
     status,
     department: role === 'ADMIN' ? 'Ban Giám Đốc' : 'Phòng Kỹ thuật',
     hasBiometric,
@@ -208,6 +235,7 @@ export async function setupMockApi(page: Page, options: MockUserOptions = {}) {
         refreshToken: 'mock-refresh-token-123456',
         tokenType: 'Bearer',
         expiresIn: 3600,
+        expiresInSeconds: 3600,
         user: activeUser,
       }, 'AUTH_SUCCESS', 'Đăng nhập thành công');
     }
@@ -222,8 +250,8 @@ export async function setupMockApi(page: Page, options: MockUserOptions = {}) {
       return jsonOk(activeUser);
     }
 
-    // 4. Consent Endpoints
-    if (path.includes('/consent')) {
+    // 4. Consent Endpoints (skip DPO compliance /dpo/consents handled below)
+    if (path.includes('/consent') && !path.includes('/dpo/consents')) {
       if (method === 'GET') {
         return jsonOk({
           hasSignedConsent: activeUser.hasBiometric,
@@ -273,27 +301,43 @@ export async function setupMockApi(page: Page, options: MockUserOptions = {}) {
       return jsonOk({
         content: [
           {
+            id: 1001,
+            userId: 101,
             recordId: 1001,
             employeeId: 101,
             employeeCode: 'NV-101',
             fullName: 'Đỗ Hoàng Nam',
             department: 'Phòng Kỹ thuật',
-            punchTimestamp: '2026-11-09T08:02:15',
+            captureSource: 'KIOSK_FACE',
+            punchTimestamp: '2026-11-09T08:02:15+07:00',
+            siteTimezone: 'Asia/Ho_Chi_Minh',
+            workDate: '2026-11-09',
             punchType: 'CHECK_IN',
             status: 'ON_TIME',
+            lateMinutes: 0,
+            overtimeMinutes: 0,
+            isOfflineSync: false,
             verificationMethod: 'VERIFICATION_FACE',
             kioskId: 'KIOSK-LOBBY-01',
             similarity: 0.94,
           },
           {
+            id: 1002,
+            userId: 102,
             recordId: 1002,
             employeeId: 102,
             employeeCode: 'NV-102',
             fullName: 'Phạm Minh Quân',
             department: 'Phòng Kinh doanh',
-            punchTimestamp: '2026-11-09T08:24:45',
+            captureSource: 'KIOSK_PIN',
+            punchTimestamp: '2026-11-09T08:24:45+07:00',
+            siteTimezone: 'Asia/Ho_Chi_Minh',
+            workDate: '2026-11-09',
             punchType: 'CHECK_IN',
             status: 'LATE',
+            lateMinutes: 24,
+            overtimeMinutes: 0,
+            isOfflineSync: false,
             verificationMethod: 'PIN_FALLBACK',
             kioskId: 'KIOSK-GATE-02',
             similarity: 0.0,
@@ -306,6 +350,52 @@ export async function setupMockApi(page: Page, options: MockUserOptions = {}) {
         first: true,
         last: true,
       });
+    }
+
+    // 6b. Sites & Departments Catalog
+    if (path.includes('/admin/sites')) {
+      return jsonOk([
+        {
+          id: 1,
+          siteCode: 'SITE-HN',
+          siteName: 'Trụ sở Hà Nội',
+          timezone: 'Asia/Ho_Chi_Minh',
+          isActive: true,
+        },
+        {
+          id: 2,
+          siteCode: 'SITE-HCM',
+          siteName: 'Chi nhánh TP.HCM',
+          timezone: 'Asia/Ho_Chi_Minh',
+          isActive: true,
+        },
+      ]);
+    }
+
+    if (path.includes('/admin/departments')) {
+      return jsonOk([
+        {
+          id: 1,
+          departmentCode: 'BOD',
+          departmentName: 'Ban Giám Đốc',
+          siteId: 1,
+          isActive: true,
+        },
+        {
+          id: 2,
+          departmentCode: 'ENG',
+          departmentName: 'Phòng Kỹ thuật',
+          siteId: 1,
+          isActive: true,
+        },
+        {
+          id: 3,
+          departmentCode: 'OPS',
+          departmentName: 'Phòng Vận hành',
+          siteId: 1,
+          isActive: true,
+        },
+      ]);
     }
 
     // 7. Shifts Catalog
@@ -327,7 +417,10 @@ export async function setupMockApi(page: Page, options: MockUserOptions = {}) {
           shiftName: body.shiftName || body.name || 'Ca Mới',
           startTime: body.startTime || '08:00',
           endTime: body.endTime || '17:00',
+          workingDays: body.workingDays || ['MON', 'TUE', 'WED', 'THU', 'FRI'],
           gracePeriodMinutes: body.gracePeriodMinutes || 15,
+          maxPairingWindowHours: body.maxPairingWindowHours || 16,
+          isOvernight: body.isOvernight ?? false,
           isActive: true,
         });
       }
@@ -339,7 +432,10 @@ export async function setupMockApi(page: Page, options: MockUserOptions = {}) {
           shiftName: 'Ca Hành Chính',
           startTime: '08:00',
           endTime: '17:00',
+          workingDays: ['MON', 'TUE', 'WED', 'THU', 'FRI'],
           gracePeriodMinutes: 15,
+          maxPairingWindowHours: 16,
+          isOvernight: false,
           isActive: true,
         },
         {
@@ -349,7 +445,10 @@ export async function setupMockApi(page: Page, options: MockUserOptions = {}) {
           shiftName: 'Ca Sáng',
           startTime: '06:00',
           endTime: '14:00',
+          workingDays: ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'],
           gracePeriodMinutes: 15,
+          maxPairingWindowHours: 16,
+          isOvernight: false,
           isActive: true,
         },
         {
@@ -359,7 +458,10 @@ export async function setupMockApi(page: Page, options: MockUserOptions = {}) {
           shiftName: 'Ca Chiều',
           startTime: '14:00',
           endTime: '22:00',
+          workingDays: ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'],
           gracePeriodMinutes: 15,
+          maxPairingWindowHours: 16,
+          isOvernight: false,
           isActive: true,
         },
         {
@@ -369,7 +471,10 @@ export async function setupMockApi(page: Page, options: MockUserOptions = {}) {
           shiftName: 'Ca Đêm',
           startTime: '22:00',
           endTime: '06:00',
+          workingDays: ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'],
           gracePeriodMinutes: 15,
+          maxPairingWindowHours: 14,
+          isOvernight: true,
           isActive: true,
         },
         {
@@ -379,7 +484,10 @@ export async function setupMockApi(page: Page, options: MockUserOptions = {}) {
           shiftName: 'Ca Linh Hoạt',
           startTime: '09:00',
           endTime: '18:00',
+          workingDays: ['MON', 'TUE', 'WED', 'THU', 'FRI'],
           gracePeriodMinutes: 30,
+          maxPairingWindowHours: 16,
+          isOvernight: false,
           isActive: true,
         },
       ]);
@@ -458,6 +566,10 @@ export async function setupMockApi(page: Page, options: MockUserOptions = {}) {
           employeeCode: 'NV-101',
           fullName: 'Đỗ Hoàng Nam',
           email: 'nam.dh@company.com',
+          siteId: 1,
+          role: 'EMPLOYEE',
+          employmentStatus: 'ACTIVE',
+          biometricStatus: 'ENROLLED',
           department: 'Phòng Kỹ thuật',
           status: 'ACTIVE',
         },
@@ -466,6 +578,10 @@ export async function setupMockApi(page: Page, options: MockUserOptions = {}) {
           employeeCode: 'NV-102',
           fullName: 'Phạm Minh Quân',
           email: 'quan.pm@company.com',
+          siteId: 1,
+          role: 'EMPLOYEE',
+          employmentStatus: 'ACTIVE',
+          biometricStatus: 'ENROLLED',
           department: 'Phòng Kinh doanh',
           status: 'ACTIVE',
         },
@@ -474,6 +590,10 @@ export async function setupMockApi(page: Page, options: MockUserOptions = {}) {
           employeeCode: 'STG-OPS-001',
           fullName: 'Thực Tập Sinh Hùng',
           email: 'intern.hung@fas.company.com',
+          siteId: 1,
+          role: 'EMPLOYEE',
+          employmentStatus: 'ACTIVE',
+          biometricStatus: 'NOT_CONSENTED',
           department: 'Phòng Vận hành',
           status: 'PENDING_CONSENT',
         },
@@ -482,6 +602,10 @@ export async function setupMockApi(page: Page, options: MockUserOptions = {}) {
           employeeCode: 'STG-OPS-002',
           fullName: 'Phan Đình Cường',
           email: 'cuong.pd@fas.company.com',
+          siteId: 1,
+          role: 'EMPLOYEE',
+          employmentStatus: 'ACTIVE',
+          biometricStatus: 'ENROLLED',
           department: 'Phòng Vận hành',
           status: 'ACTIVE',
         },
@@ -490,6 +614,10 @@ export async function setupMockApi(page: Page, options: MockUserOptions = {}) {
           employeeCode: 'STG-ENG-003',
           fullName: 'Hoàng Thúy Bình',
           email: 'binh.ht@fas.company.com',
+          siteId: 1,
+          role: 'EMPLOYEE',
+          employmentStatus: 'ACTIVE',
+          biometricStatus: 'ENROLLED',
           department: 'Phòng Kỹ thuật',
           status: 'ACTIVE',
         },
@@ -498,6 +626,10 @@ export async function setupMockApi(page: Page, options: MockUserOptions = {}) {
           employeeCode: 'STG-OPS-003',
           fullName: 'Nguyễn Văn Dũng',
           email: 'dung.nv@fas.company.com',
+          siteId: 1,
+          role: 'EMPLOYEE',
+          employmentStatus: 'ACTIVE',
+          biometricStatus: 'ENROLLED',
           department: 'Phòng Vận hành',
           status: 'ACTIVE',
         },
@@ -506,6 +638,10 @@ export async function setupMockApi(page: Page, options: MockUserOptions = {}) {
           employeeCode: 'STG-OPS-004',
           fullName: 'Công Nhân Thảo',
           email: 'worker.thao@fas.company.com',
+          siteId: 1,
+          role: 'EMPLOYEE',
+          employmentStatus: 'ACTIVE',
+          biometricStatus: 'NOT_CONSENTED',
           department: 'Phòng Vận hành',
           status: 'ACTIVE',
         },
@@ -533,54 +669,70 @@ export async function setupMockApi(page: Page, options: MockUserOptions = {}) {
         content: [
           {
             id: 1,
+            userId: 102,
             employeeId: 102,
             employeeCode: 'NV-102',
             employeeName: 'Phạm Minh Quân',
             fullName: 'Phạm Minh Quân',
+            excuseType: 'ADJUST_PUNCH',
+            targetDate: '2026-11-08',
             date: '2026-11-08',
+            punchType: 'CHECK_IN',
             reason: 'Gặp khách hàng đột xuất buổi sáng',
             status: 'PENDING',
-            createdAt: '2026-11-08T09:00:00',
-            originalPunchTimestamp: '2026-11-08T08:35:00',
-            requestedPunchTimestamp: '2026-11-08T08:00:00',
+            createdAt: '2026-11-08T09:00:00+07:00',
+            originalPunchTimestamp: '2026-11-08T08:35:00+07:00',
+            requestedPunchTimestamp: '2026-11-08T08:00:00+07:00',
           },
           {
             id: 2,
+            userId: 202,
             employeeId: 202,
             employeeCode: 'STG-OPS-002',
             employeeName: 'Phan Đình Cường',
             fullName: 'Phan Đình Cường',
+            excuseType: 'ADJUST_PUNCH',
+            targetDate: '2026-11-09',
             date: '2026-11-09',
+            punchType: 'CHECK_IN',
             reason: 'Sự cố giao thông đường ngập nước',
             status: 'PENDING',
-            createdAt: '2026-11-09T08:45:00',
-            originalPunchTimestamp: '2026-11-09T08:45:00',
-            requestedPunchTimestamp: '2026-11-09T08:00:00',
+            createdAt: '2026-11-09T08:45:00+07:00',
+            originalPunchTimestamp: '2026-11-09T08:45:00+07:00',
+            requestedPunchTimestamp: '2026-11-09T08:00:00+07:00',
           },
           {
             id: 3,
+            userId: 203,
             employeeId: 203,
             employeeCode: 'STG-ENG-003',
             employeeName: 'Hoàng Thúy Bình',
             fullName: 'Hoàng Thúy Bình',
+            excuseType: 'ADJUST_PUNCH',
+            targetDate: '2026-11-07',
             date: '2026-11-07',
+            punchType: 'CHECK_IN',
             reason: 'Đi công tác bàn giao thiết bị',
             status: 'APPROVED',
-            createdAt: '2026-11-07T09:00:00',
-            originalPunchTimestamp: '2026-11-07T08:40:00',
+            createdAt: '2026-11-07T09:00:00+07:00',
+            originalPunchTimestamp: '2026-11-07T08:40:00+07:00',
             decidedByName: 'Nguyễn Quản Trị Nhân Sự',
           },
           {
             id: 4,
+            userId: 204,
             employeeId: 204,
             employeeCode: 'STG-OPS-003',
             employeeName: 'Nguyễn Văn Dũng',
             fullName: 'Nguyễn Văn Dũng',
+            excuseType: 'ADJUST_PUNCH',
+            targetDate: '2026-11-06',
             date: '2026-11-06',
+            punchType: 'CHECK_IN',
             reason: 'Kiosk lỗi nhận diện',
             status: 'REJECTED',
-            createdAt: '2026-11-06T09:00:00',
-            originalPunchTimestamp: '2026-11-06T08:50:00',
+            createdAt: '2026-11-06T09:00:00+07:00',
+            originalPunchTimestamp: '2026-11-06T08:50:00+07:00',
             decidedByName: 'Nguyễn Quản Trị Nhân Sự',
           },
         ],
@@ -588,6 +740,8 @@ export async function setupMockApi(page: Page, options: MockUserOptions = {}) {
         size: 10,
         totalElements: 4,
         totalPages: 1,
+        first: true,
+        last: true,
       });
     }
 
@@ -685,16 +839,51 @@ export async function setupMockApi(page: Page, options: MockUserOptions = {}) {
       return jsonError(401, 'PIN_INVALID', 'Mã PIN không chính xác');
     }
 
+    // 11b. Offline Sync Conflicts (DLQ)
+    if (path.includes('/admin/offline-sync-conflicts')) {
+      return jsonOk({
+        content: [
+          {
+            id: 1,
+            kioskId: 'KIOSK-LOBBY-01',
+            localRecordId: 'loc-uuid-001',
+            userId: 101,
+            employeeCode: 'NV-101',
+            fullName: 'Đỗ Hoàng Nam',
+            punchTimestamp: '2026-11-09T08:31:00+07:00',
+            captureSource: 'KIOSK_FACE',
+            failureCode: 'PERIOD_LOCKED',
+            failureDetail: 'Bản ghi ngoại tuyến đồng bộ trễ sau khi kỳ công đã tạm khóa.',
+            status: 'OPEN',
+            resolvedBy: null,
+            resolvedAt: null,
+            resolutionNote: null,
+            createdAt: '2026-11-09T09:05:00+07:00',
+          },
+        ],
+        page: 0,
+        size: 20,
+        totalElements: 1,
+        totalPages: 1,
+        first: true,
+        last: true,
+      });
+    }
+
     if (path.includes('/admin/kiosks')) {
       return jsonOk([
         {
-          id: 1,
+          id: 'KIOSK-LOBBY-01',
           kioskId: 'KIOSK-LOBBY-01',
+          siteId: 1,
+          locationName: 'Trạm Sảnh Chính (Tầng 1)',
           name: 'Trạm Sảnh Chính (Tầng 1)',
           location: 'Sảnh A Tòa Nhà VP',
           ipAddress: '192.168.1.101',
-          status: 'ONLINE',
+          status: 'ACTIVE_ONLINE',
           lastPingAt: new Date(Date.now() - 30 * 1000).toISOString(),
+          offlineCacheTtlHours: 24,
+          dlqCount: 0,
           appVersion: '2.4.0',
           isActive: true,
         },
@@ -778,17 +967,25 @@ export async function setupMockApi(page: Page, options: MockUserOptions = {}) {
         content: [
           {
             id: 1,
+            userId: 101,
             employeeId: 101,
             employeeCode: 'STG-OPS-001',
             fullName: 'Thực Tập Sinh Hùng',
+            sessionPurpose: 'INITIAL_ENROLL',
+            consentSignedAt: '2026-11-05T10:00:00+07:00',
             agreedAt: '2026-11-05T10:00:00',
+            clientIp: '192.168.1.105',
             ipAddress: '192.168.1.105',
             consentVersion: 'v1.0',
             status: 'ACTIVE',
           },
         ],
+        page: 0,
+        size: 20,
         totalElements: 1,
         totalPages: 1,
+        first: true,
+        last: true,
       });
     }
 
@@ -797,9 +994,13 @@ export async function setupMockApi(page: Page, options: MockUserOptions = {}) {
         content: [
           {
             id: 1,
+            userId: 99,
             employeeId: 99,
             employeeCode: 'STG-OPS-005',
             fullName: 'Trần Đình Tuấn',
+            terminatedDate: '2026-11-01',
+            purgeDueDate: '2026-11-21',
+            pendingPurgeTemplatesCount: 0,
             withdrawnAt: '2026-11-01T09:00:00',
             scheduledDeletionAt: '2026-11-21T09:00:00',
             triggerDate: '2026-11-01T09:00:00',
@@ -810,27 +1011,47 @@ export async function setupMockApi(page: Page, options: MockUserOptions = {}) {
             daysRemaining: 0,
           },
         ],
+        page: 0,
+        size: 20,
         totalElements: 1,
         totalPages: 1,
+        first: true,
+        last: true,
       }, 'RETENTION_SCHEDULE_FETCHED');
     }
 
     // 16. Notifications
     if (path.includes('/notifications')) {
       if (options.emptyNotifications) {
-        return jsonOk([]);
+        return jsonOk({
+          content: [],
+          page: 0,
+          size: 20,
+          totalElements: 0,
+          totalPages: 0,
+          first: true,
+          last: true,
+        });
       }
-      return jsonOk([
-        {
-          id: 1,
-          userId: 1,
-          eventType: 'ATTENDANCE_LATE',
-          title: 'Cảnh báo đi muộn',
-          body: 'Nhân viên NV-102 (Phạm Minh Quân) vừa điểm danh muộn 24 phút.',
-          readAt: null,
-          createdAt: '2026-11-10T08:24:45',
-        },
-      ]);
+      return jsonOk({
+        content: [
+          {
+            id: 1,
+            userId: 1,
+            eventType: 'EXCUSE_REQUEST_DECIDED',
+            title: 'Cảnh báo đi muộn',
+            body: 'Nhân viên NV-102 (Phạm Minh Quân) vừa điểm danh muộn 24 phút.',
+            readAt: null,
+            createdAt: '2026-11-10T08:24:45+07:00',
+          },
+        ],
+        page: 0,
+        size: 20,
+        totalElements: 1,
+        totalPages: 1,
+        first: true,
+        last: true,
+      });
     }
 
     // Default fallback

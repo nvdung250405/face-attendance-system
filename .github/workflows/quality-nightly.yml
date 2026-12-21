@@ -1,0 +1,125 @@
+# ==============================================================================
+# FAS Nightly / Scheduled Quality Pipeline (Mutation & Performance Baseline)
+# Tach khoi PR CI de giu toc do phan hoi nhanh; chay dinh ky hoac thu cong.
+# ==============================================================================
+
+name: FAS Quality Nightly Pipeline
+
+on:
+  schedule:
+    # Weekly: Sunday 02:00 UTC (09:00 Asia/Ho_Chi_Minh)
+    - cron: "0 2 * * 0"
+  workflow_dispatch:
+    inputs:
+      target:
+        description: "Select quality job(s) to run"
+        required: true
+        type: choice
+        default: all
+        options:
+          - all
+          - mutation
+          - performance
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  # ----------------------------------------------------------------------------
+  # 1. Backend Selective Mutation Testing (PITest on 3 core services)
+  # ----------------------------------------------------------------------------
+  backend-mutation:
+    name: Backend Mutation Testing (PITest)
+    if: github.event_name == 'schedule' || inputs.target == 'all' || inputs.target == 'mutation'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up OpenJDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: "temurin"
+          java-version: "21"
+          cache: "maven"
+
+      - name: Cache Maven Wrapper distribution
+        uses: actions/cache@v4
+        with:
+          path: ~/.m2/wrapper
+          key: maven-wrapper-${{ runner.os }}-${{ hashFiles('apps/backend-service/.mvn/wrapper/maven-wrapper.properties') }}
+
+      - name: Grant execute permission for mvnw
+        run: chmod +x apps/backend-service/mvnw
+
+      - name: Warm up Maven Wrapper with retry
+        working-directory: apps/backend-service
+        run: |
+          for attempt in 1 2 3; do
+            if ./mvnw --version; then
+              exit 0
+            fi
+            echo "Maven Wrapper bootstrap failed (attempt ${attempt}/3), retrying in 5s..."
+            sleep 5
+          done
+          exit 1
+
+      - name: Run PITest Mutation Coverage (-Pmutation)
+        working-directory: apps/backend-service
+        run: ./mvnw -Pmutation test-compile org.pitest:pitest-maven:mutationCoverage
+
+      - name: Upload PITest Reports
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: backend-pitest-reports
+          path: apps/backend-service/target/pit-reports/
+          if-no-files-found: warn
+          retention-days: 14
+
+  # ----------------------------------------------------------------------------
+  # 2. Docker Staging Performance Baseline (pipe-clean + volume)
+  # ----------------------------------------------------------------------------
+  staging-performance-baseline:
+    name: Staging Performance Baseline (Load Model)
+    if: github.event_name == 'schedule' || inputs.target == 'all' || inputs.target == 'performance'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Start Docker Staging Stack
+        run: |
+          docker compose -f docker-compose.e2e.yml up -d --build fas-postgres fas-backend fas-web --wait
+          docker compose -f docker-compose.e2e.yml build kiosk-e2e-runner
+
+      - name: Run pipe-clean load check (15s, 2 virtual kiosks)
+        run: |
+          docker compose -f docker-compose.e2e.yml run --rm --no-deps \
+            -v "${GITHUB_WORKSPACE}/tests/performance:/tests/performance:ro" \
+            kiosk-e2e-runner \
+            python /tests/performance/load_test.py \
+            --base-url http://fas-web \
+            --mode pipe-clean \
+            --duration 15 \
+            --users 2
+
+      - name: Run volume load baseline (30s, 10 virtual kiosks)
+        run: |
+          docker compose -f docker-compose.e2e.yml run --rm --no-deps \
+            -v "${GITHUB_WORKSPACE}/tests/performance:/tests/performance:ro" \
+            kiosk-e2e-runner \
+            python /tests/performance/load_test.py \
+            --base-url http://fas-web \
+            --mode volume \
+            --duration 30 \
+            --users 10
+
+      - name: Tear down Docker Staging Stack
+        if: always()
+        run: docker compose -f docker-compose.e2e.yml down -v --remove-orphans

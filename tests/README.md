@@ -38,7 +38,7 @@ Hệ thống tuân thủ mô hình **Metadata 2 Cấp (Flat Two-Tier)** với c�
 | [**`conftest.py`**](desktop-kiosk/conftest.py) | Pytest fixtures & hook dọn dẹp cache đảm bảo Zero Root Pollution | Pytest Hooks | N/A (Fixture tự động) |
 | [**`automation/run_flaui_e2e.py`**](desktop-kiosk/automation/run_flaui_e2e.py) | Tự động hóa giao diện Windows FlaUI UIA3 cho ứng dụng PySide6/QML | Python 3, FlaUI UIA3 | `python tests/desktop-kiosk/automation/run_flaui_e2e.py` |
 | [**`visual/test_scaling_matrix.py`**](desktop-kiosk/visual/test_scaling_matrix.py) | Kiểm thử ma trận co giãn 9:16, ngân sách chiều cao và vùng chạm PIN đọc trực tiếp từ `Theme.qml` & `VirtualKeypad.qml` | Pytest | `cd apps/kiosk-app && pytest ../../tests/desktop-kiosk/visual/test_scaling_matrix.py -v` |
-| [**`visual/test_visual_regression.py`**](desktop-kiosk/visual/test_visual_regression.py) | Kiểm thử hồi quy giao diện QML (Face Oval 4 trạng thái, PIN pad `72px`) | Pytest, Visual Snapshot Diff | `cd apps/kiosk-app && pytest ../../tests/desktop-kiosk/visual/test_visual_regression.py -v` |
+| [**`visual/test_visual_regression.py`**](desktop-kiosk/visual/test_visual_regression.py) | Kiểm thử hồi quy giao diện QML (Face Oval 4 trạng thái, PIN pad `72px`); tự `skip` kèm hướng dẫn khi thiếu baseline cục bộ (hoặc fail cứng nếu đặt `KIOSK_REQUIRE_BASELINES=1`) | Pytest, Visual Snapshot Diff | `cd apps/kiosk-app && pytest ../../tests/desktop-kiosk/visual/test_visual_regression.py -v` |
 | [**`visual/run_snapshot_review.py`**](desktop-kiosk/visual/run_snapshot_review.py) | Trình xuất báo cáo so sánh ảnh chụp màn hình dạng HTML Visual Gallery | Python 3, HTML Template Generator | `python tests/desktop-kiosk/visual/run_snapshot_review.py` |
 
 ### 2.3. Tầng 3: Web Portal E2E & Visual Testing (`tests/web-portal/`)
@@ -58,6 +58,33 @@ Hệ thống tuân thủ mô hình **Metadata 2 Cấp (Flat Two-Tier)** với c�
 | [**`fixtures/mockApi.ts`**](web-portal/fixtures/mockApi.ts) | Giả lập Backend REST APIs phục vụ chạy CI nhanh không cần container | TypeScript, Playwright Route Mocking | N/A (Fixture dữ liệu) |
 | [**`helpers/inTestAudit.ts`**](web-portal/helpers/inTestAudit.ts) | Thu thập chỉ số kiểm toán và đo lường thời gian đáp ứng giao diện trong test | TypeScript | N/A (Helper) |
 | [**`visual/visual-responsive.spec.ts`**](web-portal/visual/visual-responsive.spec.ts) | Kiểm thử tương thích responsive đa kích thước màn hình (`1440x900`, `1920x1080`, `375x812`) | Playwright Visual Compare | `node tests/web-portal/runner-e2e.mjs --config tests/web-portal/playwright.visual.config.ts` |
+
+### 2.4. Tầng 4: Performance Testing & Load Model (`tests/performance/`)
+
+| Tệp kiểm thử | Phạm vi kiểm định | Công nghệ & Giao thức | Lệnh thực thi |
+| :--- | :--- | :--- | :--- |
+| [**`load_test.py`**](performance/load_test.py) | Bộ sinh tải thuần Python `asyncio` + `httpx` hỗ trợ 4 chế độ (`pipe-clean`, `volume`, `stress`, `soak`), tự khởi tạo dữ liệu sạch qua Admin API và kiểm tra SLA `p95`/`error_rate` | Python 3, `asyncio`, `httpx` (trong `kiosk-e2e-runner`) | `docker compose -f docker-compose.e2e.yml run --rm --no-deps -v "${PWD}/tests/performance:/tests/performance:ro" kiosk-e2e-runner python /tests/performance/load_test.py --mode pipe-clean --duration 15 --users 2` |
+| [**`README.md`**](performance/README.md) | Tài liệu Load Model, cấu hình 4 chế độ, hướng dẫn chạy 1 lệnh và KPI hạ tầng (`docker stats`, HikariCP, `/actuator/prometheus`) | Markdown | N/A (Tài liệu) |
+
+### 2.5. Tầng 5: Exploratory Testing Charters — SBTM (`tests/exploratory/`)
+
+| Tệp tài liệu | Phạm vi | Định dạng |
+| :--- | :--- | :--- |
+| [**`README.md`**](exploratory/README.md) | Quy trình phiên kiểm thử khám phá SBTM 45 phút, mẫu ghi chú phiên (*session notes*) và quy tắc debrief trước release/UAT | Markdown |
+| [**`charters.md`**](exploratory/charters.md) | 6 Charter rủi ro cao (`Kiosk Offline + Secret Rotation`, `Overnight Shift vs Payroll Lock`, `Consent Withdrawal + Offline Gallery`, `Concurrency`, `Trust Boundaries`, `Network Resilience`) | Markdown |
+
+### 2.6. Chốt Chặn Chất Lượng Nội Bộ & Nightly Quality Pipeline
+
+- **Web Portal Consumer Contract Parity (`PDCT`) & Global Store Teardown:**
+  - `apps/web-portal/tests/setup.ts` (đăng ký trong `vitest.config.ts`) tự động gọi `cleanup()`, dọn `safeLocalStorage`/`safeSessionStorage` và reset toàn bộ 7 Zustand stores sau mỗi test.
+  - `apps/web-portal/tests/integration/webContractParity.test.ts` đối chiếu fixtures nội bộ và `tests/web-portal/fixtures/mockApi.ts` trực tiếp với `docs/design/contracts/openapi.yaml` (chạy tự động trong `web-portal-ci`).
+- **Backend Selective Mutation Testing (`PITest`):**
+  - Profile `-Pmutation` trong `apps/backend-service/pom.xml` chạy trên 3 lớp lõi (`TimelineEngine`, `OfflineBatchSyncService`, `PayrollPeriodService`), xuất báo cáo vào `apps/backend-service/target/pit-reports/`.
+  - Lệnh cục bộ: `cd apps/backend-service && .\mvnw.cmd -Pmutation test-compile org.pitest:pitest-maven:mutationCoverage`.
+- **Kiosk Property-Based Testing (`Hypothesis`):**
+  - `apps/kiosk-app/tests/unit/test_property_invariants.py` kiểm chứng bất biến toán học/trạng thái cho `GalleryCacheManager` và `CooldownTracker` với dữ liệu ngẫu nhiên (chạy tự động trong `kiosk-app-ci`).
+- **Workflow định kỳ (`.github/workflows/quality-nightly.yml`):**
+  - Tách riêng khỏi PR CI để giữ tốc độ phản hồi nhanh; chạy hàng tuần (`0 2 * * 0` UTC) hoặc kích hoạt thủ công (`workflow_dispatch` chọn `all` / `mutation` / `performance`).
 
 ---
 

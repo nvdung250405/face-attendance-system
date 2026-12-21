@@ -323,4 +323,137 @@ class TimelineEngineTest {
         assertThat(nonOvernightResult).containsExactly(targetOut);
         assertThat(targetOut.getPunchType()).isEqualTo(PunchType.CHECK_IN);
     }
+
+    @Test
+    @DisplayName("Kills surviving mutants: unsorted buckets, exact max pairing window, stale minutes reset, non-overnight unlocked prev, and zone fallback")
+    void reevaluate_mutationBoundaryAndStateResetInvariants() {
+        LocalDate prevDate = LocalDate.of(2026, 10, 19);
+        LocalDate targetDate = LocalDate.of(2026, 10, 20);
+        LocalDate nextDate = LocalDate.of(2026, 10, 21);
+
+        // 1. Unlocked non-overnight prev with non-empty prevBucket must NOT claim targetOut or appear in updated
+        AttendanceLog prevEarly = AttendanceLog.builder().id(31L).user(user)
+                .punchTimestamp(ZonedDateTime.of(prevDate, LocalTime.of(8, 0), VN_ZONE).toInstant())
+                .workDate(prevDate).lateMinutes(12).overtimeMinutes(15).build();
+        AttendanceLog prevLate = AttendanceLog.builder().id(32L).user(user)
+                .punchTimestamp(ZonedDateTime.of(prevDate, LocalTime.of(17, 0), VN_ZONE).toInstant())
+                .workDate(prevDate).lateMinutes(12).overtimeMinutes(15).build();
+        AttendanceLog targetOnTime = AttendanceLog.builder().id(33L).user(user)
+                .punchTimestamp(ZonedDateTime.of(targetDate, LocalTime.of(8, 5), VN_ZONE).toInstant())
+                .workDate(targetDate).siteTimezone("   ")
+                .status(AttendanceStatus.LATE).lateMinutes(45).overtimeMinutes(30).build();
+        AttendanceLog targetMiddle = AttendanceLog.builder().id(34L).user(user)
+                .punchTimestamp(ZonedDateTime.of(targetDate, LocalTime.of(12, 0), VN_ZONE).toInstant())
+                .workDate(targetDate).lateMinutes(22).overtimeMinutes(17).build();
+        AttendanceLog targetOvertime = AttendanceLog.builder().id(35L).user(user)
+                .punchTimestamp(ZonedDateTime.of(targetDate, LocalTime.of(17, 45), VN_ZONE).toInstant())
+                .workDate(targetDate).lateMinutes(11).overtimeMinutes(0).build();
+
+        // Feed target bucket unsorted (overtime, middle, check-in) and prev bucket unsorted
+        when(attendanceLogRepository.findByUserIdAndPunchTimestampBetween(eq(100L), any(), any(), any()))
+                .thenReturn(new PageImpl<>(List.of(prevLate, prevEarly, targetOvertime, targetMiddle, targetOnTime)));
+        when(payrollPeriodService.isPeriodLocked(2026, 10)).thenReturn(false);
+        when(shiftManagementService.findActiveShiftForUser(100L, prevDate)).thenReturn(Optional.of(dayShift));
+        when(shiftManagementService.findActiveShiftForUser(100L, targetDate)).thenReturn(Optional.of(dayShift));
+        when(attendanceLogRepository.saveAll(any())).thenAnswer(inv -> inv.getArgument(0));
+
+        List<AttendanceLog> updated = timelineEngine.reevaluate(100L, targetDate, VN_ZONE);
+
+        assertThat(updated).containsExactly(targetOnTime, targetMiddle, targetOvertime);
+        assertThat(targetOnTime.getPunchType()).isEqualTo(PunchType.CHECK_IN);
+        assertThat(targetOnTime.getStatus()).isEqualTo(AttendanceStatus.ON_TIME);
+        assertThat(targetOnTime.getLateMinutes()).isZero();
+        assertThat(targetOnTime.getOvertimeMinutes()).isZero();
+        assertThat(targetMiddle.getStatus()).isEqualTo(AttendanceStatus.ANOMALOUS);
+        assertThat(targetMiddle.getLateMinutes()).isZero();
+        assertThat(targetMiddle.getOvertimeMinutes()).isZero();
+        assertThat(targetOvertime.getStatus()).isEqualTo(AttendanceStatus.OVERTIME);
+        assertThat(targetOvertime.getLateMinutes()).isZero();
+        assertThat(targetOvertime.getOvertimeMinutes()).isEqualTo(45);
+
+        // 2. Stale non-zero late/overtime reset for no-shift, late, early-leave, and exact-on-time checkout
+        AttendanceLog noShiftCheckIn = AttendanceLog.builder().id(41L).user(user)
+                .punchTimestamp(ZonedDateTime.of(targetDate, LocalTime.of(8, 0), VN_ZONE).toInstant())
+                .workDate(targetDate).status(AttendanceStatus.ON_TIME).lateMinutes(19).overtimeMinutes(25).build();
+        AttendanceLog noShiftCheckOut = AttendanceLog.builder().id(42L).user(user)
+                .punchTimestamp(ZonedDateTime.of(targetDate, LocalTime.of(17, 0), VN_ZONE).toInstant())
+                .workDate(targetDate).status(AttendanceStatus.ON_TIME).lateMinutes(14).overtimeMinutes(20).build();
+        when(attendanceLogRepository.findByUserIdAndPunchTimestampBetween(eq(100L), any(), any(), any()))
+                .thenReturn(new PageImpl<>(List.of(noShiftCheckOut, noShiftCheckIn)));
+        when(shiftManagementService.findActiveShiftForUser(100L, targetDate)).thenReturn(Optional.empty());
+
+        timelineEngine.reevaluate(100L, targetDate, VN_ZONE);
+
+        assertThat(noShiftCheckIn.getStatus()).isEqualTo(AttendanceStatus.ANOMALOUS);
+        assertThat(noShiftCheckIn.getLateMinutes()).isZero();
+        assertThat(noShiftCheckIn.getOvertimeMinutes()).isZero();
+        assertThat(noShiftCheckOut.getStatus()).isEqualTo(AttendanceStatus.ANOMALOUS);
+        assertThat(noShiftCheckOut.getLateMinutes()).isZero();
+        assertThat(noShiftCheckOut.getOvertimeMinutes()).isZero();
+
+        // 3. With shift: late check-in resets overtime, early-leave & on-time checkout reset late/overtime
+        AttendanceLog lateIn = AttendanceLog.builder().id(43L).user(user)
+                .punchTimestamp(ZonedDateTime.of(targetDate, LocalTime.of(8, 30), VN_ZONE).toInstant())
+                .workDate(targetDate).lateMinutes(5).overtimeMinutes(40).build();
+        AttendanceLog earlyOut = AttendanceLog.builder().id(44L).user(user)
+                .punchTimestamp(ZonedDateTime.of(targetDate, LocalTime.of(16, 0), VN_ZONE).toInstant())
+                .workDate(targetDate).lateMinutes(9).overtimeMinutes(35).build();
+        when(attendanceLogRepository.findByUserIdAndPunchTimestampBetween(eq(100L), any(), any(), any()))
+                .thenReturn(new PageImpl<>(List.of(earlyOut, lateIn)));
+        when(shiftManagementService.findActiveShiftForUser(100L, targetDate)).thenReturn(Optional.of(dayShift));
+
+        timelineEngine.reevaluate(100L, targetDate, VN_ZONE);
+
+        assertThat(lateIn.getStatus()).isEqualTo(AttendanceStatus.LATE);
+        assertThat(lateIn.getLateMinutes()).isEqualTo(30);
+        assertThat(lateIn.getOvertimeMinutes()).isZero();
+        assertThat(earlyOut.getStatus()).isEqualTo(AttendanceStatus.EARLY_LEAVE);
+        assertThat(earlyOut.getLateMinutes()).isZero();
+        assertThat(earlyOut.getOvertimeMinutes()).isZero();
+
+        // On-time checkout (< 15m after end) resets stale lateMinutes and overtimeMinutes
+        earlyOut.setPunchTimestamp(ZonedDateTime.of(targetDate, LocalTime.of(17, 10), VN_ZONE).toInstant());
+        earlyOut.setLateMinutes(7);
+        earlyOut.setOvertimeMinutes(60);
+        timelineEngine.reevaluate(100L, targetDate, VN_ZONE);
+        assertThat(earlyOut.getStatus()).isEqualTo(AttendanceStatus.ON_TIME);
+        assertThat(earlyOut.getLateMinutes()).isZero();
+        assertThat(earlyOut.getOvertimeMinutes()).isZero();
+
+        // 4. Overnight exact boundary: elapsed == maxPairingWindowHours (10h) MUST be claimed
+        Shift night10h = Shift.builder()
+                .id(6L).shiftCode("CA-DEM-10").startTime(LocalTime.of(22, 0)).endTime(LocalTime.of(6, 0))
+                .gracePeriodMinutes(15).maxPairingWindowHours(10).isOvernight(true).build();
+        AttendanceLog nightIn = AttendanceLog.builder().id(51L).user(user)
+                .punchTimestamp(ZonedDateTime.of(targetDate, LocalTime.of(22, 0), VN_ZONE).toInstant())
+                .workDate(targetDate).build();
+        AttendanceLog nightOutExact = AttendanceLog.builder().id(52L).user(user)
+                .punchTimestamp(ZonedDateTime.of(nextDate, LocalTime.of(8, 0), VN_ZONE).toInstant())
+                .workDate(nextDate).build();
+        when(attendanceLogRepository.findByUserIdAndPunchTimestampBetween(eq(100L), any(), any(), any()))
+                .thenReturn(new PageImpl<>(List.of(nightOutExact, nightIn)));
+        when(shiftManagementService.findActiveShiftForUser(100L, prevDate)).thenReturn(Optional.empty());
+        when(shiftManagementService.findActiveShiftForUser(100L, targetDate)).thenReturn(Optional.of(night10h));
+
+        List<AttendanceLog> nightUpdated = timelineEngine.reevaluate(100L, targetDate, VN_ZONE);
+        assertThat(nightUpdated).containsExactly(nightIn, nightOutExact);
+        assertThat(nightOutExact.getPunchType()).isEqualTo(PunchType.CHECK_OUT);
+        assertThat(nightOutExact.getStatus()).isEqualTo(AttendanceStatus.OVERTIME);
+        assertThat(nightOutExact.getOvertimeMinutes()).isEqualTo(120);
+
+        // 5. Explicit siteTimezone different from defaultZone changes evaluation outcome
+        AttendanceLog utcLog = AttendanceLog.builder().id(61L).user(user)
+                .punchTimestamp(ZonedDateTime.of(targetDate, LocalTime.of(1, 5), ZoneId.of("UTC")).toInstant())
+                .workDate(targetDate).siteTimezone("UTC").build();
+        when(attendanceLogRepository.findByUserIdAndPunchTimestampBetween(eq(100L), any(), any(), any()))
+                .thenReturn(new PageImpl<>(List.of(utcLog)));
+        when(shiftManagementService.findActiveShiftForUser(100L, targetDate)).thenReturn(Optional.of(dayShift));
+
+        // 01:05 UTC is 08:05 Asia/Ho_Chi_Minh (ON_TIME), but in UTC shift starts at 08:00 UTC -> ON_TIME;
+        // use 08:25 UTC (15:25 VN): in UTC it is 25m LATE; in VN it would be 445m LATE
+        utcLog.setPunchTimestamp(ZonedDateTime.of(targetDate, LocalTime.of(8, 25), ZoneId.of("UTC")).toInstant());
+        timelineEngine.reevaluate(100L, targetDate, VN_ZONE);
+        assertThat(utcLog.getStatus()).isEqualTo(AttendanceStatus.LATE);
+        assertThat(utcLog.getLateMinutes()).isEqualTo(25);
+    }
 }
