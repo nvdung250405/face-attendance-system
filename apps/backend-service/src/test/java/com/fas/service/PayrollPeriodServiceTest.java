@@ -134,7 +134,7 @@ class PayrollPeriodServiceTest {
             assertThat(response.incompleteLogs()).isZero();
             assertThat(response.openConflicts()).isZero();
 
-            verify(payrollPeriodRepository).save(any(PayrollPeriod.class));
+            verify(payrollPeriodRepository).save(argThat(p -> fixedInstant.equals(p.getUpdatedAt())));
             verify(auditLogRepository).save(argThat(log ->
                     "LOCK_PAYROLL_PERIOD".equals(log.getAction()) &&
                     "PAYROLL_PERIOD".equals(log.getEntityType()) &&
@@ -241,6 +241,7 @@ class PayrollPeriodServiceTest {
             assertThat(response.unlockReason()).isEqualTo("Cần bổ sung tăng ca ngày cuối tháng");
             assertThat(response.unlockedAt()).isEqualTo(fixedInstant);
 
+            verify(payrollPeriodRepository).save(argThat(p -> fixedInstant.equals(p.getUpdatedAt())));
             verify(auditLogRepository).save(argThat(log ->
                     "UNLOCK_PAYROLL_PERIOD".equals(log.getAction()) &&
                     adminUser.equals(log.getActor())
@@ -415,6 +416,68 @@ class PayrollPeriodServiceTest {
             when(payrollPeriodRepository.findAll(any(Sort.class))).thenReturn(List.of(mar, jan));
             List<PayrollPeriodResponse> all = periodService.listPayrollPeriods(null);
             assertThat(all).hasSize(2);
+        }
+
+        @Test
+        @DisplayName("Kills surviving mutants: validation boundaries, OPEN checks, explicit zoneId, notification fallbacks")
+        void mutationBoundaryAndNotificationFallbackTests() {
+            // Year/month validation on unlockPeriod and getPayrollPeriod
+            assertThatThrownBy(() -> periodService.unlockPeriod(1999, 5, 1L, "Reason"))
+                    .isInstanceOf(ApiException.class)
+                    .satisfies(e -> assertThat(((ApiException) e).getErrorCode())
+                            .isEqualTo(ApiErrorCode.VALIDATION_FAILED));
+            assertThatThrownBy(() -> periodService.getPayrollPeriod(2026, 0))
+                    .isInstanceOf(ApiException.class)
+                    .satisfies(e -> assertThat(((ApiException) e).getErrorCode())
+                            .isEqualTo(ApiErrorCode.VALIDATION_FAILED));
+
+            // Boundary valid years and months (2000/1 and 2100/12) pass validation
+            PayrollPeriod minPeriod = PayrollPeriod.builder()
+                    .id(10L).periodYear(2000).periodMonth(1).status(PayrollPeriodStatus.OPEN).build();
+            PayrollPeriod maxPeriod = PayrollPeriod.builder()
+                    .id(11L).periodYear(2100).periodMonth(12).status(PayrollPeriodStatus.OPEN).build();
+            when(payrollPeriodRepository.findByPeriodYearAndPeriodMonth(2000, 1)).thenReturn(Optional.of(minPeriod));
+            when(payrollPeriodRepository.findByPeriodYearAndPeriodMonth(2100, 12)).thenReturn(Optional.of(maxPeriod));
+            assertThat(periodService.getPayrollPeriod(2000, 1).periodYear()).isEqualTo(2000);
+            assertThat(periodService.getPayrollPeriod(2100, 12).periodMonth()).isEqualTo(12);
+
+            // isPeriodLocked and isPeriodLockedForShare return false for OPEN and missing periods
+            when(payrollPeriodRepository.findByPeriodYearAndPeriodMonth(2026, 10))
+                    .thenReturn(Optional.of(PayrollPeriod.builder().status(PayrollPeriodStatus.OPEN).build()));
+            when(payrollPeriodRepository.findForShareByPeriodYearAndPeriodMonth(2026, 10))
+                    .thenReturn(Optional.of(PayrollPeriod.builder().status(PayrollPeriodStatus.OPEN).build()));
+            when(payrollPeriodRepository.findForShareByPeriodYearAndPeriodMonth(2026, 9))
+                    .thenReturn(Optional.of(PayrollPeriod.builder().status(PayrollPeriodStatus.OPEN).build()));
+            when(payrollPeriodRepository.findForShareByPeriodYearAndPeriodMonth(2026, 12))
+                    .thenReturn(Optional.empty());
+
+            assertThat(periodService.isPeriodLocked(2026, 10)).isFalse();
+            assertThat(periodService.isPeriodLockedForShare(2026, 10)).isFalse();
+            assertThat(periodService.isPeriodLockedForShare(2026, 12)).isFalse();
+
+            // Explicit non-default zoneId (UTC): 2026-09-30T18:00:00Z belongs to 9/2026 (OPEN), not 10/2026
+            assertThatCode(() -> periodService.assertPeriodNotLocked(
+                    Instant.parse("2026-09-30T18:00:00Z"), ZoneId.of("UTC"))).doesNotThrowAnyException();
+
+            // Notification fallback: empty active users -> notifies lockedBy, blank fullName -> "HR/Admin"
+            User blankNameActor = User.builder().id(77L).fullName("   ").email("anon@fas.com").build();
+            User userWithoutId = User.builder().id(null).fullName("No ID").build();
+            when(userRepository.findById(77L)).thenReturn(Optional.of(blankNameActor));
+            when(payrollPeriodRepository.findForUpdateByPeriodYearAndPeriodMonth(2026, 7))
+                    .thenReturn(Optional.empty());
+            when(payrollPeriodRepository.save(any(PayrollPeriod.class))).thenAnswer(inv -> {
+                PayrollPeriod p = inv.getArgument(0);
+                p.setId(700L);
+                return p;
+            });
+            when(userRepository.findByStatus(EmployeeStatus.ACTIVE, Pageable.unpaged()))
+                    .thenReturn(new PageImpl<>(List.of(userWithoutId)));
+
+            periodService.lockPeriod(2026, 7, 77L);
+
+            verify(notificationService).createNotification(
+                    eq(77L), eq(NotificationEventType.PAYROLL_PERIOD_LOCKED), anyString(),
+                    contains("HR/Admin"), eq("PAYROLL_PERIOD"), eq("700"));
         }
     }
 }

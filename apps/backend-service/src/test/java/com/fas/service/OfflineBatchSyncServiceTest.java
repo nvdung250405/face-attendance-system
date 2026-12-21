@@ -11,6 +11,7 @@ import com.fas.data.entity.AttendanceLog;
 import com.fas.data.entity.Kiosk;
 import com.fas.data.entity.OfflineSyncConflict;
 import com.fas.data.entity.Shift;
+import com.fas.data.entity.Site;
 import com.fas.data.entity.User;
 import com.fas.data.enums.AttendanceStatus;
 import com.fas.data.enums.CaptureSource;
@@ -32,6 +33,8 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.SimpleTransactionStatus;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.math.BigDecimal;
@@ -821,6 +824,185 @@ class OfflineBatchSyncServiceTest {
                         verify(mockCooldownManager).recordPunchAfterCommit(
                                         eq(100L), eq(LocalDate.of(2026, 10, 11)), any(Instant.class),
                                         eq(PunchType.CHECK_IN), eq("KIOSK-01"));
+                }
+
+                @Test
+                @DisplayName("Kills surviving mutants: sorting, DB/exact cooldown, conflict persistence, overnight yesterday lookup, zones, idempotency keys, tx manager")
+                void processOfflineBatch_MutationBoundaryAndDbCooldownTests() {
+                        OfflineSyncConflictRepository conflictRepo = mock(OfflineSyncConflictRepository.class);
+                        UserAdvisoryLockService advisoryLockService = mock(UserAdvisoryLockService.class);
+                        CooldownManager mockCooldownManager = mock(CooldownManager.class);
+                        PayrollPeriodService mockPayrollService = mock(PayrollPeriodService.class);
+                        PlatformTransactionManager txManager = mock(PlatformTransactionManager.class);
+                        when(txManager.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
+                        when(mockCooldownManager.getCooldownSeconds()).thenReturn(0L);
+
+                        OfflineBatchSyncService service = new OfflineBatchSyncService(
+                                        attendanceLogRepository,
+                                        kioskRepository,
+                                        userRepository,
+                                        shiftManagementService,
+                                        mockPayrollService,
+                                        conflictRepo,
+                                        advisoryLockService,
+                                        null,
+                                        mockCooldownManager,
+                                        txManager);
+
+                        // Unsorted punches in same batch: 17:05 first, 08:00 second -> must sort chronologically
+                        Shift dayShift = Shift.builder()
+                                        .id(1L).shiftCode("CA-HC").startTime(LocalTime.of(8, 0)).endTime(LocalTime.of(17, 0))
+                                        .build();
+                        when(kioskRepository.findById("KIOSK-01")).thenReturn(Optional.of(sampleKiosk));
+                        when(userRepository.findById(100L)).thenReturn(Optional.of(sampleUser));
+                        when(shiftManagementService.evaluatePunch(eq(100L), any(), any()))
+                                        .thenReturn(ShiftEvaluationResult.onTime(1L, "CA-HC", LocalTime.of(8, 0), 15));
+                        when(shiftManagementService.findActiveShiftForUser(eq(100L), any()))
+                                        .thenReturn(Optional.of(dayShift));
+                        when(attendanceLogRepository.save(any(AttendanceLog.class))).thenAnswer(i -> i.getArgument(0));
+
+                        OfflinePunchRecord evening = new OfflinePunchRecord(
+                                        "ev-1", null, "item-key-ev", 100L,
+                                        OffsetDateTime.of(2026, 10, 11, 17, 5, 0, 0, ZoneOffset.ofHours(7)),
+                                        null, "Asia/Ho_Chi_Minh", false, null, 0L, BigDecimal.valueOf(0.95));
+                        OfflinePunchRecord morning = new OfflinePunchRecord(
+                                        "mo-1", null, null, 100L,
+                                        OffsetDateTime.of(2026, 10, 11, 8, 0, 0, 0, ZoneOffset.ofHours(7)),
+                                        "VERIFICATION_FACE", "Asia/Ho_Chi_Minh", false, null, 0L, BigDecimal.valueOf(0.95));
+
+                        BatchSyncResult sortedResult = service.processOfflineBatch(
+                                        "KIOSK-01", new KioskSyncBatchRequest(List.of(evening, morning)), "hdr-1");
+                        assertThat(sortedResult.syncedCount()).isEqualTo(2);
+                        ArgumentCaptor<AttendanceLog> cap = ArgumentCaptor.forClass(AttendanceLog.class);
+                        verify(attendanceLogRepository, times(2)).save(cap.capture());
+                        assertThat(cap.getAllValues().get(0).getPunchType()).isEqualTo(PunchType.CHECK_IN);
+                        assertThat(cap.getAllValues().get(0).getIdempotencyKey()).isEqualTo("hdr-1:mo-1");
+                        assertThat(cap.getAllValues().get(0).getCaptureSource()).isEqualTo(CaptureSource.KIOSK_FACE);
+                        assertThat(cap.getAllValues().get(1).getPunchType()).isEqualTo(PunchType.CHECK_OUT);
+                        assertThat(cap.getAllValues().get(1).getIdempotencyKey()).isEqualTo("item-key-ev");
+                        verify(txManager, atLeastOnce()).commit(any());
+
+                        // Exact 120s cooldown boundary (configured=0 falls back to 120s) -> ALLOWED
+                        clearInvocations(attendanceLogRepository, conflictRepo);
+                        OfflinePunchRecord p1 = new OfflinePunchRecord(
+                                        "cd-1", null, null, 100L,
+                                        OffsetDateTime.of(2026, 10, 11, 9, 0, 0, 0, ZoneOffset.ofHours(7)),
+                                        "VERIFICATION_FACE", "Asia/Ho_Chi_Minh", false, null, 0L, BigDecimal.valueOf(0.95));
+                        OfflinePunchRecord p2Exact120 = new OfflinePunchRecord(
+                                        "cd-2", null, null, 100L,
+                                        OffsetDateTime.of(2026, 10, 11, 9, 2, 0, 0, ZoneOffset.ofHours(7)),
+                                        "VERIFICATION_FACE", "Asia/Ho_Chi_Minh", false, null, 0L, BigDecimal.valueOf(0.95));
+                        BatchSyncResult cdBoundary = service.processOfflineBatch(
+                                        "KIOSK-01", new KioskSyncBatchRequest(List.of(p1, p2Exact120)));
+                        assertThat(cdBoundary.syncedCount()).isEqualTo(2);
+
+                        // DB cooldown blocks punch within 120s of existing DB log and persists conflict
+                        Instant dbExistingTs = OffsetDateTime.of(
+                                        2026, 10, 11, 10, 0, 0, 0, ZoneOffset.ofHours(7)).toInstant();
+                        AttendanceLog nearbyDbLog = AttendanceLog.builder().id(99L).punchTimestamp(dbExistingTs).build();
+                        when(attendanceLogRepository.findByUserIdAndPunchTimestampBetween(
+                                        eq(100L), any(), any(), any()))
+                                        .thenReturn(new org.springframework.data.domain.PageImpl<>(List.of(nearbyDbLog)));
+
+                        OfflinePunchRecord blockedByDb = new OfflinePunchRecord(
+                                        "db-cd-1", null, null, 100L,
+                                        OffsetDateTime.of(2026, 10, 11, 10, 1, 0, 0, ZoneOffset.ofHours(7)),
+                                        "VERIFICATION_FACE", "Asia/Ho_Chi_Minh", false, null, 0L, BigDecimal.valueOf(0.95));
+                        BatchSyncResult dbBlockedResult = service.processOfflineBatch(
+                                        "KIOSK-01", new KioskSyncBatchRequest(List.of(blockedByDb)));
+                        assertThat(dbBlockedResult.failedLocalIds())
+                                        .extracting(KioskSyncFailedItem::failureCode)
+                                        .containsExactly("COOLDOWN_ACTIVE");
+                        verify(conflictRepo).save(argThat(c -> "COOLDOWN_ACTIVE".equals(c.getFailureCode())));
+
+                        // Existing conflict already in repo -> persistConflictIdempotently does NOT duplicate save
+                        clearInvocations(conflictRepo);
+                        User inactiveUser = User.builder().id(200L).status(EmployeeStatus.TERMINATED).build();
+                        when(userRepository.findById(200L)).thenReturn(Optional.of(inactiveUser));
+                        when(conflictRepo.findByKioskIdAndLocalRecordId("KIOSK-01", "inact-new")).thenReturn(Optional.empty());
+                        when(conflictRepo.findByKioskIdAndLocalRecordId("KIOSK-01", "inact-dup"))
+                                        .thenReturn(Optional.of(OfflineSyncConflict.builder()
+                                                        .status(OfflineSyncConflictStatus.OPEN)
+                                                        .failureCode("USER_INACTIVE").build()));
+                        service.processOfflineBatch("KIOSK-01", new KioskSyncBatchRequest(List.of(
+                                        new OfflinePunchRecord("inact-new", null, null, 200L,
+                                                        OffsetDateTime.of(2026, 10, 11, 8, 0, 0, 0, ZoneOffset.ofHours(7)),
+                                                        "VERIFICATION_FACE", "Asia/Ho_Chi_Minh", false, null, 0L, BigDecimal.valueOf(0.95)),
+                                        new OfflinePunchRecord("inact-dup", null, null, 200L,
+                                                        OffsetDateTime.of(2026, 10, 11, 8, 5, 0, 0, ZoneOffset.ofHours(7)),
+                                                        "VERIFICATION_FACE", "Asia/Ho_Chi_Minh", false, null, 0L, BigDecimal.valueOf(0.95)))));
+                        verify(conflictRepo, times(1)).save(argThat(c -> "USER_INACTIVE".equals(c.getFailureCode())));
+
+                        // Non-PERIOD_LOCKED ApiException propagates out of assertPeriodNotLocked
+                        doThrow(new ApiException(ApiErrorCode.VALIDATION_FAILED, "Boom"))
+                                        .when(mockPayrollService).assertPeriodNotLocked(any(Instant.class), any(ZoneId.class));
+                        OfflinePunchRecord errRec = createRecord(501L, 100L, 11, 0);
+                        assertThatThrownBy(() -> service.processOfflineBatch(
+                                        "KIOSK-01", new KioskSyncBatchRequest(List.of(errRec))))
+                                        .isInstanceOf(ApiException.class)
+                                        .satisfies(e -> assertThat(((ApiException) e).getErrorCode())
+                                                        .isEqualTo(ApiErrorCode.VALIDATION_FAILED));
+                }
+
+                @Test
+                @DisplayName("Kills surviving mutants: yesterday overnight DB lookup within/beyond window and site timezone resolution")
+                void processOfflineBatch_YesterdayOvernightAndSiteTimezoneTests() {
+                        Clock clockAfterNight = Clock.fixed(Instant.parse("2026-10-12T05:00:00Z"), ZoneId.of("UTC"));
+                        OfflineBatchSyncService service = new OfflineBatchSyncService(
+                                        attendanceLogRepository, kioskRepository, userRepository,
+                                        shiftManagementService, null, clockAfterNight);
+
+                        Site utcSite = Site.builder().id(1L).timezone("UTC").build();
+                        Kiosk utcKiosk = Kiosk.builder().id("KIOSK-UTC").isActive(true).site(utcSite).build();
+                        User siteUser = User.builder().id(100L).status(EmployeeStatus.ACTIVE).site(utcSite).build();
+                        Shift nightShift = Shift.builder()
+                                        .id(10L).shiftCode("CA-DEM").startTime(LocalTime.of(22, 0)).endTime(LocalTime.of(6, 0))
+                                        .isOvernight(true).maxPairingWindowHours(10).build();
+
+                        when(kioskRepository.findById("KIOSK-UTC")).thenReturn(Optional.of(utcKiosk));
+                        when(userRepository.findById(100L)).thenReturn(Optional.of(siteUser));
+                        when(attendanceLogRepository.save(any(AttendanceLog.class))).thenAnswer(i -> i.getArgument(0));
+                        when(shiftManagementService.findActiveShiftForUser(eq(100L), eq(LocalDate.of(2026, 10, 10))))
+                                        .thenReturn(Optional.of(nightShift));
+
+                        // Today empty, yesterday has CHECK_IN at 22:00 UTC -> checkout at 06:00 UTC (8h <= 10h) is CHECK_OUT
+                        AttendanceLog yesterdayCheckIn = AttendanceLog.builder()
+                                        .punchType(PunchType.CHECK_IN)
+                                        .punchTimestamp(Instant.parse("2026-10-10T22:00:00Z")).build();
+                        when(attendanceLogRepository.findFirstByUserIdAndPunchTimestampBetweenOrderByPunchTimestampDesc(
+                                        eq(100L), any(), any()))
+                                        .thenReturn(Optional.empty())
+                                        .thenReturn(Optional.of(yesterdayCheckIn));
+
+                        OfflinePunchRecord withinWindow = new OfflinePunchRecord(
+                                        "night-in-win", null, null, 100L,
+                                        OffsetDateTime.parse("2026-10-11T06:00:00Z"),
+                                        "VERIFICATION_FACE", null, false, null, 0L, BigDecimal.valueOf(0.95));
+                        service.processOfflineBatch("KIOSK-UTC", new KioskSyncBatchRequest(List.of(withinWindow)));
+
+                        ArgumentCaptor<AttendanceLog> cap = ArgumentCaptor.forClass(AttendanceLog.class);
+                        verify(attendanceLogRepository).save(cap.capture());
+                        assertThat(cap.getValue().getPunchType()).isEqualTo(PunchType.CHECK_OUT);
+                        assertThat(cap.getValue().getSiteTimezone()).isEqualTo("UTC");
+
+                        // Beyond maxPairingWindowHours (11h > 10h) -> classified as new CHECK_IN
+                        clearInvocations(attendanceLogRepository);
+                        when(attendanceLogRepository.findFirstByUserIdAndPunchTimestampBetweenOrderByPunchTimestampDesc(
+                                        eq(100L), any(), any()))
+                                        .thenReturn(Optional.empty())
+                                        .thenReturn(Optional.of(yesterdayCheckIn));
+                        when(shiftManagementService.evaluatePunch(eq(100L), any(), any()))
+                                        .thenReturn(ShiftEvaluationResult.onTime(10L, "CA-DEM", LocalTime.of(22, 0), 15));
+
+                        OfflinePunchRecord beyondWindow = new OfflinePunchRecord(
+                                        "night-out-win", null, null, 100L,
+                                        OffsetDateTime.parse("2026-10-11T09:00:00Z"),
+                                        "VERIFICATION_FACE", null, false, null, 0L, BigDecimal.valueOf(0.95));
+                        service.processOfflineBatch("KIOSK-UTC", new KioskSyncBatchRequest(List.of(beyondWindow)));
+
+                        ArgumentCaptor<AttendanceLog> cap2 = ArgumentCaptor.forClass(AttendanceLog.class);
+                        verify(attendanceLogRepository).save(cap2.capture());
+                        assertThat(cap2.getValue().getPunchType()).isEqualTo(PunchType.CHECK_IN);
                 }
         }
 
