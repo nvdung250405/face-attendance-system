@@ -200,14 +200,18 @@ jobs:
       - name: Run Flyway Migration on Live PostgreSQL
         working-directory: apps/backend-service
         run: |
-          ./mvnw flyway:migrate "-Dflyway.url=jdbc:postgresql://localhost:5432/fas_db" "-Dflyway.user=fas_admin" "-Dflyway.password=SecurePassword_FAS_2026!"
-          ./mvnw flyway:info "-Dflyway.url=jdbc:postgresql://localhost:5432/fas_db" "-Dflyway.user=fas_admin" "-Dflyway.password=SecurePassword_FAS_2026!"
+          ./mvnw flyway:migrate "-Dflyway.locations=filesystem:src/main/resources/db/migration,filesystem:src/main/resources/db/postgresql" "-Dflyway.url=jdbc:postgresql://localhost:5432/fas_db" "-Dflyway.user=fas_admin" "-Dflyway.password=SecurePassword_FAS_2026!"
+          ./mvnw flyway:info "-Dflyway.locations=filesystem:src/main/resources/db/migration,filesystem:src/main/resources/db/postgresql" "-Dflyway.url=jdbc:postgresql://localhost:5432/fas_db" "-Dflyway.user=fas_admin" "-Dflyway.password=SecurePassword_FAS_2026!"
 
       - name: Ingest Seeds & Verify Idempotent Cleanup
         run: |
           sudo apt-get update && sudo apt-get install -y postgresql-client
-          PGPASSWORD="SecurePassword_FAS_2026!" psql -h localhost -U fas_admin -d fas_db -f database/seeds/seed-staging-data.sql
-          PGPASSWORD="SecurePassword_FAS_2026!" psql -h localhost -U fas_admin -d fas_db -f database/scripts/clean-db-data.sql
+          PGPASSWORD="SecurePassword_FAS_2026!" psql -v ON_ERROR_STOP=1 -h localhost -U fas_admin -d fas_db -f database/seeds/seed-staging-data.sql
+          PGPASSWORD="SecurePassword_FAS_2026!" psql -v ON_ERROR_STOP=1 -h localhost -U fas_admin -d fas_db -f database/seeds/seed-staging-data.sql
+          PGPASSWORD="SecurePassword_FAS_2026!" psql -v ON_ERROR_STOP=1 -h localhost -U fas_admin -d fas_db -f database/scripts/clean-db-data.sql
+          PGPASSWORD="SecurePassword_FAS_2026!" psql -v ON_ERROR_STOP=1 -h localhost -U fas_admin -d fas_db -f database/seeds/seed-e2e-data.sql
+          PGPASSWORD="SecurePassword_FAS_2026!" psql -v ON_ERROR_STOP=1 -h localhost -U fas_admin -d fas_db -f database/seeds/seed-e2e-data.sql
+          PGPASSWORD="SecurePassword_FAS_2026!" psql -v ON_ERROR_STOP=1 -h localhost -U fas_admin -d fas_db -f database/scripts/clean-db-data.sql
           echo "Database parity verified successfully!"
 
   # ----------------------------------------------------------------------------
