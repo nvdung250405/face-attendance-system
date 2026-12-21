@@ -1,5 +1,5 @@
 export * from './KioskRegistrationModal'
+export * from './KioskConfigModal'
 export * from './ReissuedTokenDialog'
 export * from './KioskKpiCards'
 export * from './KioskDetailDrawer'
-

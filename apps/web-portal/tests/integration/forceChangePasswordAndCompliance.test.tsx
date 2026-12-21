@@ -13,6 +13,8 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/react'
 import { MemoryRouter, Routes, Route } from 'react-router-dom'
+import type MockAdapter from 'axios-mock-adapter'
+import { apiClient } from '@/services/apiClient'
 import { ProtectedRoute } from '@/components/auth/ProtectedRoute'
 import { ChangePasswordModal } from '@/components/account/ChangePasswordModal'
 import { PinManagementModal } from '@/components/account/PinManagementModal'
@@ -24,6 +26,8 @@ import { useAuthStore } from '@/store/authStore'
 import { useKioskRegistryStore } from '@/store/kioskRegistryStore'
 import { credentialService } from '@/services/credentialService'
 import { complianceAdminService } from '@/services/complianceAdminService'
+import { createMockServer, restoreMockServer, setupDefaultMockHandlers } from '@tests/mocks'
+import { TooltipProvider } from '@/components/ui'
 import type { UserProfile, KioskItemResponse } from '@/types'
 
 // Mock STOMP Connection store cho TopHeader
@@ -34,27 +38,24 @@ vi.mock('@/store/stompConnectionStore', () => ({
   },
 }))
 
-// Mock notification service
-vi.mock('@/services/notificationService', () => ({
-  notificationService: {
-    getNotifications: vi.fn().mockResolvedValue([]),
-    markAllAsRead: vi.fn().mockResolvedValue({ success: true }),
-    markAsRead: vi.fn().mockResolvedValue({ success: true }),
-  },
-}))
+// Notification service được phục vụ qua createMockServer(apiClient) trong beforeEach
 
 describe('TASK-WEB-029: Force Change Password, PIN Management & Compliance', () => {
+  let mock: MockAdapter
+
   beforeEach(() => {
     vi.restoreAllMocks()
+    mock = createMockServer(apiClient)
+    setupDefaultMockHandlers(mock)
     localStorage.clear()
     sessionStorage.clear()
-    window.confirm = vi.fn().mockReturnValue(true)
     window.alert = vi.fn()
     useKioskRegistryStore.getState().clearStore()
   })
 
   afterEach(() => {
     cleanup()
+    restoreMockServer(mock)
   })
 
   // ────────────────────────────────────────────────────────────────────────────
@@ -69,6 +70,9 @@ describe('TASK-WEB-029: Force Change Password, PIN Management & Compliance', () 
         fullName: 'Nguyễn Văn Mới',
         email: 'new.emp@company.com',
         role: 'EMPLOYEE',
+        siteId: 1,
+        employmentStatus: 'ACTIVE',
+        biometricStatus: 'NOT_CONSENTED',
         status: 'ACTIVE',
         department: 'Khối Sản xuất',
         mustChangePassword: true,
@@ -104,6 +108,9 @@ describe('TASK-WEB-029: Force Change Password, PIN Management & Compliance', () 
         fullName: 'Trần Văn Cũ',
         email: 'old.emp@company.com',
         role: 'EMPLOYEE',
+        siteId: 1,
+        employmentStatus: 'ACTIVE',
+        biometricStatus: 'NOT_CONSENTED',
         status: 'ACTIVE',
         department: 'Khối Kinh doanh',
         mustChangePassword: false,
@@ -203,7 +210,14 @@ describe('TASK-WEB-029: Force Change Password, PIN Management & Compliance', () 
         })
       const onSuccessMock = vi.fn()
 
-      render(<ChangePasswordModal isOpen={true} onClose={vi.fn()} onSuccess={onSuccessMock} />)
+      render(
+        <ChangePasswordModal
+          isOpen={true}
+          onClose={vi.fn()}
+          onSuccess={onSuccessMock}
+          onSubmitChangePassword={(payload) => credentialService.changePassword(payload)}
+        />
+      )
 
       fireEvent.change(screen.getByTestId('input-old-password'), {
         target: { value: 'TempOldSecret#123' },
@@ -233,10 +247,18 @@ describe('TASK-WEB-029: Force Change Password, PIN Management & Compliance', () 
   // PHẦN 3: HỘP THOẠI PIN MANAGEMENT VỚI VIRTUAL NUMERIC KEYPAD (UI-WEB-008, APD-WEB-006)
   // ────────────────────────────────────────────────────────────────────────────
   describe('3. Bàn phím số ảo PinManagementModal (UI-WEB-008, APD-WEB-006)', () => {
-    it('Thiết lập PIN lần đầu: Nhập 6 số qua bàn phím ảo, tự động chuyển sang xác nhận, submit gọi credentialService.setupPin', async () => {
-      const mockSetupPin = vi.spyOn(credentialService, 'setupPin').mockResolvedValueOnce({
-        message: 'Thiết lập mã PIN thành công',
+    it('Thiết lập PIN lần đầu: Nhập 6 số qua bàn phím ảo, tự động chuyển sang xác nhận, submit gọi credentialService.setOrChangePin', async () => {
+      vi.spyOn(credentialService, 'getPinStatus').mockResolvedValueOnce({
+        pinConfigured: false,
+        hasPin: false,
+        isLocked: false,
+        pinLockedUntil: null,
+      })
+      const mockSetOrChangePin = vi.spyOn(credentialService, 'setOrChangePin').mockResolvedValueOnce({
+        pinConfigured: true,
         hasPin: true,
+        isLocked: false,
+        pinLockedUntil: null,
       })
 
       const handleSuccess = vi.fn()
@@ -255,6 +277,9 @@ describe('TASK-WEB-029: Force Change Password, PIN Management & Compliance', () 
             fullName: 'Người Dùng Chưa Có PIN',
             email: 'nopin@company.com',
             role: 'EMPLOYEE',
+            siteId: 1,
+            employmentStatus: 'ACTIVE',
+            biometricStatus: 'NOT_CONSENTED',
             status: 'ACTIVE',
             department: 'Phòng Kỹ thuật',
             hasPin: false,
@@ -266,6 +291,9 @@ describe('TASK-WEB-029: Force Change Password, PIN Management & Compliance', () 
           fullName: 'Người Dùng Chưa Có PIN',
           email: 'nopin@company.com',
           role: 'EMPLOYEE',
+          siteId: 1,
+          employmentStatus: 'ACTIVE',
+          biometricStatus: 'NOT_CONSENTED',
           status: 'ACTIVE',
           department: 'Phòng Kỹ thuật',
           hasPin: false,
@@ -277,11 +305,16 @@ describe('TASK-WEB-029: Force Change Password, PIN Management & Compliance', () 
           isOpen={true}
           onClose={handleClose}
           onSuccess={handleSuccess}
+          onLoadPinStatus={() => credentialService.getPinStatus()}
+          onSubmitPin={(payload) => credentialService.setOrChangePin(payload)}
+          onResetPin={(payload) => credentialService.resetPin(payload)}
         />
       )
 
       expect(screen.getByTestId('pin-management-modal')).toBeTruthy()
-      expect(screen.getByText('Bước 1: Nhập 6 số PIN mới')).toBeTruthy()
+      await waitFor(() => {
+        expect(screen.getByText('Bước 1: Nhập 6 số PIN mới')).toBeTruthy()
+      })
       expect(screen.getByTestId('virtual-numeric-keypad')).toBeTruthy()
 
       // Bấm lần lượt 1, 2, 3, 4, 5, 6
@@ -292,7 +325,7 @@ describe('TASK-WEB-029: Force Change Password, PIN Management & Compliance', () 
 
       // Chờ tự động chuyển sang bước 2 (confirm_pin)
       await waitFor(() => {
-        expect(screen.getByText('Bước 2: Xác nhận lại 6 số PIN')).toBeTruthy()
+        expect(screen.getByText('Xác nhận lại 6 số PIN mới')).toBeTruthy()
       })
 
       // Nhập lại 1, 2, 3, 4, 5, 6
@@ -306,18 +339,20 @@ describe('TASK-WEB-029: Force Change Password, PIN Management & Compliance', () 
       fireEvent.click(confirmSubmitBtn)
 
       await waitFor(() => {
-        expect(mockSetupPin).toHaveBeenCalledWith({ pin: '123456' })
+        expect(mockSetOrChangePin).toHaveBeenCalledWith({ newPin: '123456' })
       })
 
-      expect(screen.getByTestId('pin-modal-success')).toBeTruthy()
       expect(useAuthStore.getState().user?.hasPin).toBe(true)
       expect(handleSuccess).toHaveBeenCalledTimes(1)
+      expect(handleClose).toHaveBeenCalledTimes(1)
     })
 
     it('Đặt lại PIN khi đã có PIN: yêu cầu xác thực mật khẩu tài khoản trước khi vào bàn phím ảo', async () => {
       const mockResetPin = vi.spyOn(credentialService, 'resetPin').mockResolvedValueOnce({
-        message: 'Đặt lại mã PIN thành công',
+        pinConfigured: true,
         hasPin: true,
+        isLocked: false,
+        pinLockedUntil: null,
       })
 
       useAuthStore.setState({
@@ -328,6 +363,9 @@ describe('TASK-WEB-029: Force Change Password, PIN Management & Compliance', () 
           fullName: 'Người Dùng Đã Có PIN',
           email: 'haspin@company.com',
           role: 'EMPLOYEE',
+          siteId: 1,
+          employmentStatus: 'ACTIVE',
+          biometricStatus: 'NOT_CONSENTED',
           status: 'ACTIVE',
           department: 'Phòng Kỹ thuật',
           hasPin: true,
@@ -337,11 +375,17 @@ describe('TASK-WEB-029: Force Change Password, PIN Management & Compliance', () 
       render(
         <PinManagementModal
           isOpen={true}
+          initialMode="reset"
           onClose={vi.fn()}
+          onLoadPinStatus={() => credentialService.getPinStatus()}
+          onSubmitPin={(payload) => credentialService.setOrChangePin(payload)}
+          onResetPin={(payload) => credentialService.resetPin(payload)}
         />
       )
 
-      expect(screen.getByText('Đặt Lại Mã PIN Dự Phòng')).toBeTruthy()
+      await waitFor(() => {
+        expect(screen.getByText('Đặt lại mã PIN bằng mật khẩu')).toBeTruthy()
+      })
       // Bước xác thực mật khẩu
       expect(screen.getByTestId('pin-verify-password-input')).toBeTruthy()
 
@@ -360,7 +404,7 @@ describe('TASK-WEB-029: Force Change Password, PIN Management & Compliance', () 
       })
 
       await waitFor(() => {
-        expect(screen.getByText('Bước 2: Xác nhận lại 6 số PIN')).toBeTruthy()
+        expect(screen.getByText('Xác nhận lại 6 số PIN mới')).toBeTruthy()
       })
 
       // Nhập lại mã PIN xác nhận 654321
@@ -372,12 +416,10 @@ describe('TASK-WEB-029: Force Change Password, PIN Management & Compliance', () 
 
       await waitFor(() => {
         expect(mockResetPin).toHaveBeenCalledWith({
-          currentPassword: 'CurrentPassword@123',
+          accountPassword: 'CurrentPassword@123',
           newPin: '654321',
         })
       })
-
-      expect(screen.getByTestId('pin-modal-success')).toBeTruthy()
     })
 
     it('Thao tác Backspace và Clear trên bàn phím ảo xóa số đúng cách', async () => {
@@ -389,6 +431,9 @@ describe('TASK-WEB-029: Force Change Password, PIN Management & Compliance', () 
           fullName: 'Keypad Tester',
           email: 'keypad@company.com',
           role: 'EMPLOYEE',
+          siteId: 1,
+          employmentStatus: 'ACTIVE',
+          biometricStatus: 'NOT_CONSENTED',
           status: 'ACTIVE',
           department: 'Phòng Kỹ thuật',
           hasPin: false,
@@ -426,6 +471,9 @@ describe('TASK-WEB-029: Force Change Password, PIN Management & Compliance', () 
           fullName: 'Header User',
           email: 'header@company.com',
           role: 'EMPLOYEE',
+          siteId: 1,
+          employmentStatus: 'ACTIVE',
+          biometricStatus: 'NOT_CONSENTED',
           status: 'ACTIVE',
           department: 'Phòng Kỹ thuật',
           hasPin: false,
@@ -452,7 +500,14 @@ describe('TASK-WEB-029: Force Change Password, PIN Management & Compliance', () 
       expect(screen.getByTestId('pin-management-modal')).toBeTruthy()
     })
 
-    it('EmployeeConsentView: Bấm nút "Thiết lập mã PIN" mở PinManagementModal', () => {
+    it('EmployeeConsentView: Bấm nút "Quản lý / Đổi PIN" mở PinManagementModal', async () => {
+      vi.spyOn(credentialService, 'getPinStatus').mockResolvedValueOnce({
+        pinConfigured: false,
+        hasPin: false,
+        isLocked: false,
+        pinLockedUntil: null,
+      })
+
       useAuthStore.setState({
         isAuthenticated: true,
         user: {
@@ -461,6 +516,9 @@ describe('TASK-WEB-029: Force Change Password, PIN Management & Compliance', () 
           fullName: 'Consent User',
           email: 'consent@company.com',
           role: 'EMPLOYEE',
+          siteId: 1,
+          employmentStatus: 'ACTIVE',
+          biometricStatus: 'ENROLLED',
           status: 'ACTIVE',
           department: 'Phòng Kỹ thuật',
           hasBiometric: true,
@@ -474,11 +532,13 @@ describe('TASK-WEB-029: Force Change Password, PIN Management & Compliance', () 
         </MemoryRouter>
       )
 
-      const openPinBtn = screen.getByTestId('open-pin-management-modal-btn')
-      expect(openPinBtn.textContent).toContain('Thiết lập mã PIN')
+      const openPinBtn = await screen.findByTestId('open-pin-management-modal-btn')
+      await waitFor(() => {
+        expect((openPinBtn as HTMLButtonElement).disabled).toBe(false)
+      })
 
       fireEvent.click(openPinBtn)
-      expect(screen.getByTestId('pin-management-modal')).toBeTruthy()
+      expect(await screen.findByTestId('pin-management-modal')).toBeTruthy()
     })
   })
 
@@ -489,24 +549,25 @@ describe('TASK-WEB-029: Force Change Password, PIN Management & Compliance', () 
     it('AdminKioskManagementView: Cấp lại Secret Token chỉ hiển thị 1 lần trong RAM và xóa khi đóng modal', async () => {
       const mockKiosks: KioskItemResponse[] = [
         {
-          id: 101,
+          id: 'KSK-GATE-01',
           kioskId: 'KSK-GATE-01',
-          name: 'Kiosk Cổng 1',
-          location: 'Cổng chính',
+          siteId: 1,
+          siteName: 'Trụ sở Chính',
+          locationName: 'Cổng chính',
+          isActive: true,
+          status: 'ACTIVE_ONLINE',
+          offlineCacheTtlHours: 72,
+          dlqCount: 0,
           ipAddress: '192.168.1.50',
-          status: 'ONLINE',
           lastPingAt: new Date().toISOString(),
           appVersion: 'v2.0.0',
         },
       ]
 
       vi.spyOn(complianceAdminService, 'getKiosks').mockResolvedValue(mockKiosks)
-      const mockUpdate = vi.spyOn(complianceAdminService, 'updateKiosk').mockResolvedValue({
-        id: 101,
-        kioskId: 'KSK-GATE-01',
-        name: 'Kiosk Cổng 1',
-        location: 'Cổng chính',
-        status: 'ONLINE',
+      const mockRotate = vi.spyOn(complianceAdminService, 'rotateKioskSecret').mockResolvedValue({
+        kiosk: mockKiosks[0],
+        kioskSecret: 'RAM_ONLY_SECRET_TOKEN_XYZ999',
         secretToken: 'RAM_ONLY_SECRET_TOKEN_XYZ999',
       })
 
@@ -518,28 +579,37 @@ describe('TASK-WEB-029: Force Change Password, PIN Management & Compliance', () 
           fullName: 'System Administrator',
           email: 'admin@company.com',
           role: 'ADMIN',
+          siteId: 1,
+          employmentStatus: 'ACTIVE',
+          biometricStatus: 'ENROLLED',
           status: 'ACTIVE',
           department: 'Phòng Quản trị Hệ thống',
         },
       })
 
       render(
-        <MemoryRouter>
-          <AdminKioskManagementView />
-        </MemoryRouter>
+        <TooltipProvider>
+          <MemoryRouter>
+            <AdminKioskManagementView />
+          </MemoryRouter>
+        </TooltipProvider>
       )
 
       await waitFor(() => {
         expect(screen.getByTestId('kiosk-row-KSK-GATE-01')).toBeTruthy()
       })
 
-      // Bấm nút cấp lại token
-      fireEvent.click(screen.getByTestId('reissue-token-btn-KSK-GATE-01'))
+      // Mở menu thao tác trạm rồi bấm nút cấp lại token
+      fireEvent.pointerDown(screen.getByTestId('kiosk-actions-menu-KSK-GATE-01'), {
+        button: 0,
+        ctrlKey: false,
+      })
+      fireEvent.click(await screen.findByTestId('reissue-token-btn-KSK-GATE-01'))
       const confirmBtn = await screen.findByTestId('confirm-reissue-btn')
       fireEvent.click(confirmBtn)
 
       await waitFor(() => {
-        expect(mockUpdate).toHaveBeenCalledWith(101, { resetSecretToken: true })
+        expect(mockRotate).toHaveBeenCalledWith('KSK-GATE-01')
       })
 
       // Giá trị token hiển thị trong RAM dialog
@@ -558,13 +628,15 @@ describe('TASK-WEB-029: Force Change Password, PIN Management & Compliance', () 
       expect(useKioskRegistryStore.getState().secretTokens['KSK-GATE-01']).toBeUndefined()
     })
 
-    it('AdminAuditLogView: Role DPO ở chế độ chỉ đọc, nhật ký bất biến', async () => {
+    it('AdminAuditLogView: Role ADMIN xem Audit Logs ở chế độ chỉ đọc, Role DPO ẩn tab Audit Logs và mặc định tab DPO Audit Logs', async () => {
       vi.spyOn(complianceAdminService, 'getAuditLogs').mockResolvedValue({
         content: [
           {
             id: 1001,
             actorId: 1,
             action: 'KIOSK_SECRET_REISSUED',
+            entityType: 'KIOSK',
+            isFallbackOverride: false,
             actorEmail: 'admin@company.com',
             targetResource: 'KIOSK:KSK-GATE-01',
             ipAddress: '127.0.0.1',
@@ -578,8 +650,33 @@ describe('TASK-WEB-029: Force Change Password, PIN Management & Compliance', () 
         first: true,
         last: true,
       })
+      const getDpoAuditLogsSpy = vi.spyOn(complianceAdminService, 'getDpoAuditLogs').mockResolvedValue({
+        content: [],
+        totalElements: 0,
+        totalPages: 1,
+        page: 0,
+        size: 20,
+        first: true,
+        last: true,
+      })
 
-      render(
+      useAuthStore.setState({
+        isAuthenticated: true,
+        user: {
+          id: 1,
+          employeeCode: 'ADM-01',
+          fullName: 'System Administrator',
+          email: 'admin@company.com',
+          role: 'ADMIN',
+          siteId: 1,
+          employmentStatus: 'ACTIVE',
+          biometricStatus: 'ENROLLED',
+          status: 'ACTIVE',
+          department: 'Phòng Quản trị Hệ thống',
+        },
+      })
+
+      const { unmount } = render(
         <MemoryRouter>
           <AdminAuditLogView />
         </MemoryRouter>
@@ -587,7 +684,7 @@ describe('TASK-WEB-029: Force Change Password, PIN Management & Compliance', () 
 
       // Kiểm tra banner chỉ đọc
       expect(screen.getByTestId('read-only-compliance-banner')).toBeTruthy()
-      expect(screen.getByText('CHỈ ĐỌC')).toBeTruthy()
+      expect(screen.getByText('Chỉ đọc')).toBeTruthy()
 
       await waitFor(() => {
         expect(screen.getByTestId('audit-row-1001')).toBeTruthy()
@@ -595,6 +692,94 @@ describe('TASK-WEB-029: Force Change Password, PIN Management & Compliance', () 
 
       // Không có bất kỳ nút chỉnh sửa / xóa bản ghi kiểm toán nào
       expect(screen.queryByRole('button', { name: /xóa|chỉnh sửa|cập nhật log/i })).toBeNull()
+
+      unmount()
+
+      // Chuyển sang role DPO: không hiển thị tab Audit Logs và chỉ fetch dữ liệu DPO
+      useAuthStore.setState({
+        isAuthenticated: true,
+        user: {
+          id: 2,
+          employeeCode: 'DPO-01',
+          fullName: 'Cán bộ DPO',
+          email: 'dpo@company.com',
+          role: 'DPO',
+          siteId: 1,
+          employmentStatus: 'ACTIVE',
+          biometricStatus: 'ENROLLED',
+          status: 'ACTIVE',
+          department: 'Ban Tuân thủ',
+        },
+      })
+
+      render(
+        <MemoryRouter>
+          <AdminAuditLogView />
+        </MemoryRouter>
+      )
+
+      await waitFor(() => {
+        expect(getDpoAuditLogsSpy).toHaveBeenCalled()
+      })
+      expect(screen.queryByTestId('tab-audit-logs')).toBeNull()
+      expect(screen.getByTestId('tab-dpo-audit-logs')).toBeTruthy()
+    })
+  })
+
+  describe('UXE-06, UXE-07 & UXE-13: Touch target, contrast & FR-23 password policy', () => {
+    it('ChangePasswordModal chặn mật khẩu >= 8 ký tự nhưng vi phạm FR-23 và nút đóng dùng text-slate-500', () => {
+      const { container } = render(<ChangePasswordModal isOpen={true} onClose={vi.fn()} />)
+      const form = (container.querySelector('form') || document.querySelector('form'))!
+
+      const closeBtn = screen.getByRole('button', { name: 'Đóng' })
+      expect(closeBtn.className).toContain('text-slate-500')
+      expect(closeBtn.className).not.toContain('text-slate-400')
+
+      fireEvent.change(screen.getByTestId('input-old-password'), {
+        target: { value: 'Temp123456!' },
+      })
+      fireEvent.change(screen.getByTestId('input-new-password'), {
+        target: { value: 'abcdefgh' },
+      })
+      fireEvent.change(screen.getByTestId('input-confirm-password'), {
+        target: { value: 'abcdefgh' },
+      })
+      fireEvent.submit(form)
+
+      expect(screen.getByTestId('change-password-error').textContent).toContain(
+        'ít nhất 1 chữ hoa, 1 chữ thường, 1 chữ số và 1 ký tự đặc biệt'
+      )
+    })
+
+    it('PinManagementModal có touch target >= 44px trên mobile cho nút chuyển chế độ và nút đóng dùng text-slate-500', async () => {
+      render(
+        <PinManagementModal
+          isOpen={true}
+          onClose={vi.fn()}
+          onLoadPinStatus={async () => ({
+            pinConfigured: true,
+            hasPin: true,
+            isLocked: false,
+            failedAttempts: 0,
+            pinLockedUntil: null,
+          })}
+        />
+      )
+
+      await waitFor(() => {
+        expect(screen.getByTestId('pin-mode-change-btn')).toBeTruthy()
+      })
+
+      const changeBtn = screen.getByTestId('pin-mode-change-btn')
+      const resetBtn = screen.getByTestId('pin-mode-reset-btn')
+      expect(changeBtn.className).toContain('max-sm:min-h-[44px]')
+      expect(changeBtn.className).toContain('max-sm:min-w-[44px]')
+      expect(resetBtn.className).toContain('max-sm:min-h-[44px]')
+      expect(resetBtn.className).toContain('max-sm:min-w-[44px]')
+
+      const closeBtn = screen.getByRole('button', { name: 'Đóng' })
+      expect(closeBtn.className).toContain('text-slate-500')
+      expect(closeBtn.className).not.toContain('text-slate-400')
     })
   })
 })

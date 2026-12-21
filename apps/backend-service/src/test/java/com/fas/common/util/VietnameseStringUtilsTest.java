@@ -76,4 +76,18 @@ class VietnameseStringUtilsTest {
         assertThat(VietnameseStringUtils.extractDepartmentSlug("Trung tâm R&D")).isEqualTo("RD");
         assertThat(VietnameseStringUtils.extractDepartmentSlug("")).isEqualTo("GEN");
     }
+
+    @Test
+    @DisplayName("Bóc tách slug cơ sở vật lý")
+    void extractSiteSlug_Success() {
+        assertThat(VietnameseStringUtils.extractSiteSlug("Cơ sở Hà Nội")).isEqualTo("HN");
+        assertThat(VietnameseStringUtils.extractSiteSlug("Chi nhánh TP.HCM")).isEqualTo("HCM");
+        assertThat(VietnameseStringUtils.extractSiteSlug("Chi nhánh Đà Nẵng")).isEqualTo("DN");
+        assertThat(VietnameseStringUtils.extractSiteSlug("Cơ sở Công nghệ Cao")).isEqualTo("CSCN");
+        assertThat(VietnameseStringUtils.extractSiteSlug("Alpha")).isEqualTo("ALPH");
+        assertThat(VietnameseStringUtils.extractSiteSlug("99")).isEqualTo("99");
+        assertThat(VietnameseStringUtils.extractSiteSlug("A")).isEqualTo("GEN");
+        assertThat(VietnameseStringUtils.extractSiteSlug("")).isEqualTo("GEN");
+        assertThat(VietnameseStringUtils.extractSiteSlug(null)).isEqualTo("GEN");
+    }
 }

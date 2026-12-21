@@ -1,8 +1,15 @@
 /**
- * Hợp đồng dữ liệu Điểm danh & Thống kê Chấm công (DATA-WEB-004, API-WEB-004, API-WEB-005, API-WEB-007).
+ * Hợp đồng dữ liệu Điểm danh, Lịch công, Lịch sử chỉnh sửa & Bảng điều khiển
+ * (openapi.yaml, stomp-websocket.yaml) [FR-13][FR-14][FR-15][FR-16].
  */
 
+import type { LeaveType } from './holidayLeave'
+
+export type CaptureSource = 'KIOSK_FACE' | 'KIOSK_PIN' | 'EXCUSE_APPROVED' | 'HR_MANUAL'
+
+/** @deprecated Alias tương thích tạm thời tới Wave 2/3; ưu tiên `CaptureSource` */
 export type VerificationMethod =
+  | CaptureSource
   | 'VERIFICATION_FACE'
   | 'VERIFICATION_PIN'
   | 'FACE_MATCH'
@@ -11,116 +18,175 @@ export type VerificationMethod =
   | 'HR_OVERRIDE'
   | 'ARCFACE_512D'
   | 'PIN'
+
 export type PunchType = 'CHECK_IN' | 'CHECK_OUT'
-export type AttendanceStatus = 'ON_TIME' | 'LATE' | 'EARLY_LEAVE' | 'OVERTIME' | 'ANOMALOUS'
 
-export interface AttendanceRecord {
-  readonly recordId: number
-  readonly employeeId: number
-  readonly employeeCode: string
-  readonly fullName: string
-  readonly department: string
-  readonly punchTimestamp: string // ISO-8601 (+07:00)
-  readonly punchType: PunchType
-  readonly verificationMethod: VerificationMethod
-  readonly status: AttendanceStatus
-  readonly lateMinutes: number
-  readonly kioskId: string
-  readonly confidenceScore?: number
-  readonly overtimeMinutes?: number
-}
-
-export interface AttendanceQueryParams {
-  page: number
-  size: number
-  fromDate?: string // YYYY-MM-DD
-  toDate?: string   // YYYY-MM-DD
-  department?: string
-  status?: AttendanceStatus
-  keyword?: string
-}
-
-export interface AttendanceStats {
-  presentCount: number
-  onTimeCount: number
-  lateCount: number
-  totalEmployees?: number
-  absentCount?: number
-}
-
-export interface DailyAttendanceItem {
-  date: string // YYYY-MM-DD
-  checkIn?: string
-  checkOut?: string
-  status?: AttendanceStatus
-  lateMinutes?: number
-}
-
-export interface LiveAttendanceMessage extends AttendanceRecord {
-  eventType?: 'ATTENDANCE_PUNCHED' | string
-}
-
-export interface MonthlyTimesheet {
-  period: string
-  employeeId: number
-  totalWorkingDays: number
-  presentDays: number
-  lateDays: number
-  absentDays: number
-  excusePendingDays: number
-  dailyRecords: Array<{
-    date: string
-    dayOfWeek: string
-    checkIn: string | null
-    checkOut: string | null
-    status: AttendanceStatus | string
-    workingHours: number
-    shiftCode: string
-  }>
-}
-
-export type DayAttendanceStatus =
+/** Trạng thái bản ghi chấm công (AttendanceLog.status trong openapi.yaml) */
+export type AttendanceLogStatus =
   | 'ON_TIME'
   | 'LATE'
   | 'EARLY_LEAVE'
+  | 'OVERTIME'
+  | 'ANOMALOUS'
+  | 'INCOMPLETE'
+
+/** Trạng thái ngày công trên Lịch công cá nhân (10 trạng thái chuẩn CalendarDayStatus trong openapi.yaml) */
+export type CalendarDayStatus =
+  | AttendanceLogStatus
   | 'ABSENT'
   | 'REST_DAY'
   | 'HOLIDAY'
-  | 'EXCUSE_PENDING'
+  | 'ON_LEAVE'
 
-export type DynamicAttendanceStatus = DayAttendanceStatus | AttendanceStatus | (string & {})
+/** Tập hợp đầy đủ 10 trạng thái chấm công ngày */
+export type AttendanceStatus = CalendarDayStatus
+export type DayAttendanceStatus = CalendarDayStatus
+export type DynamicAttendanceStatus = CalendarDayStatus | (string & {})
 
+export interface AttendanceLog {
+  readonly id: number
+  readonly userId: number
+  readonly employeeCode?: string
+  readonly fullName?: string
+  readonly siteId?: number | null
+  readonly departmentId?: number | null
+  readonly departmentName?: string | null
+  readonly kioskId?: string | null
+  readonly captureSource: CaptureSource
+  readonly punchType: PunchType
+  readonly punchTimestamp: string // ISO-8601 (+07:00)
+  readonly siteTimezone: string
+  readonly workDate: string // YYYY-MM-DD
+  readonly status: AttendanceLogStatus | AttendanceStatus
+  readonly lateMinutes: number
+  readonly overtimeMinutes: number
+  readonly isOfflineSync: boolean
+  /** @deprecated Alias hiển thị tạm thời tới Wave 2; luôn đọc `id` */
+  readonly recordId?: number
+  /** @deprecated Alias hiển thị tạm thời tới Wave 2; luôn đọc `userId` */
+  readonly employeeId?: number
+  /** @deprecated Alias hiển thị tạm thời tới Wave 2; luôn đọc `departmentName` */
+  readonly department?: string
+  /** @deprecated Alias hiển thị tạm thời tới Wave 2; luôn đọc `captureSource` */
+  readonly verificationMethod?: VerificationMethod
+}
+
+export type AttendanceRecord = AttendanceLog
+
+export interface AttendanceQueryParams {
+  siteId?: number
+  departmentId?: number
+  userId?: number
+  status?: AttendanceLogStatus | AttendanceStatus
+  captureSource?: CaptureSource
+  fromDate?: string // YYYY-MM-DD
+  toDate?: string // YYYY-MM-DD
+  page?: number
+  size?: number
+  sort?: string
+}
+
+export interface EmployeeAttendanceQueryParams {
+  fromDate?: string // YYYY-MM-DD
+  toDate?: string // YYYY-MM-DD
+  page?: number
+  size?: number
+  sort?: string
+}
+
+export interface DashboardSummaryQueryParams {
+  date?: string // YYYY-MM-DD
+  siteId?: number
+  departmentId?: number
+}
+
+export interface DashboardSummary {
+  readonly date: string // YYYY-MM-DD
+  readonly totalActiveEmployees: number
+  readonly checkedInCount: number
+  readonly onTimeCount: number
+  readonly lateCount: number
+  readonly absentCount: number
+  readonly onLeaveCount: number
+  readonly incompleteCount: number
+  readonly openDlqCount: number
+}
+
+/** @deprecated Alias tương thích tạm thời tới Wave 2/3 cho widget KPI Dashboard */
+export interface AttendanceStats extends DashboardSummary {
+  readonly presentCount: number
+  readonly totalEmployees?: number
+}
+
+export interface LiveAttendanceMessage extends AttendanceLog {
+  readonly eventType: 'ATTENDANCE_PUNCHED' | string
+  readonly employeeCode: string
+  readonly fullName: string
+  readonly siteId: number
+}
+
+export type LiveAttendanceEvent = LiveAttendanceMessage
+
+export interface AttendanceCalendarDay {
+  readonly workDate: string // YYYY-MM-DD
+  readonly dayStatus: CalendarDayStatus
+  readonly checkInAt?: string | null
+  readonly checkOutAt?: string | null
+  readonly lateMinutes?: number
+  readonly overtimeMinutes?: number
+  readonly holidayName?: string | null
+  readonly leaveType?: LeaveType | null
+}
+
+export interface AttendanceCalendarResponse {
+  readonly year: number
+  readonly month: number
+  readonly days: AttendanceCalendarDay[]
+}
+
+export interface CreateManualAttendanceRequest {
+  userId: number
+  punchType: PunchType
+  punchTimestamp: string // ISO-8601
+  reason: string
+}
+
+export interface UpdateAttendanceRequest {
+  punchTimestamp?: string // ISO-8601
+  punchType?: PunchType
+  status?: AttendanceLogStatus
+  reason: string
+}
+
+export type AdjustAttendanceRequest = UpdateAttendanceRequest
+
+export interface AttendanceModificationHistory {
+  readonly id: number
+  readonly attendanceLogId: number
+  readonly originalTimestamp: string | null
+  readonly updatedTimestamp: string
+  readonly originalStatus: AttendanceLogStatus | null
+  readonly updatedStatus: AttendanceLogStatus
+  readonly modifiedBy: number
+  readonly reason: string
+  readonly modifiedAt: string
+}
+
+/** @deprecated Kiểu dữ liệu hiển thị lịch công cũ cho Wave 2 migration */
 export interface PersonalAttendanceDayRecord {
-  date: string // YYYY-MM-DD
+  date: string
   dayOfWeek?: string
   checkIn?: string | null
   checkOut?: string | null
   status: DynamicAttendanceStatus
   lateMinutes?: number
   overtimeMinutes?: number
-  confidenceScore?: number
   workingHours?: number
   shiftCode?: string
   verificationMethod?: VerificationMethod
-  kioskId?: string
-  /** ID bản ghi chấm công CHECK_IN đầu tiên trong ngày (dùng để nộp đơn giải trình). */
+  kioskId?: string | null
+  holidayName?: string | null
+  leaveType?: LeaveType | null
   checkInLogId?: number | null
-  /** ID bản ghi chấm công CHECK_OUT cuối cùng trong ngày (dùng để nộp đơn giải trình). */
   checkOutLogId?: number | null
 }
-
-export interface PersonalAttendanceResponse {
-  month: number
-  year: number
-  totalWorkDays: number
-  totalOnTimeDays: number
-  totalLateDays: number
-  records: PersonalAttendanceDayRecord[]
-}
-
-export interface AdjustAttendanceRequest {
-  punchTimestamp?: string
-  status?: AttendanceStatus
-  reason: string
-}
-

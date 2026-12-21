@@ -1,5 +1,6 @@
 import { Component, type ErrorInfo, type ReactNode } from 'react'
 import { AlertOctagon, RefreshCw, Home, ChevronDown, ChevronUp } from 'lucide-react'
+import { Button } from '@/components/ui'
 
 interface Props {
   children: ReactNode
@@ -30,7 +31,9 @@ export class GlobalErrorBoundary extends Component<Props, State> {
   }
 
   public componentDidCatch(error: Error, errorInfo: ErrorInfo) {
-    console.error('[GlobalErrorBoundary] Bắt được lỗi unhandled runtime:', error, errorInfo)
+    if (import.meta.env.DEV) {
+      console.error('[GlobalErrorBoundary] Bắt được lỗi unhandled runtime:', error, errorInfo)
+    }
     this.setState({ errorInfo })
   }
 
@@ -61,24 +64,25 @@ export class GlobalErrorBoundary extends Component<Props, State> {
 
             <div>
               <span className="inline-block px-3 py-1 rounded-full bg-rose-100 text-rose-800 text-xs font-bold uppercase tracking-wider mb-2">
-                Lỗi hệ thống 500
+                Sự cố hệ thống
               </span>
               <h1 className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight leading-snug">
                 Đã xảy ra sự cố ngoài ý muốn
               </h1>
             </div>
 
-            {/* Chi tiết lỗi (kỹ thuật) có thể gập mở */}
-            {this.state.error && (
+            {/* Chi tiết lỗi (kỹ thuật) chỉ hiển thị ở môi trường DEV */}
+            {import.meta.env.DEV && this.state.error && (
               <div className="text-left border border-slate-200 rounded-xl overflow-hidden bg-slate-50">
-                <button
+                <Button
                   type="button"
+                  variant="ghost"
                   onClick={this.toggleDetails}
-                  className="w-full px-4 py-2.5 text-xs font-semibold text-slate-600 hover:text-slate-900 flex items-center justify-between transition-colors cursor-pointer bg-slate-100/60"
+                  className="w-full px-4 py-2.5 h-auto min-h-0 text-xs font-semibold text-slate-600 hover:text-slate-900 flex items-center justify-between rounded-none bg-slate-100/60 hover:bg-slate-100"
                 >
                   <span>Chi tiết lỗi kỹ thuật: {this.state.error.name}</span>
                   {this.state.showDetails ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
-                </button>
+                </Button>
                 {this.state.showDetails && (
                   <div className="p-3.5 text-2xs font-mono text-rose-700 bg-rose-50/50 max-h-48 overflow-y-auto whitespace-pre-wrap leading-relaxed border-t border-slate-200">
                     <p className="font-bold">{this.state.error.message}</p>
@@ -92,22 +96,24 @@ export class GlobalErrorBoundary extends Component<Props, State> {
 
             {/* Nút hành động */}
             <div className="pt-2 flex flex-col sm:flex-row items-center justify-center gap-3">
-              <button
+              <Button
                 type="button"
+                variant="primary"
                 onClick={this.handleReload}
-                className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-3 min-h-[44px] bg-brand-primary hover:bg-brand-hover text-white text-sm font-semibold rounded-xl shadow-xs transition-colors cursor-pointer"
+                className="w-full sm:w-auto px-6 py-3 rounded-xl"
               >
                 <RefreshCw size={17} />
                 <span>Tải lại trang</span>
-              </button>
-              <button
+              </Button>
+              <Button
                 type="button"
+                variant="outline"
                 onClick={this.handleGoHome}
-                className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-3 min-h-[44px] border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-sm font-semibold rounded-xl transition-colors cursor-pointer"
+                className="w-full sm:w-auto px-6 py-3 rounded-xl"
               >
                 <Home size={17} />
                 <span>Về trang chủ</span>
-              </button>
+              </Button>
             </div>
           </div>
         </div>

@@ -1,0 +1,49 @@
+# ==============================================================================
+# FAS Full-Stack Docker E2E Workflow (PostgreSQL 16 + Backend + Web + Kiosk)
+# Chạy độc lập với ci.yml để không làm chậm Pull Request nhỏ.
+# ==============================================================================
+
+name: FAS Full-Stack Docker E2E
+
+on:
+  push:
+    branches:
+      - main
+      - develop
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  fullstack-e2e:
+    name: Full-Stack E2E (Postgres + Backend + Web + Kiosk)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Build Full-Stack E2E Docker Images
+        run: docker compose -f docker-compose.e2e.yml --profile test build
+
+      - name: Start Infrastructure Stack (PostgreSQL, Backend, Web Portal)
+        run: docker compose -f docker-compose.e2e.yml up -d fas-postgres fas-backend fas-web --wait
+
+      - name: Run Kiosk & Cross-System API Integration Tests
+        run: docker compose -f docker-compose.e2e.yml run --rm kiosk-e2e-runner
+
+      - name: Run Live Web Portal Playwright E2E Tests (0 Mock API)
+        run: docker compose -f docker-compose.e2e.yml run --rm web-e2e-runner
+
+      - name: Dump Backend & Web Logs on Failure
+        if: failure()
+        run: docker compose -f docker-compose.e2e.yml logs --tail=200 fas-backend fas-web
+
+      - name: Tear Down Full-Stack E2E Environment
+        if: always()
+        run: docker compose -f docker-compose.e2e.yml down -v --remove-orphans

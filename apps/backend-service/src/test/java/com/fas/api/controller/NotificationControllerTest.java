@@ -75,9 +75,7 @@ class NotificationControllerTest {
         mockMvc.perform(get("/api/v1/notifications")
                         .principal(() -> "dung@company.com"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.success").value(true))
-                .andExpect(jsonPath("$.code").value("NOTIFICATIONS_FETCHED"))
-                .andExpect(jsonPath("$.data.content[0].id").value(1));
+                .andExpect(jsonPath("$.content[0].id").value(1));
 
         verify(notificationService).getUserNotifications(eq(1042L), any());
     }
@@ -93,9 +91,7 @@ class NotificationControllerTest {
         mockMvc.perform(get("/api/v1/notifications/unread-count")
                         .principal(() -> "dung@company.com"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.success").value(true))
-                .andExpect(jsonPath("$.code").value("UNREAD_COUNT_FETCHED"))
-                .andExpect(jsonPath("$.data.unreadCount").value(5));
+                .andExpect(jsonPath("$.unreadCount").value(5));
 
         verify(notificationService).getUnreadCount(1042L);
     }
@@ -116,24 +112,20 @@ class NotificationControllerTest {
         mockMvc.perform(patch("/api/v1/notifications/1/read")
                         .principal(() -> "dung@company.com"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.success").value(true))
-                .andExpect(jsonPath("$.code").value("NOTIFICATION_READ"))
-                .andExpect(jsonPath("$.data.readAt").isNotEmpty());
+                .andExpect(jsonPath("$.readAt").isNotEmpty());
 
         verify(notificationService).markAsRead(1L, 1042L);
     }
 
     @Test
-    @DisplayName("Đánh dấu tất cả thông báo đã đọc -> trả về 200 OK")
+    @DisplayName("Đánh dấu tất cả thông báo đã đọc -> trả về 204 No Content")
     void markAllAsRead_Success() throws Exception {
         User employee = User.builder().id(1042L).email("dung@company.com").employeeCode("NV-1042").build();
         when(currentUserService.getCurrentUserId(any())).thenReturn(employee.getId());
 
         mockMvc.perform(post("/api/v1/notifications/read-all")
                         .principal(() -> "dung@company.com"))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.success").value(true))
-                .andExpect(jsonPath("$.code").value("NOTIFICATIONS_READ_ALL"));
+                .andExpect(status().isNoContent());
 
         verify(notificationService).markAllAsRead(1042L);
     }

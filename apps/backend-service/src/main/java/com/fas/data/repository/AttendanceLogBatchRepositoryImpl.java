@@ -46,16 +46,16 @@ public class AttendanceLogBatchRepositoryImpl implements AttendanceLogBatchRepos
             return "INSERT INTO attendance_logs (" +
                     "   user_id, punch_timestamp, punch_type, verification_method, " +
                     "   confidence_score, kiosk_id, status, late_minutes, is_offline_sync, " +
-                    "   created_at, overtime_minutes" +
-                    ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) " +
+                    "   created_at, overtime_minutes, capture_source, site_timezone, offline_pin_verified" +
+                    ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) " +
                     "ON CONFLICT (user_id, punch_timestamp) DO NOTHING";
         } else {
             return "MERGE INTO attendance_logs (" +
                     "   user_id, punch_timestamp, punch_type, verification_method, " +
                     "   confidence_score, kiosk_id, status, late_minutes, is_offline_sync, " +
-                    "   created_at, overtime_minutes" +
+                    "   created_at, overtime_minutes, capture_source, site_timezone, offline_pin_verified" +
                     ") KEY (user_id, punch_timestamp) " +
-                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
         }
     }
 
@@ -89,6 +89,9 @@ public class AttendanceLogBatchRepositoryImpl implements AttendanceLogBatchRepos
                     Instant createdAt = log.getCreatedAt() != null ? log.getCreatedAt() : Instant.now();
                     ps.setTimestamp(10, Timestamp.from(createdAt));
                     ps.setInt(11, log.getOvertimeMinutes() != null ? log.getOvertimeMinutes() : 0);
+                    ps.setString(12, log.getCaptureSource() != null ? log.getCaptureSource().name() : "KIOSK_FACE");
+                    ps.setString(13, log.getSiteTimezone() != null ? log.getSiteTimezone() : "Asia/Ho_Chi_Minh");
+                    ps.setBoolean(14, Boolean.TRUE.equals(log.getOfflinePinVerified()));
                 }
         );
 

@@ -1,138 +1,121 @@
 /**
- * EmployeeDetailDrawer: Ngăn Trượt Xem Chi Tiết Hồ Sơ Nhân Sự (Read-only Profile Overview Drawer)
- * (UXD-WEB-006, SOL-WEB-006, APD-WEB-004, TASK-WEB-024).
- *
- * Cung cấp góc nhìn toàn diện về một nhân sự:
- * - Trạng thái dữ liệu khuôn mặt (ArcFace 512D, mã hóa AES-256-GCM)
- * - Ca làm việc hiện hành (Active Shift)
- * - Phiên bản Informed Consent tuân thủ NĐ 13/2023 & NĐ 356/2025
- * - Trạng thái mã PIN dự phòng
- * - Quản trị và nút chuyển vai trò (Role Switch Button)
- * - Tuân thủ WCAG 2.1/2.2 AA qua DetailDrawer container
+ * EmployeeDetailModal: Modal Xem Chi Tiết Hồ Sơ Nhân Sự (UI-04, FR-19).
+ * Hiển thị tách bạch employmentStatus, biometricStatus, siteId/allowedSiteIds,
+ * departmentName, trạng thái khóa PIN và liên kết mở ChangeRoleModal (chỉ ADMIN).
  */
 
-import React, { useState } from 'react'
+import React from 'react'
 import {
   ScanFace,
   Lock,
-  Clock,
+  Building2,
   Shield,
   Edit3,
   ArrowRightLeft,
   Mail,
-  CheckCircle2,
-  AlertCircle,
 } from 'lucide-react'
-import { DetailDrawer } from '@/components/ui/DetailDrawer'
+import { Modal } from '@/components/ui/modal'
 import { Button } from '@/components/ui/button'
-import type { EmployeeItem, UserProfile, UserRole } from '@/types'
+import { useAuthStore } from '@/store/authStore'
+import { formatDate, formatDateTime } from '@/utils/date'
+import { getUserRoleLabel } from '@/constants/domainLabels'
+import {
+  BiometricStatusBadge,
+  EmploymentStatusBadge,
+} from './EmploymentAndBiometricStatusBadges'
+import type { DepartmentItem, EmployeeItem, SiteItem, UserProfile, UserRole } from '@/types'
 
-export interface EmployeeDetailDrawerProps {
+export interface EmployeeDetailModalProps {
   isOpen: boolean
   onClose: () => void
   employee: EmployeeItem | UserProfile | null
-  activeShift?: string
-  consentVersion?: string
-  biometricTemplateStatus?: string
+  sites?: SiteItem[]
+  departments?: DepartmentItem[]
   onEdit?: (employee: EmployeeItem) => void
-  onRoleSwitch?: (employee: EmployeeItem, newRole: UserRole) => void
+  onOpenChangeRole?: (employee: EmployeeItem) => void
 }
 
-const ROLE_LABELS: Record<UserRole, { label: string; badgeClass: string }> = {
-  ADMIN: {
-    label: 'Quản trị viên (ADMIN)',
-    badgeClass: 'bg-purple-100 text-purple-800 border-purple-200',
-  },
-  HR_MANAGER: {
-    label: 'Quản lý Nhân sự (HR_MANAGER)',
-    badgeClass: 'bg-indigo-100 text-indigo-800 border-indigo-200',
-  },
-  EMPLOYEE: {
-    label: 'Nhân viên (EMPLOYEE)',
-    badgeClass: 'bg-blue-100 text-blue-800 border-blue-200',
-  },
-  DPO: {
-    label: 'Cán bộ Bảo vệ Dữ liệu (DPO)',
-    badgeClass: 'bg-emerald-100 text-emerald-800 border-emerald-200',
-  },
+export type EmployeeDetailDrawerProps = EmployeeDetailModalProps
+
+const ROLE_BADGE_CLASS: Record<UserRole, string> = {
+  ADMIN: 'bg-purple-100 text-purple-800 border-purple-200',
+  HR_MANAGER: 'bg-indigo-100 text-indigo-800 border-indigo-200',
+  EMPLOYEE: 'bg-blue-100 text-blue-800 border-blue-200',
+  DPO: 'bg-emerald-100 text-emerald-800 border-emerald-200',
 }
 
-export const EmployeeDetailDrawer: React.FC<EmployeeDetailDrawerProps> = ({
+export const EmployeeDetailModal: React.FC<EmployeeDetailModalProps> = ({
   isOpen,
   onClose,
   employee,
-  activeShift = 'Ca Hành Chính (08:00 - 17:00)',
-  consentVersion = 'v2.0 (Nghị định 13/2023/NĐ-CP & Nghị định 356/2025/NĐ-CP)',
-  biometricTemplateStatus,
+  sites = [],
+  departments = [],
   onEdit,
-  onRoleSwitch,
+  onOpenChangeRole,
 }) => {
-  const [isSwitchingRole, setIsSwitchingRole] = useState(false)
-  const [selectedRole, setSelectedRole] = useState<UserRole>(employee?.role || 'EMPLOYEE')
+  const currentUser = useAuthStore((s) => s.user)
+  const isAdminActor = currentUser?.role === 'ADMIN'
 
   if (!employee) {
     return (
-      <DetailDrawer
+      <Modal
         isOpen={isOpen}
         onClose={onClose}
         title="Hồ sơ nhân sự"
         size="lg"
-        data-testid="employee-detail-drawer"
+        dataTestId="employee-detail-drawer"
       >
-        <div className="py-12 text-center text-slate-400">
+        <div className="py-12 text-center text-slate-600">
           Không có thông tin nhân sự được chọn.
         </div>
-      </DetailDrawer>
+      </Modal>
     )
   }
 
-  const roleMeta = ROLE_LABELS[employee.role] || {
-    label: employee.role,
-    badgeClass: 'bg-slate-100 text-slate-800 border-slate-200',
-  }
+  const siteMap = new Map(sites.map((s) => [s.id, s]))
+  const deptMap = new Map(departments.map((d) => [d.id, d]))
+  const primarySite = siteMap.get(employee.siteId)
+  const deptName =
+    employee.departmentName ||
+    (employee.departmentId != null ? deptMap.get(employee.departmentId)?.departmentName : undefined) ||
+    employee.department ||
+    'Chưa phân phòng'
 
-  const handleConfirmRoleSwitch = () => {
-    if (onRoleSwitch && employee) {
-      onRoleSwitch(employee as EmployeeItem, selectedRole)
-    }
-    setIsSwitchingRole(false)
-  }
+  const allowedSiteNames = (employee.allowedSiteIds ?? [employee.siteId]).map((id) => {
+    const s = siteMap.get(id)
+    return s ? `${s.siteName} (${s.siteCode})` : `Cơ sở #${id}`
+  })
+
+  const roleLabel = getUserRoleLabel(employee.role)
+  const roleBadgeClass =
+    ROLE_BADGE_CLASS[employee.role] ?? 'bg-slate-100 text-slate-800 border-slate-200'
+
+  const pinLockedLabel = employee.pinLockedUntil
+    ? formatDateTime(employee.pinLockedUntil)
+    : null
 
   return (
-    <DetailDrawer
+    <Modal
       isOpen={isOpen}
       onClose={onClose}
       title={employee.fullName}
-      description={`Mã nhân viên: ${employee.employeeCode} • ${employee.department || 'Chưa phân phòng'}`}
+      description={`Mã nhân viên: ${employee.employeeCode} • ${deptName}`}
       size="lg"
-      data-testid="employee-detail-drawer"
-      badge={
-        employee.status === 'ACTIVE' ? (
-          <span
-            data-testid="employee-detail-status-badge"
-            className="badge-success inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-2xs font-bold"
-          >
-            ĐANG HOẠT ĐỘNG
-          </span>
-        ) : employee.status === 'PENDING_CONSENT' ? (
-          <span
-            data-testid="employee-detail-status-badge"
-            className="badge-warning inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-2xs font-bold"
-          >
-            CHỜ KÝ CAM KẾT
-          </span>
-        ) : (
-          <span
-            data-testid="employee-detail-status-badge"
-            className="badge-neutral inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-2xs font-bold"
-          >
-            {employee.status}
-          </span>
-        )
-      }
+      dataTestId="employee-detail-drawer"
+      badge={<EmploymentStatusBadge status={employee.employmentStatus} />}
       footer={
-        <div className="w-full flex items-center justify-between gap-3">
-          {onEdit ? (
+        <div className="w-full flex items-center justify-end gap-3">
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            onClick={onClose}
+            data-testid="employee-detail-close-btn"
+          >
+            Đóng
+          </Button>
+
+          {onEdit && (
             <Button
               type="button"
               variant="outline"
@@ -144,23 +127,11 @@ export const EmployeeDetailDrawer: React.FC<EmployeeDetailDrawerProps> = ({
             >
               Chỉnh sửa hồ sơ
             </Button>
-          ) : (
-            <span />
           )}
-
-          <Button
-            type="button"
-            variant="secondary"
-            size="sm"
-            onClick={onClose}
-            data-testid="employee-detail-close-btn"
-          >
-            Đóng
-          </Button>
         </div>
       }
     >
-      <div className="space-y-6 text-left">
+      <div className="space-y-5 text-left">
         {/* ── Khối 1: Thông tin nhân sự tổng quan ── */}
         <div className="bg-slate-50/90 rounded-xl p-4 border border-slate-200 space-y-3">
           <div className="flex items-center gap-3">
@@ -173,11 +144,9 @@ export const EmployeeDetailDrawer: React.FC<EmployeeDetailDrawerProps> = ({
                 .toUpperCase()}
             </div>
             <div className="space-y-0.5 min-w-0 flex-1">
-              <h3 className="text-sm font-bold text-slate-900 truncate">
-                {employee.fullName}
-              </h3>
+              <h3 className="text-sm font-bold text-slate-900 truncate">{employee.fullName}</h3>
               <p className="text-xs text-slate-500 flex items-center gap-1.5 truncate">
-                <Mail size={13} className="shrink-0 text-slate-400" />
+                <Mail size={13} className="shrink-0 text-slate-600" />
                 <span>{employee.email}</span>
               </p>
             </div>
@@ -192,121 +161,65 @@ export const EmployeeDetailDrawer: React.FC<EmployeeDetailDrawerProps> = ({
             </div>
             <div>
               <span className="text-slate-500 text-2xs block">Phòng ban</span>
-              <span className="font-medium text-slate-800">
-                {employee.department || 'Chưa phân bổ'}
+              <span className="font-medium text-slate-800">{deptName}</span>
+            </div>
+            {employee.terminatedDate && (
+              <div className="col-span-2">
+                <span className="text-slate-500 text-2xs block">Ngày nghỉ việc</span>
+                <span className="font-mono font-semibold text-rose-700">
+                  {formatDate(employee.terminatedDate)}
+                </span>
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* ── Khối 2: Phạm vi Cơ sở (Sites) ── */}
+        <div className="bg-slate-50/90 rounded-xl p-4 border border-slate-200 space-y-2.5">
+          <h4 className="text-2xs font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
+            <Building2 className="w-3.5 h-3.5 text-indigo-600" />
+            <span>Phạm vi cơ sở chấm công</span>
+          </h4>
+          <div className="text-xs space-y-1">
+            <div>
+              <span className="text-slate-500">Cơ sở chính: </span>
+              <span className="font-semibold text-slate-900">
+                {primarySite
+                  ? `${primarySite.siteName} (${primarySite.siteCode})`
+                  : `Cơ sở #${employee.siteId}`}
               </span>
+            </div>
+            <div>
+              <span className="text-slate-500">Cơ sở được phép: </span>
+              <span className="text-slate-800">{allowedSiteNames.join(', ')}</span>
             </div>
           </div>
         </div>
 
-        {/* ── Khối 2: Trạng thái Dữ liệu Sinh trắc học & Informed Consent ── */}
+        {/* ── Khối 3: Sinh trắc học & Mã PIN ── */}
         <div className="bg-slate-50/90 rounded-xl p-4 border border-slate-200 space-y-3">
           <h4 className="text-2xs font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
             <ScanFace className="w-3.5 h-3.5 text-indigo-600" />
-            <span>Sinh trắc học &amp; Informed Consent</span>
+            <span>Sinh trắc học &amp; Xác thực dự phòng</span>
           </h4>
 
-          <div className="space-y-2.5 text-xs">
-            <div className="flex items-center justify-between">
-              <span className="text-slate-500">Mẫu vector khuôn mặt Kiosk</span>
-              <span data-testid="detail-biometric-status">
-                {employee.hasBiometric ? (
-                  <span className="badge-success inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-2xs font-semibold">
-                    <CheckCircle2 size={12} className="shrink-0" />
-                    <span>ĐÃ KÍCH HOẠT</span>
-                  </span>
-                ) : (
-                  <span className="badge-warning inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-2xs font-semibold">
-                    <AlertCircle size={12} className="shrink-0" />
-                    <span>CHƯA KÍCH HOẠT</span>
-                  </span>
-                )}
-              </span>
-            </div>
-
-            <div className="p-2.5 rounded-lg bg-white border border-slate-200 space-y-1">
-              <div className="text-2xs text-slate-500 font-medium">Chi tiết mẫu sinh trắc:</div>
-              <div className="text-xs font-semibold text-slate-800">
-                {biometricTemplateStatus ||
-                  (employee.hasBiometric
-                    ? 'Vector 512D ArcFace (Mã hóa chuẩn AES-256-GCM)'
-                    : 'Chưa khởi tạo mẫu sinh trắc trên hệ thống')}
-              </div>
-              <div className="text-2xs text-slate-500">
-                {employee.hasBiometric
-                  ? 'Đã đồng bộ tới toàn bộ mạng lưới trạm Kiosk điểm danh.'
-                  : 'Yêu cầu nhân viên ký Informed Consent để đăng ký quét mặt.'}
-              </div>
-            </div>
-
-            <div className="flex items-center justify-between pt-1">
-              <span className="text-slate-500">Phiên bản Informed Consent</span>
-              <span
-                data-testid="detail-consent-version"
-                className="font-mono text-xs font-bold text-slate-800"
-              >
-                {consentVersion}
-              </span>
-            </div>
+          <div className="flex items-center justify-between text-xs">
+            <span className="text-slate-500">Trạng thái sinh trắc</span>
+            <BiometricStatusBadge status={employee.biometricStatus} />
           </div>
-        </div>
 
-        {/* ── Khối 3: Phương thức Xác thực Dự phòng (PIN Backup) ── */}
-        <div className="bg-slate-50/90 rounded-xl p-4 border border-slate-200 space-y-3">
-          <h4 className="text-2xs font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
-            <Lock className="w-3.5 h-3.5 text-amber-600" />
-            <span>Phương thức Xác thực Dự phòng (Mã PIN)</span>
-          </h4>
-
-          <div className="space-y-2.5 text-xs">
-            <div className="flex items-center justify-between">
-              <span className="text-slate-500">Trạng thái mã PIN</span>
-              <span data-testid="detail-pin-status">
-                {employee.hasPin ? (
-                  <span className="badge-success inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-2xs font-semibold">
-                    <CheckCircle2 size={12} className="shrink-0" />
-                    <span>ĐÃ THIẾT LẬP</span>
-                  </span>
-                ) : (
-                  <span className="badge-warning inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-2xs font-semibold">
-                    <AlertCircle size={12} className="shrink-0" />
-                    <span>CHƯA THIẾT LẬP</span>
-                  </span>
-                )}
-              </span>
-            </div>
-            <p className="text-2xs text-slate-600 leading-relaxed">
-              Mã PIN 6 số dùng để xác thực điểm danh tại bàn phím số trạm Kiosk khi gặp sự cố camera hoặc sau khi rút cam kết sinh trắc học.
-            </p>
-          </div>
-        </div>
-
-        {/* ── Khối 4: Ca làm việc Hiện tại (Active Shift) ── */}
-        <div className="bg-slate-50/90 rounded-xl p-4 border border-slate-200 space-y-3">
-          <h4 className="text-2xs font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
-            <Clock className="w-3.5 h-3.5 text-brand-primary" />
-            <span>Ca làm việc Hiện tại (Active Shift)</span>
-          </h4>
-
-          <div className="p-3 rounded-lg bg-white border border-slate-200 flex items-center justify-between gap-3">
-            <div className="space-y-0.5">
-              <div
-                data-testid="detail-active-shift"
-                className="text-xs font-bold text-slate-900"
-              >
-                {activeShift}
-              </div>
-              <div className="text-2xs text-slate-500">
-                Áp dụng quy tắc tính đi muộn &amp; làm thêm giờ tự động
-              </div>
-            </div>
-            <span className="badge-info text-2xs font-semibold shrink-0">
-              ĐANG ÁP DỤNG
+          <div className="flex items-center justify-between text-xs pt-2 border-t border-slate-200/80">
+            <span className="text-slate-500 flex items-center gap-1.5">
+              <Lock className="w-3.5 h-3.5 text-amber-600" />
+              <span>Khóa mã PIN dự phòng</span>
+            </span>
+            <span className="font-medium text-slate-800">
+              {pinLockedLabel ? `Mốc khóa tới ${pinLockedLabel}` : 'Bình thường'}
             </span>
           </div>
         </div>
 
-        {/* ── Khối 5: Vai trò & Quản lý Phân quyền (Role Management) ── */}
+        {/* ── Khối 4: Vai trò & Quyền hạn (ADMIN mới được mở ChangeRoleModal) ── */}
         <div className="bg-slate-50/90 rounded-xl p-4 border border-slate-200 space-y-3">
           <div className="flex items-center justify-between">
             <h4 className="text-2xs font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
@@ -314,71 +227,33 @@ export const EmployeeDetailDrawer: React.FC<EmployeeDetailDrawerProps> = ({
               <span>Vai trò &amp; Quyền hạn</span>
             </h4>
 
-            {/* Nút chuyển vai trò (Role Switch Button) */}
-            <button
-              type="button"
-              data-testid="employee-role-switch-btn"
-              onClick={() => setIsSwitchingRole(!isSwitchingRole)}
-              className="text-xs font-semibold text-brand-primary hover:text-brand-dark flex items-center gap-1 focus:outline-hidden focus-visible:underline cursor-pointer"
-            >
-              <ArrowRightLeft size={13} />
-              <span>{isSwitchingRole ? 'Hủy' : 'Chuyển vai trò'}</span>
-            </button>
+            {isAdminActor && onOpenChangeRole && currentUser?.id !== employee.id && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                data-testid="employee-role-switch-btn"
+                onClick={() => onOpenChangeRole(employee as EmployeeItem)}
+                className="h-auto max-sm:min-h-[44px] max-sm:min-w-[44px] p-0 text-xs font-semibold text-brand-primary hover:bg-transparent hover:text-brand-dark flex items-center gap-1"
+              >
+                <ArrowRightLeft size={13} />
+                <span>Đổi vai trò</span>
+              </Button>
+            )}
           </div>
 
           <div className="flex items-center justify-between">
             <span className="text-xs text-slate-500">Vai trò hiện hành</span>
             <span
-              className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-bold border ${roleMeta.badgeClass}`}
+              className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-bold border ${roleBadgeClass}`}
             >
-              {roleMeta.label}
+              {roleLabel}
             </span>
           </div>
-
-          {/* Inline Role Switcher UI */}
-          {isSwitchingRole && (
-            <div className="p-3 rounded-lg bg-white border border-indigo-200 space-y-3 pt-3">
-              <label
-                htmlFor="role-select"
-                className="text-2xs font-bold text-slate-700 block uppercase"
-              >
-                Chọn vai trò mới cho nhân sự:
-              </label>
-              <select
-                id="role-select"
-                value={selectedRole}
-                onChange={(e) => setSelectedRole(e.target.value as UserRole)}
-                className="w-full text-xs p-2 rounded-lg border border-slate-300 bg-white text-slate-900 focus:outline-hidden focus:ring-2 focus:ring-brand-primary"
-              >
-                <option value="EMPLOYEE">Nhân viên (EMPLOYEE)</option>
-                <option value="HR_MANAGER">Quản lý Nhân sự (HR_MANAGER)</option>
-                <option value="ADMIN">Quản trị viên (ADMIN)</option>
-                <option value="DPO">Cán bộ Bảo vệ Dữ liệu (DPO)</option>
-              </select>
-
-              <div className="flex items-center justify-end gap-2 pt-1">
-                <Button
-                  type="button"
-                  variant="secondary"
-                  size="sm"
-                  onClick={() => setIsSwitchingRole(false)}
-                >
-                  Hủy bỏ
-                </Button>
-                <Button
-                  type="button"
-                  variant="primary"
-                  size="sm"
-                  onClick={handleConfirmRoleSwitch}
-                  disabled={selectedRole === employee.role}
-                >
-                  Lưu vai trò mới
-                </Button>
-              </div>
-            </div>
-          )}
         </div>
       </div>
-    </DetailDrawer>
+    </Modal>
   )
 }
+
+export const EmployeeDetailDrawer = EmployeeDetailModal

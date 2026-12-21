@@ -1,5 +1,7 @@
 package com.fas.api.dto.request;
 
+import com.fasterxml.jackson.annotation.JsonAlias;
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import jakarta.validation.constraints.DecimalMax;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.NotBlank;
@@ -11,21 +13,53 @@ import java.math.BigDecimal;
 import java.time.OffsetDateTime;
 
 /**
- * Yêu cầu ghi nhận một lượt điểm danh trực tiếp từ trạm Kiosk
- * ({@code POST /api/v1/kiosk/punch} - APD-BE-001).
- *
- * @param employeeId         mã định danh số của nhân viên trong CSDL
- * @param punchTimestamp     mốc thời gian quét thực tế theo ISO-8601 kèm múi
- *                           giờ
- * @param verificationMethod phương thức xác thực đã dùng tại Kiosk
- * @param confidenceScore    điểm tương đồng Cosine Similarity (tùy chọn)
+ * Request payload for recording an online kiosk attendance punch ({@code POST /api/v1/kiosk/punch}).
  */
 public record KioskPunchRequest(
-                @NotNull(message = "employeeId không được để trống") @Positive(message = "employeeId phải là số nguyên dương") Long employeeId,
+        @JsonAlias("employeeId")
+        @NotNull(message = "userId không được để trống")
+        @Positive(message = "userId phải là số nguyên dương")
+        Long userId,
 
-                @NotNull(message = "punchTimestamp không được để trống") OffsetDateTime punchTimestamp,
+        @NotNull(message = "punchTimestamp không được để trống")
+        OffsetDateTime punchTimestamp,
 
-                @NotBlank(message = "verificationMethod không được để trống") @Pattern(regexp = "VERIFICATION_FACE|VERIFICATION_PIN", message = "verificationMethod chỉ chấp nhận giá trị VERIFICATION_FACE hoặc VERIFICATION_PIN") String verificationMethod,
+        @JsonAlias("verificationMethod")
+        @NotBlank(message = "captureSource không được để trống")
+        @Pattern(
+                regexp = "VERIFICATION_FACE|VERIFICATION_PIN|KIOSK_FACE|KIOSK_PIN",
+                message = "captureSource chỉ chấp nhận KIOSK_FACE, KIOSK_PIN, VERIFICATION_FACE hoặc VERIFICATION_PIN")
+        String captureSource,
 
-                @DecimalMin(value = "0.0", message = "confidenceScore phải nằm trong khoảng 0.0 đến 1.0") @DecimalMax(value = "1.0", message = "confidenceScore phải nằm trong khoảng 0.0 đến 1.0") BigDecimal confidenceScore) {
+        @JsonAlias("confidenceScore")
+        @DecimalMin(value = "0.0", message = "similarityScore phải nằm trong khoảng 0.0 đến 1.0")
+        @DecimalMax(value = "1.0", message = "similarityScore phải nằm trong khoảng 0.0 đến 1.0")
+        BigDecimal similarityScore,
+
+        @DecimalMin(value = "0.0", message = "livenessScore phải nằm trong khoảng 0.0 đến 1.0")
+        @DecimalMax(value = "1.0", message = "livenessScore phải nằm trong khoảng 0.0 đến 1.0")
+        BigDecimal livenessScore) {
+
+    public KioskPunchRequest(
+            Long userId,
+            OffsetDateTime punchTimestamp,
+            String captureSource,
+            BigDecimal similarityScore) {
+        this(userId, punchTimestamp, captureSource, similarityScore, null);
+    }
+
+    @JsonIgnore
+    public Long employeeId() {
+        return userId;
+    }
+
+    @JsonIgnore
+    public String verificationMethod() {
+        return captureSource;
+    }
+
+    @JsonIgnore
+    public BigDecimal confidenceScore() {
+        return similarityScore;
+    }
 }

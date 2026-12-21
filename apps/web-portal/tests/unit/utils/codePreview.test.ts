@@ -3,6 +3,9 @@ import {
   previewShiftCode,
   previewKioskId,
   previewEmployeeCode,
+  previewSiteCode,
+  previewDepartmentCode,
+  extractSiteSlug,
   removeVietnameseTones,
   extractShiftSlug,
   extractLocationSlug,
@@ -107,6 +110,23 @@ describe('codePreview utility tests', () => {
     it('fallback khi phòng ban rỗng', () => {
       expect(extractDepartmentSlug('')).toBe('GEN')
       expect(previewEmployeeCode('')).toBe(`EMP-GEN-${yearSuffix}xxxx`)
+    })
+  })
+
+  describe('previewSiteCode & previewDepartmentCode', () => {
+    it('sinh mã cơ sở dự kiến theo định dạng SITE-[SLUG]-01', () => {
+      expect(extractSiteSlug('')).toBe('GEN')
+      expect(previewSiteCode('')).toBe('SITE-GEN-01')
+      expect(previewSiteCode('Trụ sở Hà Nội')).toBe('SITE-HN-01')
+      expect(previewSiteCode('Văn phòng TP.HCM')).toBe('SITE-HCM-01')
+      expect(previewSiteCode('Chi nhánh Đà Nẵng')).toBe('SITE-DN-01')
+    })
+
+    it('sinh mã phòng ban dự kiến theo định dạng DEPT-[SLUG]-01', () => {
+      expect(previewDepartmentCode('')).toBe('DEPT-GEN-01')
+      expect(previewDepartmentCode('Phòng Kỹ thuật & Tích hợp')).toBe('DEPT-ENG-01')
+      expect(previewDepartmentCode('Phòng Nhân sự')).toBe('DEPT-HR-01')
+      expect(previewDepartmentCode('Phòng Kế toán')).toBe('DEPT-ACC-01')
     })
   })
 })

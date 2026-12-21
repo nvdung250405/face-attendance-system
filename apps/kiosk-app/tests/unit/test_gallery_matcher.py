@@ -1,5 +1,7 @@
 """Bộ ca kiểm thử tự động toàn diện cho GalleryCacheManager và ma trận RAM NumPy Đa Mẫu.
 
+# Implements: FR-02, FR-07, FR-20 | Ref: PR-01, PR-03, PR-05, ADR-0001, ADR-0002, ADR-0004
+
 Tài liệu tham chiếu & Đặc tả:
 - FEAT-ENROLL-001: Task 9, Task 10, Task 11 (docs/features/FEAT-ENROLL-001/spec.md)
 - NFR-ENROLL-006: Độ trễ điểm danh Multi-Template <= 350ms (BLAS GEMV <= 0.35ms cho 3,000 vectors)
@@ -468,3 +470,161 @@ def test_tst_ksk_dat_004_hot_patching_and_concurrency():
     removed = matcher.remove(501)
     assert removed is True
     assert matcher.get_metadata(501) is None
+
+
+def test_reconcile_watermark_guards_concurrent_delete_vector():
+    """DELETE_VECTOR đến trong lúc fetch_gallery() đang chạy không bị load_gallery() ghi đè."""
+    matcher = GalleryCacheManager()
+    vec_101 = _create_random_unit_vector()
+    vec_102 = _create_random_unit_vector()
+
+    # 1. Bắt đầu đối soát (lấy watermark trước HTTP fetch_gallery)
+    watermark = matcher.begin_reconcile()
+
+    # 2. Trong lúc HTTP đang truyền, STOMP nhận DELETE_VECTOR cho nhân viên 101
+    matcher.add_or_update(101, vec_101)
+    assert matcher.remove(101) is True
+
+    # 3. HTTP fetch_gallery() trả về danh sách cũ vẫn còn 101 và 102
+    records = [
+        {"employee_id": 101, "vector": vec_101, "name": "Revoked User"},
+        {"employee_id": 102, "vector": vec_102, "name": "Active User"},
+    ]
+    loaded = matcher.load_gallery(records, version=10, min_revocation_seq=watermark)
+    assert loaded == 1
+    assert matcher.get_metadata(101) is None
+    assert matcher.get_metadata(102) is not None
+
+
+def test_site_binding_and_1000_user_cap():
+    """ADR-0001:24 & SRS:542: Ràng buộc site_id và giới hạn <= 1,000 nhân sự / 3,000 templates."""
+    matcher = GalleryCacheManager(default_threshold=0.65, site_id=1)
+
+    v0 = _create_random_unit_vector()
+    # Cross-site payload bị từ chối
+    with pytest.raises(ValueError, match="Cross-site"):
+        matcher.load_gallery([{"userId": 1, "vector": v0}], site_id=2)
+
+    # Nạp 1,005 nhân sự -> tự động giới hạn tối đa 1,000 nhân sự
+    np.random.seed(99)
+    mat = np.random.randn(1005, 512).astype(np.float32)
+    mat /= np.linalg.norm(mat, axis=1, keepdims=True)
+    records = [{"userId": 1000 + i, "poseType": "FRONTAL", "vector": mat[i]} for i in range(1005)]
+    loaded = matcher.load_gallery(records, site_id=1, watermark=10)
+    assert loaded == 1000
+    assert matcher.get_count() == 1000
+    assert matcher.get_template_count() == 1000
+
+    # Không cho phép nạp thêm nhân sự thứ 1,001 qua add_or_update
+    with pytest.raises(ValueError, match="max_users"):
+        matcher.add_or_update(999999, vector=_create_random_unit_vector())
+
+    # Cập nhật nhân sự đã tồn tại trong 1,000 người vẫn thành công
+    matcher.add_or_update(1000, vector=_create_random_unit_vector(), pose_type="LEFT_TILT")
+    assert matcher.get_count() == 1000
+    assert matcher.get_template_count() == 1001
+
+
+def test_watermark_monotonic_gap_detection_and_v2_payload():
+    """ADR-0004: Kiểm tra watermark đơn điệu, phát hiện gap, bỏ qua stale/duplicate, hỗ trợ v2 + legacy."""
+    matcher = GalleryCacheManager(default_threshold=0.65, site_id=7)
+    v_front = _create_random_unit_vector()
+    v_left = _create_random_unit_vector()
+
+    # Nạp v2 KioskGalleryResponse
+    payload_v2 = {
+        "siteId": 7,
+        "watermark": 10,
+        "offlineCacheTtlHours": 24,
+        "templates": [
+            {
+                "userId": 1048,
+                "employeeCode": "EMP-01048",
+                "fullName": "Nguyen Van A",
+                "poseType": "FRONTAL",
+                "vector": v_front,
+            }
+        ],
+    }
+    assert matcher.load_gallery(payload_v2) == 1
+    assert matcher.last_watermark == 10
+    assert matcher.match(v_front)[0] == 1048
+
+    # Sự kiện nối tiếp hợp lệ (11 == 10 + 1) dùng v2 userId/vector
+    res_seq = matcher.apply_watermark_event(
+        11,
+        action="UPSERT_VECTOR",
+        site_id=7,
+        user_id=1048,
+        templates=[{"poseType": "LEFT_TILT", "vector": v_left}],
+    )
+    assert res_seq.applied is True
+    assert res_seq.resync_needed is False
+    assert matcher.last_watermark == 11
+    assert matcher.match_with_pose(v_left) == (1048, pytest.approx(1.0, abs=1e-4), "LEFT_TILT")
+
+    # Sự kiện trùng/cũ (<= 11) bị bỏ qua
+    res_dup = matcher.apply_watermark_event(11, action="DELETE_VECTOR", user_id=1048)
+    assert res_dup.ignored is True
+    assert res_dup.applied is False
+    assert matcher.get_count() == 1
+
+    res_stale = matcher.apply_watermark_event(9, action="DELETE_VECTOR", user_id=1048)
+    assert res_stale.ignored is True
+    assert matcher.get_count() == 1
+
+    # Sự kiện bị hụt chuỗi (15 > 11 + 1) -> báo resync_needed=True và vẫn thực thi alias legacy
+    v_legacy = _create_random_unit_vector()
+    res_gap = matcher.apply_watermark_event(
+        {
+            "watermark": 15,
+            "action": "UPSERT_VECTOR",
+            "siteId": 7,
+            "employeeId": 2048,
+            "templates": [{"poseType": "FRONTAL", "vector512": v_legacy}],
+        }
+    )
+    assert res_gap.resync_needed is True
+    assert res_gap["resync_needed"] is True
+    assert matcher.resync_required is True
+    assert matcher.last_watermark == 15
+    assert matcher.match(v_legacy)[0] == 2048
+
+
+def test_offline_cache_ttl_expiry_and_wipe():
+    """ADR-0002: Kiểm tra Offline Cache TTL hết hạn khi mất mạng quá hạn và wipe_on_ttl_expiry()."""
+    t0 = 1_765_000_000.0
+    now_ref = [t0]
+    matcher = GalleryCacheManager(
+        default_threshold=0.65,
+        site_id=1,
+        offline_cache_ttl_hours=24,
+        clock=lambda: now_ref[0],
+    )
+    v = _create_random_unit_vector()
+    matcher.load_gallery([{"userId": 101, "vector": v}], site_id=1, watermark=1, sync_utc_epoch=t0)
+
+    # Trong hạn 23 giờ ngoại tuyến: chưa hết hạn
+    assert matcher.is_cache_expired(t0 + 23 * 3600.0, is_online=False) is False
+    assert matcher.match(v)[0] == 101
+
+    # Khi đang online quá 24h nhưng không offline: chưa hết hạn TTL
+    assert matcher.is_cache_expired(t0 + 25 * 3600.0, is_online=True) is False
+
+    # Khi ngoại tuyến vượt quá 24h: hết hạn & xóa trắng RAM
+    assert matcher.is_cache_expired(t0 + 24 * 3600.0 + 1.0, is_online=False) is True
+    wiped = matcher.wipe_on_ttl_expiry()
+    assert wiped == 1
+    assert matcher.get_count() == 0
+    assert matcher.get_template_count() == 0
+    assert matcher.match(v) == (None, 0.0)
+
+    # Khi đồng bộ lại thì mở khóa bình thường
+    matcher.load_gallery(
+        [{"userId": 101, "vector": v}],
+        site_id=1,
+        watermark=2,
+        sync_utc_epoch=t0 + 25 * 3600.0,
+    )
+    assert matcher.is_cache_expired(t0 + 25 * 3600.0, is_online=False) is False
+    assert matcher.match(v)[0] == 101

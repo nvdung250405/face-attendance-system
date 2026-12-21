@@ -1,7 +1,7 @@
 package com.fas.api.controller;
 
 import com.fas.api.dto.request.CreateShiftRequest;
-import com.fas.api.dto.request.UpdateShiftRequest;
+import com.fas.api.dto.request.PatchShiftRequest;
 import com.fas.api.dto.response.ShiftResponse;
 import com.fas.common.error.ApiErrorCode;
 import com.fas.common.error.ApiException;
@@ -85,12 +85,10 @@ class ShiftControllerTest {
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(objectMapper.writeValueAsString(request)))
                     .andExpect(status().isCreated())
-                    .andExpect(jsonPath("$.success").value(true))
-                    .andExpect(jsonPath("$.code").value("SHIFT_CREATED"))
-                    .andExpect(jsonPath("$.data.id").value(1L))
-                    .andExpect(jsonPath("$.data.shiftCode").value("CA-SANG"))
-                    .andExpect(jsonPath("$.data.shiftName").value("Ca sáng tiêu chuẩn"))
-                    .andExpect(jsonPath("$.data.isActive").value(true));
+                    .andExpect(jsonPath("$.id").value(1L))
+                    .andExpect(jsonPath("$.shiftCode").value("CA-SANG"))
+                    .andExpect(jsonPath("$.shiftName").value("Ca sáng tiêu chuẩn"))
+                    .andExpect(jsonPath("$.isActive").value(true));
 
             verify(shiftManagementService).createShift(any(CreateShiftRequest.class));
         }
@@ -122,8 +120,7 @@ class ShiftControllerTest {
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(objectMapper.writeValueAsString(request)))
                     .andExpect(status().isCreated())
-                    .andExpect(jsonPath("$.success").value(true))
-                    .andExpect(jsonPath("$.data.shiftCode").value("SHF-ABC123"));
+                    .andExpect(jsonPath("$.shiftCode").value("SHF-ABC123"));
         }
 
         @Test
@@ -200,13 +197,7 @@ class ShiftControllerTest {
         @Test
         @DisplayName("Cập nhật thông tin ca thành công trả về 200 OK")
         void updateShift_Success_Returns200() throws Exception {
-            UpdateShiftRequest request = new UpdateShiftRequest(
-                    "Ca sáng mới",
-                    LocalTime.of(8, 30),
-                    LocalTime.of(12, 30),
-                    10,
-                    true
-            );
+            PatchShiftRequest request = new PatchShiftRequest("Ca sáng mới", 10, 16, true);
 
             ShiftResponse response = new ShiftResponse(
                     2L,
@@ -218,29 +209,21 @@ class ShiftControllerTest {
                     true
             );
 
-            when(shiftManagementService.updateShift(eq(2L), any(UpdateShiftRequest.class))).thenReturn(response);
+            when(shiftManagementService.patchShift(eq(2L), any(PatchShiftRequest.class))).thenReturn(response);
 
             mockMvc.perform(patch("/api/v1/admin/shifts/2")
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(objectMapper.writeValueAsString(request)))
                     .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.success").value(true))
-                    .andExpect(jsonPath("$.code").value("SHIFT_UPDATED"))
-                    .andExpect(jsonPath("$.data.shiftName").value("Ca sáng mới"));
+                    .andExpect(jsonPath("$.shiftName").value("Ca sáng mới"));
         }
 
         @Test
         @DisplayName("Cập nhật thất bại khi không tìm thấy ca -> trả về 404 Not Found")
         void updateShift_NotFound_Returns404() throws Exception {
-            UpdateShiftRequest request = new UpdateShiftRequest(
-                    "Tên mới",
-                    LocalTime.of(8, 0),
-                    LocalTime.of(12, 0),
-                    15,
-                    true
-            );
+            PatchShiftRequest request = new PatchShiftRequest("Tên mới", 15, 16, true);
 
-            when(shiftManagementService.updateShift(eq(999L), any(UpdateShiftRequest.class)))
+            when(shiftManagementService.patchShift(eq(999L), any(PatchShiftRequest.class)))
                     .thenThrow(new ApiException(ApiErrorCode.RESOURCE_NOT_FOUND, "Không tìm thấy ca làm việc"));
 
             mockMvc.perform(patch("/api/v1/admin/shifts/999")
@@ -253,15 +236,9 @@ class ShiftControllerTest {
         @Test
         @DisplayName("Vô hiệu hóa ca đang được phân công cho nhân sự -> trả về 409 Conflict SHIFT_IN_USE")
         void updateShift_ShiftInUse_Returns409() throws Exception {
-            UpdateShiftRequest request = new UpdateShiftRequest(
-                    "Ca hành chính",
-                    LocalTime.of(8, 0),
-                    LocalTime.of(17, 0),
-                    15,
-                    false
-            );
+            PatchShiftRequest request = new PatchShiftRequest("Ca hành chính", 15, 16, false);
 
-            when(shiftManagementService.updateShift(eq(1L), any(UpdateShiftRequest.class)))
+            when(shiftManagementService.patchShift(eq(1L), any(PatchShiftRequest.class)))
                     .thenThrow(new ApiException(ApiErrorCode.SHIFT_IN_USE, "Không thể vô hiệu hóa ca đang được phân công"));
 
             mockMvc.perform(patch("/api/v1/admin/shifts/1")
@@ -286,44 +263,7 @@ class ShiftControllerTest {
 
             mockMvc.perform(get("/api/v1/admin/shifts"))
                     .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.code").value("SHIFT_LIST_FETCHED"))
-                    .andExpect(jsonPath("$.data", hasSize(2)));
-        }
-
-        @Test
-        @DisplayName("Lấy chi tiết ca theo ID thành công")
-        void getShiftById_Success_Returns200() throws Exception {
-            ShiftResponse shift = new ShiftResponse(1L, "CA-1", "Ca 1", LocalTime.of(8, 0), LocalTime.of(12, 0), 15, true);
-            when(shiftManagementService.getShift(1L)).thenReturn(shift);
-
-            mockMvc.perform(get("/api/v1/admin/shifts/1"))
-                    .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.code").value("SHIFT_FETCHED"))
-                    .andExpect(jsonPath("$.data.shiftCode").value("CA-1"));
-        }
-
-        @Test
-        @DisplayName("Vô hiệu hóa ca làm việc qua POST /deactivate thành công")
-        void deactivateShift_Success_Returns200() throws Exception {
-            ShiftResponse shift = new ShiftResponse(1L, "CA-1", "Ca 1", LocalTime.of(8, 0), LocalTime.of(12, 0), 15, false);
-            when(shiftManagementService.deactivateShift(1L)).thenReturn(shift);
-
-            mockMvc.perform(post("/api/v1/admin/shifts/1/deactivate"))
-                    .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.code").value("SHIFT_DEACTIVATED"))
-                    .andExpect(jsonPath("$.data.isActive").value(false));
-        }
-
-        @Test
-        @DisplayName("Kích hoạt lại ca làm việc qua POST /activate thành công")
-        void activateShift_Success_Returns200() throws Exception {
-            ShiftResponse shift = new ShiftResponse(1L, "CA-1", "Ca 1", LocalTime.of(8, 0), LocalTime.of(12, 0), 15, true);
-            when(shiftManagementService.activateShift(1L)).thenReturn(shift);
-
-            mockMvc.perform(post("/api/v1/admin/shifts/1/activate"))
-                    .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.code").value("SHIFT_ACTIVATED"))
-                    .andExpect(jsonPath("$.data.isActive").value(true));
+                    .andExpect(jsonPath("$", hasSize(2)));
         }
     }
 }

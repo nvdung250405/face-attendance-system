@@ -1,6 +1,8 @@
 package com.fas.api.dto.response;
 
+import com.fas.data.enums.BiometricStatus;
 import com.fas.data.enums.EmployeeStatus;
+import com.fasterxml.jackson.annotation.JsonGetter;
 
 import java.time.OffsetDateTime;
 import java.util.List;
@@ -31,5 +33,29 @@ public record EnrollmentResult(
      */
     public EnrollmentResult(Long employeeId, Long templateId, EmployeeStatus status, OffsetDateTime activatedAt) {
         this(employeeId, templateId, status, activatedAt, null, 1, List.of("FRONTAL"));
+    }
+
+    /**
+     * OpenAPI {@code KioskEnrollFaceResponse.userId} alias.
+     */
+    @JsonGetter("userId")
+    public Long userId() {
+        return employeeId;
+    }
+
+    /**
+     * OpenAPI {@code KioskEnrollFaceResponse.biometricStatus} alias.
+     */
+    @JsonGetter("biometricStatus")
+    public BiometricStatus biometricStatus() {
+        return BiometricStatus.ENROLLED;
+    }
+
+    /**
+     * OpenAPI {@code KioskEnrollFaceResponse.enrolledAt} alias.
+     */
+    @JsonGetter("enrolledAt")
+    public OffsetDateTime enrolledAt() {
+        return activatedAt;
     }
 }

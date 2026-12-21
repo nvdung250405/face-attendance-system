@@ -1,4 +1,4 @@
-﻿import { test, expect, Page } from '@playwright/test';
+import { test, expect, Page } from '@playwright/test';
 import { setupMockApi } from '../fixtures/mockApi';
 
 /**
@@ -23,7 +23,7 @@ const CREDENTIALS = {
     email: 'dpo.officer@fas.company.com',
     password: 'Staging@FAS2026!',
     role: 'DPO',
-    defaultPath: '/admin/dashboard',
+    defaultPath: '/admin/compliance',
   },
   EMPLOYEE: {
     email: 'tech.lead@fas.company.com',
@@ -39,7 +39,7 @@ async function loginAs(page: Page, user: { email: string; password: string; defa
   await page.goto('/login');
   await page.waitForLoadState('networkidle');
 
-  await page.fill('#email-input', user.email);
+  await page.fill('#identifier-input', user.email);
   await page.fill('#password-input', user.password);
   await page.click('button[type="submit"]');
 
@@ -64,6 +64,20 @@ test.describe('FAS — Phân Hệ Xác Thực & Phân Quyền (RBAC & Auth Guard
   test.beforeEach(async ({ page }) => {
     if (isCI || process.env.USE_MOCK === 'true') {
       await setupMockApi(page);
+      await page.route('**/api/v1/auth/login', async (route) => {
+        const postData = route.request().postDataJSON() as Record<string, unknown> | null;
+        if (postData?.identifier && !postData.username && !postData.email) {
+          await route.fallback({
+            postData: JSON.stringify({
+              ...postData,
+              username: postData.identifier,
+              email: postData.identifier,
+            }),
+          });
+          return;
+        }
+        await route.fallback();
+      });
     }
   });
 
@@ -75,9 +89,9 @@ test.describe('FAS — Phân Hệ Xác Thực & Phân Quyền (RBAC & Auth Guard
       '/admin/payroll-periods',
       '/admin/kiosks',
       '/admin/attendance',
-      '/admin/reports',
+      '/admin/sites',
       '/admin/excuse-requests',
-      '/admin/audit-logs',
+      '/admin/compliance',
       '/employee/dashboard',
       '/employee/consent',
       '/employee/excuse-requests',
@@ -87,7 +101,7 @@ test.describe('FAS — Phân Hệ Xác Thực & Phân Quyền (RBAC & Auth Guard
     for (const route of protectedRoutes) {
       await page.goto(route);
       await page.waitForURL('**/login', { timeout: 10000 });
-      await expect(page.locator('#email-input')).toBeVisible();
+      await expect(page.locator('#identifier-input')).toBeVisible();
       await expect(page.locator('#password-input')).toBeVisible();
     }
   });
@@ -97,16 +111,16 @@ test.describe('FAS — Phân Hệ Xác Thực & Phân Quyền (RBAC & Auth Guard
     await page.waitForLoadState('networkidle');
 
     // Sai mật khẩu
-    await page.fill('#email-input', 'staging-admin@fas.company.com');
+    await page.fill('#identifier-input', 'staging-admin@fas.company.com');
     await page.fill('#password-input', 'WrongPassword@999');
     await page.click('button[type="submit"]');
 
-    const errorAlert = page.locator('div[class*="text-status-danger"], [role="alert"], div:has-text("không chính xác")').first();
+    const errorAlert = page.locator('#login-error-alert');
     await expect(errorAlert).toBeVisible({ timeout: 10000 });
     await expect(page).toHaveURL(/.*\/login/);
 
     // Tài khoản không tồn tại
-    await page.fill('#email-input', 'nonexistent.user@fas.company.com');
+    await page.fill('#identifier-input', 'nonexistent.user@fas.company.com');
     await page.fill('#password-input', 'Staging@FAS2026!');
     await page.click('button[type="submit"]');
 

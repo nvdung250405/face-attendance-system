@@ -2,6 +2,7 @@ package com.fas.data.repository;
 
 import com.fas.data.entity.User;
 import com.fas.data.enums.EmployeeStatus;
+import com.fas.data.enums.EmploymentStatus;
 import com.fas.data.enums.Role;
 import jakarta.persistence.LockModeType;
 import org.springframework.data.domain.Page;
@@ -50,7 +51,16 @@ public interface UserRepository extends JpaRepository<User, Long>, JpaSpecificat
     Page<User> findByStatusAndTerminatedDateLessThanEqual(
             EmployeeStatus status, LocalDate terminatedDate, Pageable pageable);
 
+    Page<User> findByEmploymentStatusAndTerminatedDateLessThanEqual(
+            EmploymentStatus employmentStatus, LocalDate terminatedDate, Pageable pageable);
+
     Page<User> findByStatusOrderByTerminatedDateDesc(EmployeeStatus status, Pageable pageable);
+
+    Page<User> findByEmploymentStatusOrderByTerminatedDateDesc(EmploymentStatus employmentStatus, Pageable pageable);
+
+    boolean existsBySiteIdAndEmploymentStatus(Long siteId, EmploymentStatus employmentStatus);
+
+    boolean existsByDepartmentRefIdAndEmploymentStatus(Long departmentId, EmploymentStatus employmentStatus);
 
     /**
      * Đếm số lượng tài khoản theo trạng thái công tác (DD-BE-026, FR-BE-023).
@@ -68,4 +78,9 @@ public interface UserRepository extends JpaRepository<User, Long>, JpaSpecificat
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT u FROM User u WHERE u.role = :role AND u.status = :status")
     List<User> findByRoleAndStatusForUpdate(@Param("role") Role role, @Param("status") EmployeeStatus status);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT u FROM User u WHERE u.role = :role AND u.employmentStatus = :employmentStatus")
+    List<User> findByRoleAndEmploymentStatusForUpdate(
+            @Param("role") Role role, @Param("employmentStatus") EmploymentStatus employmentStatus);
 }

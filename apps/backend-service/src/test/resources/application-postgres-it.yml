@@ -1,0 +1,17 @@
+# ==============================================================================
+# POSTGRESQL 16 INTEGRATION TEST CONFIGURATION (Testcontainers @ServiceConnection)
+# ==============================================================================
+
+spring:
+  datasource:
+    driver-class-name: org.postgresql.Driver
+
+  jpa:
+    database-platform: org.hibernate.dialect.PostgreSQLDialect
+    hibernate:
+      ddl-auto: validate
+    show-sql: false
+
+  flyway:
+    enabled: true
+    locations: classpath:db/migration,classpath:db/postgresql

@@ -1,88 +1,319 @@
 package com.fas.data.crypto;
 
+import com.fas.data.enums.PoseType;
+import org.bouncycastle.crypto.digests.SHA256Digest;
+import org.bouncycastle.crypto.generators.Argon2BytesGenerator;
+import org.bouncycastle.crypto.generators.HKDFBytesGenerator;
+import org.bouncycastle.crypto.params.Argon2Parameters;
+import org.bouncycastle.crypto.params.HKDFParameters;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 import javax.crypto.AEADBadTagException;
 import javax.crypto.Cipher;
+import javax.crypto.Mac;
 import javax.crypto.spec.GCMParameterSpec;
 import javax.crypto.spec.SecretKeySpec;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
+import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
+import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.util.HexFormat;
+import java.util.Objects;
 
 /**
- * Dịch vụ Mã hóa Sinh trắc học (SOL-BE-004, BLD-BE-010, DD-BE-004).
- *
- * <p>Mã hóa/giải mã vector ArcFace 512D bằng AES-256-GCM: IV ngẫu nhiên 12 byte sinh mới cho mỗi lần
- * mã hóa, Auth Tag 128-bit do JCE gắn vào cuối ciphertext. Cột {@code encryption_iv} lưu IV riêng và
- * cột {@code encrypted_vector} lưu {@code ciphertext || tag} theo thực thể {@code biometric_templates}.
+ * Cryptographic core for ArcFace 512D templates, HKDF-SHA256 subkey derivation,
+ * AES-256-GCM authenticated encryption with AAD, and Argon2id PIN KDF.
  */
 @Component
 public class BiometricCryptoService {
 
-    /** Số chiều vector ArcFace theo DATA-SYS-010. */
+    /** Number of dimensions in an ArcFace 512D embedding vector. */
     public static final int VECTOR_DIMENSION = 512;
 
+    /** HKDF info label for biometric template encryption subkey. */
+    public static final String INFO_BIOMETRIC_V1 = "fas-biometric-v1";
+
+    /** HKDF info label for PIN KDF encryption subkey. */
+    public static final String INFO_PIN_KDF_V1 = "fas-pin-kdf-v1";
+
+    /** HKDF info label for device-bound offline PIN verifier derivation. */
+    public static final String INFO_OFFLINE_PIN_V1 = "fas-offline-pin-v1";
+
+    /** Current symmetric key version persisted on encrypted records. */
+    public static final short CURRENT_KEY_VERSION = 1;
+
     private static final String TRANSFORMATION = "AES/GCM/NoPadding";
+    private static final String HMAC_SHA256 = "HmacSHA256";
     private static final int IV_LENGTH_BYTES = 12;
     private static final int TAG_LENGTH_BITS = 128;
     private static final int TAG_LENGTH_BYTES = TAG_LENGTH_BITS / 8;
     private static final int KEY_LENGTH_BYTES = 32;
     private static final int VECTOR_LENGTH_BYTES = VECTOR_DIMENSION * Float.BYTES;
 
-    private final SecretKeySpec masterKey;
+    private static final int ARGON2_MEMORY_KIB = 19 * 1024;
+    private static final int ARGON2_ITERATIONS = 2;
+    private static final int ARGON2_PARALLELISM = 1;
+    private static final int ARGON2_HASH_LENGTH_BYTES = 32;
+
+    private final SecretKeySpec biometricKey;
+    private final SecretKeySpec pinKdfKey;
     private final SecureRandom secureRandom = new SecureRandom();
 
     public BiometricCryptoService(@Value("${fas.security.encryption-master-key}") String masterKeyHex) {
-        this.masterKey = new SecretKeySpec(parseMasterKey(masterKeyHex), "AES");
+        byte[] masterKeyBytes = parseMasterKey(masterKeyHex);
+        this.biometricKey = new SecretKeySpec(
+                deriveHkdfSha256(masterKeyBytes, null, INFO_BIOMETRIC_V1.getBytes(StandardCharsets.UTF_8),
+                        KEY_LENGTH_BYTES),
+                "AES");
+        this.pinKdfKey = new SecretKeySpec(
+                deriveHkdfSha256(masterKeyBytes, null, INFO_PIN_KDF_V1.getBytes(StandardCharsets.UTF_8),
+                        KEY_LENGTH_BYTES),
+                "AES");
     }
 
     /**
-     * Mã hóa một vector đặc trưng thành {@code ciphertext || tag} kèm IV mới.
-     *
-     * @param vector vector 512D (đã chuẩn hóa L2 ở tầng hợp đồng API bởi {@code @L2Normalized})
-     * @return payload gồm ciphertext (kèm Auth Tag) và IV 12 byte
+     * Encrypts a 512D vector with AAD bound to {@code userId + ":" + poseType}.
      */
-    public EncryptedVector encryptVector(float[] vector) {
+    public EncryptedVector encryptVector(float[] vector, long userId, PoseType poseType) {
+        Objects.requireNonNull(poseType, "poseType must not be null");
+        return encryptVector(vector, userId, poseType.name());
+    }
+
+    /**
+     * Encrypts a 512D vector with AAD bound to {@code userId + ":" + poseType}.
+     */
+    public EncryptedVector encryptVector(float[] vector, long userId, String poseType) {
+        if (poseType == null || poseType.isBlank()) {
+            throw new IllegalArgumentException("poseType must not be blank");
+        }
         requireValidVector(vector);
+        byte[] aad = biometricAad(userId, poseType);
+        EncryptedPayload payload = encryptWithKey(biometricKey, toBytes(vector), aad, CURRENT_KEY_VERSION);
+        return new EncryptedVector(payload.cipherText(), payload.nonce(), payload.keyVersion());
+    }
+
+    /**
+     * Decrypts a 512D vector verifying AAD bound to {@code userId + ":" + poseType}.
+     */
+    public float[] decryptVector(byte[] cipherTextWithTag, byte[] iv, long userId, PoseType poseType) {
+        Objects.requireNonNull(poseType, "poseType must not be null");
+        return decryptVector(cipherTextWithTag, iv, userId, poseType.name(), CURRENT_KEY_VERSION);
+    }
+
+    /**
+     * Decrypts a 512D vector verifying AAD bound to {@code userId + ":" + poseType} and key version.
+     */
+    public float[] decryptVector(
+            byte[] cipherTextWithTag,
+            byte[] iv,
+            long userId,
+            PoseType poseType,
+            short keyVersion) {
+        Objects.requireNonNull(poseType, "poseType must not be null");
+        return decryptVector(cipherTextWithTag, iv, userId, poseType.name(), keyVersion);
+    }
+
+    /**
+     * Decrypts a 512D vector verifying AAD bound to {@code userId + ":" + poseType} and key version.
+     */
+    public float[] decryptVector(
+            byte[] cipherTextWithTag,
+            byte[] iv,
+            long userId,
+            String poseType,
+            short keyVersion) {
+        if (poseType == null || poseType.isBlank()) {
+            throw new IllegalArgumentException("poseType must not be blank");
+        }
+        requireSupportedKeyVersion(keyVersion);
+        requireValidCipherText(cipherTextWithTag);
+        requireValidIv(iv);
+        byte[] plainBytes = decryptWithKey(biometricKey, cipherTextWithTag, iv, biometricAad(userId, poseType));
+        return toFloats(plainBytes);
+    }
+
+    /**
+     * Encrypts a 32-byte PIN base KDF with AAD bound to {@code userId + ":pin_kdf"} (ADR-0005).
+     */
+    public EncryptedPayload encryptPinKdf(byte[] baseKdf, long userId) {
+        if (baseKdf == null || baseKdf.length == 0) {
+            throw new IllegalArgumentException("PIN KDF plaintext must not be empty");
+        }
+        return encryptWithKey(pinKdfKey, baseKdf, pinKdfAad(userId), CURRENT_KEY_VERSION);
+    }
+
+    /**
+     * Decrypts a stored PIN KDF verifying AAD bound to {@code userId + ":pin_kdf"} and key version,
+     * with fallback to legacy {@code String.valueOf(userId)} AAD for backwards compatibility.
+     */
+    public byte[] decryptPinKdf(byte[] cipherTextWithTag, byte[] nonce, long userId, short keyVersion) {
+        requireSupportedKeyVersion(keyVersion);
+        if (cipherTextWithTag == null || cipherTextWithTag.length <= TAG_LENGTH_BYTES) {
+            throw new IllegalArgumentException("PIN KDF ciphertext is invalid");
+        }
+        requireValidIv(nonce);
+        try {
+            return decryptWithKey(pinKdfKey, cipherTextWithTag, nonce, pinKdfAad(userId));
+        } catch (IllegalStateException ex) {
+            return decryptWithKey(pinKdfKey, cipherTextWithTag, nonce, legacyPinKdfAad(userId));
+        }
+    }
+
+    /**
+     * Derives the 32-byte device-bound offline PIN key for a kiosk via HKDF-SHA256.
+     */
+    public byte[] deriveOfflinePinDeviceKey(String kioskSecret, String kioskId) {
+        if (kioskSecret == null || kioskSecret.isBlank()) {
+            throw new IllegalArgumentException("kioskSecret must not be blank");
+        }
+        if (kioskId == null || kioskId.isBlank()) {
+            throw new IllegalArgumentException("kioskId must not be blank");
+        }
+        return deriveHkdfSha256(
+                kioskSecret.getBytes(StandardCharsets.UTF_8),
+                kioskId.getBytes(StandardCharsets.UTF_8),
+                INFO_OFFLINE_PIN_V1.getBytes(StandardCharsets.UTF_8),
+                KEY_LENGTH_BYTES);
+    }
+
+    /**
+     * Computes Argon2id base KDF (m=19 MiB, t=2, p=1, 32 bytes) for a 6-digit PIN.
+     */
+    public byte[] derivePinBaseKdf(char[] pin, byte[] salt) {
+        if (pin == null || pin.length == 0) {
+            throw new IllegalArgumentException("PIN must not be empty");
+        }
+        if (salt == null || salt.length < 16) {
+            throw new IllegalArgumentException("PIN salt must be at least 16 bytes");
+        }
+        Argon2Parameters params = new Argon2Parameters.Builder(Argon2Parameters.ARGON2_id)
+                .withSalt(salt)
+                .withMemoryAsKB(ARGON2_MEMORY_KIB)
+                .withIterations(ARGON2_ITERATIONS)
+                .withParallelism(ARGON2_PARALLELISM)
+                .build();
+        Argon2BytesGenerator generator = new Argon2BytesGenerator();
+        generator.init(params);
+        byte[] output = new byte[ARGON2_HASH_LENGTH_BYTES];
+        generator.generateBytes(pin, output);
+        return output;
+    }
+
+    /**
+     * Derives key material using RFC 5869 HKDF-SHA256.
+     */
+    public byte[] deriveHkdfSha256(byte[] ikm, byte[] salt, byte[] info, int outputLength) {
+        if (ikm == null || ikm.length == 0) {
+            throw new IllegalArgumentException("IKM must not be empty");
+        }
+        if (outputLength <= 0) {
+            throw new IllegalArgumentException("outputLength must be positive");
+        }
+        HKDFBytesGenerator hkdf = new HKDFBytesGenerator(new SHA256Digest());
+        hkdf.init(new HKDFParameters(ikm, salt, info));
+        byte[] derived = new byte[outputLength];
+        hkdf.generateBytes(derived, 0, outputLength);
+        return derived;
+    }
+
+    /**
+     * Computes HMAC-SHA256 over {@code data} using {@code key}.
+     */
+    public byte[] hmacSha256(byte[] key, byte[] data) {
+        if (key == null || key.length == 0) {
+            throw new IllegalArgumentException("HMAC key must not be empty");
+        }
+        if (data == null) {
+            throw new IllegalArgumentException("HMAC data must not be null");
+        }
+        try {
+            Mac mac = Mac.getInstance(HMAC_SHA256);
+            mac.init(new SecretKeySpec(key, HMAC_SHA256));
+            return mac.doFinal(data);
+        } catch (GeneralSecurityException ex) {
+            throw new IllegalStateException("Failed to compute HMAC-SHA256", ex);
+        }
+    }
+
+    /**
+     * Constant-time byte array comparison.
+     */
+    public boolean constantTimeEquals(byte[] expected, byte[] actual) {
+        return expected != null && actual != null && MessageDigest.isEqual(expected, actual);
+    }
+
+    /**
+     * Generates cryptographically secure random bytes.
+     */
+    public byte[] generateRandomBytes(int length) {
+        if (length <= 0) {
+            throw new IllegalArgumentException("length must be positive");
+        }
+        byte[] bytes = new byte[length];
+        secureRandom.nextBytes(bytes);
+        return bytes;
+    }
+
+    /** Encrypted biometric vector payload with nonce and key version. */
+    public record EncryptedVector(byte[] cipherText, byte[] iv, short keyVersion) {
+        public EncryptedVector(byte[] cipherText, byte[] iv) {
+            this(cipherText, iv, CURRENT_KEY_VERSION);
+        }
+    }
+
+    /** Generic AES-GCM encrypted payload with nonce and key version. */
+    public record EncryptedPayload(byte[] cipherText, byte[] nonce, short keyVersion) {
+    }
+
+    private EncryptedPayload encryptWithKey(SecretKeySpec key, byte[] plaintext, byte[] aad, short keyVersion) {
         byte[] iv = new byte[IV_LENGTH_BYTES];
         secureRandom.nextBytes(iv);
         try {
             Cipher cipher = Cipher.getInstance(TRANSFORMATION);
-            cipher.init(Cipher.ENCRYPT_MODE, masterKey, new GCMParameterSpec(TAG_LENGTH_BITS, iv));
-            return new EncryptedVector(cipher.doFinal(toBytes(vector)), iv);
+            cipher.init(Cipher.ENCRYPT_MODE, key, new GCMParameterSpec(TAG_LENGTH_BITS, iv));
+            if (aad != null && aad.length > 0) {
+                cipher.updateAAD(aad);
+            }
+            return new EncryptedPayload(cipher.doFinal(plaintext), iv, keyVersion);
         } catch (GeneralSecurityException ex) {
-            throw new IllegalStateException("Không mã hóa được vector sinh trắc học", ex);
+            throw new IllegalStateException("Không mã hóa được dữ liệu AES-256-GCM", ex);
         }
     }
 
-    /**
-     * Giải mã vector đã lưu trong CSDL.
-     *
-     * @param cipherTextWithTag giá trị cột {@code encrypted_vector} (ciphertext kèm Auth Tag 16 byte)
-     * @param iv                giá trị cột {@code encryption_iv} (đúng 12 byte)
-     * @return vector 512D khôi phục nguyên vẹn
-     * @throws IllegalStateException khi dữ liệu bị sửa đổi, sai khoá hoặc sai định dạng khối
-     */
-    public float[] decryptVector(byte[] cipherTextWithTag, byte[] iv) {
-        requireValidCipherText(cipherTextWithTag);
-        requireValidIv(iv);
+    private byte[] decryptWithKey(SecretKeySpec key, byte[] cipherTextWithTag, byte[] iv, byte[] aad) {
         try {
             Cipher cipher = Cipher.getInstance(TRANSFORMATION);
-            cipher.init(Cipher.DECRYPT_MODE, masterKey, new GCMParameterSpec(TAG_LENGTH_BITS, iv));
-            return toFloats(cipher.doFinal(cipherTextWithTag));
+            cipher.init(Cipher.DECRYPT_MODE, key, new GCMParameterSpec(TAG_LENGTH_BITS, iv));
+            if (aad != null && aad.length > 0) {
+                cipher.updateAAD(aad);
+            }
+            return cipher.doFinal(cipherTextWithTag);
         } catch (AEADBadTagException ex) {
             throw new IllegalStateException("Vector sinh trắc học không toàn vẹn hoặc sai khoá giải mã", ex);
         } catch (GeneralSecurityException ex) {
-            throw new IllegalStateException("Không giải mã được vector sinh trắc học", ex);
+            throw new IllegalStateException("Không giải mã được dữ liệu AES-256-GCM", ex);
         }
     }
 
-    /** Kết quả mã hóa: ciphertext kèm Auth Tag và IV tương ứng. */
-    public record EncryptedVector(byte[] cipherText, byte[] iv) {
+    private static byte[] biometricAad(long userId, String poseType) {
+        return (userId + ":" + poseType).getBytes(StandardCharsets.UTF_8);
+    }
+
+    private static byte[] pinKdfAad(long userId) {
+        return (userId + ":pin_kdf").getBytes(StandardCharsets.UTF_8);
+    }
+
+    private static byte[] legacyPinKdfAad(long userId) {
+        return Long.toString(userId).getBytes(StandardCharsets.UTF_8);
+    }
+
+    private static void requireSupportedKeyVersion(short keyVersion) {
+        if (keyVersion != CURRENT_KEY_VERSION) {
+            throw new IllegalStateException("Unsupported encryption key version: " + keyVersion);
+        }
     }
 
     private static byte[] parseMasterKey(String masterKeyHex) {

@@ -1,142 +1,185 @@
 /**
- * Màn hình Cổng Nhân Viên Tự Phục Vụ (UI-WEB-001, UI-WEB-002, UI-WEB-005, TASK-WEB-017).
+ * Màn hình Bảng công & Tổng quan Cá nhân (UI-14, FR-14, FR-15).
+ * Không gian tự phục vụ (self-scoped) cho mọi vai trò đã xác thực.
  */
 
-import React, { useState, useEffect } from 'react'
-import { ShieldCheck, KeyRound } from 'lucide-react'
+import React, { useState, useEffect, useCallback } from 'react'
+import { ShieldCheck, KeyRound, Plus } from 'lucide-react'
+import { Button, InlineErrorBanner, PageHeader } from '@/components/ui'
+import { normalizeApiError } from '@/services/errorNormalizer'
 import { useAuthStore } from '@/store/authStore'
+import { useAccountSecurityActions } from '@/hooks/useAccountSecurityActions'
+import { useNotificationStore } from '@/store/notificationStore'
 import { ConsentModal } from '@/components/consent'
-import { PinManagementModal, LogoutConfirmModal } from '@/components/account'
+import { PinManagementModal } from '@/components/account'
 import { PersonalAttendanceCalendar } from '@/components/calendar'
+import { SubmitExcuseModal, type ExcusePunchOption } from '@/components/excuse'
 import { consentService } from '@/services/consentService'
-import { apiClient } from '@/services/apiClient'
-import type { ApiResponse, UserProfile } from '@/types'
+import { notificationService } from '@/services/notificationService'
+import { attendanceService } from '@/services/attendanceService'
+import { excuseService } from '@/services/excuseService'
+import {
+  getBiometricStatusLabel,
+  getEmploymentStatusLabel,
+  getPunchTypeLabel,
+} from '@/constants/domainLabels'
+import { formatTime, toHanoiDateISO } from '@/utils/date'
+import { useEmployeeProfilePinSync } from '@/hooks'
 
 export const EmployeeDashboardView: React.FC = () => {
   const { user } = useAuthStore()
+  const { loadPinStatus, submitPin, resetPin } = useAccountSecurityActions()
+  const setUnreadCount = useNotificationStore((s) => s.setUnreadCount)
+
+  const { pinStatus, syncError: profileSyncError, syncProfileAndPin } = useEmployeeProfilePinSync()
   const [isConsentModalOpen, setIsConsentModalOpen] = useState(() => {
     const session = consentService.getStoredConsentSession()
-    return Boolean(session?.otp || user?.status === 'PENDING_CONSENT')
+    return Boolean(session?.otp)
   })
   const [isPinModalOpen, setIsPinModalOpen] = useState(false)
-  const [isLogoutModalOpen, setIsLogoutModalOpen] = useState(false)
+  const [isExcuseModalOpen, setIsExcuseModalOpen] = useState(false)
+  const [punchOptions, setPunchOptions] = useState<ExcusePunchOption[]>([])
+  const [unreadError, setUnreadError] = useState<string | null>(null)
 
-  useEffect(() => {
-    let ignore = false
-    const fetchProfile = async () => {
-      try {
-        const res = await apiClient.get<ApiResponse<UserProfile>>('/api/v1/auth/me')
-        if (!ignore && res.data?.data) {
-          useAuthStore.getState().updateUser(res.data.data)
+  const handleOpenSubmitExcuseModal = useCallback(async () => {
+    setIsExcuseModalOpen(true)
+    try {
+      const res = await attendanceService.getMyAttendance({
+        page: 0,
+        size: 30,
+        sort: 'punchTimestamp,desc',
+      })
+      const opts: ExcusePunchOption[] = (res?.content || []).map((log) => {
+        const dateIso = log.workDate || toHanoiDateISO(log.punchTimestamp)
+        const timeStr = formatTime(log.punchTimestamp)
+        const typeLabel = getPunchTypeLabel(log.punchType)
+        return {
+          logId: log.id,
+          label: `${dateIso} — ${typeLabel} (${timeStr})`,
+          punchTime: timeStr,
+          date: dateIso,
+          punchType: log.punchType,
         }
-      } catch {
-        // im lặng
-      }
-    }
-    fetchProfile()
-    return () => {
-      ignore = true
+      })
+      setPunchOptions(opts)
+    } catch {
+      setPunchOptions([])
     }
   }, [])
+
+  const syncDashboardContext = useCallback(async () => {
+    const [, unreadRes] = await Promise.allSettled([
+      syncProfileAndPin(),
+      notificationService.getUnreadCount(),
+    ])
+
+    if (unreadRes.status === 'fulfilled') {
+      setUnreadCount(unreadRes.value)
+      setUnreadError(null)
+    } else {
+      setUnreadError(
+        normalizeApiError(unreadRes.reason).message ||
+          'Không thể đồng bộ đầy đủ dữ liệu cá nhân. Vui lòng thử lại.'
+      )
+    }
+  }, [syncProfileAndPin, setUnreadCount])
+
+  const syncError = profileSyncError || unreadError
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      void syncDashboardContext()
+    }, 0)
+    return () => clearTimeout(timer)
+  }, [syncDashboardContext])
+
+  const employmentStatus = user?.employmentStatus ?? user?.status ?? 'ACTIVE'
+  const biometricStatus =
+    user?.biometricStatus ??
+    (user?.hasBiometric ? 'ENROLLED' : 'NOT_CONSENTED')
+  const isBiometricEnrolled = biometricStatus === 'ENROLLED'
+  const isPinConfigured = Boolean(pinStatus?.pinConfigured ?? pinStatus?.hasPin ?? user?.hasPin)
+  const isPinLocked = Boolean(pinStatus?.isLocked)
 
   return (
     <div data-testid="employee-dashboard-view" className="space-y-6">
       {/* ── Tiêu đề & Tác vụ hàng đầu ── */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <span className="sr-only">Cổng Thông Tin Nhân Viên</span>
-          <h1 className="page-title">
-            Xin chào, {user?.fullName || 'Nhân Viên'} {user?.employeeCode ? `(${user.employeeCode})` : ''}
-          </h1>
-          <p className="page-subtitle">
-            Phòng ban: {user?.department || 'Chung'} • Trạng thái:{' '}
+      <PageHeader
+        title="Bảng công của tôi"
+        subtitle={
+          <>
+            {user?.fullName || 'Nhân viên'}
+            {user?.employeeCode ? ` (${user.employeeCode})` : ''} •{' '}
+            {user?.departmentName || user?.department || 'Chung'} •{' '}
             <span
               className={`font-semibold ${
-                user?.status === 'ACTIVE'
+                employmentStatus === 'ACTIVE'
                   ? 'text-status-success'
-                  : user?.status === 'PENDING_CONSENT'
+                  : employmentStatus === 'SUSPENDED'
                     ? 'text-amber-600'
-                    : 'text-text-tertiary'
+                    : 'text-status-danger'
               }`}
             >
-              {user?.status}
+              {getEmploymentStatusLabel(employmentStatus)}
             </span>
-          </p>
-        </div>
-
-        <div>
-          <button
+          </>
+        }
+        actions={
+          <Button
             type="button"
-            onClick={() => setIsLogoutModalOpen(true)}
-            className="btn-secondary hover:bg-rose-50 hover:text-status-danger"
+            variant="primary"
+            size="md"
+            onClick={() => void handleOpenSubmitExcuseModal()}
+            data-testid="primary-submit-excuse-btn"
+            leftIcon={<Plus className="w-4 h-4 shrink-0" />}
           >
-            Đăng xuất
-          </button>
-        </div>
-      </div>
+            Gửi đơn giải trình
+          </Button>
+        }
+      />
 
-      {/* Banner cảnh báo ký cam kết nếu chưa kích hoạt */}
-      {!user?.hasBiometric && (
-        <div className="p-4 rounded-xl bg-blue-50 border border-blue-200 text-blue-900 flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
-          <div className="flex items-start gap-3">
-            <div className="p-1 rounded-lg bg-blue-100 text-blue-700 mt-0.5 shrink-0">
-              <ShieldCheck className="w-5 h-5" />
-            </div>
-            <div>
-              <h3 className="text-sm font-bold text-blue-950 flex items-center gap-2">
-                <span>Ký Cam kết & Kích hoạt Điểm danh Khuôn mặt</span>
-                <span className="badge-info text-2xs">
-                  Nghị định 13/2023
-                </span>
-              </h3>
-              <p className="text-xs text-blue-800 mt-1 max-w-xl leading-relaxed">
-                Bạn chưa kích hoạt dữ liệu nhận diện khuôn mặt. Vui lòng ký bản cam kết bảo vệ dữ liệu
-                để nhận mã OTP kích hoạt và nạp khuôn mặt tại trạm Kiosk.
-              </p>
-            </div>
-          </div>
-
-          <button
-            type="button"
-            onClick={() => setIsConsentModalOpen(true)}
-            data-testid="open-consent-modal-btn"
-            className="btn-primary flex items-center gap-2 shrink-0 self-start md:self-auto text-xs"
-          >
-            <ShieldCheck className="w-4 h-4" />
-            <span>Ký cam kết ngay</span>
-          </button>
-        </div>
+      {syncError && (
+        <InlineErrorBanner
+          testId="employee-dashboard-sync-error"
+          message={syncError}
+          onRetry={() => void syncDashboardContext()}
+        />
       )}
 
       {/* Summary card */}
       <div className="card-surface p-6 space-y-4">
-        <h2 className="text-base font-bold text-text-primary">Trạng thái Nhận diện & Điểm danh</h2>
+        <h2 className="text-base font-bold text-text-primary">Trạng thái nhận diện &amp; chấm công</h2>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div className="p-4 bg-slate-50 border border-border-subtle rounded-xl space-y-1.5">
             <div className="flex items-center justify-between">
               <span className="text-xs font-semibold text-text-secondary uppercase tracking-wider">
                 Dữ liệu khuôn mặt
               </span>
-              <KeyRound className="w-4 h-4 text-brand-primary" />
+              <ShieldCheck className="w-4 h-4 text-brand-primary" />
             </div>
             <div className="text-sm font-bold text-text-primary">
-              {user?.hasBiometric ? (
-                <span className="text-status-success flex items-center gap-1.5">
-                  ✓ Đã kích hoạt trên Kiosk
-                </span>
-              ) : (
-                <span className="text-amber-700">Chưa nạp khuôn mặt</span>
-              )}
-            </div>
-            {!user?.hasBiometric && (
-              <button
-                type="button"
-                onClick={() => setIsConsentModalOpen(true)}
-                className="text-xs text-brand-primary hover:underline font-medium inline-block pt-1"
+              <span
+                className={
+                  isBiometricEnrolled
+                    ? 'text-status-success'
+                    : biometricStatus === 'WITHDRAWN'
+                      ? 'text-rose-700'
+                      : 'text-amber-700'
+                }
               >
-                Mở lại mã OTP kích hoạt
-              </button>
-            )}
+                {getBiometricStatusLabel(biometricStatus)}
+              </span>
+            </div>
+            <Button
+              type="button"
+              variant="link"
+              onClick={() => setIsConsentModalOpen(true)}
+              className="h-auto min-h-0 p-0 text-xs text-brand-primary hover:underline font-medium inline-block pt-1"
+            >
+              {isBiometricEnrolled
+                ? 'Cập nhật / Đăng ký lại khuôn mặt'
+                : 'Mở quy trình chấp thuận & mã xác nhận'}
+            </Button>
           </div>
 
           <div className="p-4 bg-slate-50 border border-border-subtle rounded-xl space-y-1.5">
@@ -147,49 +190,68 @@ export const EmployeeDashboardView: React.FC = () => {
               <KeyRound className="w-4 h-4 text-text-muted" />
             </div>
             <div className="text-sm font-bold text-text-primary">
-              {user?.hasPin ? (
+              {isPinLocked ? (
+                <span className="text-status-danger">Đang tạm khóa</span>
+              ) : isPinConfigured ? (
                 <span className="text-status-success">Đã thiết lập</span>
               ) : (
                 <span className="text-text-muted">Chưa tạo mã PIN</span>
               )}
             </div>
             <p className="text-xs text-text-tertiary">
-              Dùng để chấm công khi không thể nhận diện khuôn mặt
+              Dùng để chấm công thay thế hoặc dự phòng tại trạm chấm công
             </p>
-            <button
+            <Button
               type="button"
+              variant="link"
               onClick={() => setIsPinModalOpen(true)}
               data-testid="open-pin-modal-btn"
-              className="text-xs text-brand-primary hover:underline font-medium inline-block pt-1 cursor-pointer"
+              className="h-auto min-h-0 p-0 text-xs text-brand-primary hover:underline font-medium inline-block pt-1 cursor-pointer"
             >
-              {user?.hasPin ? 'Đổi mã PIN dự phòng' : 'Thiết lập mã PIN ngay'}
-            </button>
+              {isPinLocked
+                ? 'Đặt lại mã PIN bằng mật khẩu'
+                : isPinConfigured
+                  ? 'Đổi / Đặt lại mã PIN'
+                  : 'Thiết lập mã PIN ngay'}
+            </Button>
           </div>
         </div>
       </div>
 
-      {/* Lịch chấm công cá nhân 7 cột & xuất báo cáo (TASK-WEB-012, BLD-WEB-008) */}
+      {/* Lịch chấm công cá nhân 7 cột & nhật ký lượt quẹt phân trang */}
       <PersonalAttendanceCalendar />
 
       {/* Modal Ký cam kết Informed Consent */}
       <ConsentModal
         isOpen={isConsentModalOpen}
         onClose={() => setIsConsentModalOpen(false)}
+        defaultPurpose={isBiometricEnrolled ? 'RE_ENROLL' : 'INITIAL_ENROLL'}
         onSuccess={() => {
-          // Callback sau khi kích hoạt thành công
+          void syncDashboardContext()
         }}
       />
 
-      {/* Modal Thiết lập / Đổi Mã PIN Dự phòng */}
+      {/* Modal Thiết lập / Đổi / Đặt lại Mã PIN Dự phòng */}
       <PinManagementModal
         isOpen={isPinModalOpen}
         onClose={() => setIsPinModalOpen(false)}
+        onLoadPinStatus={loadPinStatus}
+        onSubmitPin={submitPin}
+        onResetPin={resetPin}
+        onSuccess={() => {
+          void syncDashboardContext()
+        }}
       />
 
-      {/* Modal Xác nhận Đăng xuất (F-TECH-07) */}
-      <LogoutConfirmModal
-        isOpen={isLogoutModalOpen}
-        onClose={() => setIsLogoutModalOpen(false)}
+      {/* Modal Nộp đơn giải trình */}
+      <SubmitExcuseModal
+        isOpen={isExcuseModalOpen}
+        onClose={() => setIsExcuseModalOpen(false)}
+        punchOptions={punchOptions}
+        onSubmitExcuse={(payload) => excuseService.submitExcuseRequest(payload)}
+        onSuccess={() => {
+          void syncDashboardContext()
+        }}
       />
     </div>
   )

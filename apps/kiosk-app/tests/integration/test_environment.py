@@ -1,5 +1,6 @@
 """Kiểm thử tính sẵn sàng và tính toàn vẹn của môi trường phân hệ Kiosk.
 
+# Implements: NFR-01 | Ref: ADR-0001
 Tuân thủ:
 - BP-KIOSK-01 (Mục 2.2, 2.3, 2.4 & 4.3)
 """
@@ -149,7 +150,9 @@ def test_kiosk_secret_token_production_fail_fast():
 
     # Khi cấu hình token an toàn trong production -> khởi tạo thành công
     prod_cfg = KioskConfig(
-        kiosk_secret_token="SuperSecureProductionSecret_999!", app_env="production"
+        kiosk_secret_token="SuperSecureProductionSecret_999!",
+        admin_exit_pin_hash="$argon2id$v=19$m=65536,t=3,p=4$dGVzdHNhbHQxMjM0NTY$dGVzdGRpZ2VzdDEyMzQ1Njc4OTAxMjM0NTY",
+        app_env="production",
     )
     assert prod_cfg.is_production is True
     assert prod_cfg.is_default_secret is False

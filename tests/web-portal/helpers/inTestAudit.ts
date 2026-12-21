@@ -1,7 +1,13 @@
 import type { Page } from '@playwright/test';
 
 export interface AuditIssue {
-  type: 'GLITCH_TEXT' | 'HORIZONTAL_OVERFLOW' | 'TOUCH_TARGET_TOO_SMALL' | 'CONSOLE_ERROR';
+  type:
+    | 'GLITCH_TEXT'
+    | 'HORIZONTAL_OVERFLOW'
+    | 'TOUCH_TARGET_TOO_SMALL'
+    | 'CONSOLE_ERROR'
+    | 'MODAL_LAYOUT_VIOLATION'
+    | 'FILTER_HEIGHT_MISMATCH';
   message: string;
 }
 
@@ -41,16 +47,16 @@ export async function runAutomatedAudit(page: Page, config: ScreenConfig): Promi
     }
   }
 
-  // 2. Kiểm tra tràn viền ngang (Horizontal Overflow Check)
-  if (config.checks?.noHorizontalOverflow !== false && config.device === 'mobile') {
+  // 2. Kiểm tra tràn viền ngang trên CẢ desktop lẫn mobile (Horizontal Overflow Check)
+  if (config.checks?.noHorizontalOverflow !== false) {
     const isOverflowing = await page.evaluate(() => {
-      return document.documentElement.scrollWidth > window.innerWidth;
+      return document.documentElement.scrollWidth > window.innerWidth + 1;
     }).catch(() => false);
 
     if (isOverflowing) {
       issues.push({
         type: 'HORIZONTAL_OVERFLOW',
-        message: 'Giao diện bị tràn viền ngang trên thiết bị di động (scrollWidth > window.innerWidth)',
+        message: `Giao diện bị tràn viền ngang (${config.device ?? 'desktop'}: scrollWidth > window.innerWidth + 1)`,
       });
     }
   }
@@ -91,6 +97,99 @@ export async function runAutomatedAudit(page: Page, config: ScreenConfig): Promi
       issues.push({
         type: 'TOUCH_TARGET_TOO_SMALL',
         message: `Phát hiện ${smallTargets.length} phần tử tương tác chưa đạt chuẩn kích thước vùng chạm tối thiểu: ${smallTargets.join(', ')}`,
+      });
+    }
+  }
+
+  // 4. Kiểm định hình học mọi [role="dialog"] đang mở (MODAL_LAYOUT_VIOLATION)
+  const modalViolations = await page.evaluate(() => {
+    const violations: string[] = [];
+    const dialogs = Array.from(document.querySelectorAll('[role="dialog"]'));
+
+    for (const dialog of dialogs) {
+      const style = window.getComputedStyle(dialog);
+      const rect = dialog.getBoundingClientRect();
+      if (style.display === 'none' || rect.width <= 0 || rect.height <= 0) {
+        continue;
+      }
+
+      const id = dialog.getAttribute('data-testid') || dialog.id || 'dialog';
+
+      if (style.position !== 'fixed') {
+        violations.push(`${id}: position=${style.position} (expected fixed)`);
+      }
+
+      if (
+        rect.left < -1 ||
+        rect.right > window.innerWidth + 1 ||
+        rect.top < -1 ||
+        rect.bottom > window.innerHeight + 1
+      ) {
+        violations.push(
+          `${id}: ngoài viewport (left=${Math.round(rect.left)}, right=${Math.round(rect.right)}, top=${Math.round(rect.top)}, bottom=${Math.round(rect.bottom)}, vw=${window.innerWidth}, vh=${window.innerHeight})`
+        );
+      }
+
+      if (dialog.scrollWidth > dialog.clientWidth + 2) {
+        violations.push(`${id}: tràn ngang nội bộ (scrollWidth=${dialog.scrollWidth} > clientWidth=${dialog.clientWidth} + 2)`);
+      }
+
+      const buttons = Array.from(dialog.querySelectorAll('button'));
+      for (const btn of buttons) {
+        const btnStyle = window.getComputedStyle(btn);
+        const btnRect = btn.getBoundingClientRect();
+        if (btnStyle.display === 'none' || btnStyle.visibility === 'hidden' || btnRect.width <= 0 || btnRect.height <= 0) {
+          continue;
+        }
+        if (btnRect.right > rect.right + 1) {
+          const btnId = btn.getAttribute('data-testid') || btn.id || btn.textContent?.trim() || 'button';
+          violations.push(`${id} -> button[${btnId}] bị cắt mép phải (btnRight=${Math.round(btnRect.right)} > dialogRight=${Math.round(rect.right)} + 1)`);
+        }
+      }
+    }
+
+    return violations;
+  }).catch(() => [] as string[]);
+
+  for (const v of modalViolations) {
+    issues.push({
+      type: 'MODAL_LAYOUT_VIOLATION',
+      message: `Vi phạm hình học hộp thoại [role="dialog"]: ${v}`,
+    });
+  }
+
+  // 5. Kiểm định thước đo thanh lọc trên desktop (FILTER_HEIGHT_MISMATCH)
+  if (config.device !== 'mobile') {
+    const filterMismatches = await page.evaluate(() => {
+      const mismatches: string[] = [];
+      const searchRegions = Array.from(document.querySelectorAll('[role="search"]'));
+
+      for (const region of searchRegions) {
+        const controls = Array.from(
+          region.querySelectorAll(
+            'input:not([type="checkbox"]):not([type="radio"]), [role="combobox"], button:not([data-testid$="-clear"])'
+          )
+        );
+        for (const el of controls) {
+          const style = window.getComputedStyle(el);
+          const rect = el.getBoundingClientRect();
+          if (style.display === 'none' || style.visibility === 'hidden' || rect.width <= 0 || rect.height <= 0) {
+            continue;
+          }
+          if (Math.abs(rect.height - 36) > 2) {
+            const label = el.getAttribute('data-testid') || el.id || el.tagName;
+            mismatches.push(`${label} (${Math.round(rect.width)}x${Math.round(rect.height)}px)`);
+          }
+        }
+      }
+
+      return mismatches;
+    }).catch(() => [] as string[]);
+
+    if (filterMismatches.length > 0) {
+      issues.push({
+        type: 'FILTER_HEIGHT_MISMATCH',
+        message: `Chiều cao control trong thanh lọc [role="search"] lệch chuẩn 36px (±2px): ${filterMismatches.join(', ')}`,
       });
     }
   }

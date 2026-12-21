@@ -1,5 +1,7 @@
 """Adversarial Stress Test Suite for Guided Multi-Pose Enrollment (FEAT-ENROLL-001 Milestone 3).
 
+# Implements: FR-06, FR-07 | Ref: PR-05, ADR-0001
+
 Challenger: m3_challenger_2
 Stress-testing:
 1. Sequential 3-pose flow: out-of-order poses, premature advancement, dead-zone rejection (|Yaw| in (5°, 10°)).
@@ -62,6 +64,11 @@ def _setup_controller(
     liveness_gate.predict.return_value = 0.95
 
     client = mock_client or MagicMock(spec=httpx.Client)
+    if isinstance(client, MagicMock) and client.request.side_effect is None:
+        client.request.side_effect = lambda *args, **kw: client.post(
+            kw.get("url", args[1] if len(args) > 1 else ""),
+            **{k: v for k, v in kw.items() if k not in ("method", "url")},
+        )
 
     ctrl = EnrollmentController(
         detector=detector,
@@ -530,11 +537,10 @@ class TestBackendRejectionRecovery:
         detector.detect_face.return_value = _make_detection(yaw=-16.0)
         ctrl.process_capture_frame(sharp_frame)
 
-        # Must reset cleanly, not crash
+        # Transient network drop preserves captured templates for retry without re-capturing
         assert ctrl.currentStep == 2
-        assert ctrl.poseIndex == 0
-        assert ctrl.currentPose == "FRONTAL"
-        assert len(ctrl.capturedTemplates) == 0
+        assert len(ctrl.capturedTemplates) == 3
+        assert ctrl.hasSubmissionError is True
         assert "máy chủ" in ctrl.statusMessage.lower()
 
 
@@ -594,15 +600,18 @@ class TestInputAndStateRobustness:
 
         assert len(ctrl.capturedTemplates) == 3
         for t in ctrl.capturedTemplates:
-            vec = np.array(t["vector512"])
+            raw_vec = t.get("vector") if t.get("vector") is not None else t.get("vector512")
+            vec = np.array(raw_vec)
             norm = float(np.linalg.norm(vec))
             assert pytest.approx(norm, 1e-4) == 1.0, (
                 f"Template {t['poseType']} vector not L2 normalized"
             )
 
         submit_json = mock_client.post.call_args[1]["json"]
-        fallback_norm = float(np.linalg.norm(np.array(submit_json["vector512"])))
-        assert pytest.approx(fallback_norm, 1e-4) == 1.0
+        assert len(submit_json["vectors"]) == 3
+        for item in submit_json["vectors"]:
+            submitted_norm = float(np.linalg.norm(np.array(item["vector"])))
+            assert pytest.approx(submitted_norm, 1e-4) == 1.0
 
 
 # ==============================================================================
@@ -633,7 +642,12 @@ class TestM3Round2LifecycleAndNetworkValidation:
 
         vm_detector = MagicMock()
         vm_detector.detect_face.return_value = None
-        vm = KioskViewModel(detector=vm_detector, enrollment_controller=ctrl)
+        vm_worker = MagicMock()
+        vm = KioskViewModel(
+            detector=vm_detector,
+            enrollment_controller=ctrl,
+            inference_worker=vm_worker,
+        )
         vm.setStandby(False)
 
         # 1. Enter step 2 capture mode
@@ -645,7 +659,7 @@ class TestM3Round2LifecycleAndNetworkValidation:
         # When enrollment is active, KioskViewModel must suspend attendance processing
         dummy_frame = np.ones((480, 640, 3), dtype=np.uint8) * 100
         vm.process_camera_frame(dummy_frame)
-        assert vm_detector.detect_face.call_count == 0, "VM should be blocked by active enrollment"
+        assert vm_worker.enqueue_frame.call_count == 0, "VM should be blocked by active enrollment"
 
         # 2. Reset during step 2 (simulating touch cancel or ESC)
         signals_emitted: list[bool] = []
@@ -674,7 +688,7 @@ class TestM3Round2LifecycleAndNetworkValidation:
         # Clear post-enrollment grace period cooldown to verify camera frame processing resumes
         vm._enrollment_cooldown_until = 0.0
         vm.process_camera_frame(dummy_frame)
-        assert vm_detector.detect_face.call_count == 1, "VM attendance processing must resume"
+        assert vm_worker.enqueue_frame.call_count == 1, "VM attendance processing must resume"
 
     def test_reopen_after_cancel_qml_lifecycle(self, qapp):
         """Stress-test calling open() after reset():
@@ -682,6 +696,10 @@ class TestM3Round2LifecycleAndNetworkValidation:
         2. Verify OTP entry and verification transition to Step 2 smoothly.
         """
         mock_client = MagicMock(spec=httpx.Client)
+        mock_client.request.side_effect = lambda *args, **kw: mock_client.post(
+            kw.get("url", args[1] if len(args) > 1 else ""),
+            **{k: v for k, v in kw.items() if k not in ("method", "url")},
+        )
         ctrl = EnrollmentController(client=mock_client)
 
         engine = QQmlEngine()

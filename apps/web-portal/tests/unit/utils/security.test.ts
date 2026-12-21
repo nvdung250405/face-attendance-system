@@ -68,6 +68,8 @@ describe('security utils - XSS-01 & CWE-1236 Sanitization', () => {
       expect(sanitizeFormula('+123')).toBe("'+123")
       expect(sanitizeFormula('-123')).toBe("'-123")
       expect(sanitizeFormula('@SUM')).toBe("'@SUM")
+      expect(sanitizeFormula('\t=CMD()')).toBe("'\t=CMD()")
+      expect(sanitizeFormula('\r+123')).toBe("'\r+123")
     })
 
     it('giữ nguyên văn bản không bắt đầu bằng ký tự nguy hiểm', () => {

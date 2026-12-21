@@ -36,7 +36,7 @@ flowchart LR
 | [`apps/backend-service/`](apps/backend-service/README.md) | Máy chủ nghiệp vụ trung tâm & STOMP broker | Java 21, Spring Boot 4.1.1, PostgreSQL, Flyway (V1–V12) |
 | [`apps/kiosk-app/`](apps/kiosk-app/README.md) | Ứng dụng trạm điểm danh biên (Edge HMI) | Python 3.11+, PySide6 (QML), OpenCV, ONNX Runtime, SQLite |
 | [`apps/web-portal/`](apps/web-portal/README.md) | Cổng quản trị HR/DPO & tự phục vụ nhân viên | React 19, TypeScript, Vite, Tailwind CSS v4, Zustand |
-| [`contracts/`](contracts/README.md) | Hợp đồng giao tiếp liên phân hệ | OpenAPI 3.0.3 (`openapi.yaml`), STOMP 1.2 (`stomp-websocket.yaml`) |
+| [`docs/design/contracts/`](docs/design/contracts/) | Hợp đồng giao tiếp liên phân hệ | OpenAPI 3.0.3 (`openapi.yaml`), STOMP 1.2 (`stomp-websocket.yaml`) |
 | [`database/`](database/README.md) | Dữ liệu mẫu (seeds) & kịch bản vận hành CSDL | PostgreSQL 16 SQL |
 | [`docs/`](docs/README.md) | Tài liệu phân tích, thiết kế & đặc tả tính năng | Markdown, Mermaid |
 | [`scripts/`](scripts/README.md) | Tải mô hình ONNX & kiểm tra hợp đồng/tài liệu | Python 3 |

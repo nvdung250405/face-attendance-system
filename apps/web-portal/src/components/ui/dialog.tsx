@@ -15,7 +15,7 @@ const DialogOverlay = React.forwardRef<
   <DialogPrimitive.Overlay
     ref={ref}
     className={cn(
-      "fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0",
+      "fixed inset-0 z-50 bg-slate-900/50 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0",
       className,
     )}
     {...props}
@@ -50,12 +50,12 @@ const DialogContent = React.forwardRef<
           ref={ref}
           className={cn(
             // Desktop: modal nổi giữa màn hình
-            "fixed z-50 w-full bg-white shadow-2xl",
+            "w-full bg-white shadow-2xl",
             "duration-200 data-[state=open]:animate-in data-[state=closed]:animate-out",
-            // Desktop ≥ sm (640px): căn giữa, bo góc 2 chiều, max-width 512px
+            // Desktop ≥ sm (640px): căn giữa, bo góc 2 chiều, max-width mặc định 512px
             "sm:left-[50%] sm:top-[50%] sm:max-w-lg sm:translate-x-[-50%] sm:translate-y-[-50%]",
-            "sm:grid sm:gap-4 sm:rounded-2xl sm:border sm:border-slate-200 sm:p-6",
-            "sm:max-h-[calc(100vh-4rem)] sm:overflow-y-auto",
+            "flex flex-col gap-4 sm:rounded-2xl sm:border sm:border-slate-200 sm:p-6",
+            "sm:max-h-[calc(100vh-4rem)] overflow-y-auto",
             "data-[state=closed]:sm:fade-out-0 data-[state=open]:sm:fade-in-0",
             "data-[state=closed]:sm:zoom-out-95 data-[state=open]:sm:zoom-in-95",
             // Mobile < sm: Bottom Sheet (nếu mobileSheet=true)
@@ -80,6 +80,8 @@ const DialogContent = React.forwardRef<
             className,
             // Đảm bảo mobileSheet trên thiết bị di động (<sm) luôn tràn viền full width và không bị giới hạn max-width từ className
             mobileSheet && "max-sm:inset-x-0 max-sm:w-full max-sm:max-w-none",
+            // Khóa vị trí fixed ở cuối cùng để không bị caller truyền relative ghi đè làm tụt modal xuống đáy
+            "fixed z-50",
           )}
           {...props}
         >
@@ -94,7 +96,7 @@ const DialogContent = React.forwardRef<
           {!hideCloseButton && (
             <DialogPrimitive.Close
               aria-label="Đóng"
-              className="absolute right-3.5 top-3.5 rounded-xl p-2 min-w-[44px] min-h-[44px] flex items-center justify-center text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-indigo-600 focus-visible:ring-offset-2"
+              className="absolute right-3.5 top-3.5 rounded-xl p-2 min-w-[44px] min-h-[44px] flex items-center justify-center text-slate-500 hover:text-slate-800 hover:bg-slate-100 transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-brand-primary focus-visible:ring-offset-2"
             >
               <X size={18} strokeWidth={2} />
             </DialogPrimitive.Close>

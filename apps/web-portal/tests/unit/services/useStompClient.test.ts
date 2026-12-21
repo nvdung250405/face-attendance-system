@@ -15,13 +15,15 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { renderHook, act } from '@testing-library/react'
 import { useStompClient } from '@/services/hooks/useStompClient'
 import { useStompConnectionStore } from '@/store/stompConnectionStore'
-import type { ConnectionStatus } from '@/services/stompClientService'
+import { useAuthStore } from '@/store/authStore'
+import type { ConnectionStatus, ForcedDisconnectEvent } from '@/services/stompClientService'
 
 // ── Mock StompWebSocketService ────────────────────────────────────────────────
 
 function createMockService(initialStatus: ConnectionStatus = 'DISCONNECTED') {
   let currentStatus: ConnectionStatus = initialStatus
   const statusListeners: Set<(status: ConnectionStatus) => void> = new Set()
+  const forcedListeners: Set<(event: ForcedDisconnectEvent) => void> = new Set()
   let activateCalled = false
   let deactivateCalled = false
 
@@ -36,10 +38,17 @@ function createMockService(initialStatus: ConnectionStatus = 'DISCONNECTED') {
       listener(currentStatus)
       return () => { statusListeners.delete(listener) }
     }),
+    onForcedDisconnect: vi.fn((listener: (event: ForcedDisconnectEvent) => void) => {
+      forcedListeners.add(listener)
+      return () => { forcedListeners.delete(listener) }
+    }),
     // Tiện ích test: giả lập thay đổi trạng thái
     _emit: (status: ConnectionStatus) => {
       currentStatus = status
       statusListeners.forEach((l) => l(status))
+    },
+    _emitForcedDisconnect: (event: ForcedDisconnectEvent) => {
+      forcedListeners.forEach((l) => l(event))
     },
     _wasActivateCalled: () => activateCalled,
     _wasDeactivateCalled: () => deactivateCalled,
@@ -48,8 +57,9 @@ function createMockService(initialStatus: ConnectionStatus = 'DISCONNECTED') {
 
 describe('useStompClient (TASK-WEB-018, BLD-WEB-014)', () => {
   beforeEach(() => {
-    // Reset stompConnectionStore về DISCONNECTED trước mỗi test
+    // Reset stompConnectionStore & authStore trước mỗi test
     useStompConnectionStore.setState({ status: 'DISCONNECTED' })
+    useAuthStore.getState().clearSession()
   })
 
   // 1. Kích hoạt kết nối khi mount
@@ -201,6 +211,102 @@ describe('useStompClient (TASK-WEB-018, BLD-WEB-014)', () => {
 
       // Store giữ nguyên giá trị trước unmount
       expect(useStompConnectionStore.getState().status).not.toBe('CONNECTED')
+    })
+
+    it('xử lý onForcedDisconnect: forceLogout khi đang đăng nhập và đồng bộ trạng thái DISCONNECTED', () => {
+      const service = createMockService('CONNECTED')
+      const onForcedMock = vi.fn()
+      useAuthStore.getState().setSession({
+        accessToken: 'jwt',
+        tokenType: 'Bearer',
+        expiresAt: Date.now() + 3600000,
+        user: {
+          id: 1,
+          employeeCode: 'NV-1',
+          fullName: 'User',
+          email: 'u@c.com',
+          role: 'EMPLOYEE',
+          siteId: 1,
+          employmentStatus: 'ACTIVE',
+          biometricStatus: 'ENROLLED',
+        },
+      })
+
+      renderHook(() =>
+        useStompClient({ service: service as never, onForcedDisconnect: onForcedMock })
+      )
+
+      act(() => {
+        service._emitForcedDisconnect({
+          reason: 'ROLE_CHANGED',
+          description: 'Vai trò đã đổi',
+        })
+      })
+
+      expect(useStompConnectionStore.getState().status).toBe('DISCONNECTED')
+      expect(useAuthStore.getState().isAuthenticated).toBe(false)
+      expect(useAuthStore.getState().forcedLogoutBanner?.reason).toBe('ROLE_CHANGED')
+      expect(onForcedMock).toHaveBeenCalledWith({
+        reason: 'ROLE_CHANGED',
+        description: 'Vai trò đã đổi',
+      })
+    })
+  })
+
+  // 6. Tự động kích hoạt khi accessToken được cấp sau reload (SYNC-09)
+  describe('6. Tự động kích hoạt khi accessToken chuyển từ rỗng sang non-empty (SYNC-09)', () => {
+    it('gọi service.activate() khi accessToken xuất hiện sau silent refresh mà không re-bind listener', () => {
+      const service = createMockService('DISCONNECTED')
+      renderHook(() => useStompClient({ service: service as never }))
+
+      expect(service.activate).toHaveBeenCalledTimes(1)
+      expect(service.onStatusChange).toHaveBeenCalledTimes(1)
+      expect(service.onForcedDisconnect).toHaveBeenCalledTimes(1)
+
+      act(() => {
+        useAuthStore.getState().setSession({
+          accessToken: 'jwt-after-reload',
+          tokenType: 'Bearer',
+          expiresAt: Date.now() + 3600000,
+          user: {
+            id: 1,
+            employeeCode: 'NV-1',
+            fullName: 'User',
+            email: 'u@c.com',
+            role: 'EMPLOYEE',
+            siteId: 1,
+            employmentStatus: 'ACTIVE',
+            biometricStatus: 'ENROLLED',
+          },
+        })
+      })
+
+      expect(service.activate).toHaveBeenCalledTimes(2)
+      expect(service.onStatusChange).toHaveBeenCalledTimes(1)
+      expect(service.onForcedDisconnect).toHaveBeenCalledTimes(1)
+
+      // Token refresh (non-empty -> non-empty) không gọi lại activate hay re-bind listener
+      act(() => {
+        useAuthStore.getState().setSession({
+          accessToken: 'jwt-refreshed-2',
+          tokenType: 'Bearer',
+          expiresAt: Date.now() + 7200000,
+          user: {
+            id: 1,
+            employeeCode: 'NV-1',
+            fullName: 'User',
+            email: 'u@c.com',
+            role: 'EMPLOYEE',
+            siteId: 1,
+            employmentStatus: 'ACTIVE',
+            biometricStatus: 'ENROLLED',
+          },
+        })
+      })
+
+      expect(service.activate).toHaveBeenCalledTimes(2)
+      expect(service.onStatusChange).toHaveBeenCalledTimes(1)
+      expect(service.onForcedDisconnect).toHaveBeenCalledTimes(1)
     })
   })
 })

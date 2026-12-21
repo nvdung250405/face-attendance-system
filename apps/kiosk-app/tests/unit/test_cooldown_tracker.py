@@ -134,3 +134,50 @@ def test_multithreaded_concurrency():
         t.join()
 
     assert tracker.get_active_count() == 10
+
+
+def test_cooldown_uses_monotonic_clock_immune_to_wall_clock_jumps(monkeypatch):
+    """CooldownTracker dùng time.monotonic(), không bị ảnh hưởng khi time.time() nhảy cóc."""
+    import core.cooldown.cooldown_tracker as ct_mod
+
+    wall_now = 1_700_000_000.0
+    mono_now = 500.0
+    monkeypatch.setattr(ct_mod.time, "time", lambda: wall_now)
+    monkeypatch.setattr(ct_mod.time, "monotonic", lambda: mono_now)
+
+    tracker = CooldownTracker(cooldown_duration=120)
+    tracker.record_punch(employee_id=101)
+
+    # Giả lập đồng hồ hệ thống (NTP) nhảy tiến 1 giờ, nhưng monotonic chỉ trôi 10 giây
+    wall_now += 3600.0
+    mono_now += 10.0
+
+    status = tracker.check_cooldown(employee_id=101)
+    assert status.is_in_cooldown is True
+    assert status.remaining_seconds == 110
+
+
+def test_cooldown_exact_120s_boundary_with_injected_monotonic_fn():
+    """# Implements: FR-03 | Ref: PR-03, ADR-0002 — Kiểm thử biên 120.0s bằng monotonic_fn không cần sleep."""
+    # Arrange
+    clock_val = 1000.0
+    tracker = CooldownTracker(cooldown_duration=120, monotonic_fn=lambda: clock_val)
+
+    # Act: quẹt lần đầu tại t=1000.0
+    tracker.record_punch(employee_id=501)
+
+    # Assert tại t=1119.999: vẫn bị chặn với remaining_seconds=1
+    clock_val = 1119.999
+    before_boundary = tracker.check_cooldown(employee_id=501)
+    assert before_boundary.is_in_cooldown is True
+    assert before_boundary.remaining_seconds == 1
+
+    # Assert tại đúng t=1120.0 (120.0s): hết cooldown ngay tại biên
+    clock_val = 1120.0
+    at_boundary = tracker.check_cooldown(employee_id=501)
+    assert at_boundary.is_in_cooldown is False
+    assert at_boundary.remaining_seconds == 0
+
+    # Assert auto-cleanup sau >= 300s giải phóng cache mà không cần sleep
+    clock_val = 1300.0
+    assert tracker.check_cooldown(employee_id=501).last_punch_time is None

@@ -1,12 +1,10 @@
 /**
- * Modal Drawer Phân ca Nhân sự & Gợi ý Khoảng trống Chống trùng ca
- * (SOL-WEB-007, UXD-WEB-006, BLD-WEB-019, TASK-WEB-034).
+ * Modal Drawer Phân ca Nhân sự & Gợi ý Khoảng trống Chống trùng ca [UI-07, FR-11].
  */
 
-import React, { useState, useMemo } from 'react'
+import React, { useEffect, useState, useMemo } from 'react'
 import {
   Calendar,
-  X,
   AlertTriangle,
   Clock,
   ArrowRight,
@@ -16,18 +14,19 @@ import {
   UserCheck,
   CheckCircle2,
 } from 'lucide-react'
-import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
+import { Modal } from '@/components/ui/modal'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import type { ShiftItem, EmployeeItem, AssignShiftRequest, OverlapConflictInfo } from '@/types'
+import { SearchableCombobox } from '@/components/ui/searchable-combobox'
+import type { AssignShiftRequest, EmployeeItem, OverlapConflictInfo, ShiftItem } from '@/types'
 import { DepartmentAssignSection } from './DepartmentAssignSection'
 import { MultiSelectAssignSection } from './MultiSelectAssignSection'
 import { SingleAssignSection } from './SingleAssignSection'
 
 export type AssignShiftMode = 'department' | 'multi' | 'single'
 
-export interface AssignShiftDrawerProps {
+export interface AssignShiftModalProps {
   isOpen: boolean
   onClose: () => void
   formData: AssignShiftRequest
@@ -44,15 +43,19 @@ export interface AssignShiftDrawerProps {
   progressText?: string | null
   onSubmitBatch?: (params: {
     mode: AssignShiftMode
-    employeeIds: number[]
+    userIds: number[]
     shiftId: number
-    effectiveStartDate: string
-    effectiveEndDate: string
+    effectiveFrom: string
+    effectiveTo: string
     departmentName?: string
   }) => Promise<void>
 }
 
-const AssignShiftDrawerContent: React.FC<AssignShiftDrawerProps> = ({
+export type AssignShiftDrawerProps = AssignShiftModalProps
+
+const AssignShiftModalContent: React.FC<
+  AssignShiftModalProps & { onDirtyChange: (dirty: boolean) => void }
+> = ({
   onClose,
   formData,
   onChangeFormData,
@@ -67,43 +70,64 @@ const AssignShiftDrawerContent: React.FC<AssignShiftDrawerProps> = ({
   isLoadingEmployees = false,
   progressText = null,
   onSubmitBatch,
+  onDirtyChange,
 }) => {
+  const [initialSnapshot] = useState(() => JSON.stringify(formData))
   const [mode, setMode] = useState<AssignShiftMode>('department')
   const [selectedDept, setSelectedDept] = useState<string>('')
   const [selectedEmployeeIds, setSelectedEmployeeIds] = useState<number[]>([])
 
+  const isDirty = selectedEmployeeIds.length > 0 || JSON.stringify(formData) !== initialSnapshot
+
+  useEffect(() => {
+    onDirtyChange(isDirty)
+  }, [isDirty, onDirtyChange])
+
   const handleClose = () => {
-    setSelectedEmployeeIds([])
     onClose()
   }
 
   const departments = useMemo(() => {
     const set = new Set<string>()
-    employees.forEach((emp) => emp.department?.trim() && set.add(emp.department.trim()))
+    employees.forEach((emp) => {
+      const dept = (emp.departmentName ?? emp.department)?.trim()
+      if (dept) set.add(dept)
+    })
     return Array.from(set).sort()
   }, [employees])
 
   const shiftsMap = useMemo(() => new Map<number, ShiftItem>(shifts.map((s) => [s.id, s])), [shifts])
-  const selectedShift = useMemo(() => (formData.shiftId ? shiftsMap.get(formData.shiftId) : undefined), [shiftsMap, formData.shiftId])
+  const selectedShift = useMemo(
+    () => (formData.shiftId ? shiftsMap.get(formData.shiftId) : undefined),
+    [shiftsMap, formData.shiftId]
+  )
   const activeShifts = useMemo(() => shifts.filter((s) => s.isActive), [shifts])
 
   const departmentCounts = useMemo(() => {
     const counts = new Map<string, number>()
     employees.forEach((emp) => {
-      const dept = emp.department?.trim()
+      const dept = (emp.departmentName ?? emp.department)?.trim()
       if (dept) counts.set(dept, (counts.get(dept) || 0) + 1)
     })
     return counts
   }, [employees])
 
-  const effectiveDept = selectedDept && departments.includes(selectedDept) ? selectedDept : (departments[0] || '')
+  const effectiveDept =
+    selectedDept && departments.includes(selectedDept) ? selectedDept : departments[0] || ''
+
   const departmentEmployees = useMemo(() => {
     if (!effectiveDept) return []
-    return employees.filter((emp) => emp.department?.trim() === effectiveDept && emp.status !== 'TERMINATED')
+    return employees.filter(
+      (emp) =>
+        (emp.departmentName ?? emp.department)?.trim() === effectiveDept &&
+        (emp.employmentStatus ?? emp.status) !== 'TERMINATED'
+    )
   }, [employees, effectiveDept])
 
   const handleToggleEmployee = (id: number) => {
-    setSelectedEmployeeIds((prev) => (prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]))
+    setSelectedEmployeeIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+    )
   }
 
   const handleSelectAllFiltered = (ids: number[]) => {
@@ -116,101 +140,94 @@ const AssignShiftDrawerContent: React.FC<AssignShiftDrawerProps> = ({
     if (mode === 'department') {
       return onSubmitBatch({
         mode: 'department',
-        employeeIds: departmentEmployees.map((e) => e.id),
+        userIds: departmentEmployees.map((emp) => emp.id),
         shiftId: formData.shiftId,
-        effectiveStartDate: formData.effectiveStartDate,
-        effectiveEndDate: formData.effectiveEndDate,
+        effectiveFrom: formData.effectiveFrom,
+        effectiveTo: formData.effectiveTo ?? '',
         departmentName: effectiveDept,
       })
     }
     if (mode === 'multi') {
       return onSubmitBatch({
         mode: 'multi',
-        employeeIds: selectedEmployeeIds,
+        userIds: selectedEmployeeIds,
         shiftId: formData.shiftId,
-        effectiveStartDate: formData.effectiveStartDate,
-        effectiveEndDate: formData.effectiveEndDate,
+        effectiveFrom: formData.effectiveFrom,
+        effectiveTo: formData.effectiveTo ?? '',
       })
     }
   }
 
   return (
-    <div className="relative w-full max-w-xl bg-surface-card rounded-2xl shadow-2xl border border-border-subtle overflow-hidden flex flex-col max-h-[92vh]">
-      {/* Header Modal */}
-      <div className="flex items-center justify-between px-6 py-4 border-b border-border-subtle bg-slate-50/70 shrink-0">
-        <div className="flex items-center gap-2.5">
-          <div className="w-8 h-8 rounded-lg bg-indigo-100 text-brand-primary flex items-center justify-center">
-            <Calendar className="w-4 h-4" />
-          </div>
-          <div>
-            <DialogTitle className="font-bold text-base text-text-primary">
-              Phân Ca Nhân Sự Theo Khoảng Ngày
-            </DialogTitle>
-            <p className="text-xs text-text-secondary">
-              Gán ca làm việc theo phòng ban, danh sách hàng loạt hoặc từng cá nhân
-            </p>
-          </div>
-        </div>
-        <button
-          type="button"
-          onClick={handleClose}
-          aria-label="Đóng"
-          className="p-1.5 rounded-lg text-text-secondary hover:text-text-primary hover:bg-slate-100 transition-colors cursor-pointer"
-        >
-          <X className="w-4 h-4" />
-        </button>
-      </div>
-
+    <div className="flex flex-col flex-1 overflow-hidden">
       {/* Form Modal */}
-      <form onSubmit={handleFormSubmit} className="p-6 space-y-4 flex-1 overflow-y-auto">
+      <form onSubmit={handleFormSubmit} className="px-6 py-4 space-y-4 flex-1 overflow-y-auto">
         <div className="grid grid-cols-3 gap-1 p-1 bg-slate-100 rounded-xl border border-slate-200">
-          <button
+          <Button
             type="button"
+            variant="ghost"
+            size="sm"
             data-testid="mode-department-btn"
             onClick={() => setMode('department')}
-            className={`py-1.5 px-2 text-xs font-semibold rounded-lg transition-all cursor-pointer flex items-center justify-center gap-1.5 ${
-              mode === 'department' ? 'bg-white text-indigo-700 shadow-xs' : 'text-slate-600 hover:text-slate-900'
+            className={`h-auto min-h-0 py-1.5 px-2 text-xs font-semibold rounded-lg flex items-center justify-center gap-1.5 ${
+              mode === 'department'
+                ? 'bg-white text-indigo-700 shadow-xs hover:bg-white hover:text-indigo-700'
+                : 'text-slate-600 hover:text-slate-900 hover:bg-transparent'
             }`}
           >
             <Building2 className="w-3.5 h-3.5" />
-            <span>Theo Phòng Ban</span>
-          </button>
-          <button
+            <span>Theo phòng ban</span>
+          </Button>
+          <Button
             type="button"
+            variant="ghost"
+            size="sm"
             data-testid="mode-multi-btn"
             onClick={() => setMode('multi')}
-            className={`py-1.5 px-2 text-xs font-semibold rounded-lg transition-all cursor-pointer flex items-center justify-center gap-1.5 ${
-              mode === 'multi' ? 'bg-white text-indigo-700 shadow-xs' : 'text-slate-600 hover:text-slate-900'
+            className={`h-auto min-h-0 py-1.5 px-2 text-xs font-semibold rounded-lg flex items-center justify-center gap-1.5 ${
+              mode === 'multi'
+                ? 'bg-white text-indigo-700 shadow-xs hover:bg-white hover:text-indigo-700'
+                : 'text-slate-600 hover:text-slate-900 hover:bg-transparent'
             }`}
           >
             <CheckSquare className="w-3.5 h-3.5" />
-            <span>Chọn Hàng Loạt</span>
-          </button>
-          <button
+            <span>Chọn hàng loạt</span>
+          </Button>
+          <Button
             type="button"
+            variant="ghost"
+            size="sm"
             data-testid="mode-single-btn"
             onClick={() => setMode('single')}
-            className={`py-1.5 px-2 text-xs font-semibold rounded-lg transition-all cursor-pointer flex items-center justify-center gap-1.5 ${
-              mode === 'single' ? 'bg-white text-indigo-700 shadow-xs' : 'text-slate-600 hover:text-slate-900'
+            className={`h-auto min-h-0 py-1.5 px-2 text-xs font-semibold rounded-lg flex items-center justify-center gap-1.5 ${
+              mode === 'single'
+                ? 'bg-white text-indigo-700 shadow-xs hover:bg-white hover:text-indigo-700'
+                : 'text-slate-600 hover:text-slate-900 hover:bg-transparent'
             }`}
           >
             <UserCheck className="w-3.5 h-3.5" />
-            <span>Từng Cá Nhân</span>
-          </button>
+            <span>Từng cá nhân</span>
+          </Button>
         </div>
 
         {formError && (
-          <div data-testid="assign-form-error" className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-status-danger text-xs flex items-center gap-2">
+          <div
+            data-testid="assign-form-error"
+            className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-status-danger text-xs flex items-center gap-2"
+          >
             <AlertTriangle className="w-4 h-4 shrink-0" />
             <span>{formError}</span>
           </div>
         )}
 
         {overlapConflict && (
-          <div data-testid="overlap-conflict-suggestion-box" className="p-4 rounded-xl bg-indigo-50/80 border border-indigo-200 text-indigo-950 space-y-2.5">
+          <div
+            data-testid="overlap-conflict-suggestion-box"
+            className="p-4 rounded-xl bg-indigo-50/80 border border-indigo-200 text-indigo-950 space-y-2.5"
+          >
             <div className="flex items-center gap-2 font-bold text-xs text-indigo-900">
               <Clock className="w-4 h-4 text-indigo-600" />
-              <span>Gợi Ý Khoảng Trống Khả Dụng Tiếp Theo</span>
+              <span>Gợi ý khoảng trống khả dụng tiếp theo</span>
             </div>
             <p className="text-2xs text-indigo-800 leading-relaxed">
               Hệ thống đã tự động tính toán khoảng thời gian trống không bị giao thoa cho nhân sự này:
@@ -221,15 +238,17 @@ const AssignShiftDrawerContent: React.FC<AssignShiftDrawerProps> = ({
               <span>{overlapConflict.suggestedEndDate || '—'}</span>
             </div>
             {overlapConflict.suggestedStartDate && (
-              <button
+              <Button
                 type="button"
+                variant="primary"
+                size="sm"
                 onClick={onApplySuggestedSlot}
                 data-testid="apply-suggested-slot-btn"
-                className="w-full py-1.5 px-3 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-semibold text-xs transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
+                className="w-full h-auto min-h-0 py-1.5 px-3 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-semibold text-xs"
               >
                 <Check className="w-3.5 h-3.5" />
-                <span>Áp Dụng Khoảng Trống Này</span>
-              </button>
+                <span>Áp dụng khoảng trống này</span>
+              </Button>
             )}
           </div>
         )}
@@ -258,8 +277,8 @@ const AssignShiftDrawerContent: React.FC<AssignShiftDrawerProps> = ({
 
         {mode === 'single' && (
           <SingleAssignSection
-            employeeId={formData.employeeId}
-            onChangeEmployeeId={(employeeId) => onChangeFormData((prev) => ({ ...prev, employeeId }))}
+            employeeId={formData.userId}
+            onChangeEmployeeId={(userId) => onChangeFormData((prev) => ({ ...prev, userId }))}
             employees={employees}
             isLoadingEmployees={isLoadingEmployees}
           />
@@ -267,31 +286,33 @@ const AssignShiftDrawerContent: React.FC<AssignShiftDrawerProps> = ({
 
         {/* Chọn ca làm việc */}
         <div className="space-y-1.5">
-          <Label className="text-xs font-semibold text-text-secondary">
+          <Label htmlFor="select-assign-shift" className="text-xs font-semibold text-text-secondary">
             Chọn ca làm việc <span className="text-status-danger">*</span>
           </Label>
-          <select
-            value={formData.shiftId}
-            onChange={(e) => onChangeFormData((prev) => ({ ...prev, shiftId: Number(e.target.value) }))}
+          <SearchableCombobox
+            id="select-assign-shift"
             data-testid="select-assign-shift"
-            aria-invalid={Boolean(fieldErrors?.shiftId)}
-            className={`w-full px-3 py-2 text-xs rounded-xl border bg-white cursor-pointer ${
-              fieldErrors?.shiftId ? 'border-status-danger ring-1 ring-status-danger' : 'border-border-subtle'
-            }`}
-          >
-            <option value={0}>-- Chọn ca làm việc --</option>
-            {activeShifts.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.name} ({s.shiftCode}) [{s.startTime} - {s.endTime}]
-              </option>
-            ))}
-          </select>
+            size="md"
+            searchable={activeShifts.length > 15}
+            clearable={false}
+            value={formData.shiftId > 0 ? String(formData.shiftId) : ''}
+            onChange={(val) =>
+              onChangeFormData((prev) => ({ ...prev, shiftId: val ? Number(val) : 0 }))
+            }
+            options={activeShifts.map((s) => ({
+              value: String(s.id),
+              label: `${s.shiftName || s.name} (${s.shiftCode}) [${s.startTime} - ${s.endTime}]`,
+            }))}
+            placeholder="-- Chọn ca làm việc --"
+            hasError={Boolean(fieldErrors?.shiftId)}
+          />
           {fieldErrors?.shiftId && (
             <p className="text-2xs text-status-danger">{fieldErrors.shiftId}</p>
           )}
           {selectedShift && !fieldErrors?.shiftId && (
             <p className="text-2xs text-indigo-700 font-medium">
-              Ca đã chọn: {selectedShift.name} ({selectedShift.startTime} - {selectedShift.endTime})
+              Ca đã chọn: {selectedShift.shiftName || selectedShift.name} ({selectedShift.startTime} -{' '}
+              {selectedShift.endTime})
             </p>
           )}
         </div>
@@ -308,28 +329,31 @@ const AssignShiftDrawerContent: React.FC<AssignShiftDrawerProps> = ({
             }
             type="date"
             error={fieldErrors?.effectiveFrom || fieldErrors?.effectiveStartDate}
-            value={formData.effectiveStartDate}
-            onChange={(e) => onChangeFormData((prev) => ({ ...prev, effectiveStartDate: e.target.value }))}
+            value={formData.effectiveFrom}
+            onChange={(e) =>
+              onChangeFormData((prev) => ({ ...prev, effectiveFrom: e.target.value }))
+            }
             className="font-mono"
           />
           <Input
             id="input-assign-end-date"
             data-testid="input-assign-end-date"
-            label={
-              <>
-                Đến ngày <span className="text-status-danger">*</span>
-              </>
-            }
+            label="Đến ngày (tùy chọn)"
             type="date"
             error={fieldErrors?.effectiveTo || fieldErrors?.effectiveEndDate}
-            value={formData.effectiveEndDate}
-            onChange={(e) => onChangeFormData((prev) => ({ ...prev, effectiveEndDate: e.target.value }))}
+            value={formData.effectiveTo ?? ''}
+            onChange={(e) =>
+              onChangeFormData((prev) => ({ ...prev, effectiveTo: e.target.value }))
+            }
             className="font-mono"
           />
         </div>
 
         {progressText && (
-          <div data-testid="batch-assign-progress-banner" className="p-3 rounded-xl bg-indigo-50 border border-indigo-200 text-indigo-900 text-xs flex items-center gap-2">
+          <div
+            data-testid="batch-assign-progress-banner"
+            className="p-3 rounded-xl bg-indigo-50 border border-indigo-200 text-indigo-900 text-xs flex items-center gap-2"
+          >
             <div className="w-3.5 h-3.5 border-2 border-indigo-600 border-t-transparent rounded-full animate-spin shrink-0" />
             <span>{progressText}</span>
           </div>
@@ -341,7 +365,8 @@ const AssignShiftDrawerContent: React.FC<AssignShiftDrawerProps> = ({
         <div className="text-xs text-slate-500 font-medium">
           {mode === 'department' && effectiveDept && (
             <span>
-              Áp dụng: <strong className="text-indigo-700">{departmentEmployees.length} nhân sự</strong> ({effectiveDept})
+              Áp dụng: <strong className="text-indigo-700">{departmentEmployees.length} nhân sự</strong>{' '}
+              ({effectiveDept})
             </span>
           )}
           {mode === 'multi' && (
@@ -353,12 +378,7 @@ const AssignShiftDrawerContent: React.FC<AssignShiftDrawerProps> = ({
         </div>
 
         <div className="flex items-center gap-2.5">
-          <Button
-            type="button"
-            variant="secondary"
-            size="sm"
-            onClick={handleClose}
-          >
+          <Button type="button" variant="secondary" size="sm" onClick={handleClose}>
             Hủy bỏ
           </Button>
           <Button
@@ -376,10 +396,10 @@ const AssignShiftDrawerContent: React.FC<AssignShiftDrawerProps> = ({
             ) : (
               <span>
                 {mode === 'department'
-                  ? `Phân Ca Cho Phòng Ban (${departmentEmployees.length})`
+                  ? `Phân ca cho phòng ban (${departmentEmployees.length})`
                   : mode === 'multi'
-                    ? `Phân Ca Hàng Loạt (${selectedEmployeeIds.length})`
-                    : 'Xác Nhận Phân Ca'}
+                    ? `Phân ca hàng loạt (${selectedEmployeeIds.length})`
+                    : 'Xác nhận phân ca'}
               </span>
             )}
           </Button>
@@ -389,16 +409,38 @@ const AssignShiftDrawerContent: React.FC<AssignShiftDrawerProps> = ({
   )
 }
 
-export const AssignShiftDrawer: React.FC<AssignShiftDrawerProps> = (props) => {
+export const AssignShiftModal: React.FC<AssignShiftModalProps> = (props) => {
+  const [isDirty, setIsDirty] = useState(false)
+
+  const handleClose = () => {
+    setIsDirty(false)
+    props.onClose()
+  }
+
   return (
-    <Dialog open={props.isOpen} onOpenChange={(open) => !open && props.onClose()}>
-      <DialogContent
-        data-testid="assign-shift-drawer"
-        hideCloseButton
-        className="p-0 max-w-xl border-0 bg-transparent shadow-none"
-      >
-        <AssignShiftDrawerContent key={props.isOpen ? 'open' : 'closed'} {...props} />
-      </DialogContent>
-    </Dialog>
+    <Modal
+      isOpen={props.isOpen}
+      onClose={handleClose}
+      size="xl"
+      isDirty={isDirty}
+      dataTestId="assign-shift-drawer"
+      contentClassName="p-0 flex flex-col overflow-hidden"
+      icon={
+        <div className="w-8 h-8 rounded-lg bg-indigo-100 text-brand-primary flex items-center justify-center">
+          <Calendar className="w-4 h-4" />
+        </div>
+      }
+      title="Phân ca nhân sự theo khoảng ngày"
+      description="Gán ca làm việc theo phòng ban, danh sách hàng loạt hoặc từng cá nhân"
+    >
+      <AssignShiftModalContent
+        key={props.isOpen ? 'open' : 'closed'}
+        {...props}
+        onClose={handleClose}
+        onDirtyChange={setIsDirty}
+      />
+    </Modal>
   )
 }
+
+export const AssignShiftDrawer = AssignShiftModal

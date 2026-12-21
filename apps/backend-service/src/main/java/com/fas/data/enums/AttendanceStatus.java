@@ -8,5 +8,6 @@ public enum AttendanceStatus {
     LATE,
     EARLY_LEAVE,
     OVERTIME,
-    ANOMALOUS
+    ANOMALOUS,
+    INCOMPLETE
 }

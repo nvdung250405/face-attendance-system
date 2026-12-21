@@ -17,55 +17,87 @@ vi.mock('@/services/attendanceService', () => ({
 describe('BulkAdjustAttendanceModal (F-SPEC-01 Resilient Bulk Processing)', () => {
   const mockRecords: AttendanceRecord[] = [
     {
+      id: 101,
+      userId: 1,
       recordId: 101,
       employeeId: 1,
       employeeCode: 'NV-001',
       fullName: 'Nguyễn Văn A',
+      departmentName: 'Phòng Kỹ thuật',
       department: 'Phòng Kỹ thuật',
       punchTimestamp: '2026-10-15T08:45:00.000Z',
+      siteTimezone: 'Asia/Ho_Chi_Minh',
+      workDate: '2026-10-15',
       punchType: 'CHECK_IN',
-      verificationMethod: 'VERIFICATION_FACE',
+      captureSource: 'KIOSK_FACE',
+      verificationMethod: 'KIOSK_FACE',
       status: 'LATE',
       lateMinutes: 15,
+      overtimeMinutes: 0,
+      isOfflineSync: false,
       kioskId: 'KIOSK-01',
     },
     {
+      id: 102,
+      userId: 2,
       recordId: 102,
       employeeId: 2,
       employeeCode: 'NV-002',
       fullName: 'Trần Thị B',
+      departmentName: 'Phòng Nhân sự',
       department: 'Phòng Nhân sự',
       punchTimestamp: '2026-10-15T08:50:00.000Z',
+      siteTimezone: 'Asia/Ho_Chi_Minh',
+      workDate: '2026-10-15',
       punchType: 'CHECK_IN',
-      verificationMethod: 'VERIFICATION_FACE',
+      captureSource: 'KIOSK_FACE',
+      verificationMethod: 'KIOSK_FACE',
       status: 'LATE',
       lateMinutes: 20,
+      overtimeMinutes: 0,
+      isOfflineSync: false,
       kioskId: 'KIOSK-01',
     },
     {
+      id: 103,
+      userId: 3,
       recordId: 103,
       employeeId: 3,
       employeeCode: 'NV-003',
       fullName: 'Lê Văn C',
+      departmentName: 'Phòng Kế toán',
       department: 'Phòng Kế toán',
       punchTimestamp: '2026-10-15T08:55:00.000Z',
+      siteTimezone: 'Asia/Ho_Chi_Minh',
+      workDate: '2026-10-15',
       punchType: 'CHECK_IN',
-      verificationMethod: 'VERIFICATION_FACE',
+      captureSource: 'KIOSK_FACE',
+      verificationMethod: 'KIOSK_FACE',
       status: 'LATE',
       lateMinutes: 25,
+      overtimeMinutes: 0,
+      isOfflineSync: false,
       kioskId: 'KIOSK-01',
     },
     {
+      id: 104,
+      userId: 4,
       recordId: 104,
       employeeId: 4,
       employeeCode: 'NV-004',
       fullName: 'Phạm Thị D',
+      departmentName: 'Phòng Kinh doanh',
       department: 'Phòng Kinh doanh',
       punchTimestamp: '2026-10-15T09:00:00.000Z',
+      siteTimezone: 'Asia/Ho_Chi_Minh',
+      workDate: '2026-10-15',
       punchType: 'CHECK_IN',
-      verificationMethod: 'VERIFICATION_FACE',
+      captureSource: 'KIOSK_FACE',
+      verificationMethod: 'KIOSK_FACE',
       status: 'LATE',
       lateMinutes: 30,
+      overtimeMinutes: 0,
+      isOfflineSync: false,
       kioskId: 'KIOSK-01',
     },
   ]
@@ -84,6 +116,7 @@ describe('BulkAdjustAttendanceModal (F-SPEC-01 Resilient Bulk Processing)', () =
         isOpen={true}
         onClose={mockClose}
         selectedRecords={mockRecords}
+        onSubmitAdjust={attendanceService.adjustAttendance}
         onSuccess={mockSuccess}
       />
     )
@@ -118,6 +151,7 @@ describe('BulkAdjustAttendanceModal (F-SPEC-01 Resilient Bulk Processing)', () =
         isOpen={true}
         onClose={mockClose}
         selectedRecords={mockRecords}
+        onSubmitAdjust={attendanceService.adjustAttendance}
         onSuccess={mockSuccess}
       />
     )
@@ -160,6 +194,7 @@ describe('BulkAdjustAttendanceModal (F-SPEC-01 Resilient Bulk Processing)', () =
         isOpen={true}
         onClose={mockClose}
         selectedRecords={mockRecords}
+        onSubmitAdjust={attendanceService.adjustAttendance}
         onSuccess={mockSuccess}
       />
     )
@@ -180,6 +215,7 @@ describe('BulkAdjustAttendanceModal (F-SPEC-01 Resilient Bulk Processing)', () =
         isOpen={true}
         onClose={mockClose}
         selectedRecords={[...mockRecords]}
+        onSubmitAdjust={attendanceService.adjustAttendance}
         onSuccess={mockSuccess}
       />
     )
@@ -200,6 +236,7 @@ describe('BulkAdjustAttendanceModal (F-SPEC-01 Resilient Bulk Processing)', () =
         isOpen={true}
         onClose={mockClose}
         selectedRecords={mockRecords}
+        onSubmitAdjust={attendanceService.adjustAttendance}
         onSuccess={mockSuccess}
       />
     )

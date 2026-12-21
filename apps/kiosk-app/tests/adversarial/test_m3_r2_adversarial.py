@@ -1,5 +1,7 @@
 """Adversarial stress test suite for Milestone 3 Remediation Round 2.
 
+# Implements: FR-06 | Ref: PR-05, ADR-0001
+
 Empirical verification of:
 1. Directional Guidance Kinematics:
    - FRONTAL yaw error feedback: neutral (0.0°), negative yaw (-5.01°, -7°, -12°, -25°)
@@ -178,7 +180,11 @@ class TestDirectionalGuidanceKinematics:
         """Kiểm tra EnrollmentController tích hợp phản xạ đúng chỉ dẫn điều hướng vào statusMessage."""
         detector = MagicMock()
         extractor = MagicMock()
-        controller = EnrollmentController(detector=detector, extractor=extractor)
+        controller = EnrollmentController(
+            detector=detector,
+            extractor=extractor,
+            allow_no_liveness=True,
+        )
         controller._current_step = 2  # Capture mode
         controller._current_pose_index = 0  # FRONTAL
 

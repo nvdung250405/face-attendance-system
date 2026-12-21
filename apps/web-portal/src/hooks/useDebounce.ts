@@ -35,6 +35,14 @@ export function useDebouncedCallback<T extends (...args: unknown[]) => unknown>(
     callbackRef.current = callback
   }, [callback])
 
+  useEffect(() => {
+    return () => {
+      if (timeoutRef.current) {
+        clearTimeout(timeoutRef.current)
+      }
+    }
+  }, [])
+
   return useCallback(
     (...args: Parameters<T>) => {
       if (timeoutRef.current) {

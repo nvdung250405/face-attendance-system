@@ -1,4 +1,6 @@
-"""Bộ ca kiểm thử tự động UI/UX phân hệ Kiosk theo ui-ux-test-plan.md.
+"""Bộ ca kiểm thử tự động UI/UX phân hệ Kiosk theo ui-ux.yaml.
+
+# Implements: FR-01..FR-07, UI-19..UI-23 | Ref: ADR-0001, ADR-0005
 
 Bao gồm:
 - TST-KSK-UX-001: Kiểm thử Máy trạng thái Khung Oval 4 Màu (Standby -> Aligning -> Success -> Rejected)
@@ -20,6 +22,7 @@ from core.vision.gallery_matcher import GalleryCacheManager
 from presentation.controllers.enrollment_controller import EnrollmentController
 from presentation.controllers.pin_controller import PinController
 from presentation.viewmodels.kiosk_view_model import KioskViewModel, OvalState
+from presentation.workers.inference_worker import InferenceWorker
 
 # ==============================================================================
 # Helper fixtures / mocks
@@ -58,7 +61,7 @@ def _create_mock_detection(
 
 
 def test_tst_ksk_ux_001_oval_four_color_state_machine(qapp):
-    """TST-KSK-UX-001: Máy trạng thái Khung Oval 4 Màu.
+    """TST-KSK-UX-001: Máy trạng thái Khung Oval 4 Màu qua InferenceWorker -> KioskViewModel.
 
     Chuyển đổi chính xác 4 màu & trạng thái:
     1. Standby (IDLE): Màu #64748B, thông điệp mời nhìn thẳng vào khung oval.
@@ -66,20 +69,19 @@ def test_tst_ksk_ux_001_oval_four_color_state_machine(qapp):
     3. Success: Màu #10B981, tia laser pulse scan, phát tín hiệu âm thanh thành công.
     4. Rejected (ERROR): Màu #EF4444, cảnh báo rung lắc và thông báo từ chối.
     """
-    # 1. Trạng thái khởi tạo: Standby (IDLE)
     detector = MagicMock()
     detector.detect_face.return_value = None
 
-    vm = KioskViewModel(detector=detector)
+    worker_idle = InferenceWorker(detector=detector)
+    vm = KioskViewModel(inference_worker=worker_idle)
     assert vm.ovalState == OvalState.IDLE
     assert "nhìn vào khung hình" in vm.message.lower()
 
-    # Ánh xạ màu chuẩn theo spec UI-KSK-004 -> UI-KSK-007
     color_map = {
-        OvalState.IDLE: "#64748B",  # Xám Slate (Standby)
-        OvalState.ALIGNING: "#F59E0B",  # Vàng Hổ phách (Aligning)
-        OvalState.SUCCESS: "#10B981",  # Xanh Emerald (Success)
-        OvalState.ERROR: "#EF4444",  # Đỏ Cảnh báo (Rejected)
+        OvalState.IDLE: "#64748B",
+        OvalState.ALIGNING: "#F59E0B",
+        OvalState.SUCCESS: "#10B981",
+        OvalState.ERROR: "#EF4444",
     }
 
     assert color_map[vm.ovalState] == "#64748B"
@@ -87,7 +89,9 @@ def test_tst_ksk_ux_001_oval_four_color_state_machine(qapp):
     # 2. Chuyển sang Căn chỉnh (Aligning): Phát hiện mặt lệch/nghiêng
     detector.detect_face.return_value = _create_mock_detection(is_tilted=True)
     dummy_frame = np.zeros((480, 640, 3), dtype=np.uint8)
-    vm.process_camera_frame(dummy_frame)
+    vm.setStandby(False)
+    worker_idle._process_frame(dummy_frame)
+    qapp.processEvents()
     assert vm.ovalState == OvalState.ALIGNING
     assert color_map[vm.ovalState] == "#F59E0B"
     assert "giữ thẳng mặt" in vm.message.lower()
@@ -95,6 +99,7 @@ def test_tst_ksk_ux_001_oval_four_color_state_machine(qapp):
     # 3. Chuyển sang Thành công (Success): Mặt chuẩn + Liveness Pass + Match >= 0.65
     detector.detect_face.return_value = _create_mock_detection(is_tilted=False)
     liveness_gate = MagicMock()
+    liveness_gate.threshold = 0.85
     liveness_gate.predict.return_value = 0.98
 
     extractor = MagicMock()
@@ -102,34 +107,43 @@ def test_tst_ksk_ux_001_oval_four_color_state_machine(qapp):
     extractor.extract_vector.return_value = np.random.randn(512).astype(np.float32)
 
     matcher = MagicMock(spec=GalleryCacheManager)
+    matcher.is_cache_expired.return_value = False
     matcher.match.return_value = (1001, 0.92)
 
-    vm_success = KioskViewModel(
+    worker_success = InferenceWorker(
         detector=detector,
         liveness_gate=liveness_gate,
         extractor=extractor,
         gallery_matcher=matcher,
         stability_threshold=1,
+        liveness_smoothing_window=1,
     )
+    vm_success = KioskViewModel(gallery_matcher=matcher, inference_worker=worker_success)
     vm_success.setStandby(False)
-    vm_success.process_camera_frame(dummy_frame)
+    worker_success._process_frame(dummy_frame)
+    qapp.processEvents()
     assert vm_success.ovalState == OvalState.SUCCESS
     assert color_map[vm_success.ovalState] == "#10B981"
     assert "thành công" in vm_success.message.lower()
 
-    # 4. Chuyển sang Từ chối (Rejected): Liveness Fail / Spoofing
+    # 4. Chuyển sang Từ chối (Rejected): Liveness Fail / Spoofing (3-frame smoothing)
     liveness_fail = MagicMock()
-    liveness_fail.predict.return_value = 0.15  # Thấp hơn ngưỡng 0.85
+    liveness_fail.threshold = 0.85
+    liveness_fail.predict.return_value = 0.15
 
-    vm_reject = KioskViewModel(
+    worker_reject = InferenceWorker(
         detector=detector,
         liveness_gate=liveness_fail,
         extractor=extractor,
         gallery_matcher=matcher,
         stability_threshold=1,
+        liveness_smoothing_window=3,
     )
+    vm_reject = KioskViewModel(gallery_matcher=matcher, inference_worker=worker_reject)
     vm_reject.setStandby(False)
-    vm_reject.process_camera_frame(dummy_frame)
+    for _ in range(3):
+        worker_reject._process_frame(dummy_frame)
+    qapp.processEvents()
     assert vm_reject.ovalState == OvalState.ERROR
     assert color_map[vm_reject.ovalState] == "#EF4444"
     assert "không hợp lệ" in vm_reject.message.lower() or "giả mạo" in vm_reject.message.lower()
@@ -269,7 +283,31 @@ def test_tst_ksk_ux_004_in_viewport_enrollment_flow(qapp):
       * Modal tự động hiện lại (isOpen = True, opacity = 1.0).
       * Hiển thị thông báo thành công và hình ảnh đã lưu.
     """
-    mock_client = MagicMock(spec=httpx.Client)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/verify-otp"):
+            return httpx.Response(
+                200,
+                json={
+                    "sessionToken": "sess-ux-004",
+                    "expiresAt": "2026-10-13T09:00:00+07:00",
+                    "enrollmentSessionId": 5001,
+                    "userId": 1009,
+                    "employeeCode": "EMP-1009",
+                    "fullName": "Tran Van B",
+                    "sessionPurpose": "INITIAL_ENROLL",
+                },
+            )
+        return httpx.Response(
+            200,
+            json={
+                "userId": 1009,
+                "biometricStatus": "ENROLLED",
+                "enrolledAt": "2026-10-13T08:45:00+07:00",
+            },
+        )
+
+    mock_client = httpx.Client(transport=httpx.MockTransport(handler))
     detector = MagicMock()
     detector.detect_face.return_value = _create_mock_detection()
 
@@ -296,64 +334,48 @@ def test_tst_ksk_ux_004_in_viewport_enrollment_flow(qapp):
 
     def sync_dialog_visibility(step: int):
         if step == 2:
-            # Bước 2: Tự ẩn hoàn toàn in-viewport
             dialog_ui["isOpen"] = False
             dialog_ui["opacity"] = 0.0
         elif step == 3:
-            # Bước 3: Tự hiện lại hoàn tất
             dialog_ui["isOpen"] = True
             dialog_ui["opacity"] = 1.0
 
     controller.currentStepChanged.connect(sync_dialog_visibility)
 
-    # 1. Bước 1: Khởi tạo
     assert controller.currentStep == 1
     assert dialog_ui["isOpen"] is True
     assert dialog_ui["opacity"] == 1.0
 
-    # Nhập OTP 6 số
     for d in "987654":
         controller.appendOtpDigit(d)
     assert controller.currentOtp == "987654"
 
-    # Server trả về xác thực OTP thành công
-    mock_client.post.return_value = httpx.Response(
-        200,
-        json={"employeeId": 1009, "employeeName": "Tran Van B"},
-    )
     is_otp_valid = controller.verifyOtp()
     assert is_otp_valid is True
 
-    # 2. Bước 2: Modal tự động ẩn hoàn toàn
     assert controller.currentStep == 2
     assert dialog_ui["isOpen"] is False
     assert dialog_ui["opacity"] == 0.0
 
-    # Thu thập 3 ảnh mẫu đạt chuẩn
     controller.quality_checker = MagicMock()
     mock_report = MagicMock()
     mock_report.is_passed = True
     mock_report.feedback_message = "Khuôn mặt đạt chuẩn!"
     controller.quality_checker.evaluate.return_value = mock_report
 
-    mock_client.post.return_value = httpx.Response(200, json={"status": "SUCCESS"})
     dummy_frame = np.ones((480, 640, 3), dtype=np.uint8) * 128
 
-    # Frame 1: 1/3 (33%)
     controller.process_capture_frame(dummy_frame)
     assert pytest.approx(controller.progressPercent, 0.05) == 0.33
     assert dialog_ui["isOpen"] is False
 
-    # Frame 2: 2/3 (66%)
     controller.process_capture_frame(dummy_frame)
     assert pytest.approx(controller.progressPercent, 0.05) == 0.66
     assert dialog_ui["isOpen"] is False
 
-    # Frame 3: 3/3 (100%) -> Hoàn tất thu mẫu, tự động chuyển sang Bước 3
     controller.process_capture_frame(dummy_frame)
     assert controller.progressPercent == 1.0
 
-    # 3. Bước 3: Modal tự động hiện lại thành công
     assert controller.currentStep == 3
     assert dialog_ui["isOpen"] is True
     assert dialog_ui["opacity"] == 1.0

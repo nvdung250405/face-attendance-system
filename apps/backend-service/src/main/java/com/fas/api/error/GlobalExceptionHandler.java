@@ -1,15 +1,21 @@
 package com.fas.api.error;
 
-import com.fas.api.dto.ApiResponse;
+import com.fas.common.util.TimeConstants;
 import com.fas.common.error.ApiErrorCode;
 import com.fas.common.error.ApiException;
+import com.fas.security.CorrelationIdFilter;
 import jakarta.servlet.http.HttpServletRequest;
+import jakarta.validation.ConstraintViolation;
+import jakarta.validation.ConstraintViolationException;
+import jakarta.validation.Path;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.slf4j.MDC;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.security.access.AccessDeniedException;
+import org.springframework.util.StringUtils;
 import org.springframework.validation.BindException;
 import org.springframework.validation.FieldError;
 import org.springframework.validation.ObjectError;
@@ -90,6 +96,32 @@ public class GlobalExceptionHandler {
                 invalidParams.add(new InvalidParam(ex.getMethod().getName(), error.getDefaultMessage())));
 
         return problemDetail(ApiErrorCode.VALIDATION_FAILED, INVALID_PARAMS_DETAIL, invalidParams, request);
+    }
+
+    /**
+     * Xử lý vi phạm ràng buộc Bean Validation khai báo trực tiếp trên controller gắn {@code @Validated}.
+     */
+    @ExceptionHandler(ConstraintViolationException.class)
+    public ProblemDetail handleConstraintViolation(ConstraintViolationException ex, HttpServletRequest request) {
+        List<InvalidParam> invalidParams = new ArrayList<>();
+        for (ConstraintViolation<?> violation : ex.getConstraintViolations()) {
+            String fieldName = extractLeafParameterName(violation.getPropertyPath());
+            invalidParams.add(new InvalidParam(fieldName, violation.getMessage()));
+        }
+        return problemDetail(ApiErrorCode.VALIDATION_FAILED, INVALID_PARAMS_DETAIL, invalidParams, request);
+    }
+
+    private String extractLeafParameterName(Path propertyPath) {
+        String leaf = "param";
+        if (propertyPath == null) {
+            return leaf;
+        }
+        for (Path.Node node : propertyPath) {
+            if (node.getName() != null && !node.getName().isBlank()) {
+                leaf = node.getName();
+            }
+        }
+        return leaf;
     }
 
     /**
@@ -200,7 +232,11 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(ApiException.class)
     public ProblemDetail handleApiException(ApiException ex, HttpServletRequest request) {
         logger.warn("Lỗi nghiệp vụ tại {}: code={}, message={}", request.getRequestURI(), ex.getErrorCode(), ex.getMessage());
-        return problemDetail(ex.getErrorCode(), ex.getMessage(), List.of(), request);
+        ProblemDetail problem = problemDetail(ex.getErrorCode(), ex.getMessage(), List.of(), request);
+        if (ex.getExtensions() != null && !ex.getExtensions().isEmpty()) {
+            ex.getExtensions().forEach(problem::setProperty);
+        }
+        return problem;
     }
 
     @ExceptionHandler(DataIntegrityViolationException.class)
@@ -214,7 +250,8 @@ public class GlobalExceptionHandler {
         problemDetail.setInstance(URI.create(request.getRequestURI()));
         problemDetail.setProperty("code", ApiErrorCode.DATA_INTEGRITY_VIOLATION.name());
         problemDetail.setProperty("message", "Dữ liệu bị trùng lặp hoặc vi phạm ràng buộc toàn vẹn dữ liệu.");
-        problemDetail.setProperty("timestamp", OffsetDateTime.now(ApiResponse.VIETNAM_ZONE));
+        problemDetail.setProperty("timestamp", OffsetDateTime.now(TimeConstants.VIETNAM_ZONE));
+        attachCorrelationId(problemDetail);
         return problemDetail;
     }
 
@@ -245,13 +282,21 @@ public class GlobalExceptionHandler {
         problemDetail.setProperty("code", code.name());
         // Trường `message` giữ tương thích với máy khách Kiosk hiện hành (đọc message/code khi gặp lỗi).
         problemDetail.setProperty("message", detail);
-        problemDetail.setProperty("timestamp", OffsetDateTime.now(ApiResponse.VIETNAM_ZONE));
+        problemDetail.setProperty("timestamp", OffsetDateTime.now(TimeConstants.VIETNAM_ZONE));
 
         List<InvalidParam> distinctInvalidParams = invalidParams.stream().distinct().toList();
         if (!distinctInvalidParams.isEmpty()) {
             problemDetail.setProperty("invalidParams", distinctInvalidParams);
         }
 
+        attachCorrelationId(problemDetail);
         return problemDetail;
+    }
+
+    private void attachCorrelationId(ProblemDetail problemDetail) {
+        String correlationId = MDC.get(CorrelationIdFilter.MDC_KEY);
+        if (StringUtils.hasText(correlationId)) {
+            problemDetail.setProperty(CorrelationIdFilter.MDC_KEY, correlationId);
+        }
     }
 }

@@ -28,6 +28,18 @@ class JwtTokenProviderTest {
 
         assertEquals(username, tokenProvider.getUsernameFromToken(token));
         assertEquals(role, tokenProvider.getRoleFromToken(token));
+        assertEquals(1, tokenProvider.getTokenVersionFromToken(token));
+    }
+
+    @Test
+    @DisplayName("Wave1: Mặc định JWT TTL là 15 phút và nhúng đúng token_version")
+    void testDefault15MinTtlAndTokenVersionClaim() {
+        JwtTokenProvider defaultProvider = new JwtTokenProvider(secret, null, null);
+        assertEquals(15 * 60_000L, defaultProvider.getExpirationMillis());
+
+        String token = defaultProvider.generateToken("user@fas.com", "EMPLOYEE", 7);
+        assertTrue(defaultProvider.validateToken(token));
+        assertEquals(7, defaultProvider.getTokenVersionFromToken(token));
     }
 
     @Test

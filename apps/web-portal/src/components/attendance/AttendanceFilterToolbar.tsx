@@ -1,24 +1,36 @@
 /**
- * AttendanceFilterToolbar: Thanh công cụ lọc dữ liệu chấm công đa chiều (ARCH-02, TASK-WEB-019).
+ * AttendanceFilterToolbar: Thanh công cụ lọc dữ liệu chấm công đa chiều [UI-03, FR-16].
+ * Sử dụng Site & Department từ siteDepartmentService (loại bỏ danh sách phòng ban tĩnh).
  */
 
-import React from 'react'
-import { FilterToolbar } from '@/components/ui'
-import { DEPARTMENTS } from '@/constants/departments'
-import type { AttendanceStatus, VerificationMethod } from '@/types'
+import React, { useMemo } from 'react'
+import { FilterToolbar, SearchableCombobox } from '@/components/ui'
+import { getAttendanceStatusLabel, getCaptureSourceLabel } from '@/constants/domainLabels'
+import type {
+  AttendanceLogStatus,
+  CaptureSource,
+  DepartmentItem,
+  EmployeeItem,
+  SiteItem,
+} from '@/types'
 
 export interface AttendanceFilterToolbarProps {
-  keyword: string
-  department: string
-  status: AttendanceStatus | ''
-  verificationMethod: VerificationMethod | ''
+  siteId: number | ''
+  departmentId: number | ''
+  userId?: number | ''
+  status: AttendanceLogStatus | ''
+  captureSource: CaptureSource | ''
   fromDate: string
   toDate: string
+  sites: SiteItem[]
+  departments: DepartmentItem[]
+  employees?: EmployeeItem[]
   hasActiveFilters: boolean
-  onKeywordChange: (value: string) => void
-  onDepartmentChange: (value: string) => void
-  onStatusChange: (value: AttendanceStatus | '') => void
-  onVerificationMethodChange: (value: VerificationMethod | '') => void
+  onSiteIdChange: (value: number | '') => void
+  onDepartmentIdChange: (value: number | '') => void
+  onUserIdChange?: (value: number | '') => void
+  onStatusChange: (value: AttendanceLogStatus | '') => void
+  onCaptureSourceChange: (value: CaptureSource | '') => void
   onFromDateChange: (value: string) => void
   onToDateChange: (value: string) => void
   onResetFilters: () => void
@@ -26,72 +38,122 @@ export interface AttendanceFilterToolbarProps {
 
 export const AttendanceFilterToolbar: React.FC<AttendanceFilterToolbarProps> = React.memo(
   ({
-    keyword,
-    department,
+    siteId,
+    departmentId,
+    userId = '',
     status,
-    verificationMethod,
+    captureSource,
     fromDate,
     toDate,
+    sites,
+    departments,
+    employees = [],
     hasActiveFilters,
-    onKeywordChange,
-    onDepartmentChange,
+    onSiteIdChange,
+    onDepartmentIdChange,
+    onUserIdChange,
     onStatusChange,
-    onVerificationMethodChange,
+    onCaptureSourceChange,
     onFromDateChange,
     onToDateChange,
     onResetFilters,
   }) => {
+    const filteredDepartments = useMemo(() => {
+      if (siteId === '') return departments
+      return departments.filter((d) => d.siteId == null || d.siteId === siteId)
+    }, [departments, siteId])
+
+    const siteOptions = useMemo(
+      () =>
+        sites.map((s) => ({
+          value: String(s.id),
+          label: `${s.siteName} (${s.siteCode})`,
+        })),
+      [sites]
+    )
+
+    const employeeOptions = useMemo(
+      () =>
+        employees.map((emp) => ({
+          value: String(emp.id),
+          label: `${emp.employeeCode} — ${emp.fullName}`,
+          description: emp.departmentName ?? undefined,
+        })),
+      [employees]
+    )
+
     return (
       <FilterToolbar className="flex-col !items-stretch space-y-3">
-        {/* Hàng 1: Ô tìm kiếm từ khóa & 3 Dropdown bộ lọc */}
-        <div className="flex flex-col md:flex-row gap-3 items-stretch md:items-center">
-          <FilterToolbar.Search
-            value={keyword}
-            onChange={onKeywordChange}
-            data-testid="filter-keyword-input"
-            aria-label="Tìm kiếm lượt điểm danh"
-            placeholder="Tìm theo Mã NV, Họ tên..."
-            maxLength={100}
-            className="flex-1 min-w-56"
+        {/* Hàng 1: Nhân sự, Cơ sở (Site), Phòng ban, Trạng thái, Nguồn thu thập */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-3 items-center">
+          <SearchableCombobox
+            id="filter-user-combobox"
+            data-testid="filter-user-combobox"
+            size="sm"
+            searchable={true}
+            value={userId === '' ? '' : String(userId)}
+            onChange={(val) => onUserIdChange?.(val ? Number(val) : '')}
+            options={employeeOptions}
+            placeholder="Tất cả nhân sự"
+            aria-label="Lọc theo nhân sự"
+            className="w-full"
+          />
+
+          <SearchableCombobox
+            id="filter-site-select"
+            data-testid="filter-site-select"
+            size="sm"
+            searchable={sites.length > 15}
+            value={siteId === '' ? '' : String(siteId)}
+            onChange={(val) => onSiteIdChange(val ? Number(val) : '')}
+            options={siteOptions}
+            placeholder="Tất cả cơ sở"
+            aria-label="Lọc theo cơ sở"
+            className="w-full"
           />
 
           <FilterToolbar.Select
-            value={department}
-            onChange={onDepartmentChange}
+            value={departmentId === '' ? '' : String(departmentId)}
+            onChange={(val) => onDepartmentIdChange(val ? Number(val) : '')}
             placeholder="Tất cả phòng ban"
             data-testid="filter-department-select"
             aria-label="Lọc theo phòng ban"
-            className="w-full sm:w-44"
-            options={DEPARTMENTS.map((dept) => ({ value: dept, label: dept }))}
+            className="w-full"
+            options={filteredDepartments.map((dept) => ({
+              value: String(dept.id),
+              label: dept.departmentName,
+            }))}
           />
 
           <FilterToolbar.Select
             value={status}
-            onChange={(val) => onStatusChange(val as AttendanceStatus | '')}
+            onChange={(val) => onStatusChange(val as AttendanceLogStatus | '')}
             placeholder="Tất cả trạng thái"
             data-testid="filter-status-select"
             aria-label="Lọc theo trạng thái điểm danh"
-            className="w-full sm:w-38"
+            className="w-full"
             options={[
-              { value: 'ON_TIME', label: 'Đúng giờ' },
-              { value: 'LATE', label: 'Đi muộn' },
-              { value: 'EARLY_LEAVE', label: 'Về sớm' },
-              { value: 'OVERTIME', label: 'Tăng ca' },
-              { value: 'ANOMALOUS', label: 'Bất thường' },
+              { value: 'ON_TIME', label: getAttendanceStatusLabel('ON_TIME') },
+              { value: 'LATE', label: getAttendanceStatusLabel('LATE') },
+              { value: 'EARLY_LEAVE', label: getAttendanceStatusLabel('EARLY_LEAVE') },
+              { value: 'OVERTIME', label: getAttendanceStatusLabel('OVERTIME') },
+              { value: 'INCOMPLETE', label: getAttendanceStatusLabel('INCOMPLETE') },
+              { value: 'ANOMALOUS', label: getAttendanceStatusLabel('ANOMALOUS') },
             ]}
           />
 
           <FilterToolbar.Select
-            value={verificationMethod}
-            onChange={(val) => onVerificationMethodChange(val as VerificationMethod | '')}
-            placeholder="Tất cả phương thức"
+            value={captureSource}
+            onChange={(val) => onCaptureSourceChange(val as CaptureSource | '')}
+            placeholder="Tất cả nguồn chấm"
             data-testid="filter-method-select"
-            aria-label="Lọc theo phương thức xác thực"
-            className="w-full sm:w-44"
+            aria-label="Lọc theo nguồn chấm công"
+            className="w-full"
             options={[
-              { value: 'VERIFICATION_FACE', label: 'Khuôn mặt (Face)' },
-              { value: 'ARCFACE_512D', label: 'Khuôn mặt (ArcFace 512D)' },
-              { value: 'VERIFICATION_PIN', label: 'Mã PIN' },
+              { value: 'KIOSK_FACE', label: getCaptureSourceLabel('KIOSK_FACE') },
+              { value: 'KIOSK_PIN', label: getCaptureSourceLabel('KIOSK_PIN') },
+              { value: 'EXCUSE_APPROVED', label: getCaptureSourceLabel('EXCUSE_APPROVED') },
+              { value: 'HR_MANUAL', label: getCaptureSourceLabel('HR_MANUAL') },
             ]}
           />
         </div>

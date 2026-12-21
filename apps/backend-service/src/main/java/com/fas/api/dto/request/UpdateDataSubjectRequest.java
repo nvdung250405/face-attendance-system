@@ -11,7 +11,7 @@ public record UpdateDataSubjectRequest(
         @NotNull(message = "Trạng thái mới không được để trống")
         DataSubjectRequestStatus status,
 
-        @Size(max = 1000, message = "Nội dung phản hồi tối đa 1000 ký tự")
-        String response
+        @Size(max = 2000, message = "Nội dung phản hồi tối đa 2000 ký tự")
+        String reviewNote
 ) {
 }

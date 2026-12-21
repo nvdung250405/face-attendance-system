@@ -1,9 +1,9 @@
 package com.fas.api.controller;
 
 import com.fas.api.dto.response.PinOperationResult;
+import com.fas.api.error.GlobalExceptionHandler;
 import com.fas.common.error.ApiErrorCode;
 import com.fas.common.error.ApiException;
-import com.fas.api.error.GlobalExceptionHandler;
 import com.fas.data.entity.User;
 import com.fas.security.CurrentUserService;
 import com.fas.service.PinService;
@@ -21,11 +21,14 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 import java.security.Principal;
+import java.time.OffsetDateTime;
+import java.time.ZoneId;
 import java.util.Map;
-import java.util.Optional;
 
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.*;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -73,35 +76,38 @@ class EmployeePinControllerTest {
     class GetPinStatusTests {
 
         @Test
-        @DisplayName("Lấy trạng thái thành công khi tài khoản đã có PIN -> hasPin: true")
+        @DisplayName("Lấy trạng thái thành công khi tài khoản đã có PIN -> pinConfigured: true")
         void getPinStatus_HasPin_Returns200() throws Exception {
+            OffsetDateTime updatedAt = OffsetDateTime.now(ZoneId.of("Asia/Ho_Chi_Minh"));
             when(currentUserService.getCurrentUserId(any())).thenReturn(sampleUser.getId());
-            when(pinService.hasPin(1042L)).thenReturn(true);
+            when(pinService.getPinStatus(1042L)).thenReturn(new PinOperationResult(
+                    true, true, false, null, updatedAt, "Tài khoản đã thiết lập mã PIN dự phòng"));
 
             mockMvc.perform(get("/api/v1/employee/pin")
                             .principal(mockPrincipal))
                     .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.success").value(true))
-                    .andExpect(jsonPath("$.code").value("PIN_STATUS"))
-                    .andExpect(jsonPath("$.data.hasPin").value(true));
+                    .andExpect(jsonPath("$.hasPin").value(true))
+                    .andExpect(jsonPath("$.pinConfigured").value(true))
+                    .andExpect(jsonPath("$.isLocked").value(false));
 
-            verify(pinService).hasPin(1042L);
+            verify(pinService).getPinStatus(1042L);
         }
 
         @Test
-        @DisplayName("Lấy trạng thái thành công khi tài khoản chưa có PIN -> hasPin: false")
+        @DisplayName("Lấy trạng thái thành công khi tài khoản chưa có PIN -> pinConfigured: false")
         void getPinStatus_NoPin_Returns200() throws Exception {
             when(currentUserService.getCurrentUserId(any())).thenReturn(sampleUser.getId());
-            when(pinService.hasPin(1042L)).thenReturn(false);
+            when(pinService.getPinStatus(1042L)).thenReturn(new PinOperationResult(
+                    false, false, false, null, null, "Tài khoản chưa thiết lập mã PIN dự phòng"));
 
             mockMvc.perform(get("/api/v1/employee/pin")
                             .principal(mockPrincipal))
                     .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.success").value(true))
-                    .andExpect(jsonPath("$.code").value("PIN_STATUS"))
-                    .andExpect(jsonPath("$.data.hasPin").value(false));
+                    .andExpect(jsonPath("$.hasPin").value(false))
+                    .andExpect(jsonPath("$.pinConfigured").value(false))
+                    .andExpect(jsonPath("$.isLocked").value(false));
 
-            verify(pinService).hasPin(1042L);
+            verify(pinService).getPinStatus(1042L);
         }
 
         @Test
@@ -123,8 +129,7 @@ class EmployeePinControllerTest {
         @DisplayName("Thiết lập mã PIN lần đầu thành công -> trả về 200 OK và hasPin: true")
         void setupPin_Success_Returns200() throws Exception {
             Map<String, String> body = Map.of(
-                    "pin", "123456",
-                    "confirmPin", "123456"
+                    "newPin", "123456"
             );
 
             when(currentUserService.getCurrentUserId(any())).thenReturn(sampleUser.getId());
@@ -136,9 +141,8 @@ class EmployeePinControllerTest {
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(objectMapper.writeValueAsString(body)))
                     .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.success").value(true))
-                    .andExpect(jsonPath("$.code").value("PIN_SUCCESS"))
-                    .andExpect(jsonPath("$.data.hasPin").value(true));
+                    .andExpect(jsonPath("$.hasPin").value(true))
+                    .andExpect(jsonPath("$.pinConfigured").value(true));
 
             verify(pinService).setupPin(1042L, "123456", "123456");
         }
@@ -148,8 +152,7 @@ class EmployeePinControllerTest {
         void changePin_Success_Returns200() throws Exception {
             Map<String, String> body = Map.of(
                     "currentPin", "123456",
-                    "newPin", "654321",
-                    "confirmPin", "654321"
+                    "newPin", "654321"
             );
 
             when(currentUserService.getCurrentUserId(any())).thenReturn(sampleUser.getId());
@@ -161,20 +164,17 @@ class EmployeePinControllerTest {
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(objectMapper.writeValueAsString(body)))
                     .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.success").value(true))
-                    .andExpect(jsonPath("$.code").value("PIN_SUCCESS"))
-                    .andExpect(jsonPath("$.data.hasPin").value(true));
+                    .andExpect(jsonPath("$.hasPin").value(true));
 
             verify(pinService).changePin(1042L, "123456", "654321", "654321");
         }
 
         @Test
-        @DisplayName("Đổi PIN thất bại khi mã PIN hiện tại sai -> trả về 401 PIN_INVALID")
-        void changePin_WrongCurrentPin_Returns401() throws Exception {
+        @DisplayName("Đổi PIN thất bại khi mã PIN hiện tại sai -> trả về 400 PIN_INVALID")
+        void changePin_WrongCurrentPin_Returns400() throws Exception {
             Map<String, String> body = Map.of(
                     "currentPin", "000000",
-                    "newPin", "654321",
-                    "confirmPin", "654321"
+                    "newPin", "654321"
             );
 
             when(currentUserService.getCurrentUserId(any())).thenReturn(sampleUser.getId());
@@ -185,7 +185,7 @@ class EmployeePinControllerTest {
                             .principal(mockPrincipal)
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(objectMapper.writeValueAsString(body)))
-                    .andExpect(status().isUnauthorized())
+                    .andExpect(status().isBadRequest())
                     .andExpect(jsonPath("$.code").value("PIN_INVALID"));
         }
 
@@ -193,8 +193,7 @@ class EmployeePinControllerTest {
         @DisplayName("Thiết lập lại khi đã có PIN -> trả về 400 DATA_INTEGRITY_VIOLATION")
         void setupPin_AlreadyHasPin_Returns400() throws Exception {
             Map<String, String> body = Map.of(
-                    "pin", "123456",
-                    "confirmPin", "123456"
+                    "newPin", "123456"
             );
 
             when(currentUserService.getCurrentUserId(any())).thenReturn(sampleUser.getId());
@@ -210,16 +209,11 @@ class EmployeePinControllerTest {
         }
 
         @Test
-        @DisplayName("Mã PIN xác nhận không khớp -> trả về 400 VALIDATION_FAILED")
-        void setupPin_MismatchConfirm_Returns400() throws Exception {
+        @DisplayName("Định dạng newPin sai 6 chữ số -> trả về 400 VALIDATION_FAILED")
+        void setupPin_InvalidPinFormat_Returns400() throws Exception {
             Map<String, String> body = Map.of(
-                    "pin", "123456",
-                    "confirmPin", "654321"
+                    "newPin", "12ab56"
             );
-
-            when(currentUserService.getCurrentUserId(any())).thenReturn(sampleUser.getId());
-            when(pinService.setupPin(eq(1042L), eq("123456"), eq("654321")))
-                    .thenThrow(new ApiException(ApiErrorCode.VALIDATION_FAILED, "Mã PIN xác nhận không khớp."));
 
             mockMvc.perform(post("/api/v1/employee/pin")
                             .principal(mockPrincipal)
@@ -234,7 +228,7 @@ class EmployeePinControllerTest {
         void managePin_Unauthenticated_Returns403() throws Exception {
             when(currentUserService.getCurrentUserId(any()))
                     .thenThrow(new ApiException(ApiErrorCode.ACCESS_DENIED, "Người dùng chưa đăng nhập"));
-            Map<String, String> body = Map.of("pin", "123456", "confirmPin", "123456");
+            Map<String, String> body = Map.of("newPin", "123456");
 
             mockMvc.perform(post("/api/v1/employee/pin")
                             .contentType(MediaType.APPLICATION_JSON)

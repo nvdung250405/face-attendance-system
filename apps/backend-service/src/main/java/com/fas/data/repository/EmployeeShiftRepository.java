@@ -30,8 +30,11 @@ public interface EmployeeShiftRepository extends JpaRepository<EmployeeShift, Lo
 
     @Query("SELECT es FROM EmployeeShift es " +
            "WHERE es.user.id = :userId " +
+           "AND es.shift.isActive = true " +
            "AND es.effectiveFrom <= :date " +
-           "AND (es.effectiveTo IS NULL OR es.effectiveTo >= :date)")
+           "AND (es.effectiveTo IS NULL OR es.effectiveTo >= :date) " +
+           "ORDER BY es.effectiveFrom DESC, es.id DESC " +
+           "LIMIT 1")
     Optional<EmployeeShift> findActiveShiftForUser(@Param("userId") Long userId, @Param("date") LocalDate date);
 
     @EntityGraph(attributePaths = {"user", "shift"})

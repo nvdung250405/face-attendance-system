@@ -34,9 +34,9 @@ public class BiometricCleanupService {
     private int retentionDays = 20;
 
     /**
-     * Tác vụ định kỳ theo lịch trình Spring Scheduling (mặc định 01:00 hàng ngày).
+     * Tác vụ định kỳ theo lịch trình Spring Scheduling (chạy mỗi giờ, mặc định {@code 0 0 * * * ?}).
      */
-    @Scheduled(cron = "${fas.scheduler.biometric-cleanup.cron:0 0 1 * * ?}")
+    @Scheduled(cron = "${fas.scheduler.biometric-cleanup.cron:0 0 * * * ?}")
     public void runScheduledCleanup() {
         log.info("Kích hoạt tác vụ nền tiêu hủy dữ liệu sinh trắc học định kỳ (SOL-BE-008)...");
         CleanupReport report = cleanupAll(LocalDate.now(), Instant.now());

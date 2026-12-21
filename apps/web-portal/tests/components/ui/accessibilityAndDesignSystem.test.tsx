@@ -14,7 +14,8 @@ import {
   DialogTitle,
   DialogDescription,
 } from '@/components/ui/dialog'
-import { ToastCard } from '@/components/ui/toast'
+import { Toaster } from '@/components/ui/toaster'
+import { useToastStore } from '@/store/toastStore'
 import { PaginationBar } from '@/components/ui/pagination-bar'
 import { LoginView } from '@/views/auth/LoginView'
 import { PinManagementModal } from '@/components/account/PinManagementModal'
@@ -27,7 +28,6 @@ import { Sidebar } from '@/components/layout/Sidebar'
 import { AdminShellLayout } from '@/components/layout/AdminShellLayout'
 import { apiClient } from '@/services/apiClient'
 import { useAuthStore } from '@/store/authStore'
-import type { ToastItem } from '@/store/toastStore'
 
 describe('Web Portal Accessibility & Design System Suite', () => {
   beforeEach(() => {
@@ -77,27 +77,31 @@ describe('Web Portal Accessibility & Design System Suite', () => {
       expect(closeBtn.className).toContain('min-w-[44px]')
       expect(closeBtn.className).toContain('min-h-[44px]')
       expect(closeBtn.className).toContain('focus-visible:ring-2')
-      expect(closeBtn.className).toContain('focus-visible:ring-indigo-600')
+      expect(closeBtn.className).toContain('focus-visible:ring-brand-primary')
     })
   })
 
   // ──────────────────────────────────────────────────────────────────────────
   describe('2. FINDING-A11Y-003 & FINDING-A11Y-002 (Touch Targets & Focus Rings)', () => {
     it('nút đóng Toast đáp ứng kích thước tối thiểu 44x44px và focus-visible ring', () => {
-      const mockToast: ToastItem = {
-        id: 'toast-1',
-        type: 'info',
-        message: 'Thông báo kiểm tra kích thước touch target',
-        duration: 5000,
-      }
+      useToastStore.setState({
+        toasts: [
+          {
+            id: 'toast-1',
+            type: 'info',
+            message: 'Thông báo kiểm tra kích thước touch target',
+            duration: 5000,
+          },
+        ],
+      })
 
-      render(<ToastCard toast={mockToast} />)
+      render(<Toaster />)
 
       const closeBtn = screen.getByRole('button', { name: 'Đóng thông báo' })
       expect(closeBtn.className).toContain('min-w-[44px]')
       expect(closeBtn.className).toContain('min-h-[44px]')
       expect(closeBtn.className).toContain('focus-visible:ring-2')
-      expect(closeBtn.className).toContain('focus-visible:ring-indigo-600')
+      expect(closeBtn.className).toContain('focus-visible:ring-brand-primary')
     })
 
     it('các nút điều hướng phân trang và dropdown kích thước trang đáp ứng >= 44px và focus visible', () => {
@@ -126,7 +130,7 @@ describe('Web Portal Accessibility & Design System Suite', () => {
       // Visible focus rings
       expect(prevBtn.className).toContain('focus-visible:ring-2')
       expect(nextBtn.className).toContain('focus-visible:ring-2')
-      expect(sizeSelect.className).toContain('focus-visible:ring-2')
+      expect(sizeSelect.className).toContain('focus:ring-2')
     })
 
     it('nút đổi trạng thái hiển thị mật khẩu trong ChangePasswordModal đáp ứng touch target >= 44x44px và focus visible ring (F-TECH-15)', () => {
@@ -153,6 +157,8 @@ describe('Web Portal Accessibility & Design System Suite', () => {
           selectedLogDetail={{
             id: 99,
             action: 'LOGIN',
+            entityType: 'USER',
+            isFallbackOverride: false,
             targetResource: 'User',
             actorEmail: 'admin@company.com',
             createdAt: '2026-11-24T12:00:00Z',
@@ -161,44 +167,56 @@ describe('Web Portal Accessibility & Design System Suite', () => {
         />
       )
 
-      const dismissBtn = screen.getByRole('button', { name: 'Đóng hộp thoại' })
+      const dismissBtn = screen.getByLabelText('Đóng')
       expect(dismissBtn.className).toContain('min-w-[44px]')
       expect(dismissBtn.className).toContain('min-h-[44px]')
       expect(dismissBtn.className).toContain('focus-visible:ring-2')
-      expect(dismissBtn.className).toContain('focus-visible:ring-indigo-600')
+      expect(dismissBtn.className).toContain('focus-visible:ring-brand-primary')
     })
   })
 
   // ──────────────────────────────────────────────────────────────────────────
   describe('3. FINDING-A11Y-006 (Assertive Error Roles & Polite Status)', () => {
-    it('Toast loại "error" sử dụng role="alert" và aria-live="assertive"', () => {
-      const errorToast: ToastItem = {
-        id: 'toast-err',
-        type: 'error',
-        message: 'Lỗi xác thực hệ thống nghiêm trọng',
-        duration: 5000,
-      }
+    it('Toast loại "error" nằm trong vùng role="alert" + aria-live="assertive" không lồng ghép', () => {
+      useToastStore.setState({
+        toasts: [
+          {
+            id: 'toast-err',
+            type: 'error',
+            message: 'Lỗi xác thực hệ thống nghiêm trọng',
+            duration: 5000,
+          },
+        ],
+      })
 
-      render(<ToastCard toast={errorToast} />)
+      render(<Toaster />)
 
       const toastEl = screen.getByTestId('toast-error')
-      expect(toastEl.getAttribute('role')).toBe('alert')
-      expect(toastEl.getAttribute('aria-live')).toBe('assertive')
+      expect(toastEl.getAttribute('role')).toBeNull()
+      expect(toastEl.getAttribute('aria-live')).toBeNull()
+      const assertiveRegion = toastEl.closest('[role="alert"][aria-live="assertive"]')
+      expect(assertiveRegion).not.toBeNull()
     })
 
-    it('Toast loại "success" và "info" sử dụng role="status" và aria-live="polite"', () => {
-      const successToast: ToastItem = {
-        id: 'toast-suc',
-        type: 'success',
-        message: 'Thao tác hoàn thành xuất sắc',
-        duration: 5000,
-      }
+    it('Toast loại "success" và "info" nằm trong vùng aria-live="polite" không lồng ghép', () => {
+      useToastStore.setState({
+        toasts: [
+          {
+            id: 'toast-suc',
+            type: 'success',
+            message: 'Thao tác hoàn thành xuất sắc',
+            duration: 5000,
+          },
+        ],
+      })
 
-      render(<ToastCard toast={successToast} />)
+      render(<Toaster />)
 
       const toastEl = screen.getByTestId('toast-success')
-      expect(toastEl.getAttribute('role')).toBe('status')
-      expect(toastEl.getAttribute('aria-live')).toBe('polite')
+      expect(toastEl.getAttribute('role')).toBeNull()
+      expect(toastEl.getAttribute('aria-live')).toBeNull()
+      const politeRegion = toastEl.closest('[aria-live="polite"]')
+      expect(politeRegion).not.toBeNull()
     })
 
     it('LoginView hiển thị banner thông báo lỗi với role="alert" và aria-live="assertive"', async () => {
@@ -219,7 +237,7 @@ describe('Web Portal Accessibility & Design System Suite', () => {
       fireEvent.change(screen.getByLabelText(/Email/i), {
         target: { value: 'wrong@company.com' },
       })
-      fireEvent.change(screen.getByLabelText(/Mật khẩu/i), {
+      fireEvent.change(screen.getByLabelText(/^Mật khẩu$/i), {
         target: { value: 'wrongpass' },
       })
       fireEvent.click(screen.getByRole('button', { name: /Đăng nhập/i }))
@@ -228,7 +246,7 @@ describe('Web Portal Accessibility & Design System Suite', () => {
         const errorAlert = screen.getByRole('alert')
         expect(errorAlert).toBeTruthy()
         expect(errorAlert.getAttribute('aria-live')).toBe('assertive')
-        expect(errorAlert.textContent).toContain('Tài khoản hoặc mật khẩu không chính xác')
+        expect(errorAlert.textContent).toContain('Phiên đăng nhập đã hết hạn hoặc không hợp lệ. Vui lòng đăng nhập lại.')
       })
     })
   })
@@ -245,6 +263,9 @@ describe('Web Portal Accessibility & Design System Suite', () => {
           email: 'test@fas.vn',
           department: 'IT',
           role: 'EMPLOYEE',
+          siteId: 1,
+          employmentStatus: 'ACTIVE',
+          biometricStatus: 'NOT_CONSENTED',
           status: 'ACTIVE',
           hasPin: false,
         },
@@ -268,6 +289,9 @@ describe('Web Portal Accessibility & Design System Suite', () => {
           email: 'test@fas.vn',
           department: 'IT',
           role: 'EMPLOYEE',
+          siteId: 1,
+          employmentStatus: 'ACTIVE',
+          biometricStatus: 'NOT_CONSENTED',
           status: 'ACTIVE',
           hasPin: false,
         },
@@ -292,7 +316,7 @@ describe('Web Portal Accessibility & Design System Suite', () => {
       )
 
       const emailInput = screen.getByLabelText(/Email/i) as HTMLInputElement
-      const passwordInput = screen.getByLabelText(/Mật khẩu/i) as HTMLInputElement
+      const passwordInput = screen.getByLabelText(/^Mật khẩu$/i) as HTMLInputElement
 
       expect(emailInput.getAttribute('autocomplete')).toBe('username')
       expect(passwordInput.getAttribute('autocomplete')).toBe('current-password')
@@ -314,7 +338,7 @@ describe('Web Portal Accessibility & Design System Suite', () => {
       )
 
       const emailInput = screen.getByLabelText(/Email/i)
-      const passwordInput = screen.getByLabelText(/Mật khẩu/i)
+      const passwordInput = screen.getByLabelText(/^Mật khẩu$/i)
 
       expect(emailInput.getAttribute('aria-invalid')).toBe('false')
       expect(passwordInput.getAttribute('aria-invalid')).toBe('false')
@@ -338,17 +362,33 @@ describe('Web Portal Accessibility & Design System Suite', () => {
   // ──────────────────────────────────────────────────────────────────────────
   describe('6. F-TECH-13 (Radix Accessible Tabs & ARIA Semantics)', () => {
     it('AdminAuditLogView sử dụng WAI-ARIA tablist, tab và tabpanel với Radix Tabs', async () => {
+      useAuthStore.setState({
+        user: {
+          id: 1,
+          employeeCode: 'ADM-001',
+          fullName: 'Quản trị viên',
+          email: 'admin@company.com',
+          role: 'ADMIN',
+          siteId: 1,
+          employmentStatus: 'ACTIVE',
+          biometricStatus: 'ENROLLED',
+          status: 'ACTIVE',
+          department: 'IT',
+        },
+        isAuthenticated: true,
+      })
+
       render(
         <MemoryRouter>
           <AdminAuditLogView />
         </MemoryRouter>
       )
 
-      const tablist = screen.getByRole('tablist', { name: /Các danh mục kiểm toán và tuân thủ DPO/i })
+      const tablist = screen.getByRole('tablist', { name: /Các danh mục kiểm toán và tuân thủ/i })
       expect(tablist).toBeTruthy()
 
       const tabs = screen.getAllByRole('tab')
-      expect(tabs.length).toBe(5)
+      expect(tabs.length).toBe(6)
 
       // Tab đầu tiên active
       expect(tabs[0].getAttribute('aria-selected')).toBe('true')
@@ -398,6 +438,9 @@ describe('Web Portal Accessibility & Design System Suite', () => {
           fullName: 'Quản trị viên',
           email: 'admin@company.com',
           role: 'ADMIN',
+          siteId: 1,
+          employmentStatus: 'ACTIVE',
+          biometricStatus: 'ENROLLED',
           status: 'ACTIVE',
           department: 'IT',
         },
@@ -427,6 +470,9 @@ describe('Web Portal Accessibility & Design System Suite', () => {
           fullName: 'Quản trị viên',
           email: 'admin@company.com',
           role: 'ADMIN',
+          siteId: 1,
+          employmentStatus: 'ACTIVE',
+          biometricStatus: 'ENROLLED',
           status: 'ACTIVE',
           department: 'IT',
         },

@@ -11,19 +11,24 @@ import type { ConsentResult } from '@/types'
 
 describe('ConsentService (TASK-WEB-017)', () => {
   const mockConsentResult: ConsentResult = {
+    enrollmentSessionId: 4091,
     otp: '839201',
     qrCodeData: 'otp:839201;emp:NV-1042;exp:2026-10-14T08:32:15.000+07:00',
     expiresAt: new Date(Date.now() + 48 * 3600 * 1000).toISOString(),
+    sessionPurpose: 'INITIAL_ENROLL',
+    consentVersion: 'v1.0-2026',
     consentSignedAt: '2026-10-12T08:32:15.000+07:00',
     kioskLocations: ['Sảnh Lễ tân Tầng 1 - KIOSK-HN-01'],
   }
 
   beforeEach(() => {
+    consentService.clearConsentSession()
     safeSessionStorage.clear()
     vi.restoreAllMocks()
   })
 
   afterEach(() => {
+    consentService.clearConsentSession()
     safeSessionStorage.clear()
   })
 
@@ -38,16 +43,17 @@ describe('ConsentService (TASK-WEB-017)', () => {
         },
       } as never)
 
-      const result = await consentService.submitConsent({ agreed: true })
+      const result = await consentService.submitConsent({
+        consentVersion: 'v1.0-2026',
+        sessionPurpose: 'INITIAL_ENROLL',
+        readConfirmed: true,
+      })
 
-      expect(postSpy).toHaveBeenCalledWith(
-        CONSENT_ENDPOINT,
-        expect.objectContaining({
-          agreed: true,
-          accepted: true,
-          consentVersion: 'v1.0',
-        })
-      )
+      expect(postSpy).toHaveBeenCalledWith(CONSENT_ENDPOINT, {
+        consentVersion: 'v1.0-2026',
+        sessionPurpose: 'INITIAL_ENROLL',
+        readConfirmed: true,
+      })
 
       expect(result).toEqual(mockConsentResult)
 
@@ -55,14 +61,46 @@ describe('ConsentService (TASK-WEB-017)', () => {
       const stored = consentService.getStoredConsentSession()
       expect(stored).not.toBeNull()
       expect(stored?.otp).toBe('839201')
+      expect(stored?.enrollmentSessionId).toBe(4091)
+      expect(stored?.sessionPurpose).toBe('INITIAL_ENROLL')
       expect(stored?.consentSigned).toBe(true)
       expect(stored?.kioskTargetHint).toBe('Sảnh Lễ tân Tầng 1 - KIOSK-HN-01')
 
       // F-TECH-09: SessionStorage tuyệt đối không lưu OTP hoặc QR Code
-      const sessionInStorage = safeSessionStorage.getItem<Record<string, unknown>>(STORAGE_KEYS.CONSENT_SESSION)
+      const sessionInStorage = safeSessionStorage.getItem<Record<string, unknown>>(
+        STORAGE_KEYS.CONSENT_SESSION
+      )
       expect(sessionInStorage).not.toBeNull()
       expect(sessionInStorage?.otp).toBeUndefined()
       expect(sessionInStorage?.qrCodeData).toBeUndefined()
+    })
+
+    it('hỗ trợ ký cam kết RE_ENROLL khi nhân viên đăng ký lại khuôn mặt', async () => {
+      const reEnrollResult: ConsentResult = {
+        ...mockConsentResult,
+        enrollmentSessionId: 4092,
+        sessionPurpose: 'RE_ENROLL',
+      }
+      const postSpy = vi.spyOn(apiClient, 'post').mockResolvedValueOnce({
+        data: {
+          success: true,
+          code: 'CONSENT_ACCEPTED',
+          data: reEnrollResult,
+        },
+      } as never)
+
+      const result = await consentService.submitConsent({
+        consentVersion: 'v1.0-2026',
+        sessionPurpose: 'RE_ENROLL',
+        readConfirmed: true,
+      })
+
+      expect(postSpy).toHaveBeenCalledWith(CONSENT_ENDPOINT, {
+        consentVersion: 'v1.0-2026',
+        sessionPurpose: 'RE_ENROLL',
+        readConfirmed: true,
+      })
+      expect(result.sessionPurpose).toBe('RE_ENROLL')
     })
 
     it('ném ngoại lệ rõ ràng khi phản hồi từ máy chủ thiếu mã OTP', async () => {
@@ -73,9 +111,13 @@ describe('ConsentService (TASK-WEB-017)', () => {
         },
       } as never)
 
-      await expect(consentService.submitConsent({ agreed: true })).rejects.toThrow(
-        'Phản hồi ký cam kết không chứa mã OTP hợp lệ'
-      )
+      await expect(
+        consentService.submitConsent({
+          consentVersion: 'v1.0-2026',
+          sessionPurpose: 'INITIAL_ENROLL',
+          readConfirmed: true,
+        })
+      ).rejects.toThrow('Phản hồi ký cam kết không chứa mã OTP hợp lệ')
     })
   })
 
@@ -84,6 +126,9 @@ describe('ConsentService (TASK-WEB-017)', () => {
       const validFutureDate = new Date(Date.now() + 24 * 3600 * 1000).toISOString()
       consentService.storeConsentSession({
         consentSigned: true,
+        enrollmentSessionId: 4091,
+        sessionPurpose: 'INITIAL_ENROLL',
+        consentVersion: 'v1.0-2026',
         otp: '123456',
         qrCodeData: 'otp:123456',
         expiresAt: validFutureDate,
@@ -98,6 +143,9 @@ describe('ConsentService (TASK-WEB-017)', () => {
       const pastDate = new Date(Date.now() - 3600 * 1000).toISOString() // Đã hết hạn 1 tiếng trước
       consentService.storeConsentSession({
         consentSigned: true,
+        enrollmentSessionId: 4091,
+        sessionPurpose: 'INITIAL_ENROLL',
+        consentVersion: 'v1.0-2026',
         otp: '999999',
         qrCodeData: 'otp:999999',
         expiresAt: pastDate,
@@ -113,6 +161,9 @@ describe('ConsentService (TASK-WEB-017)', () => {
     it('clearConsentSession xóa sạch dữ liệu khỏi SessionStorage', () => {
       consentService.storeConsentSession({
         consentSigned: true,
+        enrollmentSessionId: 4091,
+        sessionPurpose: 'INITIAL_ENROLL',
+        consentVersion: 'v1.0-2026',
         otp: '654321',
         qrCodeData: 'otp:654321',
         expiresAt: new Date(Date.now() + 3600 * 1000).toISOString(),

@@ -1,5 +1,7 @@
 """InferenceWorker: QThread độc lập xử lý nhận diện AI và ghi nhận điểm danh ngoại tuyến.
 
+# Implements: FR-01, FR-02, FR-03, FR-20 | Ref: ADR-0001, ADR-0002
+
 Tài liệu tham chiếu:
 - ARCH-K-01: Tách rời tải tính toán AI (YuNet, MiniFASNet, ArcFace) và I/O SQLite WAL
   khỏi Main GUI Thread (UI QML) để đảm bảo tốc độ khung hình 60 FPS mượt mà.
@@ -8,7 +10,10 @@ Tài liệu tham chiếu:
 """
 
 import queue
+import threading
 import time
+from collections import deque
+from collections.abc import Callable
 from datetime import datetime
 
 import numpy as np
@@ -51,6 +56,9 @@ class InferenceWorker(QThread):
     # Tín hiệu tổng hợp kết quả suy luận hoàn tất
     inference_completed = Signal(dict)
 
+    # Tín hiệu cảnh báo bộ đệm ngoại tuyến hết hạn TTL hoặc tua ngược đồng hồ (ADR-0002)
+    cache_expired = Signal(str)
+
     def __init__(
         self,
         detector: YuNetFaceDetector | None = None,
@@ -60,10 +68,13 @@ class InferenceWorker(QThread):
         cooldown_tracker: CooldownTracker | None = None,
         queue_manager: SQLiteQueueManager | None = None,
         stability_threshold: int = 8,
+        liveness_smoothing_window: int = 3,
         kiosk_id: str | None = None,
         allow_no_liveness: bool = False,
         demo_mode: bool = False,
         parent: QObject | None = None,
+        clock: Callable[[], float] | None = None,
+        monotonic_fn: Callable[[], float] | None = None,
     ) -> None:
         """Khởi tạo InferenceWorker."""
         super().__init__(parent)
@@ -74,21 +85,29 @@ class InferenceWorker(QThread):
         self.cooldown_tracker = cooldown_tracker
         self.queue_manager = queue_manager
         self.stability_threshold = max(1, stability_threshold)
+        self.liveness_smoothing_window = max(1, liveness_smoothing_window)
         self.kiosk_id = kiosk_id or settings.kiosk_id
         self.allow_no_liveness: bool = allow_no_liveness or demo_mode
+        self._clock: Callable[[], float] = clock if clock is not None else time.time
+        self._monotonic_fn: Callable[[], float] = (
+            monotonic_fn if monotonic_fn is not None else time.monotonic
+        )
 
         # Hàng đợi xoay vòng với kích thước tối đa 2 (Circular Queue maxsize=2)
         self._queue: queue.Queue[np.ndarray] = queue.Queue(maxsize=2)
+        self._state_lock = threading.Lock()
         self._is_running: bool = False
 
         # Các cờ điều khiển luồng
         self._is_standby: bool = True
         self._is_paused: bool = False
+        self._is_online: bool = True
         self._enrollment_active: bool = False
         self._enrollment_cooldown_until: float = 0.0
 
-        # Bộ đếm khung hình ổn định
+        # Bộ đếm khung hình ổn định và bộ đệm làm mượt PAD theo thời gian
         self._stable_frames: int = 0
+        self._liveness_scores: deque[float] = deque(maxlen=self.liveness_smoothing_window)
 
         # Cơ chế giữ màn hình kết quả (Hold duration)
         self._is_holding: bool = False
@@ -97,7 +116,8 @@ class InferenceWorker(QThread):
     @property
     def is_running(self) -> bool:
         """Kiểm tra trạng thái đang hoạt động của worker."""
-        return self._is_running
+        with self._state_lock:
+            return self._is_running
 
     @property
     def queue_size(self) -> int:
@@ -114,7 +134,9 @@ class InferenceWorker(QThread):
         Returns:
             bool: True nếu đưa frame vào hàng đợi thành công, False nếu bị bỏ qua.
         """
-        if frame is None or frame.size == 0 or not self._is_running:
+        with self._state_lock:
+            running = self._is_running
+        if frame is None or frame.size == 0 or not running:
             return False
 
         # Nếu hàng đợi đầy, loại bỏ khung hình cũ nhất (Drop stale frame)
@@ -132,32 +154,46 @@ class InferenceWorker(QThread):
 
     def set_standby(self, standby: bool) -> None:
         """Cập nhật chế độ Standby cho worker."""
-        self._is_standby = standby
-        if standby:
-            self._stable_frames = 0
+        with self._state_lock:
+            self._is_standby = standby
+            if standby:
+                self._stable_frames = 0
+                self._liveness_scores.clear()
 
     def set_enrollment_active(self, active: bool) -> None:
         """Cập nhật cờ tạm dừng nhận diện khi đang mở dialog đăng ký."""
-        self._enrollment_active = active
-        if active:
-            self._stable_frames = 0
+        with self._state_lock:
+            self._enrollment_active = active
+            if active:
+                self._stable_frames = 0
+                self._liveness_scores.clear()
 
     def set_enrollment_cooldown(self, until_timestamp: float) -> None:
         """Thiết lập thời điểm kết thúc thời gian chờ sau đăng ký."""
-        self._enrollment_cooldown_until = until_timestamp
+        with self._state_lock:
+            self._enrollment_cooldown_until = until_timestamp
 
     def set_paused(self, paused: bool) -> None:
         """Tạm dừng hoặc tiếp tục suy luận AI."""
-        self._is_paused = paused
+        with self._state_lock:
+            self._is_paused = paused
+
+    def set_online(self, online: bool) -> None:
+        """Cập nhật trạng thái kết nối mạng để kiểm chuẩn Offline Cache TTL."""
+        with self._state_lock:
+            self._is_online = online
 
     def trigger_hold(self, duration_sec: float = 2.5) -> None:
         """Kích hoạt thời gian giữ kết quả nhận diện."""
-        self._is_holding = True
-        self._hold_end_time = time.time() + duration_sec
+        with self._state_lock:
+            self._is_holding = True
+            self._hold_end_time = self._monotonic_fn() + duration_sec
+            self._liveness_scores.clear()
 
     def stop(self) -> None:
         """Dừng luồng an toàn và dọn sạch hàng đợi."""
-        self._is_running = False
+        with self._state_lock:
+            self._is_running = False
         while not self._queue.empty():
             try:
                 self._queue.get_nowait()
@@ -167,16 +203,17 @@ class InferenceWorker(QThread):
 
     def run(self) -> None:
         """Vòng lặp chính xử lý suy luận AI trong QThread riêng biệt."""
-        self._is_running = True
+        with self._state_lock:
+            self._is_running = True
         logger.info("InferenceWorker QThread đã khởi động (Tách biệt hoàn toàn khỏi GUI Thread).")
 
-        while self._is_running:
+        while self.is_running:
             try:
                 frame = self._queue.get(timeout=0.05)
             except queue.Empty:
                 continue
 
-            if not self._is_running:
+            if not self.is_running:
                 break
 
             try:
@@ -188,20 +225,28 @@ class InferenceWorker(QThread):
 
     def _process_frame(self, frame: np.ndarray) -> None:
         """Thực thi pipeline AI và ghi SQLite WAL trong worker thread."""
-        current_time = time.time()
+        current_time = self._clock()
+        current_monotonic = self._monotonic_fn()
 
         # 1. Kiểm tra trạng thái giữ màn hình kết quả (Hold duration)
-        if self._is_holding:
-            if current_time < self._hold_end_time:
-                return
-            self._is_holding = False
+        hold_expired = False
+        with self._state_lock:
+            if self._is_holding:
+                if current_monotonic < self._hold_end_time:
+                    return
+                self._is_holding = False
+                hold_expired = True
+            paused_or_enrolling = (
+                self._is_paused
+                or self._enrollment_active
+                or current_time < self._enrollment_cooldown_until
+            )
+
+        if hold_expired:
             self.status_updated.emit(OvalState.IDLE, "Vui lòng nhìn vào khung hình để điểm danh")
 
         # 2. Kiểm tra chế độ đăng ký khuôn mặt hoặc tạm dừng
-        if self._is_paused or self._enrollment_active:
-            return
-
-        if current_time < self._enrollment_cooldown_until:
+        if paused_or_enrolling:
             return
 
         # 3. Quét phát hiện khuôn mặt (YuNet)
@@ -211,12 +256,16 @@ class InferenceWorker(QThread):
         detection = self.detector.detect_face(frame)
 
         # 4. Nếu đang ở Standby: Đánh thức tức thì khi có người bước tới
-        if self._is_standby:
+        with self._state_lock:
+            was_standby = self._is_standby
+            if was_standby and detection is not None:
+                self._is_standby = False
+
+        if was_standby:
             if detection is not None:
                 logger.info(
                     "InferenceWorker: Phát hiện người dùng -> Đánh thức Kiosk (Standby -> Active)"
                 )
-                self._is_standby = False
                 self.standby_wake_requested.emit()
                 self.face_detected.emit(detection)
             else:
@@ -225,13 +274,17 @@ class InferenceWorker(QThread):
             self.face_detected.emit(detection)
 
         if detection is None:
-            self._stable_frames = 0
+            with self._state_lock:
+                self._stable_frames = 0
+                self._liveness_scores.clear()
             self.status_updated.emit(OvalState.IDLE, "Vui lòng nhìn vào khung hình để điểm danh")
             return
 
         # 5. Kiểm tra góc nghiêng Euler
         if detection.is_tilted:
-            self._stable_frames = 0
+            with self._state_lock:
+                self._stable_frames = 0
+                self._liveness_scores.clear()
             self.status_updated.emit(
                 OvalState.ALIGNING,
                 "Vui lòng giữ thẳng mặt, nhìn trực diện vào ống kính",
@@ -241,41 +294,77 @@ class InferenceWorker(QThread):
         # 6. Kiểm tra căn chỉnh Oval và khoảng cách
         is_aligned, align_msg = evaluate_face_oval_alignment(frame.shape, detection.bbox)
         if not is_aligned:
-            self._stable_frames = 0
+            with self._state_lock:
+                self._stable_frames = 0
+                self._liveness_scores.clear()
             self.status_updated.emit(OvalState.ALIGNING, align_msg)
             return
 
         # 7. Bộ đếm ổn định liên tục trước khi suy luận nặng
         if self.stability_threshold > 1:
-            self._stable_frames += 1
-            if self._stable_frames < self.stability_threshold:
+            with self._state_lock:
+                self._stable_frames += 1
+                stable_count = self._stable_frames
+            if stable_count < self.stability_threshold:
                 self.status_updated.emit(
                     OvalState.ALIGNING,
                     "Đang định vị... Vui lòng giữ yên khuôn mặt",
                 )
                 return
 
-        self._stable_frames = 0
+        with self._state_lock:
+            self._stable_frames = 0
 
-        # 8. Kiểm tra thực thể sống Liveness chống giả mạo (MiniFASNet)
+        # 8. Kiểm tra thực thể sống Liveness chống giả mạo (MiniFASNet) với làm mượt 3 khung hình
+        # Bắt buộc đạt đủ cửa sổ consensus (>= liveness_smoothing_window) TRƯỚC khi qua ArcFace
         if self.liveness_gate is not None:
-            liveness_score = float(self.liveness_gate.predict(frame, detection.bbox))
+            raw_liveness = float(self.liveness_gate.predict(frame, detection.bbox))
             gate_threshold = getattr(self.liveness_gate, "threshold", None)
             if not isinstance(gate_threshold, (int, float)):
                 gate_threshold = settings.liveness_threshold
 
-            if liveness_score < gate_threshold:
+            with self._state_lock:
+                self._liveness_scores.append(raw_liveness)
+                scores_snapshot = list(self._liveness_scores)
+
+            if len(scores_snapshot) < self.liveness_smoothing_window:
                 self.status_updated.emit(
-                    OvalState.ERROR,
-                    "CẢNH BÁO: PHÁT HIỆN KHUÔN MẶT KHÔNG HỢP LỆ!",
-                )
-                self.trigger_hold(duration_sec=2.5)
-                logger.warning(
-                    "InferenceWorker: Liveness bị từ chối (score=%.3f < threshold=%.3f)",
-                    liveness_score,
-                    gate_threshold,
+                    OvalState.ALIGNING,
+                    "Đang xác thực thực thể sống... Vui lòng giữ yên",
                 )
                 return
+
+            mean_liveness = float(np.mean(scores_snapshot))
+            all_live = all(s >= gate_threshold for s in scores_snapshot)
+            live_votes = sum(1 for s in scores_snapshot if s >= gate_threshold)
+            required_votes = self.liveness_smoothing_window // 2 + 1
+
+            if not (all_live and mean_liveness >= gate_threshold):
+                if live_votes < required_votes:
+                    self.status_updated.emit(
+                        OvalState.ERROR,
+                        "CẢNH BÁO: PHÁT HIỆN KHUÔN MẶT KHÔNG HỢP LỆ!",
+                    )
+                    self.trigger_hold(duration_sec=2.5)
+                    logger.warning(
+                        "InferenceWorker: Liveness bị từ chối sau làm mượt %d frame "
+                        "(mean=%.3f, scores=%s < threshold=%.3f)",
+                        len(scores_snapshot),
+                        mean_liveness,
+                        [round(s, 3) for s in scores_snapshot],
+                        gate_threshold,
+                    )
+                    return
+
+                self.status_updated.emit(
+                    OvalState.ALIGNING,
+                    "Đang xác thực thực thể sống... Vui lòng giữ yên",
+                )
+                return
+
+            liveness_score = mean_liveness
+            with self._state_lock:
+                self._liveness_scores.clear()
         elif self.allow_no_liveness:
             liveness_score = 1.0
             logger.warning(
@@ -292,7 +381,34 @@ class InferenceWorker(QThread):
             )
             return
 
-        # 9. Trích xuất vector ArcFace và so khớp Gallery RAM
+        # 9. Kiểm tra Offline Cache TTL & anti-rollback trước khi đối khớp Gallery (ADR-0002)
+        if self.gallery_matcher is not None:
+            is_expired_fn = getattr(self.gallery_matcher, "is_cache_expired", None)
+            if callable(is_expired_fn):
+                expired_res = is_expired_fn(current_time)
+                if isinstance(expired_res, bool) and expired_res:
+                    wipe_fn = getattr(self.gallery_matcher, "wipe_on_ttl_expiry", None)
+                    if callable(wipe_fn):
+                        wipe_fn()
+                    rollback_flag = getattr(self.gallery_matcher, "clock_rollback_detected", False)
+                    reason = (
+                        "CLOCK_ROLLBACK_DETECTED"
+                        if rollback_flag is True
+                        else "OFFLINE_CACHE_EXPIRED"
+                    )
+                    self.cache_expired.emit(reason)
+                    self.status_updated.emit(
+                        OvalState.ERROR,
+                        f"Bộ đệm ngoại tuyến đã hết hạn ({reason}). Vui lòng kết nối lại máy chủ.",
+                    )
+                    self.trigger_hold(duration_sec=2.5)
+                    logger.warning(
+                        "InferenceWorker: Khóa đối khớp Gallery do %s.",
+                        reason,
+                    )
+                    return
+
+        # 10. Trích xuất vector ArcFace và so khớp Gallery RAM
         if self.extractor is None or self.gallery_matcher is None:
             return
 

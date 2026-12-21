@@ -1,16 +1,12 @@
 package com.fas.api.controller;
 
-import com.fas.api.dto.ApiResponse;
 import com.fas.api.dto.request.UpdateUserRoleRequest;
 import com.fas.api.dto.response.UserRoleResponse;
-import com.fas.common.error.ApiErrorCode;
-import com.fas.common.error.ApiException;
 import com.fas.security.CurrentUserService;
 import com.fas.service.RoleManagementService;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
-import org.springframework.util.StringUtils;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -51,13 +47,12 @@ public class RoleManagementController {
     @PatchMapping("/{id}/role")
     @ResponseStatus(HttpStatus.OK)
     @PreAuthorize("hasRole('ADMIN')")
-    public ApiResponse<UserRoleResponse> updateUserRole(
+    public UserRoleResponse updateUserRole(
             @PathVariable("id") Long id,
             @Valid @RequestBody UpdateUserRoleRequest request,
             Principal principal) {
         Long actorUserId = currentUserService.getCurrentUserId(principal);
-        UserRoleResponse response = roleManagementService.updateUserRole(id, request.role(), actorUserId);
-        return ApiResponse.ok("ROLE_UPDATED", "Cập nhật vai trò người dùng thành công", response);
+        return roleManagementService.updateUserRole(id, request.role(), actorUserId);
     }
 
 }

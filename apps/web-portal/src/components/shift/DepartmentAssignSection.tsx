@@ -1,5 +1,6 @@
-import React from 'react'
+import React, { useMemo } from 'react'
 import { Users } from 'lucide-react'
+import { Label, SearchableCombobox } from '@/components/ui'
 import type { EmployeeItem } from '@/types'
 
 export interface DepartmentAssignSectionProps {
@@ -19,36 +20,47 @@ export const DepartmentAssignSection: React.FC<DepartmentAssignSectionProps> = (
   departmentEmployees,
   isLoadingEmployees,
 }) => {
+  const departmentOptions = useMemo(
+    () =>
+      departments.map((dept) => ({
+        value: dept,
+        label: `${dept} (${departmentCounts.get(dept) || 0} nhân sự)`,
+      })),
+    [departments, departmentCounts]
+  )
+
+  const placeholder = isLoadingEmployees
+    ? 'Đang tải danh sách phòng ban...'
+    : departments.length === 0
+      ? 'Không có phòng ban khả dụng'
+      : '-- Chọn phòng ban --'
+
   return (
     <div className="space-y-2.5 bg-slate-50/80 p-3.5 rounded-xl border border-slate-200">
       <div className="space-y-1">
-        <label className="text-xs font-semibold text-text-secondary flex items-center justify-between">
+        <Label
+          htmlFor="select-assign-department"
+          className="text-xs font-semibold text-text-secondary flex items-center justify-between"
+        >
           <span>
             Chọn Phòng Ban Áp Dụng <span className="text-status-danger">*</span>
           </span>
           <span className="text-2xs font-normal text-slate-500">
             Tự động gán cho toàn bộ nhân sự trong phòng
           </span>
-        </label>
-        <select
-          value={effectiveDept}
-          onChange={(e) => onSelectDept(e.target.value)}
+        </Label>
+        <SearchableCombobox
+          id="select-assign-department"
           data-testid="select-assign-department"
+          size="md"
+          searchable={departments.length > 15}
+          clearable={false}
+          value={effectiveDept}
+          onChange={onSelectDept}
+          options={departmentOptions}
+          placeholder={placeholder}
           disabled={isLoadingEmployees || departments.length === 0}
-          className="w-full px-3 py-2 text-xs rounded-xl border border-border-subtle bg-white font-medium cursor-pointer"
-        >
-          {isLoadingEmployees ? (
-            <option value="">Đang tải danh sách phòng ban...</option>
-          ) : departments.length === 0 ? (
-            <option value="">Không có phòng ban khả dụng</option>
-          ) : (
-            departments.map((dept) => (
-              <option key={dept} value={dept}>
-                {dept} ({departmentCounts.get(dept) || 0} nhân sự)
-              </option>
-            ))
-          )}
-        </select>
+        />
       </div>
 
       {/* Tóm tắt nhân sự thuộc phòng ban */}
@@ -67,7 +79,7 @@ export const DepartmentAssignSection: React.FC<DepartmentAssignSectionProps> = (
             </span>
           </div>
           {departmentEmployees.length === 0 ? (
-            <p className="text-2xs text-slate-400 italic">
+            <p className="text-2xs text-slate-600 italic">
               Không có nhân sự đang hoạt động nào thuộc phòng ban này.
             </p>
           ) : (

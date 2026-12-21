@@ -1,34 +1,60 @@
 package com.fas.api.dto.response;
 
+import com.fas.data.enums.BiometricStatus;
 import com.fas.data.enums.EmployeeStatus;
+import com.fas.data.enums.EmploymentStatus;
 import com.fas.data.enums.Role;
 
+import java.time.LocalDate;
 import java.time.OffsetDateTime;
+import java.util.List;
 
 /**
- * Một nhân sự trong danh sách quản lý nhân sự của HR/Quản trị
- * ({@code GET /api/v1/admin/employees} - APD-BE-002).
- *
- * @param id           mã định danh nhân viên
- * @param employeeCode mã nhân viên
- * @param fullName     họ tên nhân viên
- * @param email        email doanh nghiệp
- * @param department   phòng ban công tác
- * @param role         vai trò hệ thống
- * @param status       trạng thái hồ sơ sinh trắc
- * @param hasBiometric đã có mẫu sinh trắc học kích hoạt
- * @param hasPin       đã thiết lập mã PIN dự phòng
- * @param createdAt    mốc thời gian tạo hồ sơ
+ * Hồ sơ nhân sự trong danh sách và chi tiết quản lý nhân sự của HR/Quản trị
+ * ({@code GET /api/v1/admin/employees}, {@code GET /api/v1/admin/employees/{id}}).
  */
 public record EmployeeItem(
         Long id,
         String employeeCode,
         String fullName,
         String email,
+        Long siteId,
+        List<Long> allowedSiteIds,
+        Long departmentId,
         String department,
         Role role,
         EmployeeStatus status,
+        EmploymentStatus employmentStatus,
+        BiometricStatus biometricStatus,
+        LocalDate terminatedDate,
+        OffsetDateTime pinLockedUntil,
         boolean hasBiometric,
         boolean hasPin,
         OffsetDateTime createdAt) {
+
+    public EmployeeItem(
+            Long id,
+            String employeeCode,
+            String fullName,
+            String email,
+            String department,
+            Role role,
+            EmployeeStatus status,
+            boolean hasBiometric,
+            boolean hasPin,
+            OffsetDateTime createdAt) {
+        this(id, employeeCode, fullName, email, null, List.of(), null, department,
+                role, status, toEmploymentStatus(status), BiometricStatus.NOT_CONSENTED,
+                null, null, hasBiometric, hasPin, createdAt);
+    }
+
+    private static EmploymentStatus toEmploymentStatus(EmployeeStatus status) {
+        if (status == EmployeeStatus.SUSPENDED) {
+            return EmploymentStatus.SUSPENDED;
+        }
+        if (status == EmployeeStatus.TERMINATED) {
+            return EmploymentStatus.TERMINATED;
+        }
+        return EmploymentStatus.ACTIVE;
+    }
 }

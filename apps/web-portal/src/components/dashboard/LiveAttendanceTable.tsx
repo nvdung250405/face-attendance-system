@@ -1,17 +1,24 @@
 /**
- * LiveAttendanceTable: Bảng Dữ Liệu Chấm Công Trực Tiếp Thời Gian Thực
- * (UXD-WEB-004, UI-WEB-003, DD-WEB-014, BLD-WEB-006, TASK-WEB-010).
- *
- * Tối ưu hóa (EXP2-08, EXP3-09, EXP3-10):
- * 1. Dùng useMemo cho departments và filteredRecords để tránh tính toán lại trên mọi render.
- * 2. Tái sử dụng formatTime từ @/utils/date.
- * 3. Chuẩn hóa hiển thị huy hiệu trạng thái qua AttendanceStatusBadge (dùng Badge từ @/components/ui/badge).
- * 4. Tách và memoize AttendanceRowItem để giữ tính ổn định khi render dòng bảng.
+ * LiveAttendanceTable: Bảng dữ liệu chấm công trực tiếp thời gian thực [UI-02, UI-03].
  */
 
 import React, { useState, useMemo } from 'react'
-import { TableSkeleton } from '@/components/ui'
+import {
+  Button,
+  DataTable,
+  EmptyState,
+  EntityCell,
+  Input,
+  SearchableCombobox,
+  TableRowActions,
+  type DataTableColumn,
+} from '@/components/ui'
 import { AttendanceStatusBadge } from '@/components/attendance'
+import {
+  getAttendanceStatusLabel,
+  getCaptureSourceLabel,
+  getPunchTypeLabel,
+} from '@/constants/domainLabels'
 import { formatTime } from '@/utils/date'
 import { useDebounce } from '@/hooks'
 import {
@@ -23,251 +30,93 @@ import {
   RotateCcw,
   X,
   Edit3,
+  FileCheck2,
 } from 'lucide-react'
 import type { AttendanceRecord } from '@/types'
 
 export interface LiveAttendanceTableProps {
+  title?: string
   records: AttendanceRecord[]
   isLoading?: boolean
   isConnected?: boolean
   highlightedRecordId?: number | null
   showFilters?: boolean
+  onRowClick?: (record: AttendanceRecord) => void
   onEditRecord?: (record: AttendanceRecord) => void
   selectedRecordIds?: number[]
   onToggleSelectRecord?: (recordId: number) => void
   onToggleSelectAll?: () => void
+  /** @deprecated Telemetry columns moved to AttendanceDetailModal per UI-02/UI-03 */
   showTelemetryColumns?: boolean
 }
 
 export { AttendanceStatusBadge } from '@/components/attendance'
 
-const formatConfidence = (score?: number | null): string => {
-  if (score == null) return ''
-  const pct = score <= 1 ? Math.round(score * 100) : Math.round(score)
-  return `${pct}%`
-}
+const resolveRecordId = (record: AttendanceRecord): number => record.id ?? record.recordId ?? 0
 
-interface AttendanceRowItemProps {
-  record: AttendanceRecord
-  isHighlighted: boolean
-  onEditRecord?: (record: AttendanceRecord) => void
-  isSelected?: boolean
-  onToggleSelectRecord?: (recordId: number) => void
-  showTelemetryColumns?: boolean
-}
-
-const AttendanceRowItem: React.FC<AttendanceRowItemProps> = React.memo(
-  ({
-    record,
-    isHighlighted,
-    onEditRecord,
-    isSelected,
-    onToggleSelectRecord,
-    showTelemetryColumns = false,
-  }) => {
+function renderCaptureSource(source?: string) {
+  if (
+    source === 'KIOSK_FACE' ||
+    source === 'VERIFICATION_FACE' ||
+    source === 'FACE_MATCH' ||
+    source === 'ARCFACE_512D'
+  ) {
     return (
-      <tr
-        data-testid={`attendance-row-${record.recordId}`}
-        className={`transition-colors duration-500 group ${
-          isHighlighted
-            ? 'bg-emerald-50/90 ring-2 ring-emerald-400 ring-inset animate-pulse'
-            : isSelected
-              ? 'bg-indigo-50/50'
-              : 'hover:bg-indigo-50/25'
-        }`}
-      >
-        {onToggleSelectRecord && (
-          <td className="py-3 px-3 text-center whitespace-nowrap">
-            <input
-              type="checkbox"
-              data-testid={`select-record-checkbox-${record.recordId}`}
-              aria-label={`Chọn bản ghi của ${record.fullName}`}
-              checked={Boolean(isSelected)}
-              onChange={() => onToggleSelectRecord(record.recordId)}
-              className="w-4 h-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 cursor-pointer"
-            />
-          </td>
-        )}
-
-        <td className="py-3 px-4 font-mono font-bold text-xs text-slate-900 whitespace-nowrap sticky left-0 z-10 bg-white group-hover:bg-slate-50 shadow-[4px_0_8px_-2px_rgba(0,0,0,0.04)]">
-          {formatTime(record.punchTimestamp)}
-        </td>
-
-        <td className="py-3 px-4 font-mono font-bold text-xs text-indigo-600 whitespace-nowrap">
-          <span className="truncate max-w-[200px] block" title={record.employeeCode}>
-            {record.employeeCode}
-          </span>
-        </td>
-
-        <td className="py-3 px-4 text-xs font-semibold text-slate-900 whitespace-nowrap">
-          <span className="truncate max-w-[200px] block" title={record.fullName}>
-            {record.fullName}
-          </span>
-        </td>
-
-        <td className="py-3 px-4 text-xs text-slate-600 whitespace-nowrap">
-          <span className="truncate max-w-[200px] block" title={record.department || '—'}>
-            {record.department || '—'}
-          </span>
-        </td>
-
-        <td className="py-3 px-4 text-xs whitespace-nowrap">
-          <span
-            className={`inline-block px-2.5 py-0.5 rounded-full text-[11px] font-semibold border shrink-0 ${
-              record.punchType === 'CHECK_IN'
-                ? 'bg-indigo-50 text-indigo-700 border-indigo-200/70'
-                : 'bg-slate-100 text-slate-700 border-slate-200'
-            }`}
-          >
-            {record.punchType === 'CHECK_IN' ? 'VÀO CA' : 'RA CA'}
-          </span>
-        </td>
-
-        <td className="py-3 px-4 text-xs whitespace-nowrap">
-          <div className="flex items-center gap-1.5">
-            <span className="inline-flex items-center gap-1.5 font-medium text-slate-600">
-              {record.verificationMethod === 'VERIFICATION_FACE' ||
-              record.verificationMethod === 'FACE_MATCH' ||
-              record.verificationMethod === 'ARCFACE_512D' ? (
-                <>
-                  <ScanFace size={15} className="text-indigo-600 shrink-0" />
-                  <span>Khuôn mặt</span>
-                </>
-              ) : record.verificationMethod === 'MANUAL_HR' ||
-                record.verificationMethod === 'HR_OVERRIDE' ? (
-                <>
-                  <UserCheck size={15} className="text-blue-600 shrink-0" />
-                  <span>HR Điều chỉnh</span>
-                </>
-              ) : (
-                <>
-                  <Lock size={15} className="text-amber-600 shrink-0" />
-                  <span>Mã PIN</span>
-                </>
-              )}
-            </span>
-            {!showTelemetryColumns && record.confidenceScore != null && (
-              <span
-                data-testid={`confidence-badge-${record.recordId}`}
-                className={`inline-flex items-center px-1.5 py-0.5 rounded text-[11px] font-mono font-semibold border ${
-                  (record.confidenceScore <= 1 ? record.confidenceScore : record.confidenceScore / 100) >= 0.8
-                    ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                    : 'bg-amber-50 text-amber-700 border-amber-200'
-                }`}
-                title={`Độ tin cậy nhận diện: ${formatConfidence(record.confidenceScore)}`}
-              >
-                {formatConfidence(record.confidenceScore)}
-              </span>
-            )}
-          </div>
-        </td>
-
-        {showTelemetryColumns && (
-          <td className="py-3 px-4 font-mono text-xs whitespace-nowrap">
-            {record.confidenceScore != null ? (
-              <span
-                data-testid={`confidence-badge-${record.recordId}`}
-                className={`inline-flex items-center px-2 py-0.5 rounded text-xs font-mono font-semibold border ${
-                  (record.confidenceScore <= 1 ? record.confidenceScore : record.confidenceScore / 100) >= 0.8
-                    ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                    : 'bg-amber-50 text-amber-700 border-amber-200'
-                }`}
-                title={`Độ tin cậy nhận diện: ${formatConfidence(record.confidenceScore)}`}
-              >
-                {formatConfidence(record.confidenceScore)}
-              </span>
-            ) : (
-              <span className="text-slate-400 font-mono">—</span>
-            )}
-          </td>
-        )}
-
-        <td className="py-3 px-4 whitespace-nowrap">
-          <div className="flex items-center gap-1.5 flex-wrap">
-            <AttendanceStatusBadge status={record.status} lateMinutes={record.lateMinutes} />
-            {!showTelemetryColumns && record.overtimeMinutes != null && record.overtimeMinutes > 0 && (
-              <span
-                data-testid={`overtime-badge-${record.recordId}`}
-                className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold bg-blue-50 text-blue-700 border border-blue-200"
-                title={`Tăng ca +${record.overtimeMinutes} phút`}
-              >
-                +{record.overtimeMinutes}m OT
-              </span>
-            )}
-          </div>
-        </td>
-
-        {showTelemetryColumns && (
-          <td className="py-3 px-4 text-xs whitespace-nowrap">
-            {record.overtimeMinutes != null && record.overtimeMinutes > 0 ? (
-              <span
-                data-testid={`overtime-badge-${record.recordId}`}
-                className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold bg-blue-50 text-blue-700 border border-blue-200"
-                title={`Tăng ca +${record.overtimeMinutes} phút`}
-              >
-                +{record.overtimeMinutes}m OT
-              </span>
-            ) : (
-              <span className="text-slate-400 font-mono">—</span>
-            )}
-          </td>
-        )}
-
-        <td className="py-3 px-4 font-mono text-xs text-slate-500 whitespace-nowrap">
-          <span className="truncate max-w-[200px] block" title={record.kioskId}>
-            {record.kioskId}
-          </span>
-        </td>
-
-        {onEditRecord && (
-          <td className="py-3 px-4 text-xs whitespace-nowrap text-right sticky right-0 bg-white group-hover:bg-slate-50 transition-colors shadow-[-4px_0_6px_-2px_rgba(0,0,0,0.05)]">
-            <button
-              type="button"
-              data-testid={`adjust-record-btn-${record.recordId}`}
-              aria-label={`Điều chỉnh bản ghi điểm danh của ${record.fullName}`}
-              onClick={() => onEditRecord(record)}
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold rounded-lg bg-indigo-50 text-indigo-700 hover:bg-indigo-100 border border-indigo-200 transition-colors cursor-pointer shrink-0"
-              title="Điều chỉnh giờ công / trạng thái"
-            >
-              <Edit3 size={13} className="shrink-0" />
-              <span>Sửa</span>
-            </button>
-          </td>
-        )}
-      </tr>
+      <span className="inline-flex items-center gap-1.5 font-medium text-slate-600">
+        <ScanFace size={15} className="text-indigo-600 shrink-0" />
+        <span>{getCaptureSourceLabel('KIOSK_FACE')}</span>
+      </span>
     )
   }
-)
-
-AttendanceRowItem.displayName = 'AttendanceRowItem'
+  if (source === 'HR_MANUAL' || source === 'MANUAL_HR' || source === 'HR_OVERRIDE') {
+    return (
+      <span className="inline-flex items-center gap-1.5 font-medium text-slate-600">
+        <UserCheck size={15} className="text-blue-600 shrink-0" />
+        <span>{getCaptureSourceLabel('HR_MANUAL')}</span>
+      </span>
+    )
+  }
+  if (source === 'EXCUSE_APPROVED') {
+    return (
+      <span className="inline-flex items-center gap-1.5 font-medium text-slate-600">
+        <FileCheck2 size={15} className="text-emerald-600 shrink-0" />
+        <span>{getCaptureSourceLabel('EXCUSE_APPROVED')}</span>
+      </span>
+    )
+  }
+  return (
+    <span className="inline-flex items-center gap-1.5 font-medium text-slate-600">
+      <Lock size={15} className="text-amber-600 shrink-0" />
+      <span>{getCaptureSourceLabel('KIOSK_PIN')}</span>
+    </span>
+  )
+}
 
 export const LiveAttendanceTable: React.FC<LiveAttendanceTableProps> = ({
+  title = 'Sự kiện chấm công trực tiếp',
   records,
   isLoading = false,
   highlightedRecordId = null,
   showFilters = true,
+  onRowClick,
   onEditRecord,
   selectedRecordIds,
   onToggleSelectRecord,
   onToggleSelectAll,
-  showTelemetryColumns = false,
 }) => {
   const [filterKeyword, setFilterKeyword] = useState('')
   const debouncedKeyword = useDebounce(filterKeyword, 350)
   const [filterDepartment, setFilterDepartment] = useState('')
   const [filterStatus, setFilterStatus] = useState('')
 
-  const totalColumns =
-    (onEditRecord ? 9 : 8) +
-    (onToggleSelectRecord ? 1 : 0) +
-    (showTelemetryColumns ? 2 : 0)
+  const isCrudMode = Boolean(onToggleSelectRecord || onEditRecord)
 
-  // Danh sách các phòng ban phân biệt (EXP2-08: Memoized)
   const departments = useMemo(() => {
-    return Array.from(new Set(records.map((r) => r.department).filter(Boolean)))
+    return Array.from(
+      new Set(records.map((r) => r.departmentName ?? r.department).filter(Boolean) as string[])
+    )
   }, [records])
 
-  // Lọc dữ liệu hiển thị (EXP2-08: Memoized, DEF-SAFE-01: useDebounce 350ms)
   const filteredRecords = useMemo(() => {
     const q = debouncedKeyword.toLowerCase().trim()
     return records.filter((rec) => {
@@ -276,7 +125,8 @@ export const LiveAttendanceTable: React.FC<LiveAttendanceTableProps> = ({
         const matchName = (rec.fullName || '').toLowerCase().includes(q)
         if (!matchCode && !matchName) return false
       }
-      if (filterDepartment && rec.department !== filterDepartment) {
+      const dept = rec.departmentName ?? rec.department ?? ''
+      if (filterDepartment && dept !== filterDepartment) {
         return false
       }
       if (filterStatus && rec.status !== filterStatus) {
@@ -286,201 +136,277 @@ export const LiveAttendanceTable: React.FC<LiveAttendanceTableProps> = ({
     })
   }, [records, debouncedKeyword, filterDepartment, filterStatus])
 
-  // Giữ slice ổn định (Slice stability)
-  const displayRows = useMemo(() => {
-    return filteredRecords.slice(0, 100)
-  }, [filteredRecords])
-
+  const displayRows = useMemo(() => filteredRecords.slice(0, 100), [filteredRecords])
   const isFiltering = Boolean(filterKeyword || filterDepartment || filterStatus)
 
-  return (
-    <div
-      className="card-surface overflow-hidden space-y-0 rounded-2xl border border-slate-200/80 shadow-[0_2px_12px_-2px_rgba(0,0,0,0.04)]"
-      data-testid="live-attendance-card"
-    >
-      {/* ── Header của Bảng ── */}
-      <div className="px-6 py-4.5 border-b border-slate-200/80 bg-linear-to-r from-slate-50/90 via-white to-slate-50/50 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div className="flex flex-wrap items-center gap-3">
-          <h2 className="text-base font-bold text-slate-900 tracking-tight">
-            Sự Kiện Điểm Danh Trực Tiếp
-          </h2>
-          <span className="text-xs text-slate-500 font-medium">
-            {isFiltering
-              ? `(${filteredRecords.length} / ${records.length} sự kiện)`
-              : `(${records.length} sự kiện gần nhất)`}
+  const columns = useMemo<DataTableColumn<AttendanceRecord>[]>(() => {
+    const baseTimeCol: DataTableColumn<AttendanceRecord> = {
+      key: 'punchTimestamp',
+      header: 'Giờ chấm',
+      headerClassName: `sticky ${
+        onToggleSelectRecord ? 'left-11' : 'left-0'
+      } z-20 bg-slate-50/95 shadow-[4px_0_8px_-2px_rgba(0,0,0,0.04)]`,
+      cellClassName: `font-mono font-bold text-xs text-slate-900 whitespace-nowrap sticky ${
+        onToggleSelectRecord ? 'left-11' : 'left-0'
+      } z-10 bg-white group-hover:bg-slate-50 shadow-[4px_0_8px_-2px_rgba(0,0,0,0.04)]`,
+      render: (record) => formatTime(record.punchTimestamp),
+    }
+
+    const entityCol: DataTableColumn<AttendanceRecord> = {
+      key: 'employee',
+      header: 'Nhân sự',
+      cellClassName: 'whitespace-nowrap',
+      render: (record) => (
+        <EntityCell
+          primary={record.fullName || '—'}
+          secondary={record.employeeCode || `#${record.userId}`}
+          onClick={onRowClick ? () => onRowClick(record) : undefined}
+          ariaLabel={`Xem chi tiết chấm công của ${record.fullName || record.employeeCode || record.userId}`}
+        />
+      ),
+    }
+
+    const departmentCol: DataTableColumn<AttendanceRecord> = {
+      key: 'department',
+      header: 'Phòng ban',
+      cellClassName: 'text-xs text-slate-600 whitespace-nowrap',
+      render: (record) => {
+        const departmentLabel = record.departmentName ?? record.department ?? '—'
+        return (
+          <span className="truncate max-w-52 block" title={departmentLabel}>
+            {departmentLabel}
           </span>
-        </div>
+        )
+      },
+    }
 
-        {/* ── Bộ lọc nhanh ── */}
-        {showFilters && (
-          <div className="flex flex-wrap items-center gap-2.5">
-            <div className="relative flex items-center">
-              <Search
-                size={14}
-                className="absolute left-3 text-slate-400 pointer-events-none shrink-0"
-              />
-              <input
-                type="text"
-                data-testid="live-search-input"
-                aria-label="Tìm kiếm lượt điểm danh"
-                placeholder="Tìm theo Mã NV, Họ tên..."
-                maxLength={100}
-                value={filterKeyword}
-                onChange={(e) => setFilterKeyword(e.target.value)}
-                className="bg-white border border-slate-200 rounded-lg pl-8.5 pr-7 py-1.5 text-xs text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/15 w-48 sm:w-60 focus:w-68 transition-all"
-              />
-              {filterKeyword && (
-                <button
-                  type="button"
-                  onClick={() => setFilterKeyword('')}
-                  aria-label="Xóa từ khóa tìm kiếm"
-                  className="absolute right-2 text-slate-400 hover:text-slate-600 p-0.5 rounded-sm shrink-0"
-                >
-                  <X size={13} className="shrink-0" />
-                </button>
-              )}
-            </div>
+    const punchTypeCol: DataTableColumn<AttendanceRecord> = {
+      key: 'punchType',
+      header: 'Loại lượt',
+      cellClassName: 'text-xs whitespace-nowrap',
+      render: (record) => (
+        <span
+          className={`inline-block px-2.5 py-0.5 rounded-full text-2xs font-semibold border shrink-0 ${
+            record.punchType === 'CHECK_IN'
+              ? 'bg-indigo-50 text-indigo-700 border-indigo-200/70'
+              : 'bg-slate-100 text-slate-700 border-slate-200'
+          }`}
+        >
+          {getPunchTypeLabel(record.punchType)}
+        </span>
+      ),
+    }
 
-            {departments.length > 0 && (
-              <select
+    const captureSourceCol: DataTableColumn<AttendanceRecord> = {
+      key: 'captureSource',
+      header: 'Phương thức',
+      cellClassName: 'text-xs whitespace-nowrap',
+      render: (record) => renderCaptureSource(record.captureSource ?? record.verificationMethod),
+    }
+
+    const statusCol: DataTableColumn<AttendanceRecord> = {
+      key: 'status',
+      header: 'Trạng thái',
+      cellClassName: 'whitespace-nowrap',
+      render: (record) => (
+        <AttendanceStatusBadge status={record.status} lateMinutes={record.lateMinutes} />
+      ),
+    }
+
+    const kioskCol: DataTableColumn<AttendanceRecord> = {
+      key: 'kioskId',
+      header: 'Trạm chấm công',
+      cellClassName: 'font-mono text-xs text-slate-500 whitespace-nowrap',
+      render: (record) => (
+        <span className="truncate max-w-52 block" title={record.kioskId || '—'}>
+          {record.kioskId || '—'}
+        </span>
+      ),
+    }
+
+    if (isCrudMode) {
+      // UI-03: ["Giờ chấm", "Nhân sự", "Loại lượt", "Phương thức", "Trạng thái", "Trạm chấm công"] + Thao tác
+      return [baseTimeCol, entityCol, punchTypeCol, captureSourceCol, statusCol, kioskCol]
+    }
+
+    // UI-02: ["Giờ chấm", "Nhân sự", "Phòng ban", "Loại lượt", "Trạng thái", "Trạm chấm công"]
+    return [baseTimeCol, entityCol, departmentCol, punchTypeCol, statusCol, kioskCol]
+  }, [isCrudMode, onRowClick, onToggleSelectRecord])
+
+  const headerSlot = (
+    <div className="px-6 py-4.5 border-b border-slate-200/80 bg-linear-to-r from-slate-50/90 via-white to-slate-50/50 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+      <div className="flex flex-wrap items-center gap-3">
+        <h2 className="text-base font-bold text-slate-900 tracking-tight">{title}</h2>
+        <span className="text-xs text-slate-500 font-medium">
+          {isFiltering
+            ? `(${filteredRecords.length} / ${records.length} sự kiện)`
+            : `(${records.length} sự kiện gần nhất)`}
+        </span>
+      </div>
+
+      {showFilters && (
+        <div className="flex flex-wrap items-center gap-2.5">
+          <div className="w-48 sm:w-60 focus-within:w-68 transition-all">
+            <Input
+              type="text"
+              inputSize="sm"
+              data-testid="live-search-input"
+              aria-label="Tìm kiếm lượt điểm danh"
+              placeholder="Tìm theo Mã NV, Họ tên..."
+              maxLength={100}
+              value={filterKeyword}
+              onChange={(e) => setFilterKeyword(e.target.value)}
+              leftIcon={<Search size={14} className="shrink-0" />}
+              rightIcon={
+                filterKeyword ? (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    onClick={() => setFilterKeyword('')}
+                    aria-label="Xóa từ khóa tìm kiếm"
+                    className="h-5 w-5 p-0 text-slate-600 hover:text-slate-800 rounded-sm"
+                  >
+                    <X size={13} className="shrink-0" />
+                  </Button>
+                ) : undefined
+              }
+              className="text-xs text-slate-800 placeholder:text-slate-500"
+            />
+          </div>
+
+          {departments.length > 0 && (
+            <div className="w-full sm:w-auto min-w-[160px]">
+              <SearchableCombobox
                 data-testid="live-filter-department"
                 aria-label="Lọc theo phòng ban"
+                size="sm"
+                searchable={false}
+                clearable={false}
                 value={filterDepartment}
-                onChange={(e) => setFilterDepartment(e.target.value)}
-                className="bg-white border border-slate-200 rounded-lg px-3 py-1.5 text-xs text-slate-700 focus:outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/15 transition-all"
-              >
-                <option value="">Tất cả phòng ban</option>
-                {departments.map((dept) => (
-                  <option key={dept} value={dept}>
-                    {dept}
-                  </option>
-                ))}
-              </select>
-            )}
+                onChange={setFilterDepartment}
+                options={[
+                  { value: '', label: 'Tất cả phòng ban' },
+                  ...departments.map((dept) => ({ value: dept, label: dept })),
+                ]}
+              />
+            </div>
+          )}
 
-            <select
+          <div className="w-full sm:w-auto min-w-[160px]">
+            <SearchableCombobox
               data-testid="live-filter-status"
               aria-label="Lọc theo trạng thái điểm danh"
+              size="sm"
+              searchable={false}
+              clearable={false}
               value={filterStatus}
-              onChange={(e) => setFilterStatus(e.target.value)}
-              className="bg-white border border-slate-200 rounded-lg px-3 py-1.5 text-xs text-slate-700 focus:outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/15 transition-all"
-            >
-              <option value="">Tất cả trạng thái</option>
-              <option value="ON_TIME">Đúng giờ</option>
-              <option value="LATE">Đi muộn</option>
-              <option value="EARLY_LEAVE">Về sớm</option>
-              <option value="OVERTIME">Tăng ca</option>
-              <option value="ANOMALOUS">Bất thường</option>
-            </select>
-
-            {(filterKeyword || filterDepartment || filterStatus) && (
-              <button
-                type="button"
-                data-testid="live-clear-filters-btn"
-                onClick={() => {
-                  setFilterKeyword('')
-                  setFilterDepartment('')
-                  setFilterStatus('')
-                }}
-                title="Đặt lại tất cả bộ lọc"
-                className="inline-flex items-center gap-1 text-xs text-indigo-600 hover:text-indigo-800 font-semibold px-2.5 py-1.5 rounded-lg border border-indigo-200 bg-indigo-50/70 hover:bg-indigo-100/70 transition-colors shrink-0"
-              >
-                <RotateCcw size={12} className="shrink-0" />
-                <span>Đặt lại</span>
-              </button>
-            )}
+              onChange={setFilterStatus}
+              options={[
+                { value: '', label: 'Tất cả trạng thái' },
+                { value: 'ON_TIME', label: getAttendanceStatusLabel('ON_TIME') },
+                { value: 'LATE', label: getAttendanceStatusLabel('LATE') },
+                { value: 'EARLY_LEAVE', label: getAttendanceStatusLabel('EARLY_LEAVE') },
+                { value: 'OVERTIME', label: getAttendanceStatusLabel('OVERTIME') },
+                { value: 'INCOMPLETE', label: getAttendanceStatusLabel('INCOMPLETE') },
+                { value: 'ANOMALOUS', label: getAttendanceStatusLabel('ANOMALOUS') },
+              ]}
+            />
           </div>
-        )}
-      </div>
 
-      {/* ── Bảng Dữ liệu Điểm danh ── */}
-      <div className="overflow-x-auto max-h-140 overflow-y-auto">
-        <table
-          className="w-full text-left text-sm"
-          data-testid="live-attendance-table"
-        >
-          <thead>
-            <tr className="bg-slate-50/95 sticky top-0 z-10 border-b border-slate-200 text-[11px] font-bold text-slate-500 uppercase tracking-wider">
-              {onToggleSelectRecord && (
-                <th scope="col" className="py-3 px-3 w-10 text-center">
-                  <input
-                    type="checkbox"
-                    data-testid="select-all-attendance-checkbox"
-                    aria-label="Chọn tất cả bản ghi"
-                    checked={
-                      displayRows.length > 0 &&
-                      displayRows.every((r) => selectedRecordIds?.includes(r.recordId))
-                    }
-                    onChange={onToggleSelectAll}
-                    className="w-4 h-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 cursor-pointer"
-                  />
-                </th>
-              )}
-              <th scope="col" className="py-3 px-4 sticky left-0 z-20 bg-slate-50/95 shadow-[4px_0_8px_-2px_rgba(0,0,0,0.04)]">
-                Giờ Quẹt
-              </th>
-              <th scope="col" className="py-3 px-4">Mã NV</th>
-              <th scope="col" className="py-3 px-4">Họ và Tên</th>
-              <th scope="col" className="py-3 px-4">Phòng Ban</th>
-              <th scope="col" className="py-3 px-4">Loại Quẹt</th>
-              <th scope="col" className="py-3 px-4">Phương Thức</th>
-              {showTelemetryColumns && (
-                <th scope="col" className="py-3 px-4">Độ Tin Cậy</th>
-              )}
-              <th scope="col" className="py-3 px-4">Trạng Thái</th>
-              {showTelemetryColumns && (
-                <th scope="col" className="py-3 px-4">Tăng Ca</th>
-              )}
-              <th scope="col" className="py-3 px-4">Trạm Kiosk</th>
-              {onEditRecord && (
-                <th scope="col" className="py-3 px-4 text-right sticky right-0 bg-slate-50/95 shadow-[-4px_0_6px_-2px_rgba(0,0,0,0.05)] z-20">
-                  Thao Tác
-                </th>
-              )}
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-border-subtle">
-            {isLoading && records.length === 0 ? (
-              <TableSkeleton
-                columns={totalColumns}
-                rows={6}
-                hasActionColumn={Boolean(onEditRecord)}
-                ariaLabel="Đang nạp dữ liệu chấm công..."
-              />
-            ) : displayRows.length === 0 ? (
-              <tr>
-                <td
-                  colSpan={totalColumns}
-                  className="py-16 text-center"
-                >
-                  <div className="w-12 h-12 rounded-2xl bg-slate-100 text-slate-400 flex items-center justify-center mx-auto mb-3">
-                    <CalendarCheck size={24} strokeWidth={1.5} className="shrink-0" />
-                  </div>
-                  <p className="font-bold text-slate-800 text-sm">
-                    Chưa có lượt điểm danh nào phù hợp
-                  </p>
-                  <p className="text-xs text-slate-500 mt-1 max-w-sm mx-auto">
-                    Dữ liệu sẽ xuất hiện tự động ngay khi có nhân viên quẹt thẻ
-                    tại Kiosk.
-                  </p>
-                </td>
-              </tr>
-            ) : (
-              displayRows.map((record) => (
-                <AttendanceRowItem
-                  key={record.recordId}
-                  record={record}
-                  isHighlighted={highlightedRecordId === record.recordId}
-                  onEditRecord={onEditRecord}
-                  isSelected={selectedRecordIds?.includes(record.recordId)}
-                  onToggleSelectRecord={onToggleSelectRecord}
-                  showTelemetryColumns={showTelemetryColumns}
-                />
-              ))
-            )}
-          </tbody>
-        </table>
-      </div>
+          {(filterKeyword || filterDepartment || filterStatus) && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              data-testid="live-clear-filters-btn"
+              onClick={() => {
+                setFilterKeyword('')
+                setFilterDepartment('')
+                setFilterStatus('')
+              }}
+              title="Đặt lại tất cả bộ lọc"
+              className="h-9 gap-1 text-indigo-600 hover:text-indigo-800 border border-indigo-200 bg-indigo-50/70 hover:bg-indigo-100/70 shrink-0"
+            >
+              <RotateCcw size={12} className="shrink-0" />
+              <span>Đặt lại</span>
+            </Button>
+          )}
+        </div>
+      )}
     </div>
+  )
+
+  return (
+    <DataTable<AttendanceRecord>
+      columns={columns}
+      data={displayRows}
+      rowKey={(record) => resolveRecordId(record)}
+      rowTestId={(record) => `attendance-row-${resolveRecordId(record)}`}
+      rowClassName={(record) => {
+        const recId = resolveRecordId(record)
+        const isHighlighted = highlightedRecordId === recId
+        const isSelected = selectedRecordIds?.includes(recId)
+        return isHighlighted
+          ? 'bg-emerald-50/90 ring-2 ring-emerald-400 ring-inset animate-pulse'
+          : isSelected
+            ? 'bg-indigo-50/50'
+            : 'hover:bg-indigo-50/25'
+      }}
+      isLoading={isLoading && records.length === 0}
+      skeletonRows={6}
+      loadingLabel="Đang nạp dữ liệu chấm công..."
+      emptyState={
+        <EmptyState
+          icon={<CalendarCheck size={24} strokeWidth={1.5} className="shrink-0" />}
+          title="Chưa có lượt điểm danh nào phù hợp"
+          description="Dữ liệu sẽ xuất hiện tự động ngay khi có nhân viên chấm công tại trạm."
+        />
+      }
+      onRowClick={onRowClick}
+      selectable={
+        onToggleSelectRecord
+          ? {
+              selectedIds: selectedRecordIds ?? [],
+              onToggleRow: (id) => onToggleSelectRecord(Number(id)),
+              onToggleAll: () => onToggleSelectAll?.(),
+              getRowLabel: (record) =>
+                record.fullName || record.employeeCode || String(resolveRecordId(record)),
+              selectAllTestId: 'select-all-attendance-checkbox',
+              rowCheckboxTestId: (record) =>
+                `select-record-checkbox-${resolveRecordId(record)}`,
+            }
+          : undefined
+      }
+      renderRowActions={
+        onEditRecord
+          ? (record) => {
+              const recId = resolveRecordId(record)
+              return (
+                <TableRowActions
+                  primaryActions={[
+                    {
+                      key: 'edit',
+                      label: 'Sửa',
+                      kind: 'button',
+                      icon: <Edit3 size={13} className="shrink-0" />,
+                      onClick: () => onEditRecord(record),
+                      dataTestId: `adjust-record-btn-${recId}`,
+                      ariaLabel: `Điều chỉnh bản ghi điểm danh của ${
+                        record.fullName || record.employeeCode || recId
+                      }`,
+                      title: 'Điều chỉnh giờ công / trạng thái',
+                    },
+                  ]}
+                />
+              )
+            }
+          : undefined
+      }
+      headerSlot={headerSlot}
+      tableTestId="live-attendance-table"
+      containerTestId="live-attendance-card"
+      maxHeightClassName="max-h-140 overflow-y-auto"
+    />
   )
 }

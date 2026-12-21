@@ -6,36 +6,36 @@
  */
 
 import { apiClient } from './apiClient'
-import { safeLocalStorage, safeSessionStorage, STORAGE_KEYS, AUTH_STORAGE_KEY } from './storage'
+import { safeLocalStorage, AUTH_STORAGE_KEY } from './storage'
+import { clearLocalSession } from './sessionCleanup'
 import { consentService } from './consentService'
 import { useAuthStore } from '@/store/authStore'
-import { useNotificationStore } from '@/store/notificationStore'
 import { usePayrollPeriodStore } from '@/store/payrollPeriodStore'
-import { useKioskRegistryStore } from '@/store/kioskRegistryStore'
-import { queryClient } from './queryClient'
 import type { AuthSession } from '@/types'
-
 import { stompClientService } from './stompClientService'
 
 export class LogoutService {
   /**
    * Đăng xuất khỏi hệ thống:
-   * 1. Lấy refreshToken hiện tại gửi lên Backend để thu hồi.
+   * 1. Gọi POST /api/v1/auth/logout (qua HttpOnly cookie hoặc refreshToken fallback).
    * 2. Xóa sạch LocalStorage/SessionStorage và cập nhật AuthStore.
    * 3. Luôn đảm bảo xóa session cục bộ kể cả khi request Backend gặp lỗi mạng.
    */
   async logout(): Promise<void> {
     try {
-      const ramSession = useAuthStore.getState().session
+      const { session, isAuthenticated } = useAuthStore.getState()
       const stored = safeLocalStorage.getItem<Partial<AuthSession>>(AUTH_STORAGE_KEY)
-      const refreshToken = ramSession?.refreshToken || stored?.refreshToken
+      const refreshToken = session?.refreshToken || stored?.refreshToken
 
       if (refreshToken) {
         await apiClient.post('/api/v1/auth/logout', { refreshToken })
+      } else if (isAuthenticated) {
+        await apiClient.post('/api/v1/auth/logout')
       }
     } catch (error) {
-      // Bỏ qua lỗi mạng hoặc token đã hết hạn để luôn đảm bảo client được dọn sạch
-      console.warn('Đăng xuất backend có cảnh báo, tiếp tục dọn dẹp local storage:', error)
+      if (import.meta.env.DEV) {
+        console.warn('Đăng xuất backend có cảnh báo, tiếp tục dọn dẹp local storage:', error)
+      }
     } finally {
       this.clearLocalSession()
     }
@@ -45,15 +45,9 @@ export class LogoutService {
    * Dọn sạch toàn bộ phiên lưu trữ cục bộ phía Client và cập nhật Zustand store
    */
   clearLocalSession(): void {
-    safeLocalStorage.removeItem(AUTH_STORAGE_KEY)
-    safeSessionStorage.removeItem(STORAGE_KEYS.CONSENT_SESSION)
+    clearLocalSession()
     consentService.clearConsentSession()
-    useAuthStore.getState().clearSession()
-    // Dọn sạch dữ liệu RAM của người dùng hiện tại để tránh rò rỉ sang phiên đăng nhập khác
-    useNotificationStore.getState().clearStore()
     usePayrollPeriodStore.getState().clearStore()
-    useKioskRegistryStore.getState().clearStore()
-    queryClient.clear()
     void stompClientService.deactivate().catch(() => {})
   }
 }

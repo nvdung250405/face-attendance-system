@@ -7,6 +7,7 @@ Tài liệu tham chiếu:
   miễn nhiễm rò rỉ bộ nhớ (Zero Memory Leak).
 """
 
+import threading
 import time
 
 import cv2
@@ -57,6 +58,7 @@ class CameraWorker(QThread):
         self.target_fps: int = target_fps if target_fps is not None else settings.camera_fps
 
         self._is_running: bool = False
+        self._stop_event = threading.Event()
         self._cap: cv2.VideoCapture | None = None
 
     def _open_camera(self) -> bool:
@@ -108,6 +110,7 @@ class CameraWorker(QThread):
 
     def run(self) -> None:
         """Vòng lặp chính thu nhận khung hình của QThread."""
+        self._stop_event.clear()
         self._is_running = True
         consecutive_read_failures = 0
         frame_interval = 1.0 / max(1, self.target_fps)
@@ -119,14 +122,13 @@ class CameraWorker(QThread):
         fps_counter = 0
         fps_start_time = time.time()
 
-        while self._is_running:
+        while self._is_running and not self._stop_event.is_set():
             loop_start = time.time()
 
-            # Nếu camera chưa mở hoặc mất kết nối, thử mở lại định kỳ mỗi 3s
+            # Nếu camera chưa mở hoặc mất kết nối, thử mở lại định kỳ mỗi 3s (ngắt được khi stop)
             if self._cap is None or not self._cap.isOpened():
                 self.camera_status.emit(False, "Đang thử kết nối lại camera...")
-                time.sleep(3.0)
-                if not self._is_running:
+                if self._stop_event.wait(timeout=3.0) or not self._is_running:
                     break
                 if self._open_camera():
                     consecutive_read_failures = 0
@@ -147,7 +149,8 @@ class CameraWorker(QThread):
                         self._cap.release()
                         self._cap = None
                     consecutive_read_failures = 0
-                time.sleep(0.1)
+                if self._stop_event.wait(timeout=0.1) or not self._is_running:
+                    break
                 continue
 
             consecutive_read_failures = 0
@@ -191,4 +194,5 @@ class CameraWorker(QThread):
     def stop(self) -> None:
         """Dừng luồng CameraWorker an toàn."""
         self._is_running = False
+        self._stop_event.set()
         self.wait(2000)

@@ -1,0 +1,26 @@
+# ==============================================================================
+# FAS BACKEND SERVICE - PRODUCTION PROFILE CONFIGURATION
+# ==============================================================================
+
+spring:
+  jpa:
+    show-sql: false
+    properties:
+      hibernate:
+        format_sql: false
+
+fas:
+  security:
+    # Require explicit SERVER_PIN_PEPPER and CORS origins in production (no default fallback)
+    jwt-expiration-minutes: ${JWT_EXPIRATION_MINUTES:15}
+    pin-pepper: ${SERVER_PIN_PEPPER}
+    cookie:
+      secure: true
+    cors:
+      allowed-origins: ${FAS_CORS_ALLOWED_ORIGINS}
+
+springdoc:
+  api-docs:
+    enabled: false
+  swagger-ui:
+    enabled: false

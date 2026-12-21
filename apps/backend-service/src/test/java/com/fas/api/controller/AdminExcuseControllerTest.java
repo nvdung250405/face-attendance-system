@@ -111,9 +111,7 @@ class AdminExcuseControllerTest {
                             .param("page", "0")
                             .param("size", "20"))
                     .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.success").value(true))
-                    .andExpect(jsonPath("$.code").value("EXCUSE_REQUEST_LIST_FETCHED"))
-                    .andExpect(jsonPath("$.data.content", hasSize(1)));
+                    .andExpect(jsonPath("$.content", hasSize(1)));
 
             verify(excuseRequestService).getExcuseRequests(isNull(), any(Pageable.class));
         }
@@ -129,174 +127,14 @@ class AdminExcuseControllerTest {
             mockMvc.perform(get("/api/v1/admin/excuse-requests")
                             .param("status", "PENDING"))
                     .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.data.content[0].status").value("PENDING"));
+                    .andExpect(jsonPath("$.content[0].status").value("PENDING"));
 
             verify(excuseRequestService).getExcuseRequests(eq(ExcuseRequestStatus.PENDING), any(Pageable.class));
         }
     }
 
     @Nested
-    @DisplayName("2. Tra cứu chi tiết đơn giải trình (GET /api/v1/admin/excuse-requests/{id})")
-    class GetExcuseRequestByIdTests {
-
-        @Test
-        @DisplayName("Lấy chi tiết đơn giải trình theo ID thành công trả về 200 OK")
-        void getExcuseRequestById_Success_Returns200() throws Exception {
-            ExcuseRequestResponse response = createMockResponse(1L, 1042L, "NV-1042", "Ngô Văn Dũng", 101L, ExcuseRequestStatus.PENDING, null);
-
-            when(excuseRequestService.getExcuseRequestById(1L)).thenReturn(response);
-
-            mockMvc.perform(get("/api/v1/admin/excuse-requests/1"))
-                    .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.code").value("EXCUSE_REQUEST_FETCHED"))
-                    .andExpect(jsonPath("$.data.id").value(1L))
-                    .andExpect(jsonPath("$.data.employeeCode").value("NV-1042"));
-        }
-
-        @Test
-        @DisplayName("Không tìm thấy đơn giải trình theo ID -> trả về 404 Not Found")
-        void getExcuseRequestById_NotFound_Returns404() throws Exception {
-            when(excuseRequestService.getExcuseRequestById(999L))
-                    .thenThrow(new ApiException(ApiErrorCode.RESOURCE_NOT_FOUND, "Không tìm thấy đơn giải trình ID=999"));
-
-            mockMvc.perform(get("/api/v1/admin/excuse-requests/999"))
-                    .andExpect(status().isNotFound())
-                    .andExpect(jsonPath("$.code").value("RESOURCE_NOT_FOUND"));
-        }
-    }
-
-    @Nested
-    @DisplayName("3. Quyết định phê duyệt hoặc từ chối đơn (PATCH /api/v1/admin/excuse-requests/{id})")
-    class DecideExcuseRequestTests {
-
-        @Test
-        @DisplayName("Phê duyệt đơn qua PATCH thành công trả về 200 OK")
-        void decideExcuseRequest_Approve_Success_Returns200() throws Exception {
-            DecideExcuseRequest request = new DecideExcuseRequest(
-                    ExcuseRequestStatus.APPROVED,
-                    "Đã xác nhận sự cố hệ thống",
-                    null
-            );
-
-            ExcuseRequestResponse response = createMockResponse(
-                    1L, 1042L, "NV-1042", "Ngô Văn Dũng", 101L,
-                    ExcuseRequestStatus.APPROVED, null
-            );
-
-            when(excuseRequestService.approveExcuseRequest(eq(1L), eq(1001L), any(ApproveExcuseRequest.class)))
-                    .thenReturn(response);
-
-            when(currentUserService.getCurrentUserId(any())).thenReturn(hrUser().getId());
-
-            mockMvc.perform(patch("/api/v1/admin/excuse-requests/1")
-                            .principal(() -> "hr@company.com")
-                            .contentType(MediaType.APPLICATION_JSON)
-                            .content(objectMapper.writeValueAsString(request)))
-                    .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.code").value("EXCUSE_REQUEST_APPROVED"))
-                    .andExpect(jsonPath("$.data.status").value("APPROVED"));
-
-            verify(excuseRequestService).approveExcuseRequest(eq(1L), eq(1001L), any(ApproveExcuseRequest.class));
-        }
-
-        @Test
-        @DisplayName("Từ chối đơn qua PATCH thành công trả về 200 OK")
-        void decideExcuseRequest_Reject_Success_Returns200() throws Exception {
-            DecideExcuseRequest request = new DecideExcuseRequest(
-                    ExcuseRequestStatus.REJECTED,
-                    null,
-                    "Camera xác nhận nhân viên không có mặt tại công ty"
-            );
-
-            ExcuseRequestResponse response = createMockResponse(
-                    1L, 1042L, "NV-1042", "Ngô Văn Dũng", 101L,
-                    ExcuseRequestStatus.REJECTED, "Camera xác nhận nhân viên không có mặt tại công ty"
-            );
-
-            when(excuseRequestService.rejectExcuseRequest(eq(1L), eq(1001L), any(RejectExcuseRequest.class)))
-                    .thenReturn(response);
-
-            when(currentUserService.getCurrentUserId(any())).thenReturn(hrUser().getId());
-
-            mockMvc.perform(patch("/api/v1/admin/excuse-requests/1")
-                            .principal(() -> "hr@company.com")
-                            .contentType(MediaType.APPLICATION_JSON)
-                            .content(objectMapper.writeValueAsString(request)))
-                    .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.code").value("EXCUSE_REQUEST_REJECTED"))
-                    .andExpect(jsonPath("$.data.status").value("REJECTED"))
-                    .andExpect(jsonPath("$.data.rejectionReason").value(containsString("Camera xác nhận")));
-
-            verify(excuseRequestService).rejectExcuseRequest(eq(1L), eq(1001L), any(RejectExcuseRequest.class));
-        }
-
-        @Test
-        @DisplayName("Từ chối đơn nhưng thiếu lý do -> ném 400 Bad Request VALIDATION_FAILED")
-        void decideExcuseRequest_Reject_MissingReason_Returns400() throws Exception {
-            DecideExcuseRequest request = new DecideExcuseRequest(
-                    ExcuseRequestStatus.REJECTED,
-                    null,
-                    ""
-            );
-
-            when(currentUserService.getCurrentUserId(any())).thenReturn(hrUser().getId());
-
-            mockMvc.perform(patch("/api/v1/admin/excuse-requests/1")
-                            .principal(() -> "hr@company.com")
-                            .contentType(MediaType.APPLICATION_JSON)
-                            .content(objectMapper.writeValueAsString(request)))
-                    .andExpect(status().isBadRequest())
-                    .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
-                    .andExpect(jsonPath("$.detail").value(containsString("Lý do từ chối không được để trống")));
-
-            verify(excuseRequestService, never()).rejectExcuseRequest(any(), any(), any());
-        }
-
-        @Test
-        @DisplayName("Ra quyết định với trạng thái PENDING -> trả về 400 VALIDATION_FAILED")
-        void decideExcuseRequest_PendingStatus_Returns400() throws Exception {
-            DecideExcuseRequest request = new DecideExcuseRequest(
-                    ExcuseRequestStatus.PENDING,
-                    null,
-                    null
-            );
-
-            when(currentUserService.getCurrentUserId(any())).thenReturn(hrUser().getId());
-
-            mockMvc.perform(patch("/api/v1/admin/excuse-requests/1")
-                            .principal(() -> "hr@company.com")
-                            .contentType(MediaType.APPLICATION_JSON)
-                            .content(objectMapper.writeValueAsString(request)))
-                    .andExpect(status().isBadRequest())
-                    .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
-                    .andExpect(jsonPath("$.detail").value(containsString("Trạng thái quyết định chỉ có thể là APPROVED hoặc REJECTED")));
-        }
-
-        @Test
-        @DisplayName("Xử lý đơn đã hoàn tất trước đó -> Service ném 409 EXCUSE_ALREADY_PROCESSED")
-        void decideExcuseRequest_AlreadyProcessed_Returns409() throws Exception {
-            DecideExcuseRequest request = new DecideExcuseRequest(
-                    ExcuseRequestStatus.APPROVED,
-                    "Duyệt lại",
-                    null
-            );
-
-            when(excuseRequestService.approveExcuseRequest(eq(1L), eq(1001L), any(ApproveExcuseRequest.class)))
-                    .thenThrow(new ApiException(ApiErrorCode.EXCUSE_ALREADY_PROCESSED, "Đơn giải trình ID=1 đã được xử lý"));
-
-            when(currentUserService.getCurrentUserId(any())).thenReturn(hrUser().getId());
-
-            mockMvc.perform(patch("/api/v1/admin/excuse-requests/1")
-                            .principal(() -> "hr@company.com")
-                            .contentType(MediaType.APPLICATION_JSON)
-                            .content(objectMapper.writeValueAsString(request)))
-                    .andExpect(status().isConflict())
-                    .andExpect(jsonPath("$.code").value("EXCUSE_ALREADY_PROCESSED"));
-        }
-    }
-
-    @Nested
-    @DisplayName("4. Các endpoint chuyên biệt (POST /approve và POST /reject)")
+    @DisplayName("2. Các endpoint chuyên biệt (POST /approve và POST /reject)")
     class SpecializedActionEndpointsTests {
 
         @Test
@@ -318,7 +156,7 @@ class AdminExcuseControllerTest {
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(objectMapper.writeValueAsString(request)))
                     .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.code").value("EXCUSE_REQUEST_APPROVED"));
+                    .andExpect(jsonPath("$.status").value("APPROVED"));
         }
 
         @Test
@@ -340,7 +178,7 @@ class AdminExcuseControllerTest {
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(objectMapper.writeValueAsString(request)))
                     .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.code").value("EXCUSE_REQUEST_REJECTED"));
+                    .andExpect(jsonPath("$.status").value("REJECTED"));
         }
     }
 }

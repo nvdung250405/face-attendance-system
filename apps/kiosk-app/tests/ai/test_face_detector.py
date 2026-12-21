@@ -1,5 +1,7 @@
 """Bộ ca kiểm thử tự động cho YuNetFaceDetector và ước lượng góc Euler (FEAT-ENROLL-001, Task 5).
 
+# Implements: FR-01, FR-06 | Ref: PR-01, PR-05, ADR-0001
+
 Tài liệu tham chiếu:
 - BP-KIOSK-01 (Mục 4.3 & TC-KIOSK-01, TC-KIOSK-02)
 - FEAT-ENROLL-001 spec.md (§2.2, §5.3, Task 5)
@@ -38,7 +40,7 @@ def test_detector_initialization_success():
 
     detector = YuNetFaceDetector(model_path=settings.yunet_model_path)
     assert detector is not None
-    assert detector.min_face_size == 120
+    assert detector.min_face_size == 80
     assert detector.max_angle_deg == 15.0
 
 

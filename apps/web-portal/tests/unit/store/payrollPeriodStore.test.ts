@@ -3,9 +3,10 @@
  * (DTD-WEB-005, DATA-WEB-006, DD-WEB-006, BLD-WEB-025, TASK-WEB-022).
  */
 
-import { describe, it, expect, beforeEach } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { renderHook, act } from '@testing-library/react'
 import { usePayrollPeriodStore, useIsAdjustmentLocked } from '@/store/payrollPeriodStore'
+import { payrollPeriodService } from '@/services/payrollPeriodService'
 import { safeLocalStorage, safeSessionStorage } from '@/services/storage'
 import type { PayrollPeriodResponse } from '@/types'
 
@@ -14,6 +15,9 @@ const mockOpenPeriod: PayrollPeriodResponse = {
   periodYear: 2026,
   periodMonth: 10,
   status: 'OPEN',
+  pendingExcuses: 0,
+  incompleteLogs: 0,
+  openConflicts: 0,
   createdAt: '2026-10-01T00:00:00.000+07:00',
 }
 
@@ -22,6 +26,9 @@ const mockLockedPeriod: PayrollPeriodResponse = {
   periodYear: 2026,
   periodMonth: 9,
   status: 'LOCKED',
+  pendingExcuses: 0,
+  incompleteLogs: 0,
+  openConflicts: 0,
   lockedByName: 'HR Manager',
   lockedAt: '2026-10-05T17:00:00.000+07:00',
   createdAt: '2026-09-01T00:00:00.000+07:00',
@@ -32,6 +39,10 @@ describe('PayrollPeriodStore (TASK-WEB-022)', () => {
     usePayrollPeriodStore.getState().clearStore()
     safeLocalStorage.clear()
     safeSessionStorage.clear()
+  })
+
+  afterEach(() => {
+    vi.restoreAllMocks()
   })
 
   describe('1. Quản lý Kỳ công & Cờ Khóa Điều chỉnh (isAdjustmentLocked)', () => {
@@ -118,6 +129,31 @@ describe('PayrollPeriodStore (TASK-WEB-022)', () => {
       expect(state.selectedPeriod).toBeNull()
       expect(state.periods).toEqual([])
       expect(state.isAdjustmentLocked).toBe(false)
+    })
+
+    it('bỏ qua response fetchPeriods cũ khi clearStore đã được gọi trước khi request hoàn tất', async () => {
+      let resolvePending!: (value: PayrollPeriodResponse[]) => void
+      const pendingPromise = new Promise<PayrollPeriodResponse[]>((resolve) => {
+        resolvePending = resolve
+      })
+
+      vi.spyOn(payrollPeriodService, 'getPayrollPeriods').mockReturnValueOnce(pendingPromise)
+
+      const fetchPromise = usePayrollPeriodStore.getState().fetchPeriods(2026)
+      expect(usePayrollPeriodStore.getState().isLoadingPeriods).toBe(true)
+
+      usePayrollPeriodStore.getState().clearStore()
+      expect(usePayrollPeriodStore.getState().isLoadingPeriods).toBe(false)
+
+      resolvePending([mockOpenPeriod])
+      await fetchPromise
+
+      const state = usePayrollPeriodStore.getState()
+      expect(state.periods).toEqual([])
+      expect(state.loadedYears).toEqual([])
+      expect(state.selectedPeriod).toBeNull()
+      expect(state.isAdjustmentLocked).toBe(false)
+      expect(state.isLoadingPeriods).toBe(false)
     })
   })
 })

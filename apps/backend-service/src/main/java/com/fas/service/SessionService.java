@@ -1,9 +1,11 @@
 package com.fas.service;
 
+import com.fas.api.websocket.StompErrorPayload;
 import com.fas.data.entity.RefreshToken;
 import com.fas.data.entity.User;
 import com.fas.data.enums.EmployeeStatus;
 import com.fas.data.repository.RefreshTokenRepository;
+import com.fas.security.websocket.StompSessionRegistry;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
@@ -37,15 +39,30 @@ public class SessionService {
 
     private final RefreshTokenRepository refreshTokenRepository;
     private final Clock clock;
+    private final StompSessionRegistry stompSessionRegistry;
 
     @Autowired
+    public SessionService(
+            RefreshTokenRepository refreshTokenRepository,
+            @Autowired(required = false) StompSessionRegistry stompSessionRegistry) {
+        this(refreshTokenRepository, Clock.systemDefaultZone(), stompSessionRegistry);
+    }
+
     public SessionService(RefreshTokenRepository refreshTokenRepository) {
-        this(refreshTokenRepository, Clock.systemDefaultZone());
+        this(refreshTokenRepository, Clock.systemDefaultZone(), null);
     }
 
     public SessionService(RefreshTokenRepository refreshTokenRepository, Clock clock) {
+        this(refreshTokenRepository, clock, null);
+    }
+
+    public SessionService(
+            RefreshTokenRepository refreshTokenRepository,
+            Clock clock,
+            StompSessionRegistry stompSessionRegistry) {
         this.refreshTokenRepository = refreshTokenRepository;
         this.clock = clock;
+        this.stompSessionRegistry = stompSessionRegistry;
     }
 
     /**
@@ -72,6 +89,9 @@ public class SessionService {
             } else {
                 log.info("Phiên đăng nhập ID={} đã được thu hồi trước đó", token.getId());
             }
+            if (token.getUser() != null && token.getUser().getId() != null) {
+                disconnectStompSessions(token.getUser().getId());
+            }
         } else {
             log.warn("Không tìm thấy phiên làm việc tương ứng với token cung cấp để đăng xuất");
         }
@@ -95,6 +115,16 @@ public class SessionService {
             activeTokens.forEach(token -> token.setRevokedAt(now));
             refreshTokenRepository.saveAll(activeTokens);
             log.info("Đã thu hồi toàn bộ {} phiên đăng nhập còn hiệu lực của người dùng ID={}", activeTokens.size(), userId);
+        }
+        disconnectStompSessions(userId);
+    }
+
+    private void disconnectStompSessions(Long userId) {
+        if (stompSessionRegistry != null && userId != null) {
+            stompSessionRegistry.disconnectUserSessions(
+                    userId,
+                    StompErrorPayload.CODE_SESSION_REVOKED,
+                    "Phiên đăng nhập đã bị thu hồi");
         }
     }
 
@@ -122,7 +152,11 @@ public class SessionService {
         }
 
         User user = token.getUser();
-        if (user == null || user.getStatus() == EmployeeStatus.TERMINATED || user.getStatus() == EmployeeStatus.SUSPENDED) {
+        if (user == null
+                || user.getEmploymentStatus() == com.fas.data.enums.EmploymentStatus.TERMINATED
+                || user.getEmploymentStatus() == com.fas.data.enums.EmploymentStatus.SUSPENDED
+                || user.getStatus() == EmployeeStatus.TERMINATED
+                || user.getStatus() == EmployeeStatus.SUSPENDED) {
             return false;
         }
 

@@ -7,8 +7,11 @@ import com.fas.api.dto.response.TokenResponse;
 import com.fas.common.error.ApiErrorCode;
 import com.fas.common.error.ApiException;
 import com.fas.data.entity.RefreshToken;
+import com.fas.data.entity.Site;
 import com.fas.data.entity.User;
+import com.fas.data.enums.BiometricStatus;
 import com.fas.data.enums.EmployeeStatus;
+import com.fas.data.enums.EmploymentStatus;
 import com.fas.data.enums.Role;
 import com.fas.data.repository.RefreshTokenRepository;
 import com.fas.data.repository.UserRepository;
@@ -28,11 +31,15 @@ import java.time.Instant;
 import java.time.ZoneId;
 import java.time.temporal.ChronoUnit;
 import java.util.Optional;
+import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.Mockito.*;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 /**
  * Bộ kiểm thử Unit Test cho AuthService (API-BE-001, API-BE-002, TASK-BE-020, BLD-BE-007).
@@ -63,15 +70,21 @@ class AuthServiceTest {
     void setUp() {
         authService = new AuthService(userRepository, refreshTokenRepository, jwtTokenProvider, passwordEncoder, clock);
 
+        Site hqSite = Site.builder().id(1L).siteCode("SITE-HQ").siteName("HQ").timezone("Asia/Ho_Chi_Minh").build();
         sampleUser = User.builder()
                 .id(1042L)
                 .employeeCode("NV-1042")
                 .fullName("Ngô Văn Dũng")
                 .email("dung.nv@company.com")
                 .passwordHash("$2a$10$hashedPassword")
+                .site(hqSite)
+                .allowedSites(Set.of(hqSite))
                 .department("Phòng Kỹ thuật")
                 .role(Role.EMPLOYEE)
                 .status(EmployeeStatus.ACTIVE)
+                .employmentStatus(EmploymentStatus.ACTIVE)
+                .biometricStatus(BiometricStatus.NOT_CONSENTED)
+                .tokenVersion(2)
                 .build();
     }
 
@@ -80,27 +93,31 @@ class AuthServiceTest {
     class LoginTests {
 
         @Test
-        @DisplayName("Đăng nhập thành công với email và mật khẩu chính xác")
+        @DisplayName("Đăng nhập thành công với email, nhúng tokenVersion và trả về expiresInSeconds=900")
         void login_Success() {
             LoginRequest request = new LoginRequest("dung.nv@company.com", "Password@123");
 
             when(userRepository.findByEmail("dung.nv@company.com")).thenReturn(Optional.of(sampleUser));
             when(passwordEncoder.matches("Password@123", "$2a$10$hashedPassword")).thenReturn(true);
-            when(jwtTokenProvider.generateToken("dung.nv@company.com", "EMPLOYEE")).thenReturn("mock-access-token");
+            when(jwtTokenProvider.generateToken("dung.nv@company.com", "EMPLOYEE", 2))
+                    .thenReturn("mock-access-token");
 
             LoginResponse response = authService.login(request);
 
             assertThat(response).isNotNull();
             assertThat(response.accessToken()).isEqualTo("mock-access-token");
             assertThat(response.tokenType()).isEqualTo("Bearer");
-            assertThat(response.expiresIn()).isEqualTo(3600L);
+            assertThat(response.expiresInSeconds()).isEqualTo(900L);
             assertThat(response.refreshToken()).isNotBlank();
             assertThat(response.user()).isNotNull();
             assertThat(response.user().id()).isEqualTo(1042L);
             assertThat(response.user().employeeCode()).isEqualTo("NV-1042");
             assertThat(response.user().email()).isEqualTo("dung.nv@company.com");
+            assertThat(response.user().siteId()).isEqualTo(1L);
+            assertThat(response.user().allowedSiteIds()).containsExactly(1L);
             assertThat(response.user().role()).isEqualTo(Role.EMPLOYEE);
-            assertThat(response.user().status()).isEqualTo(EmployeeStatus.ACTIVE);
+            assertThat(response.user().employmentStatus()).isEqualTo(EmploymentStatus.ACTIVE);
+            assertThat(response.user().biometricStatus()).isEqualTo(BiometricStatus.NOT_CONSENTED);
 
             ArgumentCaptor<RefreshToken> tokenCaptor = ArgumentCaptor.forClass(RefreshToken.class);
             verify(refreshTokenRepository).save(tokenCaptor.capture());
@@ -112,14 +129,32 @@ class AuthServiceTest {
         }
 
         @Test
-        @DisplayName("Đăng nhập thất bại do email không tồn tại -> ném AUTH_INVALID_CREDENTIALS")
+        @DisplayName("Đăng nhập thành công bằng mã nhân viên (employeeCode)")
+        void login_ByEmployeeCode_Success() {
+            LoginRequest request = new LoginRequest("NV-1042", "Password@123");
+
+            when(userRepository.findByEmail("nv-1042")).thenReturn(Optional.empty());
+            when(userRepository.findByEmployeeCode("NV-1042")).thenReturn(Optional.of(sampleUser));
+            when(passwordEncoder.matches("Password@123", "$2a$10$hashedPassword")).thenReturn(true);
+            when(jwtTokenProvider.generateToken("dung.nv@company.com", "EMPLOYEE", 2))
+                    .thenReturn("mock-access-token");
+
+            LoginResponse response = authService.login(request);
+
+            assertThat(response.accessToken()).isEqualTo("mock-access-token");
+            assertThat(response.user().employeeCode()).isEqualTo("NV-1042");
+        }
+
+        @Test
+        @DisplayName("Đăng nhập thất bại do email/mã nhân viên không tồn tại -> ném AUTH_INVALID_CREDENTIALS")
         void login_EmailNotFound_ThrowsException() {
             LoginRequest request = new LoginRequest("unknown@company.com", "Password@123");
             when(userRepository.findByEmail("unknown@company.com")).thenReturn(Optional.empty());
 
             assertThatThrownBy(() -> authService.login(request))
                     .isInstanceOf(ApiException.class)
-                    .satisfies(ex -> assertThat(((ApiException) ex).getErrorCode()).isEqualTo(ApiErrorCode.AUTH_INVALID_CREDENTIALS));
+                    .satisfies(ex -> assertThat(((ApiException) ex).getErrorCode())
+                            .isEqualTo(ApiErrorCode.AUTH_INVALID_CREDENTIALS));
 
             verify(refreshTokenRepository, never()).save(any());
         }
@@ -133,14 +168,16 @@ class AuthServiceTest {
 
             assertThatThrownBy(() -> authService.login(request))
                     .isInstanceOf(ApiException.class)
-                    .satisfies(ex -> assertThat(((ApiException) ex).getErrorCode()).isEqualTo(ApiErrorCode.AUTH_INVALID_CREDENTIALS));
+                    .satisfies(ex -> assertThat(((ApiException) ex).getErrorCode())
+                            .isEqualTo(ApiErrorCode.AUTH_INVALID_CREDENTIALS));
 
             verify(refreshTokenRepository, never()).save(any());
         }
 
         @Test
-        @DisplayName("Đăng nhập thất bại do tài khoản đã bị vô hiệu hóa (TERMINATED) -> ném AUTH_INVALID_CREDENTIALS")
+        @DisplayName("Đăng nhập thất bại do tài khoản đã bị vô hiệu hóa (TERMINATED/SUSPENDED) -> ném AUTH_INVALID_CREDENTIALS")
         void login_TerminatedUser_ThrowsException() {
+            sampleUser.setEmploymentStatus(EmploymentStatus.TERMINATED);
             sampleUser.setStatus(EmployeeStatus.TERMINATED);
             LoginRequest request = new LoginRequest("dung.nv@company.com", "Password@123");
             when(userRepository.findByEmail("dung.nv@company.com")).thenReturn(Optional.of(sampleUser));
@@ -148,7 +185,8 @@ class AuthServiceTest {
 
             assertThatThrownBy(() -> authService.login(request))
                     .isInstanceOf(ApiException.class)
-                    .satisfies(ex -> assertThat(((ApiException) ex).getErrorCode()).isEqualTo(ApiErrorCode.AUTH_INVALID_CREDENTIALS));
+                    .satisfies(ex -> assertThat(((ApiException) ex).getErrorCode())
+                            .isEqualTo(ApiErrorCode.AUTH_INVALID_CREDENTIALS));
 
             verify(refreshTokenRepository, never()).save(any());
         }
@@ -158,7 +196,8 @@ class AuthServiceTest {
         void login_NullRequest_ThrowsException() {
             assertThatThrownBy(() -> authService.login(null))
                     .isInstanceOf(ApiException.class)
-                    .satisfies(ex -> assertThat(((ApiException) ex).getErrorCode()).isEqualTo(ApiErrorCode.VALIDATION_FAILED));
+                    .satisfies(ex -> assertThat(((ApiException) ex).getErrorCode())
+                            .isEqualTo(ApiErrorCode.VALIDATION_FAILED));
         }
     }
 
@@ -167,7 +206,7 @@ class AuthServiceTest {
     class RefreshTokenTests {
 
         @Test
-        @DisplayName("Làm mới token thành công và thực hiện Token Rotation")
+        @DisplayName("Làm mới token thành công: Token Rotation, nhúng tokenVersion, expiresInSeconds=900 và UserProfile")
         void refreshToken_Success() {
             String rawOldToken = "old-refresh-token-uuid";
             String oldHash = AuthService.hashToken(rawOldToken);
@@ -181,7 +220,8 @@ class AuthServiceTest {
                     .build();
 
             when(refreshTokenRepository.findByTokenHash(oldHash)).thenReturn(Optional.of(existingToken));
-            when(jwtTokenProvider.generateToken("dung.nv@company.com", "EMPLOYEE")).thenReturn("new-access-token");
+            when(jwtTokenProvider.generateToken("dung.nv@company.com", "EMPLOYEE", 2))
+                    .thenReturn("new-access-token");
 
             TokenResponse response = authService.refreshToken(new RefreshTokenRequest(rawOldToken));
 
@@ -189,7 +229,9 @@ class AuthServiceTest {
             assertThat(response.accessToken()).isEqualTo("new-access-token");
             assertThat(response.refreshToken()).isNotEqualTo(rawOldToken);
             assertThat(response.tokenType()).isEqualTo("Bearer");
-            assertThat(response.expiresIn()).isEqualTo(3600L);
+            assertThat(response.expiresInSeconds()).isEqualTo(900L);
+            assertThat(response.user()).isNotNull();
+            assertThat(response.user().id()).isEqualTo(1042L);
 
             assertThat(existingToken.getRevokedAt()).isEqualTo(fixedNow);
             verify(refreshTokenRepository).save(existingToken);
@@ -211,7 +253,8 @@ class AuthServiceTest {
 
             assertThatThrownBy(() -> authService.refreshToken(new RefreshTokenRequest(rawToken)))
                     .isInstanceOf(ApiException.class)
-                    .satisfies(ex -> assertThat(((ApiException) ex).getErrorCode()).isEqualTo(ApiErrorCode.AUTH_INVALID_CREDENTIALS));
+                    .satisfies(ex -> assertThat(((ApiException) ex).getErrorCode())
+                            .isEqualTo(ApiErrorCode.AUTH_INVALID_CREDENTIALS));
         }
 
         @Test
@@ -232,7 +275,8 @@ class AuthServiceTest {
 
             assertThatThrownBy(() -> authService.refreshToken(new RefreshTokenRequest(rawToken)))
                     .isInstanceOf(ApiException.class)
-                    .satisfies(ex -> assertThat(((ApiException) ex).getErrorCode()).isEqualTo(ApiErrorCode.AUTH_INVALID_CREDENTIALS));
+                    .satisfies(ex -> assertThat(((ApiException) ex).getErrorCode())
+                            .isEqualTo(ApiErrorCode.AUTH_INVALID_CREDENTIALS));
         }
 
         @Test
@@ -252,7 +296,8 @@ class AuthServiceTest {
 
             assertThatThrownBy(() -> authService.refreshToken(new RefreshTokenRequest(rawToken)))
                     .isInstanceOf(ApiException.class)
-                    .satisfies(ex -> assertThat(((ApiException) ex).getErrorCode()).isEqualTo(ApiErrorCode.AUTH_INVALID_CREDENTIALS));
+                    .satisfies(ex -> assertThat(((ApiException) ex).getErrorCode())
+                            .isEqualTo(ApiErrorCode.AUTH_INVALID_CREDENTIALS));
         }
 
         @Test
@@ -260,11 +305,13 @@ class AuthServiceTest {
         void refreshToken_NullOrBlank_ThrowsException() {
             assertThatThrownBy(() -> authService.refreshToken(null))
                     .isInstanceOf(ApiException.class)
-                    .satisfies(ex -> assertThat(((ApiException) ex).getErrorCode()).isEqualTo(ApiErrorCode.VALIDATION_FAILED));
+                    .satisfies(ex -> assertThat(((ApiException) ex).getErrorCode())
+                            .isEqualTo(ApiErrorCode.VALIDATION_FAILED));
 
             assertThatThrownBy(() -> authService.refreshToken(new RefreshTokenRequest("   ")))
                     .isInstanceOf(ApiException.class)
-                    .satisfies(ex -> assertThat(((ApiException) ex).getErrorCode()).isEqualTo(ApiErrorCode.VALIDATION_FAILED));
+                    .satisfies(ex -> assertThat(((ApiException) ex).getErrorCode())
+                            .isEqualTo(ApiErrorCode.VALIDATION_FAILED));
         }
     }
 }

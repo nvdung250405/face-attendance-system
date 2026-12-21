@@ -1,36 +1,61 @@
 /**
  * Custom hook quản lý trạng thái và tác vụ nghiệp vụ quản trị hồ sơ nhân sự
- * (TASK-WEB-024, BLD-WEB-018, UXD-WEB-006, SOL-WEB-006, APD-WEB-004, ARCH-W-01).
+ * (UI-04, FR-05, FR-19, FR-22, ADR-0007).
  */
 
 import { useState, useEffect, useCallback, useMemo } from 'react'
 import { adminEmployeeService } from '@/services/adminEmployeeService'
+import { siteDepartmentService } from '@/services/siteDepartmentService'
 import { useDebounce } from '@/hooks'
 import { useAuthStore } from '@/store/authStore'
-import { DEPARTMENTS } from '@/constants/departments'
-import type { EmployeeItem, UserRole, UserStatus } from '@/types'
-import type { NormalizedApiError } from '@/services/errorNormalizer'
+import { toast } from '@/components/ui'
+import type {
+  CreateEmployeeRequest,
+  DepartmentItem,
+  EmployeeImportTemplateFormat,
+  EmployeeItem,
+  EmployeeSearchCriteria,
+  EmploymentStatus,
+  ResetCredentialsRequest,
+  SiteItem,
+  UpdateEmployeeRequest,
+  UpdateEmploymentStatusRequest,
+  UserRole,
+} from '@/types'
+import { normalizeApiError } from '@/services/errorNormalizer'
+import { getEmploymentStatusLabel, getUserRoleLabel } from '@/constants/domainLabels'
 import type { BiometricFilterOption } from '@/components/account/EmployeeFilterToolbar'
 
 export interface PendingConfirmAction {
-  type: 'RESET_PASSWORD' | 'TOGGLE_STATUS'
+  type: 'RESET_CREDENTIALS' | 'TOGGLE_STATUS'
   employee: EmployeeItem
 }
 
+const RESET_TYPE_LABELS: Record<string, string> = {
+  PASSWORD: 'mật khẩu',
+  PIN: 'mã PIN',
+  BOTH: 'mật khẩu và mã PIN',
+}
+
 export const useEmployeeManagement = () => {
+  const currentUser = useAuthStore((s) => s.user)
+
   // Danh sách & Phân trang
   const [employees, setEmployees] = useState<EmployeeItem[]>([])
+  const [sites, setSites] = useState<SiteItem[]>([])
+  const [departments, setDepartments] = useState<DepartmentItem[]>([])
   const [isLoading, setIsLoading] = useState(true)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
   const [totalElements, setTotalElements] = useState(0)
   const [page, setPage] = useState(0)
   const [pageSize, setPageSize] = useState(10)
 
-  // Bộ lọc (WEB-F-05: STAB-004 useDebounce 350ms)
+  // Bộ lọc (debounce 350ms cho từ khóa)
   const [keyword, setKeyword] = useState('')
   const debouncedKeyword = useDebounce(keyword, 350)
+  const [siteFilter, setSiteFilter] = useState('ALL')
   const [departmentFilter, setDepartmentFilter] = useState('ALL')
-  const [statusFilter, setStatusFilter] = useState<string>('ALL')
+  const [statusFilter, setStatusFilter] = useState<'ALL' | EmploymentStatus>('ALL')
   const [roleFilter, setRoleFilter] = useState<string>('ALL')
   const [biometricFilter, setBiometricFilter] = useState<BiometricFilterOption>('ALL')
 
@@ -39,84 +64,110 @@ export const useEmployeeManagement = () => {
   const [drawerMode, setDrawerMode] = useState<'create' | 'edit'>('create')
   const [selectedEmployee, setSelectedEmployee] = useState<EmployeeItem | null>(null)
 
-  // Employee Detail Drawer State (Master-Detail Pattern)
+  // Detail Drawer State
   const [detailEmployee, setDetailEmployee] = useState<EmployeeItem | null>(null)
   const [isDetailDrawerOpen, setIsDetailDrawerOpen] = useState(false)
 
-  // Temporary Password Modal State (CHỈ TỒN TẠI TRONG RAM, TUYỆT ĐỐI KHÔNG LƯU STORAGE)
-  const [tempPassword, setTempPassword] = useState<string | null>(null)
-  const [tempPasswordTarget, setTempPasswordTarget] = useState<{ name: string; code: string } | null>(null)
-  const [isTempModalOpen, setIsTempModalOpen] = useState(false)
+  // Bulk Import & Change Role Modals
+  const [isBulkImportOpen, setIsBulkImportOpen] = useState(false)
+  const [roleChangeTarget, setRoleChangeTarget] = useState<EmployeeItem | null>(null)
 
-  // Tác vụ Vô hiệu hóa / Reset
+  // Tác vụ Đặt lại mật khẩu/PIN & Đổi trạng thái
   const [actionLoadingId, setActionLoadingId] = useState<number | null>(null)
   const [pendingAction, setPendingAction] = useState<PendingConfirmAction | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
 
-  // Trạng thái tác vụ xác nhận (Reset mật khẩu / Vô hiệu hóa)
-  const isPendingReset = pendingAction?.type === 'RESET_PASSWORD'
-  const isPendingDeactivated = useMemo(() => {
-    if (!pendingAction || pendingAction.type === 'RESET_PASSWORD') return false
-    const st = pendingAction.employee.status
-    return st === 'INACTIVE' || st === 'TERMINATED' || st === 'SUSPENDED'
-  }, [pendingAction])
+  // Tải danh mục Cơ sở (Sites) & Phòng ban (Departments) động
+  useEffect(() => {
+    let active = true
+    Promise.all([siteDepartmentService.listSites(), siteDepartmentService.listDepartments()])
+      .then(([siteList, deptList]) => {
+        if (!active) return
+        setSites(siteList)
+        setDepartments(deptList)
+      })
+      .catch(() => {
+        // Không chặn danh sách nhân sự nếu API tổ chức tạm lỗi
+      })
+    return () => {
+      active = false
+    }
+  }, [])
 
-  // Tải danh sách nhân sự
+  const loadEmployees = useCallback(async () => {
+    const criteria: EmployeeSearchCriteria = {
+      page,
+      size: pageSize,
+      search: debouncedKeyword.trim() || undefined,
+      siteId: siteFilter !== 'ALL' ? Number(siteFilter) : undefined,
+      departmentId: departmentFilter !== 'ALL' ? Number(departmentFilter) : undefined,
+      employmentStatus: statusFilter !== 'ALL' ? statusFilter : undefined,
+      biometricStatus: biometricFilter !== 'ALL' ? biometricFilter : undefined,
+      role: roleFilter !== 'ALL' ? (roleFilter as UserRole) : undefined,
+    }
+    return adminEmployeeService.getEmployees(criteria)
+  }, [
+    page,
+    pageSize,
+    debouncedKeyword,
+    siteFilter,
+    departmentFilter,
+    statusFilter,
+    roleFilter,
+    biometricFilter,
+  ])
+
+  // Tải danh sách nhân sự theo bộ lọc OpenAPI 1:1
   const fetchEmployees = useCallback(async () => {
+    setIsLoading(true)
     try {
-      const mappedBiometric =
-        biometricFilter === 'ENROLLED'
-          ? true
-          : biometricFilter === 'PENDING_ENROLLMENT'
-            ? false
-            : undefined
-
-      const criteria = {
-        page,
-        size: pageSize,
-        keyword: debouncedKeyword.trim() || undefined,
-        department: departmentFilter !== 'ALL' ? departmentFilter : undefined,
-        status: statusFilter !== 'ALL' ? (statusFilter as UserStatus) : undefined,
-        role: roleFilter !== 'ALL' ? (roleFilter as UserRole) : undefined,
-        hasBiometric: mappedBiometric,
-      }
-      const data = await adminEmployeeService.getEmployees(criteria)
+      const data = await loadEmployees()
       setEmployees(data.content || [])
       setTotalElements(data.totalElements || 0)
       setErrorMessage(null)
     } catch (err: unknown) {
-      const apiErr = err as NormalizedApiError
-      setErrorMessage(apiErr?.message || 'Không thể tải danh mục hồ sơ nhân sự.')
+      const apiErr = normalizeApiError(err)
+      setErrorMessage(apiErr.message || 'Không thể tải danh mục hồ sơ nhân sự.')
     } finally {
       setIsLoading(false)
     }
-  }, [page, pageSize, debouncedKeyword, departmentFilter, statusFilter, roleFilter, biometricFilter])
+  }, [loadEmployees])
 
   useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    void fetchEmployees()
-  }, [fetchEmployees])
+    let active = true
+    loadEmployees()
+      .then((data) => {
+        if (!active) return
+        setEmployees(data.content || [])
+        setTotalElements(data.totalElements || 0)
+        setErrorMessage(null)
+      })
+      .catch((err: unknown) => {
+        if (!active) return
+        const apiErr = normalizeApiError(err)
+        setErrorMessage(apiErr.message || 'Không thể tải danh mục hồ sơ nhân sự.')
+      })
+      .finally(() => {
+        if (active) setIsLoading(false)
+      })
+    return () => {
+      active = false
+    }
+  }, [loadEmployees])
 
-  // Danh sách phòng ban tổng hợp (chuẩn hóa cùng dữ liệu thực tế)
-  const availableDepartments = useMemo(() => {
-    const set = new Set<string>(DEPARTMENTS)
-    employees.forEach((emp) => {
-      if (emp.department && emp.department !== '—') {
-        set.add(emp.department)
-      }
-    })
-    return Array.from(set)
-  }, [employees])
+  const [globalActiveAdminCount, setGlobalActiveAdminCount] = useState<number | null>(null)
 
-  // Đếm số lượng Quản trị viên (ADMIN) đang hoạt động
-  const activeAdminCount = useMemo(() => {
+  const pageActiveAdminCount = useMemo(() => {
     return employees.filter(
-      (emp) => emp.role === 'ADMIN' && (emp.status === 'ACTIVE' || !emp.status)
+      (emp) => emp.role === 'ADMIN' && emp.employmentStatus === 'ACTIVE'
     ).length
   }, [employees])
 
+  const activeAdminCount = globalActiveAdminCount ?? pageActiveAdminCount
+
   const hasActiveFilters = Boolean(
     keyword.trim() ||
+      siteFilter !== 'ALL' ||
       departmentFilter !== 'ALL' ||
       statusFilter !== 'ALL' ||
       roleFilter !== 'ALL' ||
@@ -125,6 +176,7 @@ export const useEmployeeManagement = () => {
 
   const handleResetFilters = () => {
     setKeyword('')
+    setSiteFilter('ALL')
     setDepartmentFilter('ALL')
     setStatusFilter('ALL')
     setRoleFilter('ALL')
@@ -132,33 +184,28 @@ export const useEmployeeManagement = () => {
     setPage(0)
   }
 
-  // Mở Drawer tạo mới
   const handleOpenCreate = () => {
     setSelectedEmployee(null)
     setDrawerMode('create')
     setIsDrawerOpen(true)
   }
 
-  // Mở Drawer chỉnh sửa
   const handleOpenEdit = (emp: EmployeeItem) => {
     setSelectedEmployee(emp)
     setDrawerMode('edit')
     setIsDrawerOpen(true)
   }
 
-  // Mở Detail Drawer xem chi tiết hồ sơ
   const handleOpenDetail = useCallback((emp: EmployeeItem) => {
     setDetailEmployee(emp)
     setIsDetailDrawerOpen(true)
   }, [])
 
-  // Đóng Detail Drawer
   const handleCloseDetail = useCallback(() => {
     setIsDetailDrawerOpen(false)
     setDetailEmployee(null)
   }, [])
 
-  // Mở Edit Drawer từ trong Detail Drawer
   const handleEditFromDetail = useCallback((emp: EmployeeItem) => {
     setIsDetailDrawerOpen(false)
     setDetailEmployee(null)
@@ -167,87 +214,187 @@ export const useEmployeeManagement = () => {
     setIsDrawerOpen(true)
   }, [])
 
-  // Xử lý sau khi lưu hồ sơ từ Drawer
-  const handleDrawerSuccess = (result: { employee?: Partial<EmployeeItem>; temporaryPassword?: string }) => {
-    fetchEmployees()
-    if (result.employee) {
-      const currentUser = useAuthStore.getState().user
-      if (currentUser && result.employee.id && currentUser.id === result.employee.id) {
-        useAuthStore.getState().updateUser({
-          role: result.employee.role,
-          fullName: result.employee.fullName,
-          department: result.employee.department,
-        })
+  const handleOpenChangeRole = useCallback(
+    (emp: EmployeeItem) => {
+      if (currentUser?.role !== 'ADMIN') {
+        toast.error('Chỉ Quản trị viên mới có quyền phân quyền vai trò.')
+        return
       }
-    }
-    if (result.temporaryPassword) {
-      setTempPassword(result.temporaryPassword)
-      const emp = result.employee
-      setTempPasswordTarget({
-        name: emp?.fullName || 'Nhân viên mới',
-        code: emp?.employeeCode || '',
+      setIsDetailDrawerOpen(false)
+      setRoleChangeTarget(emp)
+      if (emp.role === 'ADMIN' && emp.employmentStatus === 'ACTIVE') {
+        void adminEmployeeService
+          .getEmployees({ role: 'ADMIN', employmentStatus: 'ACTIVE', page: 0, size: 1 })
+          .then((res) => {
+            if (typeof res?.totalElements === 'number') {
+              setGlobalActiveAdminCount(res.totalElements)
+            }
+          })
+          .catch(() => {
+            // Giữ fallback hiện tại nếu truy vấn đếm tổng gặp lỗi tạm thời
+          })
+      }
+    },
+    [currentUser?.role]
+  )
+
+  const handleDrawerSuccess = (result: { employee: EmployeeItem }) => {
+    toast.success(
+      drawerMode === 'create'
+        ? `Đã tạo hồ sơ nhân sự ${result.employee.fullName} (${result.employee.employeeCode}).`
+        : `Đã cập nhật hồ sơ ${result.employee.fullName}.`
+    )
+    void fetchEmployees()
+    if (currentUser && result.employee.id === currentUser.id) {
+      useAuthStore.getState().updateUser({
+        fullName: result.employee.fullName,
+        email: result.employee.email,
+        siteId: result.employee.siteId,
+        allowedSiteIds: result.employee.allowedSiteIds,
+        departmentId: result.employee.departmentId,
+        departmentName: result.employee.departmentName,
       })
-      setIsTempModalOpen(true)
     }
   }
 
-  // Đóng hộp thoại mật khẩu tạm (Hủy sạch mật khẩu khỏi RAM)
-  const handleCloseTempModal = () => {
-    setIsTempModalOpen(false)
-    setTempPassword(null)
-    setTempPasswordTarget(null)
+  const handleRoleChangeSuccess = (updated: EmployeeItem) => {
+    toast.success(`Đã cập nhật vai trò của ${updated.fullName} thành ${getUserRoleLabel(updated.role)}.`)
+    void fetchEmployees()
   }
 
-  // Cấp lại mật khẩu tạm thời (mở modal xác nhận)
+  const handleCreateEmployee = useCallback(async (payload: CreateEmployeeRequest) => {
+    try {
+      return await adminEmployeeService.createEmployee(payload)
+    } catch (err: unknown) {
+      throw normalizeApiError(err)
+    }
+  }, [])
+
+  const handleUpdateEmployee = useCallback(
+    async (id: number, payload: UpdateEmployeeRequest) => {
+      try {
+        return await adminEmployeeService.updateEmployee(id, payload)
+      } catch (err: unknown) {
+        throw normalizeApiError(err)
+      }
+    },
+    []
+  )
+
+  const handleDownloadImportTemplate = useCallback(
+    async (format: EmployeeImportTemplateFormat) => {
+      try {
+        return await adminEmployeeService.downloadImportTemplate(format)
+      } catch (err: unknown) {
+        throw normalizeApiError(err)
+      }
+    },
+    []
+  )
+
+  const handleBulkImportEmployees = useCallback(async (file: File) => {
+    try {
+      return await adminEmployeeService.bulkImportEmployees(file)
+    } catch (err: unknown) {
+      throw normalizeApiError(err)
+    }
+  }, [])
+
+  const handleUpdateUserRole = useCallback(async (id: number, role: UserRole) => {
+    try {
+      return await adminEmployeeService.updateUserRole(id, role)
+    } catch (err: unknown) {
+      throw normalizeApiError(err)
+    }
+  }, [])
+
+  // SoD Guard: HR_MANAGER chỉ được reset credentials cho EMPLOYEE
   const handleResetCredentials = (emp: EmployeeItem) => {
+    if (currentUser?.role === 'HR_MANAGER' && emp.role !== 'EMPLOYEE') {
+      toast.error(
+        'Quản lý nhân sự chỉ được đặt lại thông tin đăng nhập cho tài khoản Nhân viên.'
+      )
+      return
+    }
     setActionError(null)
-    setPendingAction({ type: 'RESET_PASSWORD', employee: emp })
+    setPendingAction({ type: 'RESET_CREDENTIALS', employee: emp })
   }
 
-  // Đổi trạng thái nhân sự (Vô hiệu hóa / Kích hoạt - mở modal xác nhận)
+  // SoD Guard: chặn tự đình chỉ/nghỉ việc chính mình và HR_MANAGER chỉ được đổi trạng thái EMPLOYEE
   const handleToggleStatus = (emp: EmployeeItem) => {
+    if (currentUser?.id === emp.id) {
+      toast.error('Không thể tự đình chỉ hoặc chấm dứt hợp đồng của chính tài khoản đang đăng nhập.')
+      return
+    }
+    if (currentUser?.role === 'HR_MANAGER' && emp.role !== 'EMPLOYEE') {
+      toast.error(
+        'Quản lý nhân sự chỉ được đổi trạng thái làm việc cho tài khoản Nhân viên.'
+      )
+      return
+    }
     setActionError(null)
     setPendingAction({ type: 'TOGGLE_STATUS', employee: emp })
+    if (emp.role === 'ADMIN' && emp.employmentStatus === 'ACTIVE') {
+      void adminEmployeeService
+        .getEmployees({ role: 'ADMIN', employmentStatus: 'ACTIVE', page: 0, size: 1 })
+        .then((res) => {
+          if (typeof res?.totalElements === 'number') {
+            setGlobalActiveAdminCount(res.totalElements)
+          }
+        })
+        .catch(() => {
+          // Giữ fallback hiện tại nếu truy vấn đếm tổng gặp lỗi tạm thời
+        })
+    }
   }
 
-  // Thực thi tác vụ xác nhận từ Modal
-  const handleConfirmAction = async () => {
-    if (!pendingAction) return
-    const { type, employee } = pendingAction
+  const handleConfirmReset = async (request: ResetCredentialsRequest) => {
+    if (!pendingAction || pendingAction.type !== 'RESET_CREDENTIALS') return
+    const { employee } = pendingAction
     setActionLoadingId(employee.id)
     setActionError(null)
     try {
-      if (type === 'RESET_PASSWORD') {
-        const res = await adminEmployeeService.resetCredentials(employee.id)
-        setPendingAction(null)
-        setTempPassword(res.temporaryPassword)
-        setTempPasswordTarget({
-          name: employee.fullName,
-          code: employee.employeeCode,
-        })
-        setIsTempModalOpen(true)
-      } else {
-        const isActivating =
-          employee.status === 'INACTIVE' || employee.status === 'TERMINATED' || employee.status === 'SUSPENDED'
-        const newStatus: UserStatus = isActivating ? 'ACTIVE' : 'INACTIVE'
-        await adminEmployeeService.updateEmployeeStatus(employee.id, newStatus)
-        setPendingAction(null)
-        await fetchEmployees()
-        const currentUser = useAuthStore.getState().user
-        if (currentUser && currentUser.id === employee.id) {
-          useAuthStore.getState().updateUser({ status: newStatus })
-        }
-      }
+      const res = await adminEmployeeService.resetCredentials(employee.id, request)
+      setPendingAction(null)
+      const resetLabel = RESET_TYPE_LABELS[res.resetType] ?? 'thông tin đăng nhập'
+      const revokedSuffix = res.sessionsRevoked ? ' và thu hồi toàn bộ phiên đăng nhập' : ''
+      const emailNotice = res.passwordResetEmailQueued
+        ? ' Hệ thống đã xếp hàng gửi email đặt lại mật khẩu nội bộ.'
+        : ''
+      toast.success(`Đã đặt lại ${resetLabel} cho ${employee.fullName}${revokedSuffix}.${emailNotice}`)
     } catch (err: unknown) {
-      const apiErr = err as NormalizedApiError
-      setActionError(apiErr?.message || 'Có lỗi xảy ra khi thực hiện thao tác.')
+      const apiErr = normalizeApiError(err)
+      setActionError(apiErr.message || 'Không thể đặt lại thông tin đăng nhập.')
+    } finally {
+      setActionLoadingId(null)
+    }
+  }
+
+  const handleConfirmStatus = async (request: UpdateEmploymentStatusRequest) => {
+    if (!pendingAction || pendingAction.type !== 'TOGGLE_STATUS') return
+    const { employee } = pendingAction
+    setActionLoadingId(employee.id)
+    setActionError(null)
+    try {
+      const updated = await adminEmployeeService.updateEmployeeStatus(employee.id, request)
+      setPendingAction(null)
+      toast.success(
+        `Đã cập nhật trạng thái của ${updated.fullName} thành ${getEmploymentStatusLabel(updated.employmentStatus)}.`
+      )
+      await fetchEmployees()
+    } catch (err: unknown) {
+      const apiErr = normalizeApiError(err)
+      setActionError(apiErr.message || 'Không thể cập nhật trạng thái làm việc.')
     } finally {
       setActionLoadingId(null)
     }
   }
 
   return {
+    currentUser,
     employees,
+    sites,
+    departments,
     isLoading,
     errorMessage,
     totalElements,
@@ -257,6 +404,8 @@ export const useEmployeeManagement = () => {
     setPage,
     keyword,
     setKeyword,
+    siteFilter,
+    setSiteFilter,
     departmentFilter,
     setDepartmentFilter,
     statusFilter,
@@ -269,32 +418,37 @@ export const useEmployeeManagement = () => {
     setIsDrawerOpen,
     drawerMode,
     selectedEmployee,
-    tempPassword,
-    tempPasswordTarget,
-    isTempModalOpen,
+    detailEmployee,
+    isDetailDrawerOpen,
+    isBulkImportOpen,
+    setIsBulkImportOpen,
+    roleChangeTarget,
+    setRoleChangeTarget,
     actionLoadingId,
     pendingAction,
     setPendingAction,
     actionError,
     setActionError,
-    isPendingReset,
-    isPendingDeactivated,
-    availableDepartments,
     activeAdminCount,
     hasActiveFilters,
     fetchEmployees,
     handleResetFilters,
     handleOpenCreate,
     handleOpenEdit,
-    detailEmployee,
-    isDetailDrawerOpen,
     handleOpenDetail,
     handleCloseDetail,
     handleEditFromDetail,
+    handleOpenChangeRole,
     handleDrawerSuccess,
-    handleCloseTempModal,
+    handleRoleChangeSuccess,
+    handleCreateEmployee,
+    handleUpdateEmployee,
+    handleDownloadImportTemplate,
+    handleBulkImportEmployees,
+    handleUpdateUserRole,
     handleResetCredentials,
     handleToggleStatus,
-    handleConfirmAction,
+    handleConfirmReset,
+    handleConfirmStatus,
   }
 }

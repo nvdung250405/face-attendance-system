@@ -27,9 +27,9 @@ const typeConfig: Record<
     titleClass: 'text-amber-950',
   },
   info: {
-    icon: <Info className="w-5 h-5 text-indigo-500 shrink-0" />,
-    containerClass: 'bg-white border-indigo-200 shadow-indigo-500/10',
-    titleClass: 'text-indigo-950',
+    icon: <Info className="w-5 h-5 text-brand-500 shrink-0" />,
+    containerClass: 'bg-white border-brand-200 shadow-brand-500/10',
+    titleClass: 'text-brand-950',
   },
 }
 
@@ -39,11 +39,9 @@ export const ToastCard: React.FC<{ toast: ToastItem }> = ({ toast }) => {
 
   return (
     <div
-      role={toast.type === 'error' ? 'alert' : 'status'}
-      aria-live={toast.type === 'error' ? 'assertive' : 'polite'}
       data-testid={`toast-${toast.type}`}
       className={cn(
-        'flex items-start gap-3 p-3.5 rounded-xl border shadow-xl backdrop-blur-md transition-all duration-200 pointer-events-auto select-none',
+        'flex items-start gap-3 p-3.5 rounded-xl border shadow-xl transition-all duration-200 pointer-events-auto select-none',
         'animate-in fade-in slide-in-from-top-4 sm:slide-in-from-right-4',
         cfg.containerClass
       )}
@@ -63,7 +61,7 @@ export const ToastCard: React.FC<{ toast: ToastItem }> = ({ toast }) => {
         type="button"
         onClick={() => removeToast(toast.id)}
         aria-label="Đóng thông báo"
-        className="min-w-[44px] min-h-[44px] p-2 -mr-2 -mt-2 flex items-center justify-center text-slate-400 hover:text-slate-600 rounded-lg hover:bg-slate-100 transition-colors cursor-pointer focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-indigo-600 focus-visible:ring-offset-2"
+        className="min-w-[44px] min-h-[44px] p-2 -mr-2 -mt-2 flex items-center justify-center text-slate-500 hover:text-slate-800 rounded-lg hover:bg-slate-100 transition-colors cursor-pointer focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-brand-primary focus-visible:ring-offset-2"
       >
         <X size={16} />
       </button>

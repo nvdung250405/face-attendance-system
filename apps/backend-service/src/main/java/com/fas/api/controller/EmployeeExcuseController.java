@@ -1,11 +1,9 @@
 package com.fas.api.controller;
 
-import com.fas.api.dto.ApiResponse;
 import com.fas.api.dto.PageResponse;
 import com.fas.api.dto.request.SubmitExcuseRequest;
 import com.fas.api.dto.response.ExcuseRequestResponse;
-import com.fas.common.error.ApiErrorCode;
-import com.fas.common.error.ApiException;
+import com.fas.data.enums.ExcuseRequestStatus;
 import com.fas.security.CurrentUserService;
 import com.fas.service.ExcuseRequestService;
 import jakarta.validation.Valid;
@@ -15,17 +13,18 @@ import org.springframework.data.domain.Sort;
 import org.springframework.data.web.PageableDefault;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
-import org.springframework.web.bind.annotation.*;
-
-import org.springframework.util.StringUtils;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.ResponseStatus;
+import org.springframework.web.bind.annotation.RestController;
 
 import java.security.Principal;
 
 /**
- * REST Controller Tự phục vụ Đơn Giải trình Công của Nhân viên
- * (APD-BE-015, API-BE-026, API-BE-027, FR-BE-014, BLD-BE-028, TASK-BE-033).
- *
- * <p>Yêu cầu xác thực: Người dùng đã đăng nhập hệ thống (mọi vai trò hợp lệ).
+ * Self-service REST controller for employees to submit and list personal excuse requests.
  */
 @RestController
 @RequestMapping("/api/v1/employee/excuse-requests")
@@ -41,50 +40,30 @@ public class EmployeeExcuseController {
     }
 
     /**
-     * Nộp đơn giải trình công cho một lượt điểm danh (POST /api/v1/employee/excuse-requests - API-BE-026).
-     *
-     * <p>Quy tắc:
-     * <ul>
-     *   <li>Chỉ nhận bản ghi điểm danh thuộc chính người gửi trong vòng 30 ngày gần nhất.</li>
-     *   <li>Bản ghi không thuộc người gửi trả HTTP 404 {@code RESOURCE_NOT_FOUND}.</li>
-     *   <li>Đã quá 30 ngày trả HTTP 400 {@code EXCUSE_WINDOW_EXPIRED}.</li>
-     *   <li>Đã có đơn PENDING cho lượt này trả HTTP 409 {@code EXCUSE_ALREADY_PENDING}.</li>
-     * </ul>
-     *
-     * @param request      dữ liệu nộp đơn giải trình
-     * @param principal    thông tin người dùng hiện tại
-     * @param headerUserId mã định danh nhân viên dự phòng từ header (phục vụ test)
-     * @return chi tiết đơn giải trình vừa tạo kèm HTTP 201 Created
+     * Submits a new {@code ADJUST_PUNCH} or {@code MISSING_PUNCH} excuse request.
      */
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
-    public ApiResponse<ExcuseRequestResponse> submitExcuseRequest(
+    public ExcuseRequestResponse submitExcuseRequest(
             @Valid @RequestBody SubmitExcuseRequest request,
             Principal principal) {
-
         Long userId = currentUserService.getCurrentUserId(principal);
-        ExcuseRequestResponse response = excuseRequestService.submitExcuseRequest(userId, request);
-        return ApiResponse.ok("EXCUSE_REQUEST_SUBMITTED", "Nộp đơn giải trình công thành công", response);
+        return excuseRequestService.submitExcuseRequest(userId, request);
     }
 
     /**
-     * Tra cứu danh sách đơn giải trình của chính nhân viên đang đăng nhập
-     * (GET /api/v1/employee/excuse-requests - API-BE-027).
-     *
-     * @param pageable     thông số phân trang và sắp xếp
-     * @param principal    thông tin người dùng hiện tại
-     * @param headerUserId mã định danh nhân viên dự phòng từ header (phục vụ test)
-     * @return trang kết quả các đơn giải trình kèm HTTP 200 OK
+     * Lists the authenticated employee's excuse requests, optionally filtered by {@code status}.
      */
     @GetMapping
     @ResponseStatus(HttpStatus.OK)
-    public ApiResponse<PageResponse<ExcuseRequestResponse>> getMyExcuseRequests(
+    public PageResponse<ExcuseRequestResponse> getMyExcuseRequests(
+            @RequestParam(name = "status", required = false) ExcuseRequestStatus status,
             @PageableDefault(size = 20, sort = "createdAt", direction = Sort.Direction.DESC) Pageable pageable,
             Principal principal) {
-
         Long userId = currentUserService.getCurrentUserId(principal);
-        Page<ExcuseRequestResponse> page = excuseRequestService.getEmployeeExcuseRequests(userId, pageable);
-        return ApiResponse.ok("EMPLOYEE_EXCUSES_FETCHED", "Lấy danh sách đơn giải trình thành công", PageResponse.from(page));
+        Page<ExcuseRequestResponse> page = status != null
+                ? excuseRequestService.getEmployeeExcuseRequests(userId, status, pageable)
+                : excuseRequestService.getEmployeeExcuseRequests(userId, pageable);
+        return PageResponse.from(page);
     }
-
 }

@@ -1,4 +1,5 @@
-import React from 'react'
+import React, { useMemo } from 'react'
+import { Label, SearchableCombobox } from '@/components/ui'
 import type { EmployeeItem } from '@/types'
 
 export interface SingleAssignSectionProps {
@@ -14,33 +15,38 @@ export const SingleAssignSection: React.FC<SingleAssignSectionProps> = ({
   employees,
   isLoadingEmployees = false,
 }) => {
+  const employeeOptions = useMemo(
+    () =>
+      employees.map((emp) => ({
+        value: String(emp.id),
+        label: `${emp.fullName} (${emp.employeeCode}) - ${emp.departmentName || emp.department || 'Chưa phân ban'}`,
+      })),
+    [employees]
+  )
+
+  const placeholder = isLoadingEmployees
+    ? 'Đang tải danh sách nhân sự...'
+    : employees.length === 0
+      ? 'Không có nhân sự khả dụng'
+      : `-- Chọn nhân sự (${employees.length} nhân sự) --`
+
   return (
     <div className="space-y-1">
-      <label className="text-xs font-semibold text-text-secondary">
+      <Label htmlFor="select-assign-employee" className="text-xs font-semibold text-text-secondary">
         Chọn nhân sự áp dụng <span className="text-status-danger">*</span>
-      </label>
-      <select
-        value={employeeId}
-        onChange={(e) => onChangeEmployeeId(Number(e.target.value))}
-        disabled={isLoadingEmployees || employees.length === 0}
+      </Label>
+      <SearchableCombobox
+        id="select-assign-employee"
         data-testid="select-assign-employee"
-        className="w-full px-3 py-2 text-xs rounded-xl border border-border-subtle bg-white disabled:opacity-60 cursor-pointer"
-      >
-        {isLoadingEmployees ? (
-          <option value={0}>Đang tải danh sách nhân sự...</option>
-        ) : employees.length === 0 ? (
-          <option value={0}>Không có nhân sự khả dụng</option>
-        ) : (
-          <>
-            <option value={0}>-- Chọn nhân sự ({employees.length} nhân sự) --</option>
-            {employees.map((emp) => (
-              <option key={emp.id} value={emp.id}>
-                {emp.fullName} ({emp.employeeCode}) - {emp.department || 'Chưa phân ban'}
-              </option>
-            ))}
-          </>
-        )}
-      </select>
+        size="md"
+        searchable={true}
+        clearable={false}
+        value={employeeId > 0 ? String(employeeId) : ''}
+        onChange={(val) => onChangeEmployeeId(val ? Number(val) : 0)}
+        options={employeeOptions}
+        placeholder={placeholder}
+        disabled={isLoadingEmployees || employees.length === 0}
+      />
     </div>
   )
 }

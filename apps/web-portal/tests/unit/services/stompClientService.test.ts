@@ -11,32 +11,50 @@ import type { IFrame, IMessage, StompSubscription } from '@stomp/stompjs'
 import {
   StompWebSocketService,
   createStompWebSocketService,
+  parseStompErrorPayload,
   stompClientService,
 } from '@/services/stompClientService'
 import { useLiveAttendance, LIVE_ATTENDANCE_TOPIC } from '@/services/hooks/useLiveAttendance'
-import { useEnrollmentStatus } from '@/services/hooks/useEnrollmentStatus'
+import {
+  useEnrollmentStatus,
+  ENROLLMENT_QUEUE_DESTINATION,
+} from '@/services/hooks/useEnrollmentStatus'
+import { useAuthStore } from '@/store/authStore'
 import type { AttendanceRecord, EnrollmentSuccessMessage } from '@/types'
 import { attendanceKeys } from '@/services/queryClient'
 
 // Mock dữ liệu điểm danh mẫu
 const mockAttendanceRecord: AttendanceRecord = {
+  id: 98231,
+  userId: 1042,
   recordId: 98231,
   employeeId: 1042,
   employeeCode: 'NV-1042',
   fullName: 'Ngô Văn Dũng',
+  departmentName: 'Phòng Kỹ thuật',
   department: 'Phòng Kỹ thuật',
   punchTimestamp: '2026-10-12T08:30:00.000+07:00',
+  siteTimezone: 'Asia/Ho_Chi_Minh',
+  workDate: '2026-10-12',
   punchType: 'CHECK_IN',
-  verificationMethod: 'VERIFICATION_FACE',
+  captureSource: 'KIOSK_FACE',
+  verificationMethod: 'KIOSK_FACE',
   status: 'ON_TIME',
   lateMinutes: 0,
+  overtimeMinutes: 0,
+  isOfflineSync: false,
   kioskId: 'KIOSK-HN-01',
 }
 
 const mockEnrollmentPayload: EnrollmentSuccessMessage = {
   status: 'ENROLLMENT_SUCCESS',
-  otp: '654321',
-  employeeId: 1042,
+  enrollmentSessionId: 4091,
+  sessionPurpose: 'INITIAL_ENROLL',
+  userId: 1042,
+  employeeCode: 'NV-1042',
+  fullName: 'Ngô Văn Dũng',
+  templateCount: 3,
+  poses: ['FRONTAL', 'LEFT_TILT', 'RIGHT_TILT'],
   message: 'Khuôn mặt đã được kích hoạt thành công trên Kiosk KIOSK-HN-01',
   activatedAt: '2026-10-12T08:35:00.000+07:00',
 }
@@ -139,6 +157,8 @@ describe('StompWebSocketService & Hooks (TASK-WEB-015)', () => {
       expect(service.getStatus()).toBe('DISCONNECTED')
       expect(service.isConnected()).toBe(false)
       expect(service.getSubscriptionCount()).toBe(0)
+      expect(service.getClient().heartbeatIncoming).toBe(10000)
+      expect(service.getClient().heartbeatOutgoing).toBe(10000)
     })
 
     it('tự động gắn Authorization Bearer token vào CONNECT Headers khi trước khi kết nối', () => {
@@ -244,6 +264,99 @@ describe('StompWebSocketService & Hooks (TASK-WEB-015)', () => {
 
       expect(service.getStatus()).toBe('ERROR')
       expect(client.reconnectDelay).toBe(1000)
+    })
+
+    it('ngắt kết nối ngay lập tức và gọi forceLogout khi nhận ERROR frame SESSION_REVOKED', () => {
+      useAuthStore.getState().setSession({
+        accessToken: 'jwt-1',
+        tokenType: 'Bearer',
+        expiresAt: Date.now() + 3600000,
+        user: {
+          id: 1,
+          employeeCode: 'NV-1',
+          fullName: 'Test',
+          email: 't@c.com',
+          role: 'EMPLOYEE',
+          siteId: 1,
+          employmentStatus: 'ACTIVE',
+          biometricStatus: 'ENROLLED',
+        },
+      })
+      const service = createTestService()
+      const client = service.getClient()
+      const forcedListener = vi.fn()
+      service.onForcedDisconnect(forcedListener)
+
+      mockClientInstance.connected = true
+      client.onConnect?.(dummyFrame)
+
+      client.onStompError?.({
+        ...dummyFrame,
+        command: 'ERROR',
+        headers: { message: 'SESSION_REVOKED' },
+        body: JSON.stringify({
+          code: 'SESSION_REVOKED',
+          description: 'Phiên bị thu hồi do đổi mật khẩu',
+        }),
+      })
+
+      expect(client.reconnectDelay).toBe(0)
+      expect(mockClientInstance.deactivate).toHaveBeenCalledTimes(1)
+      expect(service.getStatus()).toBe('DISCONNECTED')
+      expect(forcedListener).toHaveBeenCalledWith({
+        reason: 'SESSION_REVOKED',
+        description: 'Phiên bị thu hồi do đổi mật khẩu',
+      })
+      expect(useAuthStore.getState().isAuthenticated).toBe(false)
+      expect(useAuthStore.getState().forcedLogoutBanner?.reason).toBe('SESSION_REVOKED')
+
+      // Khong tang backoff hay kich hoat reconnect khi WebSocket dong sau forced disconnect
+      client.onWebSocketClose?.(dummyCloseEvent)
+      expect(client.reconnectDelay).toBe(0)
+    })
+
+    it('ngắt kết nối ngay lập tức và gọi forceLogout khi nhận ERROR frame ROLE_CHANGED', () => {
+      useAuthStore.getState().setSession({
+        accessToken: 'jwt-2',
+        tokenType: 'Bearer',
+        expiresAt: Date.now() + 3600000,
+        user: {
+          id: 2,
+          employeeCode: 'NV-2',
+          fullName: 'Test 2',
+          email: 't2@c.com',
+          role: 'EMPLOYEE',
+          siteId: 1,
+          employmentStatus: 'ACTIVE',
+          biometricStatus: 'ENROLLED',
+        },
+      })
+      const service = createTestService()
+      const client = service.getClient()
+      const forcedListener = vi.fn()
+      service.onForcedDisconnect(forcedListener)
+
+      mockClientInstance.connected = true
+      client.onConnect?.(dummyFrame)
+
+      client.onStompError?.({
+        ...dummyFrame,
+        command: 'ERROR',
+        headers: { message: 'ROLE_CHANGED' },
+        body: JSON.stringify({
+          code: 'ROLE_CHANGED',
+          description: 'Vai trò đã thay đổi thành HR_MANAGER',
+        }),
+      })
+
+      expect(client.reconnectDelay).toBe(0)
+      expect(mockClientInstance.deactivate).toHaveBeenCalledTimes(1)
+      expect(forcedListener).toHaveBeenCalledWith({
+        reason: 'ROLE_CHANGED',
+        description: 'Vai trò đã thay đổi thành HR_MANAGER',
+      })
+      expect(useAuthStore.getState().isAuthenticated).toBe(false)
+      expect(useAuthStore.getState().forcedLogoutBanner?.reason).toBe('ROLE_CHANGED')
     })
   })
 
@@ -436,14 +549,14 @@ describe('StompWebSocketService & Hooks (TASK-WEB-015)', () => {
       act(() => {
         for (let i = 1; i <= 5; i++) {
           subCallback({
-            body: JSON.stringify({ ...mockAttendanceRecord, recordId: i }),
+            body: JSON.stringify({ ...mockAttendanceRecord, id: i, recordId: i }),
           } as IMessage)
         }
       })
 
       // Chỉ giữ tối đa 3 bản ghi mới nhất (5, 4, 3)
       expect(result.current.latestEvents).toHaveLength(3)
-      expect(result.current.latestEvents.map((r) => r.recordId)).toEqual([5, 4, 3])
+      expect(result.current.latestEvents.map((r) => r.id)).toEqual([5, 4, 3])
     })
 
     it('khử trùng lặp recordId khi nhận lại bản tin STOMP trùng và clearEvents đặt lại buffer (F-TECH-02)', () => {
@@ -467,8 +580,12 @@ describe('StompWebSocketService & Hooks (TASK-WEB-015)', () => {
       const subCallback = mockClientInstance.subscribe.mock.calls[0][1] as (msg: IMessage) => void
 
       act(() => {
-        subCallback({ body: JSON.stringify({ ...mockAttendanceRecord, recordId: 9999 }) } as IMessage)
-        subCallback({ body: JSON.stringify({ ...mockAttendanceRecord, recordId: 9999 }) } as IMessage)
+        subCallback({
+          body: JSON.stringify({ ...mockAttendanceRecord, id: 9999, recordId: 9999 }),
+        } as IMessage)
+        subCallback({
+          body: JSON.stringify({ ...mockAttendanceRecord, id: 9999, recordId: 9999 }),
+        } as IMessage)
       })
 
       expect(result.current.latestEvents).toHaveLength(1)
@@ -482,8 +599,8 @@ describe('StompWebSocketService & Hooks (TASK-WEB-015)', () => {
     })
   })
 
-  describe('6. Hook useEnrollmentStatus (DD-WEB-011)', () => {
-    it('lắng nghe kênh /topic/enrollment/{otp} và cập nhật trạng thái khi kích hoạt thành công', () => {
+  describe('6. Hook useEnrollmentStatus (stomp-websocket.yaml)', () => {
+    it('lắng nghe kênh /user/queue/enrollment và cập nhật trạng thái khi kích hoạt thành công', () => {
       const service = createTestService()
       mockClientInstance.connected = true
       service.getClient().onConnect?.(dummyFrame)
@@ -491,7 +608,7 @@ describe('StompWebSocketService & Hooks (TASK-WEB-015)', () => {
       const onSuccessMock = vi.fn()
       const { result, unmount } = renderHook(() =>
         useEnrollmentStatus({
-          otp: '654321',
+          enrollmentSessionId: 4091,
           service,
           autoConnect: false,
           onSuccess: onSuccessMock,
@@ -501,7 +618,7 @@ describe('StompWebSocketService & Hooks (TASK-WEB-015)', () => {
       expect(result.current.isEnrolled).toBe(false)
       expect(result.current.enrollmentData).toBeNull()
       expect(mockClientInstance.subscribe).toHaveBeenCalledWith(
-        '/topic/enrollment/654321',
+        ENROLLMENT_QUEUE_DESTINATION,
         expect.any(Function),
         undefined
       )
@@ -546,6 +663,28 @@ describe('StompWebSocketService & Hooks (TASK-WEB-015)', () => {
       expect(result.current.isEnrolled).toBe(false)
       expect(mockClientInstance.subscribe).not.toHaveBeenCalled()
       expect(service.getSubscriptionCount()).toBe(0)
+    })
+  })
+
+  describe('6. parseStompErrorPayload header fallback cho đủ 6 mã lỗi STOMP (SYNC-12)', () => {
+    it.each([
+      'UNAUTHORIZED_TOPIC',
+      'FORBIDDEN_SITE_SCOPE',
+      'SESSION_REVOKED',
+      'ROLE_CHANGED',
+      'KIOSK_DEACTIVATED',
+      'KIOSK_SECRET_ROTATED',
+    ] as const)('nhận diện mã %s từ header message khi body không phải JSON', (code) => {
+      const frame: IFrame = {
+        ...dummyFrame,
+        command: 'ERROR',
+        headers: { message: `STOMP error: ${code}` },
+        body: 'plain-text-error',
+      }
+      expect(parseStompErrorPayload(frame)).toEqual({
+        code,
+        description: `STOMP error: ${code}`,
+      })
     })
   })
 })

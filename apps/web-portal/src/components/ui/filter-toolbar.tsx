@@ -2,6 +2,8 @@ import React, { useState, useEffect, useRef } from 'react'
 import { Search, X, RotateCcw } from 'lucide-react'
 import { Button } from './button'
 import { Badge } from './badge'
+import { Input } from './input'
+import { SearchableCombobox, type SearchableComboboxOption } from './searchable-combobox'
 import { cn } from '@/utils/cn'
 import { useDebounce } from '@/hooks/useDebounce'
 
@@ -93,21 +95,20 @@ export function FilterToolbarSearch({
 
   return (
     <div className={cn('relative flex-1 min-w-[200px]', className)}>
-      <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400">
-        <Search className="w-4 h-4 shrink-0" aria-hidden="true" />
-      </div>
-      <input
+      <Input
         id={id}
         type="text"
+        inputSize="sm"
         value={activeValue}
         onChange={handleInputChange}
         placeholder={placeholder}
         maxLength={maxLength}
         disabled={disabled}
+        leftIcon={<Search className="w-4 h-4 shrink-0" aria-hidden="true" />}
         data-testid={dataTestId}
         aria-label={ariaLabel ?? placeholder}
         className={cn(
-          'h-9 w-full rounded-lg border border-slate-200 bg-white pl-9 pr-8 text-xs font-medium text-slate-800 placeholder:text-slate-400 focus:outline-hidden focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/15 shadow-2xs transition-all disabled:bg-slate-50 disabled:text-slate-400 disabled:cursor-not-allowed',
+          'w-full border-border-subtle pr-8 text-xs font-medium text-slate-800 shadow-2xs',
           inputClassName
         )}
       />
@@ -117,7 +118,7 @@ export function FilterToolbarSearch({
           onClick={handleClear}
           aria-label="Xóa nội dung tìm kiếm"
           data-testid="filter-toolbar-search-clear"
-          className="absolute inset-y-0 right-0 pr-2.5 flex items-center text-slate-400 hover:text-slate-600 focus:outline-hidden cursor-pointer"
+          className="absolute inset-y-0 right-1 my-auto h-7 w-7 flex items-center justify-center rounded-md text-slate-500 hover:text-slate-800 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-brand-primary cursor-pointer"
         >
           <X className="w-4 h-4 shrink-0" aria-hidden="true" />
         </button>
@@ -156,28 +157,30 @@ export function FilterToolbarSelect({
   'data-testid': dataTestId = 'filter-toolbar-select',
   'aria-label': ariaLabel,
 }: FilterToolbarSelectProps) {
+  const mappedOptions: SearchableComboboxOption[] = [
+    ...(placeholder ? [{ value: '', label: placeholder }] : []),
+    ...options.map((opt) =>
+      typeof opt === 'string'
+        ? { value: opt, label: opt }
+        : { value: String(opt.value), label: opt.label }
+    ),
+  ]
+
   return (
     <div className={cn('w-full sm:w-auto min-w-[140px]', className)}>
-      <select
+      <SearchableCombobox
         id={id}
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
+        size="sm"
+        searchable={false}
+        clearable={false}
+        value={String(value)}
+        onChange={onChange}
+        options={mappedOptions}
+        placeholder={placeholder}
         disabled={disabled}
         aria-label={ariaLabel ?? label ?? placeholder}
         data-testid={dataTestId}
-        className="h-9 w-full rounded-lg border border-slate-200 bg-white px-3 text-xs font-medium text-slate-700 focus:outline-hidden focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/15 shadow-2xs transition-all disabled:bg-slate-50 disabled:cursor-not-allowed cursor-pointer"
-      >
-        {placeholder && <option value="">{placeholder}</option>}
-        {options.map((opt) => {
-          const optVal = typeof opt === 'string' ? opt : opt.value
-          const optLabel = typeof opt === 'string' ? opt : opt.label
-          return (
-            <option key={String(optVal)} value={optVal}>
-              {optLabel}
-            </option>
-          )
-        })}
-      </select>
+      />
     </div>
   )
 }
@@ -213,32 +216,36 @@ export function FilterToolbarDateRange({
 }: FilterToolbarDateRangeProps) {
   return (
     <div
-      className={cn('flex items-center gap-2 flex-wrap', className)}
+      className={cn('flex items-center gap-2 flex-wrap sm:flex-nowrap', className)}
       data-testid={dataTestId}
     >
       {label && <span className="text-xs font-medium text-slate-500 shrink-0">{label}</span>}
-      <input
+      <Input
         type="date"
+        inputSize="sm"
+        wrapperClassName="w-auto"
         value={from}
         onChange={(e) => onFromChange?.(e.target.value)}
         disabled={disabled}
         title={fromLabel}
         aria-label={fromLabel}
         data-testid={fromDataTestId}
-        className="h-9 rounded-lg border border-slate-200 bg-white px-3 text-xs font-medium text-slate-700 focus:outline-hidden focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/15 shadow-2xs transition-all disabled:bg-slate-50 cursor-pointer"
+        className="w-36 sm:w-40 rounded-lg border-border-subtle px-3 text-xs font-medium text-slate-700 shadow-2xs cursor-pointer"
       />
       <span className="text-slate-400 text-xs font-medium shrink-0" aria-hidden="true">
         —
       </span>
-      <input
+      <Input
         type="date"
+        inputSize="sm"
+        wrapperClassName="w-auto"
         value={to}
         onChange={(e) => onToChange?.(e.target.value)}
         disabled={disabled}
         title={toLabel}
         aria-label={toLabel}
         data-testid={toDataTestId}
-        className="h-9 rounded-lg border border-slate-200 bg-white px-3 text-xs font-medium text-slate-700 focus:outline-hidden focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/15 shadow-2xs transition-all disabled:bg-slate-50 cursor-pointer"
+        className="w-36 sm:w-40 rounded-lg border-border-subtle px-3 text-xs font-medium text-slate-700 shadow-2xs cursor-pointer"
       />
     </div>
   )
@@ -262,7 +269,7 @@ export function FilterToolbarActiveCount({
       variant="info"
       data-testid="filter-active-count-badge"
       className={cn(
-        'h-7 px-2.5 text-2xs font-semibold rounded-md shrink-0 flex items-center gap-1',
+        'h-7 px-2.5 text-2xs font-semibold rounded-md shrink-0 gap-1',
         className
       )}
     >
@@ -300,7 +307,7 @@ export function FilterToolbarReset({
       disabled={disabled}
       data-testid={dataTestId}
       className={cn(
-        'h-9 px-3 rounded-lg text-xs font-medium border border-slate-200 text-slate-600 hover:text-slate-900 hover:bg-slate-50 hover:border-slate-300 shadow-2xs shrink-0 flex items-center gap-1.5 cursor-pointer',
+        'h-9 px-3 rounded-lg text-xs font-medium border border-border-subtle text-slate-600 hover:text-slate-900 hover:bg-slate-50 hover:border-slate-300 shadow-2xs shrink-0 flex items-center gap-1.5 cursor-pointer',
         className
       )}
     >

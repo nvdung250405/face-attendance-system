@@ -60,6 +60,21 @@ public class AuditService {
             Object beforeState,
             Object afterState
     ) {
+        return logAudit(action, entityType, entityId, beforeState, afterState, false);
+    }
+
+    /**
+     * Ghi nhận sự kiện kiểm toán với cờ fallback override (khi ADMIN thực thi nghiệp vụ HR).
+     */
+    @Transactional(propagation = Propagation.REQUIRED)
+    public AuditLog logAudit(
+            String action,
+            String entityType,
+            String entityId,
+            Object beforeState,
+            Object afterState,
+            boolean isFallbackOverride
+    ) {
         ActorContext actorContext = resolveCurrentActor();
         String ipAddress = resolveClientIpAddress();
 
@@ -75,12 +90,13 @@ public class AuditService {
                 .beforeState(beforeStateJson)
                 .afterState(afterStateJson)
                 .ipAddress(ipAddress)
+                .isFallbackOverride(isFallbackOverride)
                 .createdAt(Instant.now())
                 .build();
 
         AuditLog saved = auditLogRepository.save(auditLog);
-        log.info("Đã ghi vết kiểm toán: Action={}, EntityType={}, EntityId={}, Actor={}",
-                action, entityType, entityId, actorContext.email());
+        log.info("Đã ghi vết kiểm toán: Action={}, EntityType={}, EntityId={}, Actor={}, Fallback={}",
+                action, entityType, entityId, actorContext.email(), isFallbackOverride);
         return saved;
     }
 

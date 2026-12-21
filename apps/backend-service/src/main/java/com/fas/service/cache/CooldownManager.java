@@ -8,6 +8,8 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.cache.Cache;
 import org.springframework.cache.CacheManager;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -15,9 +17,9 @@ import java.time.LocalDate;
 import java.util.Optional;
 
 /**
- * Quản lý cơ chế chống quẹt thẻ lặp (Double Punching Cooldown Manager) theo DBL-BE-004 và data-design.md mục 2.
- * Key Pattern: cooldown:punch:{userId}:{date}
- * TTL: 120 giây
+ * Manages the in-memory 120-second punch cooldown fast-path cache.
+ * Authoritative enforcement is performed against the database under per-user advisory locks,
+ * while Caffeine updates happen post-commit.
  */
 @Service
 public class CooldownManager {
@@ -27,27 +29,28 @@ public class CooldownManager {
     private final CacheManager cacheManager;
 
     @Value("${fas.attendance.cooldown-seconds:120}")
-    private long cooldownSeconds;
+    private long cooldownSeconds = 120L;
 
     public CooldownManager(CacheManager cacheManager) {
         this.cacheManager = cacheManager;
     }
 
     /**
-     * Sinh khóa bộ nhớ đệm theo định dạng chuẩn: cooldown:punch:{userId}:{date}
+     * Builds the cache key {@code cooldown:punch:{userId}:{date}}.
      */
     public String buildKey(Long userId, LocalDate date) {
         return String.format("cooldown:punch:%d:%s", userId, date);
     }
 
     /**
-     * Nguyên tử hóa kiểm tra + ghi nhận Cooldown chống quẹt trùng lặp (chống race condition).
-     *
-     * <p>Dùng {@code putIfAbsent} để đảm bảo trong các request đồng thời của cùng một nhân viên
-     * chỉ có đúng một request sở hữu bản ghi Cooldown và được phép tiếp tục; các request còn lại
-     * bị từ chối với {@code false}.</p>
-     *
-     * @return true nếu lượt quẹt được phép ghi nhận, false nếu đang trong thời gian Cooldown
+     * Returns configured cooldown window in seconds (default 120).
+     */
+    public long getCooldownSeconds() {
+        return cooldownSeconds > 0 ? cooldownSeconds : 120L;
+    }
+
+    /**
+     * Atomically checks and records a fast-path cooldown entry in Caffeine cache.
      */
     public boolean tryAcquire(Long userId, LocalDate date, Instant punchInstant, PunchType punchType, String kioskId) {
         Cache cache = getCache();
@@ -64,27 +67,21 @@ public class CooldownManager {
         }
 
         CooldownPunchRecord record = (CooldownPunchRecord) existing.get();
-        Duration elapsed = Duration.between(record.lastPunchTimestamp(), punchInstant);
+        long diffSeconds = Math.abs(Duration.between(record.lastPunchTimestamp(), punchInstant).getSeconds());
 
-        boolean active = !elapsed.isNegative() && elapsed.getSeconds() < cooldownSeconds;
+        boolean active = diffSeconds < getCooldownSeconds();
         if (active) {
-            log.warn("Kích hoạt Cooldown cho userId={}, chênh lệch={}s (ngưỡng={}s). Từ chối ghi CSDL.",
-                    userId, elapsed.getSeconds(), cooldownSeconds);
+            log.warn("Cooldown active for userId={}, diff={}s (threshold={}s)",
+                    userId, diffSeconds, getCooldownSeconds());
             return false;
         }
 
-        // Đã hết thời gian giãn cách: ghi đè bản ghi mới và cho phép
         cache.put(key, candidate);
         return true;
     }
 
     /**
-     * Kiểm tra lượt quẹt mới có vi phạm thời gian giãn cách Cooldown 120 giây hay không.
-     *
-     * @param userId              ID nhân viên
-     * @param date                Ngày điểm danh
-     * @param newPunchTimestamp   Mốc thời gian quẹt mới
-     * @return true nếu còn trong thời gian Cooldown (dưới 120s), false nếu an toàn để ghi nhận
+     * Checks whether a new punch timestamp falls within the cooldown window of the cached punch.
      */
     public boolean isCooldownActive(Long userId, LocalDate date, Instant newPunchTimestamp) {
         Optional<CooldownPunchRecord> recordOpt = getCooldownRecord(userId, date);
@@ -93,18 +90,43 @@ public class CooldownManager {
         }
 
         CooldownPunchRecord record = recordOpt.get();
-        Duration elapsed = Duration.between(record.lastPunchTimestamp(), newPunchTimestamp);
+        long diffSeconds = Math.abs(Duration.between(record.lastPunchTimestamp(), newPunchTimestamp).getSeconds());
 
-        boolean active = !elapsed.isNegative() && elapsed.getSeconds() < cooldownSeconds;
+        boolean active = diffSeconds < getCooldownSeconds();
         if (active) {
-            log.warn("Kích hoạt Cooldown cho userId={}, chênh lệch={}s (ngưỡng={}s). Từ chối ghi CSDL.",
-                    userId, elapsed.getSeconds(), cooldownSeconds);
+            log.warn("Cooldown active for userId={}, diff={}s (threshold={}s)",
+                    userId, diffSeconds, getCooldownSeconds());
         }
         return active;
     }
 
     /**
-     * Lưu trữ lượt quẹt thành công vào Caffeine Cache để kích hoạt Cooldown cho các lần tiếp theo.
+     * Registers a post-commit synchronization to update the cooldown cache only after the DB
+     * transaction commits successfully. Falls back to immediate write when no synchronization is active.
+     */
+    public void recordPunchAfterCommit(
+            Long userId,
+            LocalDate date,
+            Instant punchTimestamp,
+            PunchType punchType,
+            String kioskId) {
+        if (userId == null || date == null || punchTimestamp == null) {
+            return;
+        }
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    recordPunch(userId, date, punchTimestamp, punchType, kioskId);
+                }
+            });
+            return;
+        }
+        recordPunch(userId, date, punchTimestamp, punchType, kioskId);
+    }
+
+    /**
+     * Stores a successful punch into the Caffeine cooldown cache.
      */
     public void recordPunch(Long userId, LocalDate date, Instant punchTimestamp, PunchType punchType, String kioskId) {
         Cache cache = getCache();
@@ -112,19 +134,19 @@ public class CooldownManager {
             String key = buildKey(userId, date);
             CooldownPunchRecord record = new CooldownPunchRecord(userId, punchTimestamp, punchType, kioskId);
             cache.put(key, record);
-            log.debug("Đã lưu Cooldown cache: key={}, timestamp={}", key, punchTimestamp);
+            log.debug("Recorded cooldown cache: key={}, timestamp={}", key, punchTimestamp);
         }
     }
 
     /**
-     * Lưu trữ lượt quẹt (rút gọn không kèm kioskId).
+     * Stores a successful punch into the Caffeine cooldown cache without kioskId.
      */
     public void recordPunch(Long userId, LocalDate date, Instant punchTimestamp, PunchType punchType) {
         recordPunch(userId, date, punchTimestamp, punchType, null);
     }
 
     /**
-     * Lấy bản ghi Cooldown gần nhất của nhân viên trong ngày.
+     * Retrieves the latest cached cooldown record for a user and work date.
      */
     public Optional<CooldownPunchRecord> getCooldownRecord(Long userId, LocalDate date) {
         Cache cache = getCache();
@@ -137,7 +159,7 @@ public class CooldownManager {
     }
 
     /**
-     * Xóa Cooldown của nhân viên (phục vụ HR can thiệp hoặc dọn dẹp kiểm thử).
+     * Evicts the cooldown entry for a user and work date.
      */
     public void clearCooldown(Long userId, LocalDate date) {
         Cache cache = getCache();
@@ -147,6 +169,6 @@ public class CooldownManager {
     }
 
     private Cache getCache() {
-        return cacheManager.getCache(CacheConfig.PUNCH_COOLDOWN_CACHE);
+        return cacheManager != null ? cacheManager.getCache(CacheConfig.PUNCH_COOLDOWN_CACHE) : null;
     }
 }

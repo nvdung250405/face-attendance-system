@@ -1,20 +1,55 @@
 /**
  * StompWebSocketService & Connection Manager
- * (DD-WEB-010, DD-WEB-011, APD-WEB-003, BLD-WEB-011, TASK-WEB-015).
+ * (stomp-websocket.yaml, DD-WEB-010, DD-WEB-011, APD-WEB-003, BLD-WEB-011).
  *
- * Cung cấp dịch vụ kết nối WebSocket STOMP chuẩn hóa:
- * - Đóng gói @stomp/stompjs với SockJS Fallback và Exponential Backoff Reconnect.
+ * Cung cấp dịch vụ kết nối WebSocket STOMP 1.2 chuẩn hóa:
+ * - Đóng gói @stomp/stompjs với SockJS Fallback (/ws-attendance) và Exponential Backoff Reconnect.
  * - Tự động trích xuất và gắn Bearer Token qua STOMP CONNECT Headers.
- * - Quản lý hàng đợi Subscription an toàn (Deferred/Pending Subscriptions):
- *   tự động đăng ký khi kết nối thành công và tự hủy sạch sẽ khi unmount, chống rò rỉ bộ nhớ.
- * - Quản lý và phát thông báo vòng đời kết nối (DISCONNECTED, CONNECTING, CONNECTED, ERROR).
+ * - Xử lý khung ERROR bảo mật (SESSION_REVOKED, ROLE_CHANGED): ngắt reconnect ngay lập tức,
+ *   cưỡng bức đăng xuất và hiển thị banner trong <= 1s.
+ * - Quản lý hàng đợi Subscription an toàn (Deferred/Pending Subscriptions).
  */
 
-import { Client, type IMessage, type StompSubscription } from '@stomp/stompjs'
+import { Client, type IFrame, type IMessage, type StompSubscription } from '@stomp/stompjs'
 import SockJS from 'sockjs-client'
-import { getStoredAccessToken } from './apiClient'
+import type { ForcedLogoutReason } from '@/types'
+import { useAuthStore } from '@/store/authStore'
+import { registerSessionCleanupHook } from './sessionCleanup'
+
+function getStoredAccessTokenFromStore(): string | null {
+  try {
+    return useAuthStore.getState().session?.accessToken || null
+  } catch {
+    return null
+  }
+}
+
+function devLog(method: 'log' | 'warn' | 'error', ...args: unknown[]): void {
+  if (import.meta.env?.DEV) {
+    console[method](...args)
+  }
+}
 
 export type ConnectionStatus = 'DISCONNECTED' | 'CONNECTING' | 'CONNECTED' | 'ERROR'
+
+export type StompErrorCode =
+  | 'UNAUTHORIZED_TOPIC'
+  | 'FORBIDDEN_SITE_SCOPE'
+  | 'SESSION_REVOKED'
+  | 'ROLE_CHANGED'
+  | 'KIOSK_DEACTIVATED'
+  | 'KIOSK_SECRET_ROTATED'
+
+export interface StompErrorPayload {
+  code: StompErrorCode | string
+  description?: string
+  message?: string
+}
+
+export interface ForcedDisconnectEvent {
+  reason: ForcedLogoutReason
+  description?: string
+}
 
 export interface StompServiceOptions {
   /** Đường dẫn endpoint STOMP WebSocket (mặc định lấy từ VITE_WS_BASE_URL hoặc '/ws-attendance') */
@@ -25,14 +60,16 @@ export interface StompServiceOptions {
   baseReconnectDelay?: number
   /** Độ trễ kết nối lại tối đa (milliseconds, mặc định 30000ms) */
   maxReconnectDelay?: number
-  /** Chu kỳ nhịp tim chiều nhận (heartbeat incoming ms, mặc định 4000) */
+  /** Chu kỳ nhịp tim chiều nhận (heartbeat incoming ms, mặc định 10000) */
   heartbeatIncoming?: number
-  /** Chu kỳ nhịp tim chiều gửi (heartbeat outgoing ms, mặc định 4000) */
+  /** Chu kỳ nhịp tim chiều gửi (heartbeat outgoing ms, mặc định 10000) */
   heartbeatOutgoing?: number
   /** Bật/tắt log debug */
   debug?: boolean | ((msg: string) => void)
   /** Factory tạo WebSocket tùy biến (dùng khi kiểm thử hoặc môi trường đặc thù) */
   webSocketFactory?: () => WebSocket
+  /** Callback tùy biến khi nhận lỗi cưỡng bức ngắt phiên SESSION_REVOKED / ROLE_CHANGED */
+  onForcedDisconnect?: (event: ForcedDisconnectEvent) => void
 }
 
 export interface SubscriptionHandle {
@@ -49,17 +86,56 @@ interface InternalSubscriptionItem {
   stompSub?: StompSubscription
 }
 
+const STOMP_ERROR_CODES: readonly StompErrorCode[] = [
+  'SESSION_REVOKED',
+  'ROLE_CHANGED',
+  'UNAUTHORIZED_TOPIC',
+  'FORBIDDEN_SITE_SCOPE',
+  'KIOSK_DEACTIVATED',
+  'KIOSK_SECRET_ROTATED',
+]
+
+export function parseStompErrorPayload(frame: IFrame): StompErrorPayload | null {
+  const headerMsg = frame.headers?.['message'] ?? ''
+  if (frame.body) {
+    try {
+      const parsed = JSON.parse(frame.body) as Partial<StompErrorPayload>
+      if (parsed && typeof parsed.code === 'string') {
+        return {
+          code: parsed.code,
+          description: parsed.description || parsed.message || headerMsg || undefined,
+        }
+      }
+    } catch {
+      // Fallback sang header message nếu body không phải JSON
+    }
+  }
+  for (const code of STOMP_ERROR_CODES) {
+    if (headerMsg.includes(code)) {
+      return { code, description: headerMsg }
+    }
+  }
+  return null
+}
+
+function isForcedLogoutCode(code?: string): code is ForcedLogoutReason {
+  return code === 'SESSION_REVOKED' || code === 'ROLE_CHANGED'
+}
+
 export class StompWebSocketService {
   private client: Client
   private status: ConnectionStatus = 'DISCONNECTED'
   private statusListeners: Set<(status: ConnectionStatus) => void> = new Set()
+  private forcedDisconnectListeners: Set<(event: ForcedDisconnectEvent) => void> = new Set()
   private subscriptions: Map<string, InternalSubscriptionItem> = new Map()
   private subCounter = 0
 
   private readonly tokenProvider: () => string | null
   private readonly baseReconnectDelay: number
   private readonly maxReconnectDelay: number
+  private readonly onForcedDisconnectOption?: (event: ForcedDisconnectEvent) => void
   private reconnectAttempts = 0
+  private forcedDisconnected = false
 
   constructor(options: StompServiceOptions = {}) {
     const rawEndpoint = options.endpoint ?? import.meta.env?.VITE_WS_BASE_URL ?? '/ws-attendance'
@@ -77,39 +153,38 @@ export class StompWebSocketService {
       endpoint = `${origin}${endpoint.startsWith('/') ? '' : '/'}${endpoint}`
     }
 
-    this.tokenProvider = options.tokenProvider ?? getStoredAccessToken
+    this.tokenProvider = options.tokenProvider ?? getStoredAccessTokenFromStore
     this.baseReconnectDelay = options.baseReconnectDelay ?? 1000
     this.maxReconnectDelay = options.maxReconnectDelay ?? 30000
+    this.onForcedDisconnectOption = options.onForcedDisconnect
 
     const debugLogger =
       typeof options.debug === 'function'
         ? options.debug
         : options.debug === true
-          ? (str: string) => console.log(`[STOMP] ${str}`)
+          ? (str: string) => devLog('log', `[STOMP] ${str}`)
           : () => {}
 
     const customWebSocketFactory = options.webSocketFactory
 
     this.client = new Client({
-      // Nếu có custom factory thì dùng, ngược lại dùng SockJS fallback
       webSocketFactory: customWebSocketFactory
         ? customWebSocketFactory
         : () => new SockJS(endpoint) as unknown as WebSocket,
       reconnectDelay: this.baseReconnectDelay,
-      heartbeatIncoming: options.heartbeatIncoming ?? 4000,
-      heartbeatOutgoing: options.heartbeatOutgoing ?? 4000,
+      heartbeatIncoming: options.heartbeatIncoming ?? 10000,
+      heartbeatOutgoing: options.heartbeatOutgoing ?? 10000,
       debug: debugLogger,
     })
 
     this.setupClientCallbacks()
   }
 
-  /**
-   * Thiết lập các sự kiện vòng đời của STOMP Client
-   */
   private setupClientCallbacks(): void {
-    // Trước khi kết nối: đọc token mới nhất và tiêm vào CONNECT headers
     this.client.beforeConnect = () => {
+      if (this.forcedDisconnected) {
+        return
+      }
       this.updateStatus('CONNECTING')
       const token = this.tokenProvider()
       if (token) {
@@ -121,32 +196,38 @@ export class StompWebSocketService {
       }
     }
 
-    // Khi kết nối thành công
     this.client.onConnect = () => {
+      this.forcedDisconnected = false
       this.reconnectAttempts = 0
       this.client.reconnectDelay = this.baseReconnectDelay
       this.updateStatus('CONNECTED')
-
-      // Tái đăng ký hoặc kích hoạt tất cả các subscriptions đang chờ
       this.resubscribeAll()
     }
 
-    // Khi ngắt kết nối chủ động
     this.client.onDisconnect = () => {
       this.updateStatus('DISCONNECTED')
       this.clearActiveStompSubscriptions()
     }
 
-    // Khi socket bị đóng (mất mạng hoặc thử kết nối lại thất bại) -> áp dụng Exponential Backoff
     this.client.onWebSocketClose = () => {
       this.updateStatus('DISCONNECTED')
       this.clearActiveStompSubscriptions()
-      this.applyExponentialBackoff()
+      if (!this.forcedDisconnected) {
+        this.applyExponentialBackoff()
+      }
     }
 
-    // Khi nhận khung lỗi STOMP từ máy chủ
     this.client.onStompError = (frame) => {
-      console.error('[STOMP Error Frame]:', frame.headers['message'], frame.body)
+      const errorPayload = parseStompErrorPayload(frame)
+      if (errorPayload && isForcedLogoutCode(errorPayload.code)) {
+        this.handleForcedDisconnect({
+          reason: errorPayload.code,
+          description: errorPayload.description,
+        })
+        return
+      }
+
+      devLog('error', '[STOMP Error Frame]:', frame.headers?.['message'], frame.body)
       this.updateStatus('ERROR')
       this.clearActiveStompSubscriptions()
       if (!this.tokenProvider()) {
@@ -156,27 +237,43 @@ export class StompWebSocketService {
       this.applyExponentialBackoff()
     }
 
-    // Khi socket tầng transport phát sinh lỗi
     this.client.onWebSocketError = (event) => {
-      console.error('[STOMP WebSocket Error]:', event)
+      devLog('error', '[STOMP WebSocket Error]:', event)
       this.updateStatus('ERROR')
     }
   }
 
-  /**
-   * Tính toán và áp dụng Exponential Backoff cho lần kết nối lại tiếp theo
-   */
+  private handleForcedDisconnect(event: ForcedDisconnectEvent): void {
+    this.forcedDisconnected = true
+    this.client.reconnectDelay = 0
+    this.clearActiveStompSubscriptions()
+    this.updateStatus('DISCONNECTED')
+
+    void this.client.deactivate().catch(() => {})
+
+    // Cập nhật AuthStore ngay lập tức (<= 1s) để buộc về /login và hiển thị banner thu hồi phiên
+    if (this.onForcedDisconnectOption) {
+      this.onForcedDisconnectOption(event)
+    } else {
+      useAuthStore.getState().forceLogout(event.reason, event.description)
+    }
+
+    this.forcedDisconnectListeners.forEach((listener) => {
+      try {
+        listener(event)
+      } catch (err) {
+        devLog('error', '[STOMP] Error in forced disconnect listener:', err)
+      }
+    })
+  }
+
   private applyExponentialBackoff(): void {
     this.reconnectAttempts += 1
-    // Backoff: delay = min(maxDelay, baseDelay * 1.5^(attempts - 1))
     const factor = Math.pow(1.5, Math.max(0, this.reconnectAttempts - 1))
     const nextDelay = Math.min(this.maxReconnectDelay, Math.round(this.baseReconnectDelay * factor))
     this.client.reconnectDelay = nextDelay
   }
 
-  /**
-   * Cập nhật trạng thái và phát sự kiện tới các listeners
-   */
   private updateStatus(newStatus: ConnectionStatus): void {
     if (this.status === newStatus) return
     this.status = newStatus
@@ -184,14 +281,11 @@ export class StompWebSocketService {
       try {
         listener(newStatus)
       } catch (err) {
-        console.error('[STOMP] Error in status change listener:', err)
+        devLog('error', '[STOMP] Error in status change listener:', err)
       }
     })
   }
 
-  /**
-   * Kích hoạt toàn bộ danh sách đăng ký kênh khi STOMP đã ở trạng thái CONNECTED
-   */
   private resubscribeAll(): void {
     if (!this.client.connected) return
 
@@ -203,70 +297,58 @@ export class StompWebSocketService {
           item.headers
         )
       } catch (err) {
-        console.error(`[STOMP] Failed to subscribe to ${item.destination}:`, err)
+        devLog('error', `[STOMP] Failed to subscribe to ${item.destination}:`, err)
       }
     })
   }
 
-  /**
-   * Dọn sạch các đối tượng subscription của STOMP khi mất kết nối nhưng giữ lại đăng ký trong map
-   * để tự động khôi phục khi kết nối lại thành công.
-   */
   private clearActiveStompSubscriptions(): void {
     this.subscriptions.forEach((item) => {
       item.stompSub = undefined
     })
   }
 
-  /**
-   * Trạng thái kết nối hiện tại
-   */
   getStatus(): ConnectionStatus {
     return this.status
   }
 
-  /**
-   * Kiểm tra máy khách STOMP đã kết nối sẵn sàng hay chưa
-   */
   isConnected(): boolean {
     return this.client.connected
   }
 
-  /**
-   * Đăng ký lắng nghe sự kiện thay đổi trạng thái kết nối
-   */
   onStatusChange(listener: (status: ConnectionStatus) => void): () => void {
     this.statusListeners.add(listener)
-    // Phát ngay trạng thái hiện tại cho listener mới
     listener(this.status)
     return () => {
       this.statusListeners.delete(listener)
     }
   }
 
-  /**
-   * Kích hoạt kết nối WebSocket STOMP
-   */
+  onForcedDisconnect(listener: (event: ForcedDisconnectEvent) => void): () => void {
+    this.forcedDisconnectListeners.add(listener)
+    return () => {
+      this.forcedDisconnectListeners.delete(listener)
+    }
+  }
+
   activate(): void {
     if (this.client.active) return
     const token = this.tokenProvider()
     if (!token) {
       return
     }
+    this.forcedDisconnected = false
+    this.client.reconnectDelay = this.baseReconnectDelay
     this.updateStatus('CONNECTING')
     this.client.activate()
   }
 
-  /**
-   * Ngắt kết nối WebSocket STOMP và giải phóng toàn bộ kết nối
-   */
   async deactivate(): Promise<void> {
     if (!this.client.active) {
       this.updateStatus('DISCONNECTED')
       return
     }
 
-    // Hủy toàn bộ active stomp subscriptions
     this.subscriptions.forEach((item) => {
       if (item.stompSub) {
         try {
@@ -282,13 +364,6 @@ export class StompWebSocketService {
     this.updateStatus('DISCONNECTED')
   }
 
-  /**
-   * Đăng ký kênh truyền tin (Destination Topic/Queue).
-   * Hỗ trợ Deferred Subscription: Nếu chưa kết nối, subscription sẽ được lưu vào hàng đợi
-   * và tự động kích hoạt ngay khi kết nối thành công.
-   *
-   * Trả về handle có phương thức `unsubscribe()` an toàn, không rò rỉ bộ nhớ.
-   */
   subscribe(
     destination: string,
     callback: (message: IMessage) => void,
@@ -304,7 +379,6 @@ export class StompWebSocketService {
       headers,
     }
 
-    // Nếu STOMP client đã connected, đăng ký ngay lập tức
     if (this.client.connected) {
       try {
         item.stompSub = this.client.subscribe(
@@ -313,13 +387,12 @@ export class StompWebSocketService {
           headers
         )
       } catch (err) {
-        console.error(`[STOMP] Subscribe error on destination ${destination}:`, err)
+        devLog('error', `[STOMP] Subscribe error on destination ${destination}:`, err)
       }
     }
 
     this.subscriptions.set(subId, item)
 
-    // Trả về handle để tự hủy khi component unmount
     return {
       id: subId,
       destination,
@@ -339,12 +412,9 @@ export class StompWebSocketService {
     }
   }
 
-  /**
-   * Phát bản tin lên STOMP broker
-   */
   publish(destination: string, body: unknown, headers?: Record<string, string>): void {
     if (!this.client.connected) {
-      console.warn(`[STOMP] Publish ignored: client is not connected to ${destination}`)
+      devLog('warn', `[STOMP] Publish ignored: client is not connected to ${destination}`)
       return
     }
 
@@ -356,29 +426,21 @@ export class StompWebSocketService {
     })
   }
 
-  /**
-   * Truy xuất instance Client gốc của @stomp/stompjs (chủ yếu phục vụ kiểm thử)
-   */
   getClient(): Client {
     return this.client
   }
 
-  /**
-   * Truy xuất số lượng subscription đang đăng ký trong hệ thống
-   */
   getSubscriptionCount(): number {
     return this.subscriptions.size
   }
 }
 
-/**
- * Factory khởi tạo instance StompWebSocketService
- */
 export function createStompWebSocketService(options?: StompServiceOptions): StompWebSocketService {
   return new StompWebSocketService(options)
 }
 
-/**
- * Singleton StompWebSocketService mặc định cho toàn bộ ứng dụng Cổng Web Portal
- */
 export const stompClientService = createStompWebSocketService()
+
+registerSessionCleanupHook(() => {
+  void stompClientService.deactivate().catch(() => {})
+})

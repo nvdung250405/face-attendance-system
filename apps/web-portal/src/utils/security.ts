@@ -3,7 +3,7 @@
  * (SEC-001, CWE-1236, DD-WEB-017, TST-SYS-019, XSS-01).
  *
  * - Hàm phòng chống tấn công CSV/Excel Formula Injection (CWE-1236):
- *   Tự động thêm dấu nháy đơn ' trước các ký tự nguy hiểm: =, +, -, @
+ *   Tự động thêm dấu nháy đơn ' trước các ký tự nguy hiểm dẫn đầu: =, +, -, @, \t, \r
  * - Hàm phòng chống XSS (XSS-01):
  *   Làm sạch HTML/văn bản người dùng nhập bằng DOMPurify.
  */
@@ -11,8 +11,8 @@ import DOMPurify from 'dompurify'
 
 export function sanitizeFormula(value: unknown): string {
   if (value === null || value === undefined) return ''
-  const str = String(value).trim()
-  if (/^[=+\-@]/.test(str)) {
+  const str = String(value)
+  if (/^[=+\-@\t\r]/.test(str)) {
     return `'${str}`
   }
   return str

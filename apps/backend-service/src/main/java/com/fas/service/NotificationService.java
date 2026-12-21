@@ -8,25 +8,22 @@ import com.fas.data.entity.User;
 import com.fas.data.enums.NotificationEventType;
 import com.fas.data.repository.NotificationRepository;
 import com.fas.data.repository.UserRepository;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.PersistenceContext;
+import jakarta.persistence.TypedQuery;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
-import java.time.Instant;
 import java.util.List;
 
 /**
- * Dịch vụ Thông báo Trong ứng dụng (SOL-BE-027, FR-BE-024, DATA-BE-023).
- *
- * <p>Quy tắc:
- * <ul>
- *   <li>Sinh thông báo theo sự kiện vòng đời và phục vụ truy vấn cho đúng người nhận.</li>
- *   <li>Không gửi email/SMS trong phạm vi MVP.</li>
- * </ul>
+ * In-app notification service supporting per-user queries, unread counts, and mark-read operations.
  */
 @Slf4j
 @Service
@@ -36,19 +33,25 @@ public class NotificationService {
     private final UserRepository userRepository;
     private final Clock clock;
 
+    @PersistenceContext
+    private EntityManager entityManager;
+
     @Autowired
     public NotificationService(NotificationRepository notificationRepository, UserRepository userRepository) {
         this(notificationRepository, userRepository, Clock.systemDefaultZone());
     }
 
-    public NotificationService(NotificationRepository notificationRepository, UserRepository userRepository, Clock clock) {
+    public NotificationService(
+            NotificationRepository notificationRepository,
+            UserRepository userRepository,
+            Clock clock) {
         this.notificationRepository = notificationRepository;
         this.userRepository = userRepository;
         this.clock = clock;
     }
 
     /**
-     * Sinh thông báo trong ứng dụng cho một người nhận.
+     * Creates an in-app notification for the specified recipient.
      */
     @Transactional
     public NotificationResponse createNotification(
@@ -58,9 +61,9 @@ public class NotificationService {
             String body,
             String referenceType,
             String referenceId) {
-
         User user = userRepository.findById(userId)
-                .orElseThrow(() -> new ApiException(ApiErrorCode.EMPLOYEE_NOT_FOUND, "Không tìm thấy người nhận ID=" + userId));
+                .orElseThrow(() -> new ApiException(ApiErrorCode.EMPLOYEE_NOT_FOUND,
+                        "Không tìm thấy người nhận ID=" + userId));
 
         Notification notification = Notification.builder()
                 .user(user)
@@ -74,24 +77,49 @@ public class NotificationService {
                 .build();
 
         Notification saved = notificationRepository.save(notification);
-        log.info("Đã tạo thông báo ID={} cho nhân viên ID={} (event={})", saved.getId(), userId, eventType);
+        log.info("Created notification ID={} for userId={} (event={})", saved.getId(), userId, eventType);
         return NotificationResponse.fromEntity(saved);
     }
 
     /**
-     * Tra cứu danh sách thông báo của chính nhân viên.
+     * Queries paginated notifications for a user.
      */
     @Transactional(readOnly = true)
     public Page<NotificationResponse> getUserNotifications(Long userId, Pageable pageable) {
+        return getUserNotifications(userId, false, pageable);
+    }
+
+    /**
+     * Queries paginated notifications for a user, optionally restricted to unread items.
+     */
+    @Transactional(readOnly = true)
+    public Page<NotificationResponse> getUserNotifications(Long userId, boolean unreadOnly, Pageable pageable) {
         if (!userRepository.existsById(userId)) {
             throw new ApiException(ApiErrorCode.EMPLOYEE_NOT_FOUND, "Không tìm thấy nhân viên ID=" + userId);
+        }
+        if (unreadOnly && entityManager != null) {
+            TypedQuery<Notification> query = entityManager.createQuery(
+                    "SELECT n FROM Notification n WHERE n.user.id = :userId AND n.readAt IS NULL "
+                            + "ORDER BY n.createdAt DESC",
+                    Notification.class);
+            query.setParameter("userId", userId);
+            query.setFirstResult((int) pageable.getOffset());
+            query.setMaxResults(pageable.getPageSize());
+            List<Notification> content = query.getResultList();
+
+            long total = entityManager.createQuery(
+                            "SELECT COUNT(n) FROM Notification n WHERE n.user.id = :userId AND n.readAt IS NULL",
+                            Long.class)
+                    .setParameter("userId", userId)
+                    .getSingleResult();
+            return new PageImpl<>(content, pageable, total).map(NotificationResponse::fromEntity);
         }
         return notificationRepository.findByUserIdOrderByCreatedAtDesc(userId, pageable)
                 .map(NotificationResponse::fromEntity);
     }
 
     /**
-     * Đếm số lượng thông báo chưa đọc của nhân viên.
+     * Counts unread notifications for a user.
      */
     @Transactional(readOnly = true)
     public long getUnreadCount(Long userId) {
@@ -102,15 +130,17 @@ public class NotificationService {
     }
 
     /**
-     * Đánh dấu một thông báo đã đọc.
+     * Marks a single notification as read after checking ownership.
      */
     @Transactional
     public NotificationResponse markAsRead(Long notificationId, Long userId) {
         Notification notification = notificationRepository.findById(notificationId)
-                .orElseThrow(() -> new ApiException(ApiErrorCode.RESOURCE_NOT_FOUND, "Không tìm thấy thông báo ID=" + notificationId));
+                .orElseThrow(() -> new ApiException(ApiErrorCode.RESOURCE_NOT_FOUND,
+                        "Không tìm thấy thông báo ID=" + notificationId));
 
         if (!notification.getUser().getId().equals(userId)) {
-            throw new ApiException(ApiErrorCode.RESOURCE_NOT_FOUND, "Thông báo không thuộc về nhân viên ID=" + userId);
+            throw new ApiException(ApiErrorCode.RESOURCE_NOT_FOUND,
+                    "Thông báo không thuộc về nhân viên ID=" + userId);
         }
 
         if (notification.getReadAt() == null) {
@@ -122,7 +152,7 @@ public class NotificationService {
     }
 
     /**
-     * Đánh dấu tất cả thông báo của nhân viên đã đọc.
+     * Marks all notifications for the user as read.
      */
     @Transactional
     public void markAllAsRead(Long userId) {

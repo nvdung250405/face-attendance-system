@@ -34,14 +34,13 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Check for docs/contracts/scripts changes
+      - name: Check for docs/scripts changes
         id: filter
         uses: dorny/paths-filter@v3
         with:
           filters: |
             docs:
               - 'docs/**'
-              - 'contracts/**'
               - '.github/**'
               - 'scripts/**'
 

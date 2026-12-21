@@ -5,5 +5,6 @@ package com.fas.data.enums;
  */
 public enum DataSubjectRequestType {
     ACCESS,
-    CORRECTION
+    CORRECTION,
+    ERASURE
 }

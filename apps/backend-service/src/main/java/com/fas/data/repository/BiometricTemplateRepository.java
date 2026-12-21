@@ -9,6 +9,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
+import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
@@ -47,4 +48,14 @@ public interface BiometricTemplateRepository extends JpaRepository<BiometricTemp
     @Modifying
     @Query("DELETE FROM BiometricTemplate bt WHERE bt.user.id IN :userIds")
     void deleteByUserIdIn(@Param("userIds") Collection<Long> userIds);
+
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("DELETE FROM BiometricTemplate bt "
+            + "WHERE bt.user.id = :userId AND bt.isActive = false AND bt.createdAt <= :cutoff")
+    int deleteByUserIdAndIsActiveFalseAndCreatedAtLessThanEqual(
+            @Param("userId") Long userId,
+            @Param("cutoff") Instant cutoff);
+
+    @Query(value = "SELECT nextval('kiosk_sync_watermark_seq')", nativeQuery = true)
+    Long nextSyncWatermark();
 }

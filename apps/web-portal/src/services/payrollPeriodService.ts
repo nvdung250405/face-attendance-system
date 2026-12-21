@@ -1,35 +1,54 @@
 /**
- * Dịch vụ Quản lý Kỳ công & Khóa Kỳ Phía Quản trị (PayrollPeriodService - APD-WEB-007, API-WEB-013, DD-WEB-006).
- *
- * Tra cứu danh sách kỳ công, thực hiện chốt kỳ (LOCKED) và mở lại kỳ (OPEN kèm lý do).
+ * Dịch vụ Quản lý Kỳ công & Khóa Kỳ Phía Quản trị (PayrollPeriodService)
+ * (openapi.yaml: /api/v1/admin/payroll-periods*) [FR-17].
  */
 
 import { apiClient } from './apiClient'
 import { normalizeApiError } from './errorNormalizer'
-import type {
-  ApiResponse,
-  PaginatedResult,
-  PayrollPeriodResponse,
-  UnlockPeriodRequest,
+import {
+  unwrapApiResponse,
+  type ApiResponse,
+  type PageResponse,
+  type PayrollPeriod,
+  type PayrollPeriodResponse,
+  type UnlockPeriodRequest,
 } from '@/types'
 
 export interface PayrollPeriodQueryCriteria {
   year?: number
 }
 
+function adaptPayrollPeriod(raw: PayrollPeriodResponse): PayrollPeriod {
+  const monthStr = String(raw.periodMonth).padStart(2, '0')
+  return {
+    ...raw,
+    pendingExcuses: raw.pendingExcuses ?? 0,
+    incompleteLogs: raw.incompleteLogs ?? 0,
+    openConflicts: raw.openConflicts ?? 0,
+    periodCode: `${raw.periodYear}-${monthStr}`,
+    lockedById: raw.lockedBy ?? null,
+    unlockedById: raw.unlockedBy ?? null,
+  }
+}
+
 export class PayrollPeriodService {
   /**
-   * Lấy danh sách kỳ công theo năm (GET /api/v1/admin/payroll-periods)
+   * Lấy danh sách kỳ tính lương theo năm (GET /api/v1/admin/payroll-periods)
    */
   async getPayrollPeriods(criteria?: PayrollPeriodQueryCriteria): Promise<PayrollPeriodResponse[]> {
     try {
+      const params: PayrollPeriodQueryCriteria = {}
+      if (criteria?.year !== undefined) params.year = criteria.year
+
       const response = await apiClient.get<
-        ApiResponse<PaginatedResult<PayrollPeriodResponse> | PayrollPeriodResponse[]>
-      >('/api/v1/admin/payroll-periods', { params: criteria })
-      const data = response.data.data
-      if (Array.isArray(data)) return data
+        | ApiResponse<PageResponse<PayrollPeriodResponse> | PayrollPeriodResponse[]>
+        | PageResponse<PayrollPeriodResponse>
+        | PayrollPeriodResponse[]
+      >('/api/v1/admin/payroll-periods', { params })
+      const data = unwrapApiResponse(response.data)
+      if (Array.isArray(data)) return data.map(adaptPayrollPeriod)
       if (data && typeof data === 'object' && 'content' in data && Array.isArray(data.content)) {
-        return data.content
+        return data.content.map(adaptPayrollPeriod)
       }
       return []
     } catch (error) {
@@ -38,31 +57,48 @@ export class PayrollPeriodService {
   }
 
   /**
-   * Chốt kỳ công (POST /api/v1/admin/payroll-periods/{period}/lock)
-   * Chuyển trạng thái sang LOCKED, vô hiệu hóa các nút duyệt đơn/điều chỉnh trên toàn giao diện.
+   * Chi tiết một kỳ tính lương theo mã YYYY-MM (GET /api/v1/admin/payroll-periods/{period})
    */
-  async lockPeriod(period: string): Promise<PayrollPeriodResponse> {
+  async getPayrollPeriod(period: string): Promise<PayrollPeriodResponse> {
     try {
-      const response = await apiClient.post<ApiResponse<PayrollPeriodResponse>>(
-        `/api/v1/admin/payroll-periods/${period}/lock`
-      )
-      return response.data.data
+      const response = await apiClient.get<
+        ApiResponse<PayrollPeriodResponse> | PayrollPeriodResponse
+      >(`/api/v1/admin/payroll-periods/${period}`)
+      return adaptPayrollPeriod(unwrapApiResponse(response.data))
     } catch (error) {
       throw normalizeApiError(error)
     }
   }
 
   /**
-   * Mở lại kỳ công (POST /api/v1/admin/payroll-periods/{period}/unlock)
-   * Yêu cầu role ADMIN và bắt buộc có lý do mở khóa; ghi log kiểm toán.
+   * Khóa kỳ tính lương (POST /api/v1/admin/payroll-periods/{period}/lock)
    */
-  async unlockPeriod(period: string, request: UnlockPeriodRequest): Promise<PayrollPeriodResponse> {
+  async lockPeriod(period: string): Promise<PayrollPeriodResponse> {
     try {
-      const response = await apiClient.post<ApiResponse<PayrollPeriodResponse>>(
-        `/api/v1/admin/payroll-periods/${period}/unlock`,
-        request
-      )
-      return response.data.data
+      const response = await apiClient.post<
+        ApiResponse<PayrollPeriodResponse> | PayrollPeriodResponse
+      >(`/api/v1/admin/payroll-periods/${period}/lock`)
+      return adaptPayrollPeriod(unwrapApiResponse(response.data))
+    } catch (error) {
+      throw normalizeApiError(error)
+    }
+  }
+
+  /**
+   * Mở khóa kỳ tính lương (POST /api/v1/admin/payroll-periods/{period}/unlock; độc quyền ADMIN kèm unlockReason)
+   */
+  async unlockPeriod(
+    period: string,
+    request: UnlockPeriodRequest
+  ): Promise<PayrollPeriodResponse> {
+    try {
+      const payload: UnlockPeriodRequest = {
+        unlockReason: request.unlockReason,
+      }
+      const response = await apiClient.post<
+        ApiResponse<PayrollPeriodResponse> | PayrollPeriodResponse
+      >(`/api/v1/admin/payroll-periods/${period}/unlock`, payload)
+      return adaptPayrollPeriod(unwrapApiResponse(response.data))
     } catch (error) {
       throw normalizeApiError(error)
     }

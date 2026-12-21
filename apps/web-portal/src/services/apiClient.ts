@@ -1,16 +1,32 @@
 /**
- * Axios Base HTTP Client & Request Interceptor (APD-WEB-001, BLD-WEB-009, TASK-WEB-013).
- * Tự động gán Bearer Token từ LocalStorage và xác thực baseURL trước khi khởi tạo.
+ * Axios Base HTTP Client & Request Interceptor (APD-WEB-001, BLD-WEB-009, architecture.md).
+ * Tự động gán Bearer Token từ RAM Zustand, tiêm X-Request-Id / X-Correlation-Id (UUIDv4),
+ * bật withCredentials cho HttpOnly Refresh Token cookie và xác thực baseURL trước khi khởi tạo.
  */
 
 import axios, { type AxiosInstance, type InternalAxiosRequestConfig } from 'axios'
 
 import { AUTH_STORAGE_KEY } from './storage'
 import { attachTokenRefreshInterceptor } from './tokenRefreshInterceptor'
+import { clearLocalSession } from './sessionCleanup'
 import { useAuthStore } from '@/store/authStore'
 
 export { AUTH_STORAGE_KEY }
 export const DEFAULT_TIMEOUT_MS = 10000 // 10.0 giây theo SLA đặc tả DD-WEB-008
+
+/**
+ * Sinh chuỗi UUIDv4 phục vụ truy vết X-Request-Id / X-Correlation-Id (architecture.md).
+ */
+export function generateUuidV4(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID()
+  }
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
+    const r = (Math.random() * 16) | 0
+    const v = c === 'x' ? r : (r & 0x3) | 0x8
+    return v.toString(16)
+  })
+}
 
 /**
  * Trích xuất an toàn Access Token từ In-Memory State (Zustand RAM - SEC-002, SEC-02)
@@ -18,7 +34,7 @@ export const DEFAULT_TIMEOUT_MS = 10000 // 10.0 giây theo SLA đặc tả DD-WE
  */
 export function getStoredAccessToken(): string | null {
   try {
-    return useAuthStore.getState().session?.accessToken ?? null
+    return useAuthStore.getState().session?.accessToken || null
   } catch {
     return null
   }
@@ -44,7 +60,7 @@ export function resolveBaseUrl(explicitUrl?: string): string {
 }
 
 /**
- * Cài đặt Request Interceptor tự động tiêm Bearer Token
+ * Cài đặt Request Interceptor tự động tiêm Bearer Token và X-Request-Id / X-Correlation-Id
  */
 export function attachRequestInterceptor(instance: AxiosInstance): number {
   return instance.interceptors.request.use(
@@ -57,6 +73,13 @@ export function attachRequestInterceptor(instance: AxiosInstance): number {
         config.url.startsWith('/api/v1')
       ) {
         config.url = config.url.slice('/api/v1'.length) || '/'
+      }
+
+      if (!config.headers['X-Request-Id']) {
+        config.headers['X-Request-Id'] = generateUuidV4()
+      }
+      if (!config.headers['X-Correlation-Id']) {
+        config.headers['X-Correlation-Id'] = generateUuidV4()
       }
 
       const token = getStoredAccessToken()
@@ -72,11 +95,15 @@ export function attachRequestInterceptor(instance: AxiosInstance): number {
 /**
  * Factory tạo Axios Instance có gắn Request Interceptor
  */
-export function createApiClient(customBaseUrl?: string, timeoutMs: number = DEFAULT_TIMEOUT_MS): AxiosInstance {
+export function createApiClient(
+  customBaseUrl?: string,
+  timeoutMs: number = DEFAULT_TIMEOUT_MS
+): AxiosInstance {
   const baseURL = resolveBaseUrl(customBaseUrl)
   const client = axios.create({
     baseURL,
     timeout: timeoutMs,
+    withCredentials: true,
     headers: {
       'Content-Type': 'application/json',
       Accept: 'application/json, application/problem+json',
@@ -84,7 +111,9 @@ export function createApiClient(customBaseUrl?: string, timeoutMs: number = DEFA
   })
 
   attachRequestInterceptor(client)
-  attachTokenRefreshInterceptor(client)
+  attachTokenRefreshInterceptor(client, {
+    onSessionExpired: clearLocalSession,
+  })
   return client
 }
 

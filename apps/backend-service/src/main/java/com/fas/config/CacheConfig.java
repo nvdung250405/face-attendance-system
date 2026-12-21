@@ -19,6 +19,7 @@ public class CacheConfig {
 
     public static final String PUNCH_COOLDOWN_CACHE = "punch_cooldown";
     public static final String ATTENDANCE_STATS_CACHE = "attendance_stats";
+    public static final String KIOSK_AUTH_CACHE = "kiosk_auth";
 
     @Value("${fas.attendance.cooldown-seconds:120}")
     private long cooldownSeconds;
@@ -26,9 +27,13 @@ public class CacheConfig {
     @Value("${fas.attendance.stats-cache-seconds:30}")
     private long statsCacheSeconds;
 
+    @Value("${fas.kiosk.auth-cache-seconds:60}")
+    private long kioskAuthCacheSeconds;
+
     @Bean
     public CacheManager cacheManager() {
-        CaffeineCacheManager cacheManager = new CaffeineCacheManager(PUNCH_COOLDOWN_CACHE, ATTENDANCE_STATS_CACHE);
+        CaffeineCacheManager cacheManager = new CaffeineCacheManager(
+                PUNCH_COOLDOWN_CACHE, ATTENDANCE_STATS_CACHE, KIOSK_AUTH_CACHE);
         cacheManager.registerCustomCache(PUNCH_COOLDOWN_CACHE,
                 Caffeine.newBuilder()
                         .expireAfterWrite(cooldownSeconds, TimeUnit.SECONDS)
@@ -38,6 +43,12 @@ public class CacheConfig {
         cacheManager.registerCustomCache(ATTENDANCE_STATS_CACHE,
                 Caffeine.newBuilder()
                         .expireAfterWrite(statsCacheSeconds, TimeUnit.SECONDS)
+                        .maximumSize(500)
+                        .recordStats()
+                        .build());
+        cacheManager.registerCustomCache(KIOSK_AUTH_CACHE,
+                Caffeine.newBuilder()
+                        .expireAfterWrite(kioskAuthCacheSeconds, TimeUnit.SECONDS)
                         .maximumSize(500)
                         .recordStats()
                         .build());

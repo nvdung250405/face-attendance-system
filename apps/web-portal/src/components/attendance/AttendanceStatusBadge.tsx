@@ -1,5 +1,6 @@
 import React from 'react'
 import { Badge } from '@/components/ui/badge'
+import { getAttendanceStatusLabel } from '@/constants/domainLabels'
 import { cn } from '@/utils/cn'
 import { isOvernightShift } from '@/utils/date'
 import {
@@ -29,27 +30,28 @@ export interface AttendanceStatusBadgeProps extends React.HTMLAttributes<HTMLDiv
 const STATUS_CONFIG: Record<
   string,
   {
-    label: string
     variant: 'success' | 'warning' | 'destructive' | 'info' | 'neutral'
     icon: React.ComponentType<{ className?: string }>
   }
 > = {
-  ON_TIME: { label: 'Đúng giờ', variant: 'success', icon: CheckCircle2 },
-  LATE: { label: 'Đi muộn', variant: 'warning', icon: AlertTriangle },
-  EARLY_LEAVE: { label: 'Về sớm', variant: 'warning', icon: Clock },
-  OVERTIME: { label: 'Tăng ca', variant: 'info', icon: Clock },
-  ANOMALOUS: { label: 'Bất thường', variant: 'destructive', icon: AlertTriangle },
-  ABSENT: { label: 'Vắng mặt', variant: 'destructive', icon: ShieldAlert },
-  REST_DAY: { label: 'Nghỉ tuần', variant: 'neutral', icon: MinusCircle },
-  HOLIDAY: { label: 'Nghỉ lễ', variant: 'info', icon: Calendar },
-  EXCUSE_PENDING: { label: 'Chờ duyệt giải trình', variant: 'info', icon: FileQuestion },
+  ON_TIME: { variant: 'success', icon: CheckCircle2 },
+  LATE: { variant: 'warning', icon: AlertTriangle },
+  EARLY_LEAVE: { variant: 'warning', icon: Clock },
+  OVERTIME: { variant: 'info', icon: Clock },
+  INCOMPLETE: { variant: 'warning', icon: AlertTriangle },
+  ANOMALOUS: { variant: 'destructive', icon: AlertTriangle },
+  ABSENT: { variant: 'destructive', icon: ShieldAlert },
+  REST_DAY: { variant: 'neutral', icon: MinusCircle },
+  HOLIDAY: { variant: 'info', icon: Calendar },
+  ON_LEAVE: { variant: 'info', icon: Calendar },
+  EXCUSE_PENDING: { variant: 'info', icon: FileQuestion },
 }
 
 export const AttendanceStatusBadge: React.FC<AttendanceStatusBadgeProps> = React.memo(
   ({
     status,
     lateMinutes,
-    showIcon = false,
+    showIcon = true,
     shortLate = false,
     lateFormat,
     size = 'default',
@@ -62,12 +64,12 @@ export const AttendanceStatusBadge: React.FC<AttendanceStatusBadgeProps> = React
     ...props
   }) => {
     const config = STATUS_CONFIG[status] || {
-      label: status,
       variant: 'neutral' as const,
       icon: MinusCircle,
     }
 
-    let label = config.label
+    let label =
+      status === 'EXCUSE_PENDING' ? 'Chờ duyệt giải trình' : getAttendanceStatusLabel(status)
     if (status === 'LATE' && lateMinutes && lateMinutes > 0) {
       if (shortLate || lateFormat === 'short') {
         label = `Muộn ${lateMinutes}p`

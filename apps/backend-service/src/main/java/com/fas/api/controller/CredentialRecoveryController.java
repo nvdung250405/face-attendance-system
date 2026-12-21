@@ -1,17 +1,14 @@
 package com.fas.api.controller;
 
-import com.fas.api.dto.ApiResponse;
+import com.fas.api.dto.recovery.ResetCredentialsRequest;
 import com.fas.api.dto.request.PinResetRequest;
 import com.fas.api.dto.response.PinOperationResult;
 import com.fas.api.dto.response.ResetCredentialsResponse;
-import com.fas.common.error.ApiErrorCode;
-import com.fas.common.error.ApiException;
 import com.fas.security.CurrentUserService;
 import com.fas.service.CredentialRecoveryService;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
-import org.springframework.util.StringUtils;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -23,7 +20,7 @@ import java.security.Principal;
 
 /**
  * REST Controller Khôi phục Thông tin Xác thực & Đặt lại PIN Dự phòng
- * (APD-BE-020, API-BE-036, API-BE-037, FR-BE-019, DD-BE-022, BLD-BE-034, TASK-BE-039).
+ * (APD-BE-020, API-BE-036, API-BE-037, FR-BE-019, DD-BE-022, ADR-0007).
  */
 @RestController
 @RequestMapping("/api/v1")
@@ -40,38 +37,40 @@ public class CredentialRecoveryController {
     }
 
     /**
-     * Cấp lại mật khẩu tạm mới cho nhân sự quên mật khẩu
-     * (POST /api/v1/admin/employees/{id}/credentials/reset - API-BE-036).
+     * Đặt lại mật khẩu, PIN hoặc cả hai cho nhân sự
+     * (POST /api/v1/admin/employees/{id}/credentials/reset).
      *
-     * @param id định danh nhân viên cần cấp lại mật khẩu
-     * @return thông tin tài khoản kèm mật khẩu tạm chỉ hiển thị duy nhất một lần
+     * @param id        định danh nhân viên
+     * @param request   yêu cầu đặt lại thông tin xác thực (mặc định PASSWORD nếu body trống)
+     * @param principal thông tin tác nhân thực hiện
+     * @return kết quả đặt lại kèm cờ {@code sessionsRevoked}
      */
     @PostMapping("/admin/employees/{id}/credentials/reset")
     @ResponseStatus(HttpStatus.OK)
     @PreAuthorize("hasAnyRole('HR_MANAGER', 'ADMIN')")
-    public ApiResponse<ResetCredentialsResponse> resetCredentials(@PathVariable("id") Long id) {
-        ResetCredentialsResponse response = credentialRecoveryService.resetPassword(id);
-        return ApiResponse.ok("CREDENTIALS_RESET", "Cấp lại mật khẩu tạm thành công", response);
+    public ResetCredentialsResponse resetCredentials(
+            @PathVariable("id") Long id,
+            @Valid @RequestBody(required = false) ResetCredentialsRequest request,
+            Principal principal) {
+        Long actorUserId = currentUserService.getCurrentUserId(principal);
+        return credentialRecoveryService.resetCredentials(id, request, actorUserId);
     }
 
     /**
      * Nhân viên tự đặt lại mã PIN dự phòng bằng mật khẩu tài khoản
      * (POST /api/v1/employee/pin/reset - API-BE-037).
      *
-     * @param request       dữ liệu gồm mật khẩu hiện tại, mã PIN mới và xác nhận PIN
-     * @param principal     thông tin người dùng đang đăng nhập
-     * @param explicitUserId mã định danh người dùng truyền rõ ràng từ header (nếu có)
+     * @param request   dữ liệu gồm mật khẩu hiện tại, mã PIN mới
+     * @param principal thông tin người dùng đang đăng nhập
      * @return kết quả thao tác chứa cờ hasPin = true
      */
     @PostMapping("/employee/pin/reset")
     @ResponseStatus(HttpStatus.OK)
     @PreAuthorize("isAuthenticated()")
-    public ApiResponse<PinOperationResult> resetPin(
+    public PinOperationResult resetPin(
             @Valid @RequestBody PinResetRequest request,
             Principal principal) {
         Long userId = currentUserService.getCurrentUserId(principal);
-        PinOperationResult result = credentialRecoveryService.resetPin(userId, request);
-        return ApiResponse.ok("PIN_RESET", result.message(), result);
+        return credentialRecoveryService.resetPin(userId, request);
     }
-
 }

@@ -53,7 +53,7 @@ describe('TanStack Query & Cache Factory (TASK-WEB-007)', () => {
         { month: 10, year: 2026 },
       ])
 
-      const queryParams = { page: 1, size: 20, department: 'IT' }
+      const queryParams = { page: 1, size: 20, siteId: 1 }
       expect(attendanceKeys.history(queryParams)).toEqual(['attendance', 'history', queryParams])
       expect(attendanceKeys.history()).toEqual(['attendance', 'history'])
     })
@@ -105,30 +105,46 @@ describe('TanStack Query & Cache Factory (TASK-WEB-007)', () => {
 
   describe('4. Cập nhật Thời gian thực từ STOMP (DD-WEB-007, DATA-WEB-004)', () => {
     const mockRecord1: AttendanceRecord = {
+      id: 101,
+      userId: 1042,
       recordId: 101,
       employeeId: 1042,
       employeeCode: 'NV-1042',
       fullName: 'Ngô Văn Dũng',
+      departmentName: 'Phòng Kỹ thuật',
       department: 'Phòng Kỹ thuật',
       punchTimestamp: '2026-10-12T08:00:00+07:00',
+      siteTimezone: 'Asia/Ho_Chi_Minh',
+      workDate: '2026-10-12',
       punchType: 'CHECK_IN',
-      verificationMethod: 'VERIFICATION_FACE',
+      captureSource: 'KIOSK_FACE',
+      verificationMethod: 'KIOSK_FACE',
       status: 'ON_TIME',
       lateMinutes: 0,
+      overtimeMinutes: 0,
+      isOfflineSync: false,
       kioskId: 'KSK-01',
     }
 
     const mockRecord2: AttendanceRecord = {
+      id: 102,
+      userId: 1043,
       recordId: 102,
       employeeId: 1043,
       employeeCode: 'NV-1043',
       fullName: 'Trần Thị Mai',
+      departmentName: 'Phòng Kế toán',
       department: 'Phòng Kế toán',
       punchTimestamp: '2026-10-12T08:15:00+07:00',
+      siteTimezone: 'Asia/Ho_Chi_Minh',
+      workDate: '2026-10-12',
       punchType: 'CHECK_IN',
-      verificationMethod: 'VERIFICATION_FACE',
+      captureSource: 'KIOSK_FACE',
+      verificationMethod: 'KIOSK_FACE',
       status: 'LATE',
       lateMinutes: 15,
+      overtimeMinutes: 0,
+      isOfflineSync: false,
       kioskId: 'KSK-01',
     }
 
@@ -155,6 +171,7 @@ describe('TanStack Query & Cache Factory (TASK-WEB-007)', () => {
       // Khởi tạo trước 50 bản ghi giả định
       const existingRecords: AttendanceRecord[] = Array.from({ length: 50 }, (_, i) => ({
         ...mockRecord1,
+        id: 1000 + i,
         recordId: 1000 + i,
       }))
       qc.setQueryData(attendanceKeys.live(), existingRecords)
@@ -164,16 +181,23 @@ describe('TanStack Query & Cache Factory (TASK-WEB-007)', () => {
 
       const liveData = qc.getQueryData<AttendanceRecord[]>(attendanceKeys.live())
       expect(liveData).toHaveLength(50)
-      expect(liveData?.[0].recordId).toBe(102) // Bản ghi mới nhất ở đầu
-      expect(liveData?.[49].recordId).toBe(1048) // Bản ghi thứ 50 bị đẩy ra khỏi mảng
+      expect(liveData?.[0].id).toBe(102) // Bản ghi mới nhất ở đầu
+      expect(liveData?.[49].id).toBe(1048) // Bản ghi thứ 50 bị đẩy ra khỏi mảng
     })
 
     it('tăng chính xác bộ đếm KPI stats khi có sự kiện chấm công ON_TIME', () => {
       const qc = createQueryClient()
       const initialStats: AttendanceStats = {
+        date: '2026-10-12',
+        totalActiveEmployees: 25,
+        checkedInCount: 20,
         presentCount: 20,
         onTimeCount: 18,
         lateCount: 2,
+        absentCount: 5,
+        onLeaveCount: 0,
+        incompleteCount: 0,
+        openDlqCount: 0,
       }
       qc.setQueryData(attendanceKeys.stats('2026-10-12'), initialStats)
 
@@ -188,9 +212,16 @@ describe('TanStack Query & Cache Factory (TASK-WEB-007)', () => {
     it('tăng chính xác bộ đếm KPI stats khi có sự kiện chấm công LATE', () => {
       const qc = createQueryClient()
       const initialStats: AttendanceStats = {
+        date: '2026-10-12',
+        totalActiveEmployees: 25,
+        checkedInCount: 20,
         presentCount: 20,
         onTimeCount: 18,
         lateCount: 2,
+        absentCount: 5,
+        onLeaveCount: 0,
+        incompleteCount: 0,
+        openDlqCount: 0,
       }
       qc.setQueryData(attendanceKeys.stats('2026-10-12'), initialStats)
 

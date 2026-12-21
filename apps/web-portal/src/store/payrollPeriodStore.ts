@@ -1,24 +1,47 @@
 /**
- * PayrollPeriodStore (DTD-WEB-005, DATA-WEB-006, DD-WEB-006, BLD-WEB-025, TASK-WEB-022).
+ * PayrollPeriodStore (openapi.yaml, DTD-WEB-005, DATA-WEB-006, DD-WEB-006).
  *
- * Quản lý trạng thái kỳ công và cờ khóa điều chỉnh phía Client:
- * - Lưu trữ thuần túy In-Memory (TUYỆT ĐỐI KHÔNG ghi LocalStorage/SessionStorage)
- *   để tránh dữ liệu kỳ công cũ bị kẹt trên máy trạm gây sai lệch phân quyền.
- * - Cung cấp cờ `isAdjustmentLocked` và selector dùng chung để tự động vô hiệu hóa
- *   các nút thao tác sửa đổi dữ liệu (duyệt đơn, phân ca, sửa giờ điểm danh) trên toàn bộ giao diện.
+ * Quản lý trạng thái kỳ công và cờ khóa điều chỉnh phía Client thuần túy In-Memory.
  */
 
 import { create } from 'zustand'
+import { payrollPeriodService } from '@/services/payrollPeriodService'
+import { registerSessionCleanupHook } from '@/services/sessionCleanup'
+import { getHanoiDateParts } from '@/utils/date'
 import type { PayrollPeriodResponse, PayrollPeriodStatus } from '@/types'
+
+export function findLockedPeriodForDate(
+  timestampOrDate: string | null | undefined,
+  periods: PayrollPeriodResponse[]
+): PayrollPeriodResponse | undefined {
+  if (!timestampOrDate || periods.length === 0) return undefined
+  const parts = getHanoiDateParts(timestampOrDate)
+  if (!parts) return undefined
+  return periods.find(
+    (p) => p.periodYear === parts.year && p.periodMonth === parts.month && p.status === 'LOCKED'
+  )
+}
+
+export function isDateInLockedPeriod(
+  timestampOrDate: string | null | undefined,
+  periods: PayrollPeriodResponse[]
+): boolean {
+  return Boolean(findLockedPeriodForDate(timestampOrDate, periods))
+}
 
 export interface PayrollPeriodState {
   selectedPeriod: PayrollPeriodResponse | null
   periods: PayrollPeriodResponse[]
+  loadedYears: number[]
   isAdjustmentLocked: boolean
+  isLoadingPeriods: boolean
+  hasLoadedPeriods: boolean
 
   // Actions
   setSelectedPeriod: (period: PayrollPeriodResponse | null) => void
   setPeriods: (periods: PayrollPeriodResponse[]) => void
+  fetchPeriods: (year?: number) => Promise<void>
+  ensurePeriodsLoaded: (year?: number) => Promise<void>
   updatePeriodStatus: (
     periodId: number,
     status: PayrollPeriodStatus,
@@ -27,15 +50,16 @@ export interface PayrollPeriodState {
   clearStore: () => void
 }
 
+let storeGeneration = 0
+
 export const usePayrollPeriodStore = create<PayrollPeriodState>((set, get) => ({
   selectedPeriod: null,
   periods: [],
+  loadedYears: [],
   isAdjustmentLocked: false,
+  isLoadingPeriods: false,
+  hasLoadedPeriods: false,
 
-  /**
-   * Thiết lập kỳ công đang được quản trị viên/nhân viên lựa chọn.
-   * Cờ `isAdjustmentLocked` tự động được tính toán: true nếu trạng thái kỳ là 'LOCKED'.
-   */
   setSelectedPeriod: (period: PayrollPeriodResponse | null) => {
     set({
       selectedPeriod: period,
@@ -43,21 +67,16 @@ export const usePayrollPeriodStore = create<PayrollPeriodState>((set, get) => ({
     })
   },
 
-  /**
-   * Cập nhật toàn bộ danh sách kỳ công từ API máy chủ
-   */
   setPeriods: (periods: PayrollPeriodResponse[]) => {
     const currentSelected = get().selectedPeriod
     let updatedSelected = currentSelected
 
-    // Nếu kỳ hiện tại đang chọn nằm trong danh sách mới, cập nhật lại dữ liệu mới nhất
     if (currentSelected) {
       const matched = periods.find((p) => p.id === currentSelected.id)
       if (matched) {
         updatedSelected = matched
       }
     } else if (periods.length > 0) {
-      // Mặc định chọn kỳ gần nhất nếu chưa chọn
       updatedSelected = periods[0]
     }
 
@@ -65,12 +84,43 @@ export const usePayrollPeriodStore = create<PayrollPeriodState>((set, get) => ({
       periods,
       selectedPeriod: updatedSelected,
       isAdjustmentLocked: updatedSelected?.status === 'LOCKED',
+      hasLoadedPeriods: true,
     })
   },
 
-  /**
-   * Cập nhật trạng thái chốt/mở kỳ công thời gian thực (ví dụ sau khi HR bấm Chốt kỳ)
-   */
+  fetchPeriods: async (year?: number) => {
+    const targetYear = year ?? getHanoiDateParts(new Date())?.year ?? new Date().getFullYear()
+    if (get().isLoadingPeriods) return
+    const requestGeneration = storeGeneration
+    set({ isLoadingPeriods: true })
+    try {
+      const data = await payrollPeriodService.getPayrollPeriods({
+        year: targetYear,
+      })
+      if (requestGeneration !== storeGeneration) return
+      const fetched = data || []
+      const existing = get().periods.filter((p) => p.periodYear !== targetYear)
+      const merged = [...existing, ...fetched]
+      const nextLoadedYears = Array.from(new Set([...get().loadedYears, targetYear]))
+      set({ loadedYears: nextLoadedYears })
+      get().setPeriods(merged)
+    } catch {
+      // Giữ nguyên dữ liệu hiện có nếu lỗi mạng; backend vẫn kiểm tra 409 PERIOD_LOCKED
+    } finally {
+      if (requestGeneration === storeGeneration) {
+        set({ isLoadingPeriods: false })
+      }
+    }
+  },
+
+  ensurePeriodsLoaded: async (year?: number) => {
+    const targetYear = year ?? getHanoiDateParts(new Date())?.year ?? new Date().getFullYear()
+    const { loadedYears, periods, isLoadingPeriods } = get()
+    const hasYearInPeriods = periods.some((p) => p.periodYear === targetYear)
+    if (loadedYears.includes(targetYear) || hasYearInPeriods || isLoadingPeriods) return
+    await get().fetchPeriods(targetYear)
+  },
+
   updatePeriodStatus: (
     periodId: number,
     status: PayrollPeriodStatus,
@@ -105,21 +155,23 @@ export const usePayrollPeriodStore = create<PayrollPeriodState>((set, get) => ({
     })
   },
 
-  /**
-   * Xóa sạch dữ liệu kỳ công khỏi bộ nhớ RAM
-   */
   clearStore: () => {
+    storeGeneration += 1
     set({
       selectedPeriod: null,
       periods: [],
+      loadedYears: [],
       isAdjustmentLocked: false,
+      isLoadingPeriods: false,
+      hasLoadedPeriods: false,
     })
   },
 }))
 
-/**
- * Selector tiện ích kiểm tra nhanh xem kỳ công hiện tại có đang bị khóa điều chỉnh hay không
- */
 export function useIsAdjustmentLocked(): boolean {
   return usePayrollPeriodStore((state) => state.isAdjustmentLocked)
 }
+
+registerSessionCleanupHook(() => {
+  usePayrollPeriodStore.getState().clearStore()
+})

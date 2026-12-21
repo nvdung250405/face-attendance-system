@@ -1,78 +1,162 @@
 /**
- * Khung Nhập liệu Drawer Hồ sơ Nhân sự (UXD-WEB-006, SOL-WEB-006, APD-WEB-004, TASK-WEB-024).
- *
- * ĐẶC TẢ KỸ THUẬT:
- * 1. Drawer trượt từ cạnh phải (chiều rộng max-w-drawer), hỗ trợ tạo mới và chỉnh sửa hồ sơ.
- * 2. Vùng cảnh báo nghiệp vụ (409 Conflict: trùng mã nhân viên, trùng email) hiển thị trên đầu form.
- * 3. Khi tạo mới thành công và nhận temporaryPassword, kích hoạt callback mở TemporaryPasswordModal.
- * 4. Tuân thủ chuẩn React (Reset state bằng key thay vì setState trong effect).
+ * Khung Nhập liệu Drawer Hồ sơ Nhân sự (UI-04, FR-19, ADR-0007).
+ * - Tạo mới (POST /api/v1/admin/employees): sử dụng CreateEmployeeRequest
+ *   (employeeCode, fullName, email, siteId, allowedSiteIds, departmentId).
+ *   Backend thiết lập password_hash = NULL và gửi email kích hoạt đặt mật khẩu (FR-23).
+ *   Không gửi trường role theo nguyên tắc SoD (mặc định EMPLOYEE).
+ * - Chỉnh sửa (PUT /api/v1/admin/employees/{id}): sử dụng UpdateEmployeeRequest
+ *   (fullName, email, siteId, allowedSiteIds, departmentId).
  */
 
-import React, { useState } from 'react'
-import { X, AlertCircle, Sparkles } from 'lucide-react'
-import { adminEmployeeService } from '@/services/adminEmployeeService'
-import { employeeService } from '@/services/employeeService'
-import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/dialog'
+import React, { useEffect, useState, useMemo } from 'react'
+import { AlertCircle, Sparkles } from 'lucide-react'
+import { Modal } from '@/components/ui/modal'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { DEPARTMENTS } from '@/constants/departments'
+import { SearchableCombobox } from '@/components/ui'
+import { SiteAssignmentMultiSelect } from './SiteAssignmentMultiSelect'
 import { previewEmployeeCode } from '@/utils/codePreview'
-import type { EmployeeItem, UserRole } from '@/types'
-import type { NormalizedApiError } from '@/services/errorNormalizer'
+import type {
+  DepartmentItem,
+  EmployeeItem,
+  SiteItem,
+  CreateEmployeeRequest,
+  UpdateEmployeeRequest,
+} from '@/types'
 
-export interface EmployeeDrawerProps {
+export interface EmployeeFormModalProps {
   isOpen: boolean
   mode: 'create' | 'edit'
   initialData?: EmployeeItem | null
-  isLastActiveAdmin?: boolean
+  sites: SiteItem[]
+  departments: DepartmentItem[]
   onClose: () => void
-  onSuccess: (result: { employee: EmployeeItem; temporaryPassword?: string }) => void
+  onForceClose?: () => void
+  onSuccess: (result: { employee: EmployeeItem }) => void
+  onCreateEmployee?: (payload: CreateEmployeeRequest) => Promise<EmployeeItem>
+  onUpdateEmployee?: (id: number, payload: UpdateEmployeeRequest) => Promise<EmployeeItem>
 }
 
-const ROLES: { value: UserRole; label: string }[] = [
-  { value: 'EMPLOYEE', label: 'Nhân viên (EMPLOYEE)' },
-  { value: 'HR_MANAGER', label: 'Quản lý Nhân sự (HR_MANAGER)' },
-  { value: 'ADMIN', label: 'Quản trị viên (ADMIN)' },
-  { value: 'DPO', label: 'Cán bộ Bảo vệ Dữ liệu (DPO)' },
-]
+export type EmployeeDrawerProps = EmployeeFormModalProps
 
 interface DrawerFormProps {
   mode: 'create' | 'edit'
   initialData?: EmployeeItem | null
-  isLastActiveAdmin?: boolean
+  sites: SiteItem[]
+  departments: DepartmentItem[]
   onClose: () => void
-  onSuccess: (result: { employee: EmployeeItem; temporaryPassword?: string }) => void
+  onForceClose?: () => void
+  onSuccess: (result: { employee: EmployeeItem }) => void
+  onCreateEmployee?: (payload: CreateEmployeeRequest) => Promise<EmployeeItem>
+  onUpdateEmployee?: (id: number, payload: UpdateEmployeeRequest) => Promise<EmployeeItem>
+  onDirtyChange: (dirty: boolean) => void
 }
 
-const DrawerForm: React.FC<DrawerFormProps> = ({ mode, initialData, isLastActiveAdmin, onClose, onSuccess }) => {
-  const [employeeCode, setEmployeeCode] = useState(() => {
-    if (initialData?.employeeCode) return initialData.employeeCode
-    return ''
-  })
+const DrawerForm: React.FC<DrawerFormProps> = ({
+  mode,
+  initialData,
+  sites,
+  departments,
+  onClose,
+  onForceClose,
+  onSuccess,
+  onCreateEmployee,
+  onUpdateEmployee,
+  onDirtyChange,
+}) => {
+  const defaultSiteId = useMemo<number | ''>(() => {
+    if (initialData?.siteId) return initialData.siteId
+    const firstActive = sites.find((s) => s.isActive) ?? sites[0]
+    return firstActive ? firstActive.id : ''
+  }, [initialData?.siteId, sites])
+
+  const rawAllowedSiteIds = initialData?.allowedSiteIds
+  const initialAllowedSiteIds = useMemo<number[]>(() => {
+    if (rawAllowedSiteIds && rawAllowedSiteIds.length > 0) {
+      return rawAllowedSiteIds
+    }
+    return defaultSiteId !== '' ? [defaultSiteId] : []
+  }, [rawAllowedSiteIds, defaultSiteId])
+
+  const employeeCode = initialData?.employeeCode ?? ''
   const [fullName, setFullName] = useState(initialData?.fullName ?? '')
   const [email, setEmail] = useState(initialData?.email ?? '')
-  const [department, setDepartment] = useState(initialData?.department || 'Phòng Kỹ thuật')
-  const [role, setRole] = useState<UserRole>(initialData?.role ?? 'EMPLOYEE')
+  const [siteId, setSiteId] = useState<number | ''>(defaultSiteId)
+  const [allowedSiteIds, setAllowedSiteIds] = useState<number[]>(initialAllowedSiteIds)
+  const [departmentId, setDepartmentId] = useState<string>(
+    initialData?.departmentId != null ? String(initialData.departmentId) : ''
+  )
 
   const [isLoading, setIsLoading] = useState(false)
   const [generalError, setGeneralError] = useState<string | null>(null)
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
 
+  const isAllowedSitesDirty = useMemo(() => {
+    if (allowedSiteIds.length !== initialAllowedSiteIds.length) return true
+    const sortedCurrent = [...allowedSiteIds].sort((a, b) => a - b)
+    const sortedInitial = [...initialAllowedSiteIds].sort((a, b) => a - b)
+    return sortedCurrent.some((id, idx) => id !== sortedInitial[idx])
+  }, [allowedSiteIds, initialAllowedSiteIds])
+
+  const isDirty =
+    fullName !== (initialData?.fullName ?? '') ||
+    email !== (initialData?.email ?? '') ||
+    siteId !== defaultSiteId ||
+    isAllowedSitesDirty ||
+    departmentId !== (initialData?.departmentId != null ? String(initialData.departmentId) : '')
+
+  const selectedDeptName = useMemo(() => {
+    if (!departmentId) return ''
+    return departments.find((d) => String(d.id) === departmentId)?.departmentName ?? ''
+  }, [departments, departmentId])
+
+  const previewCode = useMemo(() => previewEmployeeCode(selectedDeptName), [selectedDeptName])
+
+  useEffect(() => {
+    onDirtyChange(isDirty)
+  }, [isDirty, onDirtyChange])
+
+  const availableDepartments = useMemo(() => {
+    return departments.filter((dept) => {
+      if (!dept.isActive && String(dept.id) !== departmentId) return false
+      if (dept.siteId == null || siteId === '') return true
+      return dept.siteId === siteId || String(dept.id) === departmentId
+    })
+  }, [departments, siteId, departmentId])
+
+  const handleSiteIdChange = (nextSiteId: number) => {
+    setSiteId(nextSiteId)
+    if (departmentId) {
+      const currentDept = departments.find((d) => String(d.id) === departmentId)
+      if (currentDept?.siteId != null && currentDept.siteId !== nextSiteId) {
+        setDepartmentId('')
+      }
+    }
+  }
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
+    if (isLoading) return
     setGeneralError(null)
     setFieldErrors({})
 
     const errs: Record<string, string> = {}
-    if (mode === 'edit' && !employeeCode.trim()) {
-      errs.employeeCode = 'Mã nhân viên không được để trống'
+
+    if (!fullName.trim()) {
+      errs.fullName = 'Họ và tên không được để trống'
+    } else if (fullName.trim().length > 128) {
+      errs.fullName = 'Họ và tên tối đa 128 ký tự'
     }
-    if (!fullName.trim()) errs.fullName = 'Họ và tên không được để trống'
+
     if (!email.trim()) {
       errs.email = 'Email không được để trống'
-    } else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    } else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
       errs.email = 'Email không đúng định dạng'
+    }
+
+    if (siteId === '' || !Number.isFinite(Number(siteId))) {
+      errs.siteId = 'Vui lòng chọn cơ sở chính cho nhân sự'
     }
 
     if (Object.keys(errs).length > 0) {
@@ -80,154 +164,99 @@ const DrawerForm: React.FC<DrawerFormProps> = ({ mode, initialData, isLastActive
       return
     }
 
+    const numericSiteId = Number(siteId)
+    const normalizedAllowedSites = Array.from(new Set([numericSiteId, ...allowedSiteIds]))
+    const normalizedDepartmentId = departmentId ? Number(departmentId) : null
+
     setIsLoading(true)
     try {
       if (mode === 'create') {
-        const finalEmployeeCode = employeeCode.trim() || undefined
-        const res = await adminEmployeeService.createEmployee({
-          employeeCode: finalEmployeeCode,
+        if (!onCreateEmployee) {
+          throw new Error('Không tìm thấy hàm xử lý tạo hồ sơ nhân sự.')
+        }
+        const payload: CreateEmployeeRequest = {
           fullName: fullName.trim(),
           email: email.trim(),
-          department,
-          role,
-        })
-        const createdEmployee: EmployeeItem = res.employee || {
-          id: 0,
-          employeeCode: finalEmployeeCode || 'EMP-AUTO',
+          siteId: numericSiteId,
+          allowedSiteIds: normalizedAllowedSites,
+          departmentId: normalizedDepartmentId,
+        }
+        const createdEmployee = await onCreateEmployee(payload)
+        if (onForceClose) {
+          onForceClose()
+        } else {
+          onClose()
+        }
+        onSuccess({ employee: createdEmployee })
+        return
+      }
+
+      if (initialData) {
+        if (!onUpdateEmployee) {
+          throw new Error('Không tìm thấy hàm xử lý cập nhật hồ sơ nhân sự.')
+        }
+        const payload: UpdateEmployeeRequest = {
           fullName: fullName.trim(),
           email: email.trim(),
-          department,
-          role,
-          status: 'PENDING_CONSENT',
-          hasBiometric: false,
-          hasPin: false,
-          createdAt: new Date().toISOString(),
+          siteId: numericSiteId,
+          allowedSiteIds: normalizedAllowedSites,
+          departmentId: normalizedDepartmentId,
         }
-        onClose()
-        try {
-          onSuccess({
-            employee: createdEmployee,
-            temporaryPassword: res.temporaryPassword,
-          })
-        } catch {
-          // Callback error handled silently in production
+        const updated = await onUpdateEmployee(initialData.id, payload)
+        if (onForceClose) {
+          onForceClose()
+        } else {
+          onClose()
         }
-        return
-      } else if (initialData) {
-        if (role !== initialData.role) {
-          await employeeService.updateUserRole(initialData.id, role)
-        }
-        const updated = await adminEmployeeService.updateEmployee(initialData.id, {
-          fullName: fullName.trim(),
-          department,
-          role,
-        })
-        onClose()
-        onSuccess({ employee: { ...updated, role } })
-        return
+        onSuccess({ employee: updated })
       }
     } catch (err: unknown) {
-      const apiErr = err as NormalizedApiError
-      if (apiErr?.fieldErrors && Object.keys(apiErr.fieldErrors).length > 0) {
+      const apiErr = err as { message?: string; fieldErrors?: Record<string, string> }
+      if (apiErr.fieldErrors && Object.keys(apiErr.fieldErrors).length > 0) {
         setFieldErrors(apiErr.fieldErrors)
       }
-      setGeneralError(apiErr?.message || 'Có lỗi xảy ra khi lưu hồ sơ nhân sự.')
+      setGeneralError(apiErr.message || 'Có lỗi xảy ra khi lưu hồ sơ nhân sự.')
     } finally {
       setIsLoading(false)
     }
   }
 
   return (
-    <div className="relative w-full max-w-lg bg-surface-card rounded-2xl shadow-2xl border border-border-subtle overflow-hidden flex flex-col max-h-[90vh] animate-in zoom-in-95 duration-150">
-      {/* Header Modal */}
-      <div className="flex items-center justify-between px-6 py-4 border-b border-border-subtle bg-slate-50/50 shrink-0">
-        <div>
-          <DialogTitle id="employee-drawer-title" className="text-base font-bold text-text-primary">
-            {mode === 'create' ? 'Tạo mới hồ sơ nhân sự' : 'Chỉnh sửa hồ sơ nhân sự'}
-          </DialogTitle>
-          <DialogDescription id="employee-drawer-desc" className="text-xs text-text-secondary mt-0.5">
-            {mode === 'create'
-              ? 'Thông tin nhân viên & cấp quyền truy cập'
-              : `Mã NV: ${initialData?.employeeCode}`}
-          </DialogDescription>
-        </div>
-        <button
-          type="button"
-          onClick={onClose}
-          aria-label="Đóng Drawer"
-          className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg text-text-muted hover:text-text-primary hover:bg-slate-100 transition-colors shrink-0 cursor-pointer focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-indigo-600 focus-visible:ring-offset-2"
-        >
-          <X size={18} strokeWidth={2} className="shrink-0" />
-        </button>
-      </div>
-
-      {/* Vùng cảnh báo nghiệp vụ (UXD-WEB-006) */}
+    <div className="space-y-4">
       {generalError && (
         <div
           data-testid="employee-form-error"
-          className="mx-6 mt-4 p-3 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 text-xs font-medium flex items-start gap-2"
+          role="alert"
+          className="p-3 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 text-xs font-medium flex items-start gap-2"
         >
           <AlertCircle size={16} className="text-rose-600 shrink-0 mt-0.5" />
           <span>{generalError}</span>
         </div>
       )}
 
-      {/* Nội dung Form cuộn được */}
-      <form onSubmit={handleSubmit} className="flex-1 overflow-y-auto px-6 py-4 space-y-4">
-        {/* Mã nhân viên */}
-        <div className="space-y-2">
-          {mode === 'create' ? (
-            <>
-              {/* Live Preview Badge */}
-              <div
-                data-testid="employee-code-preview"
-                className="flex items-center gap-2 p-2.5 rounded-xl bg-slate-50 border border-slate-200"
-              >
-                <Sparkles size={16} className="text-brand-primary shrink-0" />
-                <span className="text-xs text-text-secondary">Mã NV sẽ được hệ thống cấp tự động:</span>
-                <span className="text-xs font-mono font-bold text-brand-primary">
-                  {previewEmployeeCode(department)}
-                </span>
-              </div>
+      <form id="employee-form-modal" onSubmit={handleSubmit} className="space-y-4">
+        {mode === 'edit' ? (
+          <Input
+            id="drawer-employee-code"
+            data-testid="drawer-employee-code"
+            type="text"
+            label="Mã nhân viên"
+            value={employeeCode}
+            maxLength={32}
+            disabled
+            className="font-mono bg-slate-50 text-text-muted"
+          />
+        ) : (
+          <div
+            data-testid="employee-code-preview"
+            className="flex items-center gap-2 p-2.5 rounded-xl bg-slate-50 border border-border-subtle"
+          >
+            <Sparkles aria-hidden="true" className="w-4 h-4 text-brand-primary shrink-0" />
+            <span className="text-xs text-text-secondary">Mã nhân viên dự kiến:</span>
+            <span className="text-xs font-mono font-bold text-brand-primary">{previewCode}</span>
+          </div>
+        )}
 
-              <Input
-                id="drawer-employee-code"
-                data-testid="drawer-employee-code"
-                type="text"
-                label={
-                  <>
-                    Mã nhân viên{' '}
-                    <span className="text-text-muted font-normal">(Tùy chọn - để trống để cấp tự động)</span>
-                  </>
-                }
-                error={fieldErrors.employeeCode}
-                value={employeeCode}
-                maxLength={50}
-                onChange={(e) => setEmployeeCode(e.target.value.toUpperCase())}
-                disabled={isLoading}
-                placeholder="Để trống hoặc nhập mã định danh riêng..."
-                className="font-mono"
-              />
-            </>
-          ) : (
-            <Input
-              id="drawer-employee-code"
-              data-testid="drawer-employee-code"
-              type="text"
-              label={
-                <>
-                  Mã nhân viên <span className="text-status-danger">*</span>
-                </>
-              }
-              error={fieldErrors.employeeCode}
-              value={employeeCode}
-              disabled
-              className="font-mono bg-slate-50 text-text-muted"
-            />
-          )}
-        </div>
-
-        {/* Họ và tên */}
         <Input
           id="drawer-full-name"
           data-testid="drawer-full-name"
@@ -239,13 +268,12 @@ const DrawerForm: React.FC<DrawerFormProps> = ({ mode, initialData, isLastActive
           }
           error={fieldErrors.fullName}
           value={fullName}
-          maxLength={100}
+          maxLength={128}
           onChange={(e) => setFullName(e.target.value)}
           disabled={isLoading}
           placeholder="VD: Nguyễn Văn A"
         />
 
-        {/* Email */}
         <Input
           id="drawer-email"
           data-testid="drawer-email"
@@ -257,89 +285,54 @@ const DrawerForm: React.FC<DrawerFormProps> = ({ mode, initialData, isLastActive
           }
           error={fieldErrors.email}
           value={email}
-          maxLength={100}
+          maxLength={128}
           onChange={(e) => setEmail(e.target.value)}
-          disabled={mode === 'edit' || isLoading}
+          disabled={isLoading}
           placeholder="VD: a.nv@company.com"
         />
 
-        {/* Phòng ban */}
+        <SiteAssignmentMultiSelect
+          sites={sites}
+          siteId={siteId}
+          allowedSiteIds={allowedSiteIds}
+          onChangeSiteId={handleSiteIdChange}
+          onChangeAllowedSiteIds={setAllowedSiteIds}
+          disabled={isLoading}
+          error={fieldErrors.siteId}
+        />
+
         <div className="space-y-1.5">
-          <Label
-            htmlFor="drawer-department"
-            className="block text-xs font-semibold text-text-secondary"
-          >
+          <Label htmlFor="drawer-department" className="block text-xs font-semibold text-text-secondary">
             Phòng ban
           </Label>
-          <select
+          <SearchableCombobox
             id="drawer-department"
             data-testid="drawer-department"
-            value={department}
-            onChange={(e) => setDepartment(e.target.value)}
+            value={departmentId}
+            onChange={(val) => setDepartmentId(val)}
+            options={[
+              { value: '', label: 'Chưa gán phòng ban' },
+              ...availableDepartments.map((dept) => ({
+                value: String(dept.id),
+                label: `${dept.departmentName} (${dept.departmentCode})`,
+              })),
+            ]}
+            placeholder="Chưa gán phòng ban"
+            searchable={availableDepartments.length > 15}
             disabled={isLoading}
-            className="input-base"
-          >
-            {DEPARTMENTS.map((dept) => (
-              <option key={dept} value={dept}>
-                {dept}
-              </option>
-            ))}
-          </select>
-        </div>
-
-        {/* Vai trò */}
-        <div className="space-y-1.5">
-          <div className="flex items-center justify-between">
-            <Label
-              htmlFor="drawer-role"
-              className="block text-xs font-semibold text-text-secondary"
-            >
-              Vai trò & Phân quyền <span className="text-status-danger">*</span>
-            </Label>
-            {isLastActiveAdmin && mode === 'edit' && (
-              <span className="text-[11px] text-amber-700 bg-amber-50 px-2 py-0.5 rounded-md border border-amber-200 font-medium inline-flex items-center gap-1">
-                <AlertCircle size={12} className="text-amber-600 shrink-0" />
-                ADMIN duy nhất
-              </span>
-            )}
-          </div>
-          <select
-            id="drawer-role"
-            data-testid="drawer-role"
-            value={role}
-            onChange={(e) => setRole(e.target.value as UserRole)}
-            disabled={isLoading || (Boolean(isLastActiveAdmin) && mode === 'edit')}
-            className={`input-base ${isLastActiveAdmin && mode === 'edit' ? 'bg-slate-100 cursor-not-allowed opacity-80' : ''}`}
-          >
-            {ROLES.map((r) => (
-              <option key={r.value} value={r.value}>
-                {r.label}
-              </option>
-            ))}
-          </select>
-          {isLastActiveAdmin && mode === 'edit' ? (
-            <p className="text-[11px] text-amber-600 font-medium mt-1">
-              Hệ thống yêu cầu duy trì ít nhất 1 Quản trị viên (ADMIN) đang hoạt động. Không thể chuyển sang vai trò khác.
-            </p>
-          ) : (
-            <p className="text-[11px] text-slate-600 mt-1 leading-normal">
-              {role === 'EMPLOYEE' && 'Quyền nhân viên: Xem bảng công cá nhân, đăng ký sinh trắc & gửi yêu cầu dữ liệu.'}
-              {role === 'HR_MANAGER' && 'Quyền quản lý nhân sự: Quản lý danh mục nhân viên, điểm danh trực tiếp, ca kíp & kỳ công.'}
-              {role === 'ADMIN' && 'Quyền quản trị toàn quyền: Toàn quyền truy cập mọi tính năng và cấu hình trạm Kiosk.'}
-              {role === 'DPO' && 'Quyền bảo vệ dữ liệu: Tra cứu audit log và giám sát tuân thủ Nghị định 13 (chế độ chỉ đọc).'}
+            hasError={Boolean(fieldErrors.departmentId)}
+            aria-invalid={fieldErrors.departmentId ? 'true' : undefined}
+            aria-describedby={fieldErrors.departmentId ? 'drawer-department-error' : undefined}
+          />
+          {fieldErrors.departmentId && (
+            <p id="drawer-department-error" className="text-xs text-status-danger font-medium">
+              {fieldErrors.departmentId}
             </p>
           )}
         </div>
-
-        {mode === 'create' && (
-          <div className="p-3 bg-amber-50 rounded-lg border border-amber-200 text-amber-900 text-xs leading-relaxed">
-            <span className="font-semibold">Lưu ý mật khẩu tạm:</span> Sau khi tạo hồ sơ, hệ thống sẽ tự động cấp một mật khẩu tạm thời hiển thị trên màn hình để bàn giao cho nhân viên.
-          </div>
-        )}
       </form>
 
-      {/* Footer Actions */}
-      <div className="px-6 py-4 border-t border-border-subtle flex items-center justify-end gap-3 bg-slate-50/50 shrink-0">
+      <div className="pt-4 border-t border-border-subtle flex items-center justify-end gap-3">
         <Button
           type="button"
           variant="secondary"
@@ -349,13 +342,13 @@ const DrawerForm: React.FC<DrawerFormProps> = ({ mode, initialData, isLastActive
           disabled={isLoading}
           className="shrink-0"
         >
-          Hủy bỏ
+          Hủy
         </Button>
         <Button
-          type="button"
+          type="submit"
+          form="employee-form-modal"
           id="drawer-btn-submit"
           data-testid="drawer-btn-submit"
-          onClick={handleSubmit}
           isLoading={isLoading}
           className="shrink-0"
         >
@@ -366,37 +359,56 @@ const DrawerForm: React.FC<DrawerFormProps> = ({ mode, initialData, isLastActive
   )
 }
 
-export const EmployeeDrawer: React.FC<EmployeeDrawerProps> = ({
+export const EmployeeFormModal: React.FC<EmployeeFormModalProps> = ({
   isOpen,
   mode,
   initialData,
-  isLastActiveAdmin,
+  sites,
+  departments,
   onClose,
   onSuccess,
+  onCreateEmployee,
+  onUpdateEmployee,
 }) => {
+  const [isDirty, setIsDirty] = useState(false)
+
+  const handleForceClose = () => {
+    setIsDirty(false)
+    onClose()
+  }
+
   return (
-    <Dialog
-      open={isOpen}
-      onOpenChange={(open) => {
-        if (!open) onClose()
-      }}
+    <Modal
+      isOpen={isOpen}
+      onClose={handleForceClose}
+      size="lg"
+      isDirty={isDirty}
+      dataTestId="employee-drawer"
+      title={mode === 'create' ? 'Tạo mới hồ sơ nhân sự' : 'Chỉnh sửa hồ sơ nhân sự'}
+      description={
+        mode === 'create'
+          ? 'Tài khoản tạo mới mặc định vai trò Nhân viên và nhận email kích hoạt mật khẩu'
+          : `Mã NV: ${initialData?.employeeCode ?? ''}`
+      }
     >
-      <DialogContent
-        data-testid="employee-drawer"
-        aria-labelledby="employee-drawer-title"
-        aria-describedby="employee-drawer-desc"
-        hideCloseButton
-        className="p-0 max-w-lg border-0 bg-transparent shadow-none"
-      >
-        <DrawerForm
-          key={`${mode}-${initialData?.id ?? 'new'}`}
-          mode={mode}
-          initialData={initialData}
-          isLastActiveAdmin={isLastActiveAdmin}
-          onClose={onClose}
-          onSuccess={onSuccess}
-        />
-      </DialogContent>
-    </Dialog>
+      <DrawerForm
+        key={`${mode}-${initialData?.id ?? 'new'}`}
+        mode={mode}
+        initialData={initialData}
+        sites={sites}
+        departments={departments}
+        onClose={handleForceClose}
+        onForceClose={handleForceClose}
+        onCreateEmployee={onCreateEmployee}
+        onUpdateEmployee={onUpdateEmployee}
+        onSuccess={(res) => {
+          setIsDirty(false)
+          onSuccess(res)
+        }}
+        onDirtyChange={setIsDirty}
+      />
+    </Modal>
   )
 }
+
+export const EmployeeDrawer = EmployeeFormModal

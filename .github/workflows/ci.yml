@@ -49,22 +49,22 @@ jobs:
         with:
           filters: |
             contracts:
-              - 'contracts/**'
+              - 'docs/design/contracts/**'
             database:
               - 'database/**'
               - 'apps/backend-service/src/main/resources/db/migration/**'
             backend:
               - 'apps/backend-service/**'
               - 'database/**'
-              - 'contracts/**'
+              - 'docs/design/contracts/**'
             web:
               - 'apps/web-portal/**'
               - 'tests/web-portal/**'
-              - 'contracts/**'
+              - 'docs/design/contracts/**'
             kiosk:
               - 'apps/kiosk-app/**'
               - 'tests/desktop-kiosk/**'
-              - 'contracts/**'
+              - 'docs/design/contracts/**'
             security:
               - 'apps/**'
               - 'database/**'
@@ -128,11 +128,19 @@ jobs:
 
       - name: Validate OpenAPI with Spectral CLI
         run: |
-          npx @stoplight/spectral-cli lint contracts/openapi.yaml
+          npx @stoplight/spectral-cli lint docs/design/contracts/openapi.yaml
 
-      - name: Validate JSON Schema & WebSocket Syntax
+      - name: Set up Python for Contract Verification
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install PyYAML
+        run: pip install pyyaml
+
+      - name: Validate Machine Contracts (OpenAPI, STOMP, UI-UX, SQL)
         run: |
-          node -e "JSON.parse(require('fs').readFileSync('contracts/data-contract.json', 'utf8')); console.log('JSON Schema valid.');"
+          python scripts/verify_contracts.py
 
   # ----------------------------------------------------------------------------
   # 2. Kiểm Định Tương Thích Cơ Sở Dữ Liệu Thực Tế (PostgreSQL 16 Parity)
@@ -168,8 +176,26 @@ jobs:
           java-version: "21"
           cache: "maven"
 
+      - name: Cache Maven Wrapper distribution
+        uses: actions/cache@v4
+        with:
+          path: ~/.m2/wrapper
+          key: maven-wrapper-${{ runner.os }}-${{ hashFiles('apps/backend-service/.mvn/wrapper/maven-wrapper.properties') }}
+
       - name: Grant execute permission for mvnw
         run: chmod +x apps/backend-service/mvnw
+
+      - name: Warm up Maven Wrapper with retry
+        working-directory: apps/backend-service
+        run: |
+          for attempt in 1 2 3; do
+            if ./mvnw --version; then
+              exit 0
+            fi
+            echo "Maven Wrapper bootstrap failed (attempt ${attempt}/3), retrying in 5s..."
+            sleep 5
+          done
+          exit 1
 
       - name: Run Flyway Migration on Live PostgreSQL
         working-directory: apps/backend-service
@@ -206,8 +232,26 @@ jobs:
           java-version: "21"
           cache: "maven"
 
+      - name: Cache Maven Wrapper distribution
+        uses: actions/cache@v4
+        with:
+          path: ~/.m2/wrapper
+          key: maven-wrapper-${{ runner.os }}-${{ hashFiles('apps/backend-service/.mvn/wrapper/maven-wrapper.properties') }}
+
       - name: Grant execute permission for mvnw
         run: chmod +x apps/backend-service/mvnw
+
+      - name: Warm up Maven Wrapper with retry
+        working-directory: apps/backend-service
+        run: |
+          for attempt in 1 2 3; do
+            if ./mvnw --version; then
+              exit 0
+            fi
+            echo "Maven Wrapper bootstrap failed (attempt ${attempt}/3), retrying in 5s..."
+            sleep 5
+          done
+          exit 1
 
       - name: Checkstyle Validation
         working-directory: apps/backend-service
@@ -216,6 +260,16 @@ jobs:
       - name: Compile & Run Tests with Coverage Enforcement
         working-directory: apps/backend-service
         run: ./mvnw clean verify -B
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Backend OpenAPI Contract Parity Gate
+        run: |
+          pip install pyyaml
+          python scripts/check_backend_openapi_parity.py --strict-allowlist
 
       - name: Publish Backend Test Results (JUnit)
         uses: dorny/test-reporter@v1
@@ -253,6 +307,16 @@ jobs:
       - name: Strict Linting (Zero Bypass)
         working-directory: apps/web-portal
         run: npm run lint -- --max-warnings 0
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Web Portal UI/UX Design Hygiene & Glossary Gate
+        run: |
+          pip install pyyaml
+          python scripts/check_web_ui_hygiene.py
 
       - name: TypeScript Type Checking
         working-directory: apps/web-portal
@@ -319,6 +383,13 @@ jobs:
         run: |
           pytest tests/ -v --cov=src --cov-fail-under=75
 
+      - name: Run Kiosk Scaling Matrix & Layout Budget Tests
+        working-directory: apps/kiosk-app
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          pytest ../../tests/desktop-kiosk/visual/test_scaling_matrix.py -v
+
   # ----------------------------------------------------------------------------
   # 6. CI Kiểm Thử Đầu Cuối Web Portal (Playwright E2E)
   # ----------------------------------------------------------------------------
@@ -373,6 +444,10 @@ jobs:
             echo "Executing Full Dual-Platform E2E Suite (Profiles: desktop-chrome + mobile-chrome)..."
             node tests/web-portal/runner-e2e.mjs --config tests/web-portal/playwright.config.ts
           fi
+
+      - name: Run Playwright UI Geometric Audit (Chromium Mock)
+        working-directory: apps/web-portal
+        run: npm run test:ui
 
       - name: Upload E2E Test Report on Failure
         uses: actions/upload-artifact@v4

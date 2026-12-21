@@ -1,13 +1,14 @@
 package com.fas.api.controller;
 
-import com.fas.api.dto.ApiResponse;
 import com.fas.api.dto.PageResponse;
+import com.fas.api.dto.request.WithdrawConsentRequest;
 import com.fas.api.dto.response.ConsentWithdrawalResponse;
 import com.fas.common.error.ApiErrorCode;
 import com.fas.common.error.ApiException;
 import com.fas.security.CurrentUserService;
 import com.fas.service.ConsentWithdrawalService;
 import jakarta.servlet.http.HttpServletRequest;
+import jakarta.validation.Valid;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.web.PageableDefault;
@@ -16,7 +17,9 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.util.StringUtils;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -52,31 +55,29 @@ public class ConsentWithdrawalController {
     @PostMapping("/employee/consent/withdraw")
     @ResponseStatus(HttpStatus.OK)
     @PreAuthorize("isAuthenticated()")
-    public ApiResponse<ConsentWithdrawalResponse> withdrawConsent(
+    public ConsentWithdrawalResponse withdrawConsent(
+            @Valid @RequestBody(required = false) WithdrawConsentRequest body,
             Principal principal,
             HttpServletRequest request) {
         Long userId = currentUserService.getCurrentUserId(principal);
         String clientIp = resolveClientIp(request);
-        ConsentWithdrawalResponse response = consentWithdrawalService.withdrawConsent(userId, clientIp);
-        return ApiResponse.ok("CONSENT_WITHDRAWN", "Rút cam kết Informed Consent thành công", response);
+        return consentWithdrawalService.withdrawConsent(userId, clientIp, body != null ? body.reason() : null);
     }
 
     /**
      * Tra cứu thông tin lượt rút cam kết gần nhất của nhân viên đang đăng nhập.
      *
-     * @param principal      thông tin người dùng
-     * @param explicitUserId mã định danh người dùng từ header (nếu có)
+     * @param principal thông tin người dùng
      * @return thông tin rút cam kết nếu có
      */
     @GetMapping("/employee/consent/withdrawal")
     @ResponseStatus(HttpStatus.OK)
     @PreAuthorize("isAuthenticated()")
-    public ApiResponse<ConsentWithdrawalResponse> getLatestWithdrawal(
-            Principal principal) {
+    public ConsentWithdrawalResponse getLatestWithdrawal(Principal principal) {
         Long userId = currentUserService.getCurrentUserId(principal);
-        ConsentWithdrawalResponse response = consentWithdrawalService.getLatestWithdrawal(userId)
-                .orElse(null);
-        return ApiResponse.ok("CONSENT_WITHDRAWAL_FETCHED", "Tra cứu thông tin rút cam kết thành công", response);
+        return consentWithdrawalService.getLatestWithdrawal(userId)
+                .orElseThrow(() -> new ApiException(
+                        ApiErrorCode.RESOURCE_NOT_FOUND, "Không tìm thấy thông tin rút cam kết"));
     }
 
     /**
@@ -89,10 +90,13 @@ public class ConsentWithdrawalController {
     @GetMapping("/dpo/consent-withdrawals")
     @ResponseStatus(HttpStatus.OK)
     @PreAuthorize("hasAnyRole('DPO', 'ADMIN')")
-    public ApiResponse<PageResponse<ConsentWithdrawalResponse>> getAllWithdrawals(
+    public PageResponse<ConsentWithdrawalResponse> getAllWithdrawals(
+            @RequestParam(required = false) Boolean pendingOnly,
             @PageableDefault(size = 20) Pageable pageable) {
-        Page<ConsentWithdrawalResponse> withdrawals = consentWithdrawalService.getAllWithdrawals(pageable);
-        return ApiResponse.ok("CONSENT_WITHDRAWALS_FETCHED", "Tra cứu danh sách rút cam kết thành công", PageResponse.from(withdrawals));
+        Page<ConsentWithdrawalResponse> withdrawals = Boolean.TRUE.equals(pendingOnly)
+                ? consentWithdrawalService.getAllWithdrawals("PENDING", pageable)
+                : consentWithdrawalService.getAllWithdrawals(pageable);
+        return PageResponse.from(withdrawals);
     }
 
     private String resolveClientIp(HttpServletRequest request) {

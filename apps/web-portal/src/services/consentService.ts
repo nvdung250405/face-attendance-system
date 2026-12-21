@@ -1,12 +1,19 @@
 /**
- * Dịch vụ Ký Cam kết Informed Consent (DATA-WEB-003, API-WEB-003, DD-WEB-005, BLD-WEB-013, TASK-WEB-017).
- *
- * Quản lý gửi yêu cầu ký cam kết điện tử và cô lập phiên tạm trong SafeSessionStorage ('fas_consent_session').
+ * Dịch vụ Ký Chấp thuận có Thông tin (Informed Consent)
+ * (openapi.yaml: POST /api/v1/employee/consent) [FR-06][FR-08].
  */
 
 import { apiClient } from './apiClient'
+import { normalizeApiError } from './errorNormalizer'
 import { safeSessionStorage, STORAGE_KEYS } from './storage'
-import type { ApiResponse, ConsentRequest, ConsentResult, ConsentFlowSession } from '@/types'
+import { registerSessionCleanupHook } from './sessionCleanup'
+import {
+  unwrapApiResponse,
+  type ApiResponse,
+  type ConsentFlowSession,
+  type ConsentRequest,
+  type EnrollmentOtpResponse,
+} from '@/types'
 
 export const CONSENT_ENDPOINT = '/api/v1/employee/consent'
 
@@ -14,11 +21,10 @@ export class ConsentService {
   private inMemorySession: ConsentFlowSession | null = null
 
   /**
-   * Đọc phiên ký cam kết tạm thời từ RAM nếu còn hạn (F-TECH-09: OTP & QR code lưu trong RAM, không lưu trong SessionStorage)
+   * Đọc phiên ký cam kết tạm thời từ RAM nếu còn hạn (OTP chỉ lưu trong RAM).
    */
   getStoredConsentSession(): ConsentFlowSession | null {
     try {
-      // Đồng bộ nếu sessionStorage đã bị xóa sạch (ví dụ: đăng xuất hoặc reset phiên)
       const storageMarker = safeSessionStorage.getItem<{ consentSigned?: boolean; expiresAt?: string }>(
         STORAGE_KEYS.CONSENT_SESSION
       )
@@ -31,7 +37,6 @@ export class ConsentService {
         return null
       }
 
-      // Kiểm tra hạn sử dụng nếu có
       if (this.inMemorySession.expiresAt) {
         const expiresTime = new Date(this.inMemorySession.expiresAt).getTime()
         if (!isNaN(expiresTime) && Date.now() > expiresTime) {
@@ -47,8 +52,7 @@ export class ConsentService {
   }
 
   /**
-   * Lưu phiên ký cam kết: Dữ liệu nhạy cảm (OTP, QR code) lưu trong RAM;
-   * SessionStorage chỉ lưu cờ metadata không nhạy cảm (F-TECH-09)
+   * Lưu phiên ký cam kết: OTP lưu trong RAM, SessionStorage chỉ lưu metadata không nhạy cảm.
    */
   storeConsentSession(data: ConsentFlowSession): void {
     this.inMemorySession = data
@@ -59,7 +63,7 @@ export class ConsentService {
   }
 
   /**
-   * Xóa sạch phiên ký cam kết tạm thời khỏi cả RAM lẫn SessionStorage
+   * Xóa sạch phiên ký cam kết khỏi RAM và SessionStorage.
    */
   clearConsentSession(): void {
     this.inMemorySession = null
@@ -67,42 +71,48 @@ export class ConsentService {
   }
 
   /**
-   * Gửi yêu cầu ký cam kết điện tử lên máy chủ (POST /api/v1/employee/consent)
+   * Ký Chấp thuận có Thông tin và nhận OTP 48 giờ (POST /api/v1/employee/consent)
    */
-  async submitConsent(request?: Partial<ConsentRequest>): Promise<ConsentResult> {
-    const isAgreedValue = request?.isAgreed ?? request?.agreed ?? request?.accepted ?? true
-    const payload: ConsentRequest = {
-      agreed: isAgreedValue,
-      isAgreed: isAgreedValue,
-      accepted: isAgreedValue,
-      consentVersion: request?.consentVersion ?? 'v1.0',
-      consentTimestamp: request?.consentTimestamp ?? new Date().toISOString(),
+  async submitConsent(request: ConsentRequest): Promise<EnrollmentOtpResponse> {
+    try {
+      const payload: ConsentRequest = {
+        consentVersion: request.consentVersion,
+        sessionPurpose: request.sessionPurpose,
+        readConfirmed: true,
+      }
+
+      const response = await apiClient.post<
+        ApiResponse<EnrollmentOtpResponse> | EnrollmentOtpResponse
+      >(CONSENT_ENDPOINT, payload)
+      const result = unwrapApiResponse(response.data)
+
+      if (!result || !result.otp) {
+        throw new Error('Phản hồi ký cam kết không chứa mã OTP hợp lệ')
+      }
+
+      const sessionData: ConsentFlowSession = {
+        consentSigned: true,
+        enrollmentSessionId: result.enrollmentSessionId,
+        sessionPurpose: result.sessionPurpose,
+        consentVersion: result.consentVersion,
+        otp: result.otp,
+        qrCodeData: result.qrCodeData || `otp:${result.otp}`,
+        qrCodeDataUrl: result.qrCodeDataUrl,
+        expiresAt: result.expiresAt,
+        kioskLocations: result.kioskLocations,
+        kioskTargetHint: result.kioskLocations?.[0],
+      }
+
+      this.storeConsentSession(sessionData)
+      return result
+    } catch (error) {
+      throw normalizeApiError(error)
     }
-
-    const response = await apiClient.post<ApiResponse<ConsentResult>>(CONSENT_ENDPOINT, payload)
-    const result = response.data.data
-
-    if (!result || !result.otp) {
-      throw new Error('Phản hồi ký cam kết không chứa mã OTP hợp lệ')
-    }
-
-    // Tự động lưu phiên tạm vào SessionStorage theo DATA-WEB-003 và DD-WEB-005
-    const sessionData: ConsentFlowSession = {
-      consentSigned: true,
-      otp: result.otp,
-      qrCodeData: result.qrCodeData || `otp:${result.otp}`,
-      qrCodeDataUrl: result.qrCodeDataUrl,
-      expiresAt: result.expiresAt,
-      kioskLocations: result.kioskLocations,
-      kioskTargetHint: result.kioskLocations?.[0],
-    }
-
-    this.storeConsentSession(sessionData)
-    return result
   }
 }
 
-/**
- * Singleton instance dịch vụ Consent
- */
 export const consentService = new ConsentService()
+
+registerSessionCleanupHook(() => {
+  consentService.clearConsentSession()
+})

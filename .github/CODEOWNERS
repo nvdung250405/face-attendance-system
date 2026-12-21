@@ -10,9 +10,9 @@
 /apps/kiosk-app/                        @nvdung250405
 /apps/web-portal/                       @nvdung250405
 /database/                             @nvdung250405
-/contracts/                            @nvdung250405
 /tests/                                @nvdung250405
 /docs/                                 @nvdung250405
+/docs/design/contracts/                @nvdung250405
 /scripts/                              @nvdung250405
 /.agents/                              @nvdung250405
 

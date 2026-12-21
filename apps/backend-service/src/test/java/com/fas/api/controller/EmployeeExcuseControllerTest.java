@@ -118,12 +118,10 @@ class EmployeeExcuseControllerTest {
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(objectMapper.writeValueAsString(request)))
                     .andExpect(status().isCreated())
-                    .andExpect(jsonPath("$.success").value(true))
-                    .andExpect(jsonPath("$.code").value("EXCUSE_REQUEST_SUBMITTED"))
-                    .andExpect(jsonPath("$.data.id").value(1L))
-                    .andExpect(jsonPath("$.data.status").value("PENDING"))
-                    .andExpect(jsonPath("$.data.userId").value(1042L))
-                    .andExpect(jsonPath("$.data.attendanceLogId").value(101L));
+                    .andExpect(jsonPath("$.id").value(1L))
+                    .andExpect(jsonPath("$.status").value("PENDING"))
+                    .andExpect(jsonPath("$.userId").value(1042L))
+                    .andExpect(jsonPath("$.attendanceLogId").value(101L));
 
             verify(excuseRequestService).submitExcuseRequest(eq(1042L), any(SubmitExcuseRequest.class));
         }
@@ -237,7 +235,7 @@ class EmployeeExcuseControllerTest {
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(objectMapper.writeValueAsString(request)))
                     .andExpect(status().isCreated())
-                    .andExpect(jsonPath("$.code").value("EXCUSE_REQUEST_SUBMITTED"));
+                    .andExpect(jsonPath("$.id").value(1L));
         }
     }
 
@@ -261,11 +259,9 @@ class EmployeeExcuseControllerTest {
                             .param("page", "0")
                             .param("size", "20"))
                     .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.success").value(true))
-                    .andExpect(jsonPath("$.code").value("EMPLOYEE_EXCUSES_FETCHED"))
-                    .andExpect(jsonPath("$.data.content", hasSize(1)))
-                    .andExpect(jsonPath("$.data.content[0].id").value(1L))
-                    .andExpect(jsonPath("$.data.content[0].employeeCode").value("NV-1042"));
+                    .andExpect(jsonPath("$.content", hasSize(1)))
+                    .andExpect(jsonPath("$.content[0].id").value(1L))
+                    .andExpect(jsonPath("$.content[0].employeeCode").value("NV-1042"));
         }
 
         @Test
