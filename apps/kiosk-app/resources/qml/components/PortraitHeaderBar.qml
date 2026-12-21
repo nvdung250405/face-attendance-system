@@ -18,6 +18,8 @@ Rectangle {
     property bool isUnauthorized: (typeof kioskViewModel !== "undefined" && kioskViewModel) ? kioskViewModel.kioskUnauthorized : false
     property bool syncingGallery: (typeof kioskViewModel !== "undefined" && kioskViewModel && typeof kioskViewModel.syncingGallery !== "undefined") ? kioskViewModel.syncingGallery : false
 
+    signal maintenanceExitRequested()
+
     implicitWidth: Theme.canvasWidth - (Theme.canvasPadding * 2) // 968px
     implicitHeight: Theme.headerHeight                           // 120px
     radius: Theme.radiusLg                                       // 18px
@@ -56,10 +58,21 @@ Rectangle {
             spacing: 14
 
             Rectangle {
+                id: logoTile
+                objectName: "maintenanceLogoTrigger"
                 Layout.preferredWidth: 56
                 Layout.preferredHeight: 56
                 radius: 14
                 color: Theme.brandPurple
+
+                property int maintenanceTapCount: 0
+
+                Timer {
+                    id: maintenanceTapResetTimer
+                    interval: 3000
+                    repeat: false
+                    onTriggered: logoTile.maintenanceTapCount = 0
+                }
 
                 Text {
                     anchors.centerIn: parent
@@ -68,6 +81,22 @@ Rectangle {
                     font.pixelSize: 26
                     font.bold: true
                     color: "#FFFFFF"
+                }
+
+                MouseArea {
+                    id: logoTapArea
+                    objectName: "maintenanceLogoMouseArea"
+                    anchors.fill: parent
+                    onClicked: {
+                        logoTile.maintenanceTapCount += 1
+                        if (logoTile.maintenanceTapCount >= 5) {
+                            logoTile.maintenanceTapCount = 0
+                            maintenanceTapResetTimer.stop()
+                            root.maintenanceExitRequested()
+                        } else {
+                            maintenanceTapResetTimer.restart()
+                        }
+                    }
                 }
             }
 

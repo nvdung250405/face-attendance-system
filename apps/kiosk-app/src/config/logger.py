@@ -13,19 +13,25 @@ from logging.handlers import RotatingFileHandler
 
 from config.settings import settings
 
+_ARGON2ID_PHC_PATTERN = re.compile(
+    r"\$argon2id\$v=\d+\$m=\d+,t=\d+,p=\d+\$[A-Za-z0-9+/=_-]+\$[A-Za-z0-9+/=_-]+"
+)
+_ARGON2ID_FALLBACK_PATTERN = re.compile(r"\$argon2id\$[^\s'\";,}\]]+")
 _BEARER_PATTERN = re.compile(r"(?i)(Bearer\s+)[A-Za-z0-9\-._~+/]+=*")
 _SECRET_KV_PATTERN = re.compile(
-    r"""(?i)(['"]?(?:x-kiosk-secret|kiosk[_-]?secret|secret[_-]?token|kiosk_secret_token|session[_-]?token|access[_-]?token|refresh[_-]?token)['"]?\s*[:=]\s*['"]?)([^\s'",;}\]]+)(['"]?)"""
+    r"""(?i)(['"]?(?:x-kiosk-secret|kiosk[_-]?secret|secret[_-]?token|kiosk_secret_token|kiosk[_-]?admin[_-]?exit[_-]?pin[_-]?hash|admin[_-]?exit[_-]?pin[_-]?hash|session[_-]?token|access[_-]?token|refresh[_-]?token)['"]?\s*[:=]\s*['"]?)([^\s'",;}\]]+)(['"]?)"""
 )
 _OTP_PIN_KV_PATTERN = re.compile(
-    r"""(?i)(\b(?:otp|otp[_-]?code|pin|pin[_-]?code)\b['"]?\s*[:=]\s*['"]?)([^\s'",;}\]]+)(['"]?)"""
+    r"""(?i)(\b(?:otp|otp[_-]?code|admin[_-]?exit[_-]?pin|pin|pin[_-]?code)\b['"]?\s*[:=]\s*['"]?)([^\s'",;}\]]+)(['"]?)"""
 )
 _EMAIL_PATTERN = re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b")
 
 
 def redact_pii(text: str) -> str:
-    """Che giấu OTP, PIN, X-Kiosk-Secret, Bearer token và email trong chuỗi log."""
-    masked = _BEARER_PATTERN.sub(r"\1[REDACTED]", text)
+    """Che giấu OTP, PIN, mã thoát bảo trì, hash Argon2id, X-Kiosk-Secret, Bearer token và email trong chuỗi log."""
+    masked = _ARGON2ID_PHC_PATTERN.sub("[REDACTED_HASH]", text)
+    masked = _ARGON2ID_FALLBACK_PATTERN.sub("[REDACTED_HASH]", masked)
+    masked = _BEARER_PATTERN.sub(r"\1[REDACTED]", masked)
     masked = _SECRET_KV_PATTERN.sub(r"\1[REDACTED]\3", masked)
     masked = _OTP_PIN_KV_PATTERN.sub(r"\1[REDACTED]\3", masked)
     masked = _EMAIL_PATTERN.sub("[REDACTED_EMAIL]", masked)

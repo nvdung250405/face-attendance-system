@@ -101,6 +101,7 @@ class KioskConfig:
     )
     DEFAULT_SECRET_TOKEN: str = "Kiosk_Internal_Secret_Token_2026"
     kiosk_secret_token: str = os.getenv("KIOSK_SECRET_TOKEN", "Kiosk_Internal_Secret_Token_2026")
+    admin_exit_pin_hash: str = os.getenv("KIOSK_ADMIN_EXIT_PIN_HASH", "").strip()
 
     # 2. Cấu hình Camera vật lý
     camera_device_index: int = int(os.getenv("CAMERA_DEVICE_INDEX", "0"))
@@ -165,6 +166,7 @@ class KioskConfig:
         self.validate_site_id()
         self.validate_production_secret(force_prod=False)
         self.validate_production_transport(force_prod=False)
+        self.validate_production_exit_pin(force_prod=False)
 
     def validate_offline_cache_ttl(self) -> None:
         """Đảm bảo OFFLINE_CACHE_TTL_HOURS nằm trong [1, 168] giờ theo ADR-0002."""
@@ -181,6 +183,21 @@ class KioskConfig:
     def validate_production_transport(self, force_prod: bool = False) -> None:
         """Xác thực backend_url non-localhost bắt buộc dùng HTTPS ở môi trường Production."""
         validate_https_backend_url(self.backend_url, self.is_production or force_prod)
+
+    def validate_production_exit_pin(self, force_prod: bool = False) -> None:
+        """Xác thực KIOSK_ADMIN_EXIT_PIN_HASH là mã băm Argon2id hợp lệ ở môi trường Production."""
+        if not (self.is_production or force_prod):
+            return
+        pin_hash = (self.admin_exit_pin_hash or "").strip()
+        if (
+            not pin_hash
+            or pin_hash.startswith("CHANGE_ME_")
+            or not pin_hash.startswith("$argon2id$")
+        ):
+            raise ValueError(
+                "CRITICAL SECURITY ERROR: KIOSK_ADMIN_EXIT_PIN_HASH must be a valid Argon2id hash "
+                "($argon2id$...) in production mode!"
+            )
 
     def validate_production_secret(self, force_prod: bool = False) -> None:
         """Xác thực KIOSK_SECRET_TOKEN không dùng giá trị mặc định/rỗng ở môi trường Production."""

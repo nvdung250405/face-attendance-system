@@ -515,7 +515,11 @@ def test_enrollment_worker_handles_423_rfc9457_and_prod_https(monkeypatch):
     assert sub_code == 400
     assert "Bộ mẫu khuôn mặt" in sub_err
 
-    prod_settings = KioskConfig(app_env="prod", kiosk_secret_token="test-prod-secret-2026")
+    prod_settings = KioskConfig(
+        app_env="prod",
+        kiosk_secret_token="test-prod-secret-2026",
+        admin_exit_pin_hash="$argon2id$v=19$m=65536,t=3,p=4$dGVzdHNhbHQxMjM0NTY$dGVzdGRpZ2VzdDEyMzQ1Njc4OTAxMjM0NTY",
+    )
     monkeypatch.setattr(worker_mod, "settings", prod_settings)
     ok_http, code_http, _, msg_http = worker.execute_otp_post(
         client,

@@ -51,6 +51,7 @@ from network.http_client import (
 )
 from network.stomp_worker import KioskStompWorker
 from presentation.controllers.enrollment_controller import EnrollmentController
+from presentation.controllers.maintenance_controller import MaintenanceExitController
 from presentation.controllers.pin_controller import PinController
 from presentation.providers.video_image_provider import VideoImageProvider
 from presentation.viewmodels.kiosk_view_model import (
@@ -610,6 +611,7 @@ def build_runtime_config(config: KioskConfig = settings) -> RuntimeConfig:
         try:
             config.validate_production_secret(force_prod=True)
             config.validate_production_transport(force_prod=True)
+            config.validate_production_exit_pin(force_prod=True)
         except ValueError as exc:
             raise SystemExit(f"SECURITY ERROR: {exc}") from exc
 
@@ -635,10 +637,16 @@ def build_runtime_config(config: KioskConfig = settings) -> RuntimeConfig:
 class KioskLockdownEventFilter(QObject):
     """Bộ lọc sự kiện Qt nhằm khóa phím tắt hệ điều hành và ngăn đóng cửa sổ ở chế độ --prod."""
 
-    def __init__(self, target_window: QObject, parent: QObject | None = None) -> None:
+    def __init__(
+        self,
+        target_window: QObject,
+        parent: QObject | None = None,
+        on_maintenance_shortcut: Callable[[], None] | None = None,
+    ) -> None:
         super().__init__(parent)
         self._target_window = target_window
         self._allow_close = False
+        self._on_maintenance_shortcut = on_maintenance_shortcut
 
     def allow_shutdown(self) -> None:
         """Cho phép đóng cửa sổ khi ứng dụng thực hiện thoát có kiểm soát."""
@@ -656,7 +664,20 @@ class KioskLockdownEventFilter(QObject):
             mods = event.modifiers()
             alt_held = bool(mods & Qt.KeyboardModifier.AltModifier)
             ctrl_held = bool(mods & Qt.KeyboardModifier.ControlModifier)
+            shift_held = bool(mods & Qt.KeyboardModifier.ShiftModifier)
             meta_held = bool(mods & Qt.KeyboardModifier.MetaModifier)
+
+            if (
+                etype == QEvent.Type.KeyPress
+                and ctrl_held
+                and shift_held
+                and alt_held
+                and key == Qt.Key.Key_X
+            ):
+                event.accept()
+                if self._on_maintenance_shortcut is not None:
+                    self._on_maintenance_shortcut()
+                return True
 
             blocked_alt = alt_held and key in (Qt.Key.Key_F4, Qt.Key.Key_Tab, Qt.Key.Key_Escape)
             blocked_ctrl = ctrl_held and key in (Qt.Key.Key_W, Qt.Key.Key_Q)
@@ -830,6 +851,10 @@ def main() -> int:
     # 6. Khởi tạo VideoImageProvider & Controllers
     image_provider = VideoImageProvider()
     pin_controller = PinController(sqlite_manager=queue_manager)
+    maintenance_controller = MaintenanceExitController(
+        exit_pin_hash=settings.admin_exit_pin_hash,
+        is_prod_mode=runtime.is_prod_mode,
+    )
     enrollment_controller = EnrollmentController(
         detector=detector,
         extractor=extractor,
@@ -971,6 +996,7 @@ def main() -> int:
     context.setContextProperty("kioskViewModel", kiosk_view_model)
     context.setContextProperty("pinController", pin_controller)
     context.setContextProperty("enrollmentController", enrollment_controller)
+    context.setContextProperty("maintenanceController", maintenance_controller)
 
     qml_dir = Path(__file__).resolve().parent / "resources" / "qml"
     engine.addImportPath(str(qml_dir))
@@ -985,13 +1011,25 @@ def main() -> int:
     root_window = engine.rootObjects()[0]
     lockdown_filter: KioskLockdownEventFilter | None = None
 
+    def _perform_maintenance_exit() -> None:
+        if lockdown_filter is not None:
+            lockdown_filter.allow_shutdown()
+        root_window.close()
+        app.quit()
+
+    maintenance_controller.exitAuthorized.connect(_perform_maintenance_exit)
+
     if runtime.is_prod_mode:
         root_window.setFlags(
             Qt.WindowType.Window
             | Qt.WindowType.FramelessWindowHint
             | Qt.WindowType.WindowStaysOnTopHint
         )
-        lockdown_filter = KioskLockdownEventFilter(target_window=root_window, parent=app)
+        lockdown_filter = KioskLockdownEventFilter(
+            target_window=root_window,
+            parent=app,
+            on_maintenance_shortcut=maintenance_controller.requestOpenDialog,
+        )
         app.installEventFilter(lockdown_filter)
         app.aboutToQuit.connect(lockdown_filter.allow_shutdown)
         root_window.showFullScreen()
