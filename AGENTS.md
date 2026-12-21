@@ -34,3 +34,17 @@ Read the task and the code it touches first. List every place the change must re
 - Prefer targeted lookups (graphify query, grep, ast-grep) over reading whole files or directories.
 - Run only the tests of the subsystem you changed, in quiet mode; show failures, not full logs.
 - Do not spawn subagents, parallel reviews, or multi-persona critiques unless the user asks or the task clearly cannot be done in one context.
+
+## 5. Comments & Documentation Hygiene
+
+- **Default to no inline comment:** Prefer clear names or Extract Function over explaining what code does.
+- **Strictly banned:**
+  1. **Narrating / step-by-step:** `// 1. Validate input`, `// 2. Save to DB`, `# Loop through items`, or restating the next line.
+  2. **Deodorant comments:** Explaining tangled code instead of refactoring it.
+  3. **Dead code & metadata boilerplate:** Commented-out code (Git keeps history), author/date/changelog headers, or trivial getter/setter docstrings/Javadoc.
+  4. **Section-divider banners:** Decorative dividers (`// ======== ... ========`) inside short functions or self-evident blocks.
+- **Allowed (3 types only):**
+  1. **Public contract / interface:** Concise docstring/Javadoc stating external behavior, edge cases (`inclusive`/`exclusive`, units, `null` semantics), exceptions, and side effects — no implementation details.
+  2. **Why & trade-offs:** Non-obvious decisions, call-order constraints, library/browser bug workarounds, or required reasons for empty `catch`, `switch` fall-through, or linter ignores (`// eslint-disable-next-line`, `# noqa`).
+  3. **Invariants & concurrency:** Data invariants, locking rules (`pg_advisory_xact_lock`, locking order), thread-safety, or security/legal boundaries.
+- **Docs-as-Code:** One purpose per doc; link to canonical sources instead of copy-pasting; update docs in the same PR as code changes; delete or mark deprecated immediately when obsolete.
