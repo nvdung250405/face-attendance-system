@@ -18,8 +18,8 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
@@ -566,6 +566,7 @@ jobs:
           echo "============================================================"
           echo "BÁO CÁO CỔNG KIỂM ĐỊNH TOÀN DIỆN MONOREPO CI (CI-PASSED)"
           echo "============================================================"
+          echo "Changes Check:    ${{ needs.changes.result }}"
           echo "PR Title CI:      ${{ needs.pr-title-ci.result }}"
           echo "CI Syntax Check:  ${{ needs.ci-syntax-check.result }}"
           echo "Contract CI:      ${{ needs.contract-ci.result }}"
@@ -576,6 +577,11 @@ jobs:
           echo "Web E2E CI:       ${{ needs.web-e2e-ci.result }}"
           echo "Security Scan:    ${{ needs.security-scan.result }}"
           echo "============================================================"
+
+          if [ "${{ needs.changes.result }}" != "success" ]; then
+            echo "[FAIL] CỔNG CI THẤT BẠI: Job phân luồng thay đổi (changes) không thành công (${{ needs.changes.result }})!"
+            exit 1
+          fi
 
           RESULTS=(
             "${{ needs.pr-title-ci.result }}"
@@ -590,8 +596,8 @@ jobs:
           )
 
           for res in "${RESULTS[@]}"; do
-            if [ "$res" = "failure" ] || [ "$res" = "cancelled" ]; then
-              echo "[FAIL] CỔNG CI THẤT BẠI: Phát hiện có công đoạn kiểm định bị gãy hoặc bị hủy bỏ!"
+            if [ "$res" != "success" ] && [ "$res" != "skipped" ]; then
+              echo "[FAIL] CỔNG CI THẤT BẠI: Phát hiện có công đoạn kiểm định không đạt (${res})!"
               exit 1
             fi
           done
