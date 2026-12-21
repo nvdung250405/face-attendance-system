@@ -176,8 +176,26 @@ jobs:
           java-version: "21"
           cache: "maven"
 
+      - name: Cache Maven Wrapper distribution
+        uses: actions/cache@v4
+        with:
+          path: ~/.m2/wrapper
+          key: maven-wrapper-${{ runner.os }}-${{ hashFiles('apps/backend-service/.mvn/wrapper/maven-wrapper.properties') }}
+
       - name: Grant execute permission for mvnw
         run: chmod +x apps/backend-service/mvnw
+
+      - name: Warm up Maven Wrapper with retry
+        working-directory: apps/backend-service
+        run: |
+          for attempt in 1 2 3; do
+            if ./mvnw --version; then
+              exit 0
+            fi
+            echo "Maven Wrapper bootstrap failed (attempt ${attempt}/3), retrying in 5s..."
+            sleep 5
+          done
+          exit 1
 
       - name: Run Flyway Migration on Live PostgreSQL
         working-directory: apps/backend-service
@@ -214,8 +232,26 @@ jobs:
           java-version: "21"
           cache: "maven"
 
+      - name: Cache Maven Wrapper distribution
+        uses: actions/cache@v4
+        with:
+          path: ~/.m2/wrapper
+          key: maven-wrapper-${{ runner.os }}-${{ hashFiles('apps/backend-service/.mvn/wrapper/maven-wrapper.properties') }}
+
       - name: Grant execute permission for mvnw
         run: chmod +x apps/backend-service/mvnw
+
+      - name: Warm up Maven Wrapper with retry
+        working-directory: apps/backend-service
+        run: |
+          for attempt in 1 2 3; do
+            if ./mvnw --version; then
+              exit 0
+            fi
+            echo "Maven Wrapper bootstrap failed (attempt ${attempt}/3), retrying in 5s..."
+            sleep 5
+          done
+          exit 1
 
       - name: Checkstyle Validation
         working-directory: apps/backend-service

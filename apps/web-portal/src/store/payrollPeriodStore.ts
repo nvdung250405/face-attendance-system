@@ -50,6 +50,8 @@ export interface PayrollPeriodState {
   clearStore: () => void
 }
 
+let storeGeneration = 0
+
 export const usePayrollPeriodStore = create<PayrollPeriodState>((set, get) => ({
   selectedPeriod: null,
   periods: [],
@@ -89,11 +91,13 @@ export const usePayrollPeriodStore = create<PayrollPeriodState>((set, get) => ({
   fetchPeriods: async (year?: number) => {
     const targetYear = year ?? getHanoiDateParts(new Date())?.year ?? new Date().getFullYear()
     if (get().isLoadingPeriods) return
+    const requestGeneration = storeGeneration
     set({ isLoadingPeriods: true })
     try {
       const data = await payrollPeriodService.getPayrollPeriods({
         year: targetYear,
       })
+      if (requestGeneration !== storeGeneration) return
       const fetched = data || []
       const existing = get().periods.filter((p) => p.periodYear !== targetYear)
       const merged = [...existing, ...fetched]
@@ -103,7 +107,9 @@ export const usePayrollPeriodStore = create<PayrollPeriodState>((set, get) => ({
     } catch {
       // Giữ nguyên dữ liệu hiện có nếu lỗi mạng; backend vẫn kiểm tra 409 PERIOD_LOCKED
     } finally {
-      set({ isLoadingPeriods: false })
+      if (requestGeneration === storeGeneration) {
+        set({ isLoadingPeriods: false })
+      }
     }
   },
 
@@ -150,6 +156,7 @@ export const usePayrollPeriodStore = create<PayrollPeriodState>((set, get) => ({
   },
 
   clearStore: () => {
+    storeGeneration += 1
     set({
       selectedPeriod: null,
       periods: [],
