@@ -81,7 +81,7 @@ npm run build
 
 * **Địa chỉ truy cập cục bộ:** [http://localhost:5173](http://localhost:5173)
 * **Tài khoản kiểm thử mẫu (Staging DB):**
-  * Quản trị viên (Admin): `staging-admin@fas.company.com` / `StagingAdmin@2026!`
+  * Quản trị viên (Admin): `staging-admin@fas.company.com` / `Staging@FAS2026!`
   * Quản lý Nhân sự (HR): `hr.manager@fas.company.com` / `Staging@FAS2026!`
   * Cán bộ DPO: `dpo.officer@fas.company.com` / `Staging@FAS2026!`
   * Kỹ sư (Employee): `dev.an@fas.company.com` / `Staging@FAS2026!`

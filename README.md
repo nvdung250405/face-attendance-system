@@ -69,7 +69,7 @@ docker exec -i fas-postgres psql -U fas_admin -d fas_db < database/seeds/seed-st
 
 **Tài khoản mặc định:**
 - Bootstrap mặc định (`docker-compose.yml`): `admin@fas.com` / `Admin@123456`
-- Sau khi nạp `seed-staging-data.sql`: `staging-admin@fas.company.com` / `StagingAdmin@2026!`
+- Sau khi nạp `seed-staging-data.sql`: `staging-admin@fas.company.com` / `Staging@FAS2026!`
 
 ### 2. Chạy Web Portal ở chế độ Phát triển (Local Dev)
 
