@@ -594,7 +594,7 @@ describe('Module Ca kíp & Kỳ công (TASK-WEB-025)', () => {
       expect(createShiftBtn.disabled).toBe(false)
 
       // UXE-32: Các nút Sửa / Tạm dừng trong ShiftCatalogTable bị disabled khi khóa kỳ công
-      const editShiftBtn = screen.getByTestId('edit-shift-btn-1') as HTMLButtonElement
+      const editShiftBtn = (await screen.findByTestId('edit-shift-btn-1')) as HTMLButtonElement
       const toggleShiftBtn = screen.getByTestId('toggle-shift-active-btn-1') as HTMLButtonElement
       expect(editShiftBtn.disabled).toBe(true)
       expect(toggleShiftBtn.disabled).toBe(true)
