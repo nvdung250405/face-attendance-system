@@ -1076,6 +1076,14 @@ export async function injectAuthSession(
     user = PRESET_USERS['tech.lead@fas.company.com'];
   }
 
+  const derivedBiometricStatus =
+    overrides.biometricStatus ??
+    (overrides.hasBiometric === false
+      ? 'NOT_CONSENTED'
+      : overrides.hasBiometric === true
+        ? 'ENROLLED'
+        : user.biometricStatus);
+
   const session = {
     accessToken: 'mock-jwt-token-123456',
     refreshToken: 'mock-refresh-token-123456',
@@ -1084,6 +1092,7 @@ export async function injectAuthSession(
     user: {
       ...user,
       ...overrides,
+      biometricStatus: derivedBiometricStatus,
     },
   };
 

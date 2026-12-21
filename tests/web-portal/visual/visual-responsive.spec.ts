@@ -492,12 +492,12 @@ test.describe("FAS Web Portal — Modular UI Testing Pipeline (50 Scenarios)", (
             },
           );
           const actionsMenu = page.locator(
-            '[data-testid="kiosk-actions-menu-1"]',
+            '[data-testid="kiosk-actions-menu-KIOSK-LOBBY-01"]',
           );
           await expect(actionsMenu).toBeVisible();
           await actionsMenu.click();
           const reissueBtn = page.locator(
-            '[data-testid="reissue-token-btn-1"]',
+            '[data-testid="reissue-token-btn-KIOSK-LOBBY-01"]',
           );
           await expect(reissueBtn).toBeVisible();
           await reissueBtn.click();
