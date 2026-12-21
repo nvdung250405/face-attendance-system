@@ -13,6 +13,7 @@ import { ExcuseDetailDrawer } from '@/components/excuse/ExcuseDetailDrawer'
 import { SubmitExcuseModal } from '@/components/excuse/SubmitExcuseModal'
 import { apiClient } from '@/services/apiClient'
 import { excuseService } from '@/services/excuseService'
+import { payrollPeriodService } from '@/services/payrollPeriodService'
 import { usePayrollPeriodStore } from '@/store/payrollPeriodStore'
 import { createMockServer, restoreMockServer, setupDefaultMockHandlers } from '@tests/mocks'
 import type { ExcuseRequestItem } from '@/types'
@@ -44,11 +45,13 @@ describe('Phân Hệ Giải Trình Công (UI & Consumer Integration)', () => {
 
   beforeEach(() => {
     vi.clearAllMocks()
+    usePayrollPeriodStore.getState().clearStore()
     mock = createMockServer(apiClient)
     setupDefaultMockHandlers(mock)
   })
 
   afterEach(() => {
+    usePayrollPeriodStore.getState().clearStore()
     vi.restoreAllMocks()
     restoreMockServer(mock)
   })
@@ -618,19 +621,22 @@ describe('Phân Hệ Giải Trình Công (UI & Consumer Integration)', () => {
     })
 
     it('Phase 2: AdminExcuseManagementView dùng SearchableCombobox size="sm" và Sentence case (không còn ĐÃ CHỐT / quẹt)', async () => {
+      const lockedOct2026 = {
+        id: 10,
+        periodYear: 2026,
+        periodMonth: 10,
+        status: 'LOCKED' as const,
+        pendingExcuses: 1,
+        incompleteLogs: 0,
+        openConflicts: 0,
+        createdAt: '2026-10-01T00:00:00Z',
+      }
+      vi.spyOn(payrollPeriodService, 'getPayrollPeriods').mockResolvedValue([lockedOct2026])
       usePayrollPeriodStore.setState({
-        periods: [
-          {
-            id: 10,
-            periodYear: 2026,
-            periodMonth: 10,
-            status: 'LOCKED',
-            pendingExcuses: 1,
-            incompleteLogs: 0,
-            openConflicts: 0,
-            createdAt: '2026-10-01T00:00:00Z',
-          },
-        ],
+        periods: [lockedOct2026],
+        loadedYears: [2026],
+        selectedPeriod: lockedOct2026,
+        isAdjustmentLocked: true,
       })
 
       vi.spyOn(excuseService, 'getAdminExcuseRequests').mockResolvedValueOnce({
