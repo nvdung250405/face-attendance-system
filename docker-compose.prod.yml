@@ -1,0 +1,129 @@
+# ==============================================================================
+# HỆ THỐNG ĐIỂM DANH KHUÔN MẶT (FAS) - PRODUCTION ENVIRONMENT DOCKER COMPOSE
+# ==============================================================================
+# Lưu ý triển khai production:
+# - PostgreSQL 16 KHÔNG mở cổng ra host (chỉ giao tiếp nội bộ trong fas-prod-net).
+# - Backend KHÔNG mở trực tiếp cổng 8080 ra ngoài (chỉ expose cho Nginx fas-web).
+# - Đặt fas-web phía sau TLS termination reverse proxy (Nginx/Caddy/ALB/Cloudflare)
+#   để phục vụ HTTPS/WSS với cookie Secure=true.
+# - Bắt buộc cấp đầy đủ biến bí mật qua .env.prod hoặc secret manager.
+# ==============================================================================
+
+services:
+  # ----------------------------------------------------------------------------
+  # 1. Cơ sở dữ liệu PostgreSQL 16 (Nội bộ hóa hoàn toàn)
+  # ----------------------------------------------------------------------------
+  fas-postgres:
+    image: postgres:16-alpine
+    container_name: fas-postgres-prod
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${DB_NAME:-fas_db}
+      POSTGRES_USER: ${DB_USER:-fas_admin}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD is required}
+    expose:
+      - "5432"
+    volumes:
+      - pgdata_prod:/var/lib/postgresql/data
+    networks:
+      - fas-prod-net
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-fas_admin} -d ${DB_NAME:-fas_db}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "20m"
+        max-file: "5"
+
+  # ----------------------------------------------------------------------------
+  # 2. Máy chủ Nghiệp vụ Java 21 / Spring Boot 4.x (Production Profile)
+  # ----------------------------------------------------------------------------
+  fas-backend:
+    build:
+      context: ./apps/backend-service
+      dockerfile: Dockerfile
+    container_name: fas-backend-prod
+    restart: unless-stopped
+    depends_on:
+      fas-postgres:
+        condition: service_healthy
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://fas-postgres:5432/${DB_NAME:-fas_db}
+      SPRING_DATASOURCE_USERNAME: ${DB_USER:-fas_admin}
+      SPRING_DATASOURCE_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD is required}
+      SERVER_PORT: 8080
+      APP_ENV: prod
+      SPRING_PROFILES_ACTIVE: prod
+      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET is required}
+      JWT_EXPIRATION_MINUTES: ${JWT_EXPIRATION_MINUTES:-15}
+      ENCRYPTION_MASTER_KEY: ${ENCRYPTION_MASTER_KEY:?ENCRYPTION_MASTER_KEY is required}
+      SERVER_PIN_PEPPER: ${SERVER_PIN_PEPPER:?SERVER_PIN_PEPPER is required}
+      KIOSK_SECRET_TOKEN: ${KIOSK_SECRET_TOKEN:-}
+      FAS_CORS_ALLOWED_ORIGINS: ${FAS_CORS_ALLOWED_ORIGINS:?FAS_CORS_ALLOWED_ORIGINS is required}
+      FAS_COOKIE_SECURE: "true"
+      COOLDOWN_SECONDS: ${COOLDOWN_SECONDS:-120}
+      COMPLIANCE_DATA_RETENTION_DAYS: ${COMPLIANCE_DATA_RETENTION_DAYS:-20}
+      FAS_BOOTSTRAP_ENABLED: ${FAS_BOOTSTRAP_ENABLED:-false}
+      BOOTSTRAP_ADMIN_EMAIL: ${BOOTSTRAP_ADMIN_EMAIL:-admin@fas.com}
+      BOOTSTRAP_ADMIN_PASSWORD: ${BOOTSTRAP_ADMIN_PASSWORD:?BOOTSTRAP_ADMIN_PASSWORD is required}
+    expose:
+      - "8080"
+    healthcheck:
+      test: ["CMD-SHELL", "wget --no-verbose --tries=1 --spider http://localhost:8080/actuator/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "20m"
+        max-file: "5"
+    networks:
+      - fas-prod-net
+
+  # ----------------------------------------------------------------------------
+  # 3. Cổng Web Quản trị ReactJS / Nginx Reverse Proxy
+  #    (Triển khai phía sau TLS termination reverse proxy ở production)
+  # ----------------------------------------------------------------------------
+  fas-web:
+    build:
+      context: ./apps/web-portal
+      dockerfile: Dockerfile
+      args:
+        VITE_API_BASE_URL: /api/v1
+        VITE_WS_BASE_URL: /ws-attendance
+        VITE_ENABLE_MOCK: "false"
+    container_name: fas-web-prod
+    restart: unless-stopped
+    depends_on:
+      fas-backend:
+        condition: service_healthy
+    ports:
+      - "${WEB_PORT:-80}:80"
+    healthcheck:
+      test: ["CMD-SHELL", "wget --no-verbose --tries=1 --spider http://127.0.0.1:80/healthz || exit 1"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "20m"
+        max-file: "5"
+    networks:
+      - fas-prod-net
+
+# ------------------------------------------------------------------------------
+# Mạng & Volume Lưu trữ Dữ liệu Bền vững Production
+# ------------------------------------------------------------------------------
+volumes:
+  pgdata_prod:
+    driver: local
+
+networks:
+  fas-prod-net:
+    driver: bridge

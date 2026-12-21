@@ -42,6 +42,9 @@ def _prod_config(**overrides) -> KioskConfig:
     defaults = {
         "app_env": "prod",
         "kiosk_secret_token": "Super_Secure_Production_Token_2026!",
+        "admin_exit_pin_hash": (
+            "$argon2id$v=19$m=65536,t=3,p=4$dGVzdHNhbHQxMjM0NTY$dGVzdGRpZ2VzdDEyMzQ1Njc4OTAxMjM0NTY"
+        ),
         "no_camera": False,
         "no_liveness": False,
         "demo_mode": False,
@@ -57,6 +60,26 @@ class TestBuildRuntimeConfigProdIsolation:
     def test_prod_rejects_default_secret(self) -> None:
         with pytest.raises(ValueError, match="KIOSK_SECRET_TOKEN"):
             _prod_config(kiosk_secret_token=KioskConfig.DEFAULT_SECRET_TOKEN)
+
+    @pytest.mark.parametrize(
+        "bad_hash",
+        [
+            "",
+            "   ",
+            "123456",
+            "CHANGE_ME_argon2id_hash_for_prod_maintenance_exit",
+            "$bcrypt$2b$12$notargon2id",
+        ],
+    )
+    def test_prod_rejects_missing_or_plaintext_exit_pin_hash(self, bad_hash: str) -> None:
+        with pytest.raises(ValueError, match="KIOSK_ADMIN_EXIT_PIN_HASH"):
+            _prod_config(admin_exit_pin_hash=bad_hash)
+
+    def test_build_runtime_config_enforces_prod_exit_pin_hash(self) -> None:
+        cfg = _prod_config()
+        object.__setattr__(cfg, "admin_exit_pin_hash", "")
+        with pytest.raises(SystemExit, match="KIOSK_ADMIN_EXIT_PIN_HASH"):
+            build_runtime_config(cfg)
 
     @pytest.mark.parametrize(
         "flag_overrides",
@@ -180,6 +203,36 @@ class TestKioskLockdownEventFilter:
             Qt.KeyboardModifier.NoModifier,
         )
         assert flt.eventFilter(target, normal_key) is False
+
+    def test_triggers_maintenance_shortcut_ctrl_shift_alt_x(self) -> None:
+        called: list[bool] = []
+        target = QObject()
+        flt = KioskLockdownEventFilter(
+            target_window=target,
+            on_maintenance_shortcut=lambda: called.append(True),
+        )
+
+        combo = QKeyEvent(
+            QEvent.Type.KeyPress,
+            Qt.Key.Key_X,
+            Qt.KeyboardModifier.ControlModifier
+            | Qt.KeyboardModifier.ShiftModifier
+            | Qt.KeyboardModifier.AltModifier,
+        )
+        assert flt.eventFilter(target, combo) is True
+        assert combo.isAccepted() is True
+        assert called == [True]
+
+        # Ensure ShortcutOverride does not block or double-fire
+        override = QKeyEvent(
+            QEvent.Type.ShortcutOverride,
+            Qt.Key.Key_X,
+            Qt.KeyboardModifier.ControlModifier
+            | Qt.KeyboardModifier.ShiftModifier
+            | Qt.KeyboardModifier.AltModifier,
+        )
+        assert flt.eventFilter(target, override) is False
+        assert called == [True]
 
 
 class TestSettingsAndPiiRedaction:
@@ -307,6 +360,7 @@ def test_settings_vite_api_base_url_fallback_normalizes_and_validates_prod(monke
         app_env="prod",
         backend_url="https://api.example.com",
         kiosk_secret_token="Prod_Secret_Token_2026!",
+        admin_exit_pin_hash="$argon2id$v=19$m=65536,t=3,p=4$dGVzdHNhbHQxMjM0NTY$dGVzdGRpZ2VzdDEyMzQ1Njc4OTAxMjM0NTY",
     )
     assert cfg_prod.backend_url == "https://api.example.com/api/v1"
     cfg_prod.validate_production_transport()

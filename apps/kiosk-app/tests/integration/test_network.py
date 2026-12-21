@@ -741,7 +741,11 @@ def test_stomp_worker_enforces_tls_in_production(monkeypatch):
     import network.stomp_worker as stomp_mod
     from config.settings import KioskConfig
 
-    prod_settings = KioskConfig(app_env="prod", kiosk_secret_token="test-prod-secret-2026")
+    prod_settings = KioskConfig(
+        app_env="prod",
+        kiosk_secret_token="test-prod-secret-2026",
+        admin_exit_pin_hash="$argon2id$v=19$m=65536,t=3,p=4$dGVzdHNhbHQxMjM0NTY$dGVzdGRpZ2VzdDEyMzQ1Njc4OTAxMjM0NTY",
+    )
     monkeypatch.setattr(stomp_mod, "settings", prod_settings)
 
     worker_plain = KioskStompWorker(ws_url="ws://api.example.com:8080/ws", site_id=1)
@@ -988,7 +992,11 @@ def test_http_client_enforces_https_in_production(monkeypatch):
     import network.http_client as http_mod
     from config.settings import KioskConfig
 
-    prod_settings = KioskConfig(app_env="prod", kiosk_secret_token="test-prod-secret-2026")
+    prod_settings = KioskConfig(
+        app_env="prod",
+        kiosk_secret_token="test-prod-secret-2026",
+        admin_exit_pin_hash="$argon2id$v=19$m=65536,t=3,p=4$dGVzdHNhbHQxMjM0NTY$dGVzdGRpZ2VzdDEyMzQ1Njc4OTAxMjM0NTY",
+    )
     monkeypatch.setattr(http_mod, "settings", prod_settings)
 
     with pytest.raises(ValueError, match="https://"):

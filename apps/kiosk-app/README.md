@@ -61,5 +61,20 @@ cd apps/kiosk-app && ruff check .
 | `KIOSK_DEMO_ENROLL_ID` | *(trống)*        | Đặt mã nhân viên (ví dụ `1001`) để tự động chụp và nạp khuôn mặt vào RAM Gallery khi khởi chạy. Bị từ chối nếu `APP_ENV=prod`.                                                                   | Dev / Staging    |
 | `LIVENESS_THRESHOLD`   | `0.85`           | Ngưỡng điểm thực thể sống MiniFASNet.                                                                                                                                                             | Dev / Prod       |
 | `KIOSK_NO_CAMERA`      | `false`          | Đặt `true` để không mở webcam vật lý (dùng để kiểm thử giao diện QML).                                                                                                                            | Dev / Prod       |
+| `KIOSK_ADMIN_EXIT_PIN_HASH` | *(trống)* | Bắt buộc ở `APP_ENV=prod`: chuỗi băm Argon2id (`$argon2id$...`) để mở khóa lối thoát bảo trì sạch tài nguyên. Không dùng PIN bản rõ hay giá trị placeholder `CHANGE_ME_*`. | Prod (tùy chọn Dev) |
 
 - **Phím tắt nhanh chế độ Dev:** `F1` (Trợ giúp), `F2` (Mở PIN Pad), `F3` (Đăng ký OTP), `Space` (Mô phỏng quét mặt thành công).
+
+### Tạo `KIOSK_ADMIN_EXIT_PIN_HASH` và Thoát Bảo Trì Ở `APP_ENV=prod`
+
+1. Sinh chuỗi băm Argon2id bằng `argon2-cffi` (đã cài sẵn trong `requirements.txt`):
+
+```bash
+cd apps/kiosk-app && .\.venv\Scripts\python.exe -c "from argon2 import PasswordHasher; print(PasswordHasher().hash('THAY_BANG_MA_BAO_TRI_CUA_BAN'))"
+```
+
+2. Gán giá trị `$argon2id$...` thu được vào biến môi trường `KIOSK_ADMIN_EXIT_PIN_HASH` (trong tệp `.env` trên máy trạm Kiosk).
+3. Mở hộp thoại **Thoát bảo trì trạm Kiosk** bằng 1 trong 2 cách:
+   - Bàn phím: nhấn tổ hợp **`Ctrl + Shift + Alt + X`**.
+   - Màn hình cảm ứng (không bàn phím): **chạm liên tiếp 5 lần vào logo `"AI"`** ở góc trái trên trong vòng 3 giây.
+4. Nhập mã bảo trì và nhấn **Xác nhận thoát** để ứng dụng mở khóa đóng cửa sổ và dọn sạch tài nguyên (camera, inference, STOMP, SQLite WAL, HTTP client). Nhập sai 5 lần liên tiếp sẽ tạm khóa hộp thoại trong 5 phút (300 giây).

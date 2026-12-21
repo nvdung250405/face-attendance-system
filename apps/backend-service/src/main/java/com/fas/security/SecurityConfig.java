@@ -71,10 +71,28 @@ public class SecurityConfig {
             return;
         }
         boolean isProd = Arrays.asList(environment.getActiveProfiles()).contains("prod");
-        if (isProd && (!StringUtils.hasText(pinPepper) || DEFAULT_DEV_PIN_PEPPER.equals(pinPepper.trim()))) {
+        if (!isProd) {
+            return;
+        }
+        if (!StringUtils.hasText(pinPepper) || DEFAULT_DEV_PIN_PEPPER.equals(pinPepper.trim())) {
             throw new IllegalStateException(
                     "SERVER_PIN_PEPPER must be configured with a non-default secret when 'prod' profile is active");
         }
+        if (parseAllowedOrigins(corsAllowedOrigins).isEmpty()) {
+            throw new IllegalStateException(
+                    "FAS_CORS_ALLOWED_ORIGINS must be configured with explicit non-wildcard origin(s) "
+                            + "when 'prod' profile is active");
+        }
+    }
+
+    private List<String> parseAllowedOrigins(String rawOrigins) {
+        if (!StringUtils.hasText(rawOrigins)) {
+            return List.of();
+        }
+        return Arrays.stream(rawOrigins.split(","))
+                .map(String::trim)
+                .filter(s -> !s.isEmpty() && !s.equals("*"))
+                .toList();
     }
 
     @Bean
@@ -121,10 +139,7 @@ public class SecurityConfig {
     @Bean
     public CorsConfigurationSource corsConfigurationSource() {
         CorsConfiguration configuration = new CorsConfiguration();
-        List<String> origins = Arrays.stream(corsAllowedOrigins.split(","))
-                .map(String::trim)
-                .filter(s -> !s.isEmpty() && !s.equals("*"))
-                .toList();
+        List<String> origins = parseAllowedOrigins(corsAllowedOrigins);
         configuration.setAllowedOriginPatterns(origins.isEmpty()
                 ? List.of("http://localhost:*", "http://127.0.0.1:*")
                 : origins);

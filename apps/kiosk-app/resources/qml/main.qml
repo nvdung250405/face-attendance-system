@@ -73,6 +73,10 @@ Window {
                         objectName: "portraitHeaderBar"
                         Layout.fillWidth: true
                         Layout.preferredHeight: Theme.headerHeight
+
+                        onMaintenanceExitRequested: {
+                            maintenanceExitDialog.open()
+                        }
                     }
 
                     // ================= 1a. BANNER KIOSK_UNAUTHORIZED / DEACTIVATED / SECRET_ROTATED (UI-19..UI-22) =================
@@ -272,6 +276,11 @@ Window {
                 id: helpDialog
                 objectName: "helpDialog"
             }
+
+            Dialogs.MaintenanceExitDialog {
+                id: maintenanceExitDialog
+                objectName: "maintenanceExitDialog"
+            }
         }
     }
 
@@ -284,8 +293,9 @@ Window {
                                      (typeof enrollmentController !== "undefined" && enrollmentController && (enrollmentController.isEnrolling || enrollmentController.currentStep > 1));
                 var isPinActive = (typeof pinDialog !== "undefined" && pinDialog && pinDialog.isOpen);
                 var isHelpActive = (typeof helpDialog !== "undefined" && helpDialog && helpDialog.isOpen);
+                var isMaintenanceActive = (typeof maintenanceExitDialog !== "undefined" && maintenanceExitDialog && maintenanceExitDialog.isOpen);
 
-                if (isEnrollActive || isPinActive || isHelpActive) {
+                if (isEnrollActive || isPinActive || isHelpActive || isMaintenanceActive) {
                     if (typeof kioskViewModel !== "undefined" && kioskViewModel) {
                         kioskViewModel.setStandby(false)
                     }
@@ -321,14 +331,30 @@ Window {
         }
     }
 
+    Connections {
+        target: (typeof maintenanceController !== "undefined" && maintenanceController) ? maintenanceController : null
+
+        function onDialogOpenRequested() {
+            maintenanceExitDialog.open()
+        }
+    }
+
     Item {
         id: shortcutHandler
         focus: true
         Component.onCompleted: forceActiveFocus()
 
         Keys.onPressed: function(event) {
+            const ctrlHeld = (event.modifiers & Qt.ControlModifier) !== 0;
+            const shiftHeld = (event.modifiers & Qt.ShiftModifier) !== 0;
+            const altHeld = (event.modifiers & Qt.AltModifier) !== 0;
+            if (ctrlHeld && shiftHeld && altHeld && event.key === Qt.Key_X) {
+                maintenanceExitDialog.open()
+                event.accepted = true
+                return
+            }
+
             if (window.prodLockdown) {
-                const altHeld = (event.modifiers & Qt.AltModifier) !== 0;
                 const metaHeld = (event.modifiers & Qt.MetaModifier) !== 0;
                 if (metaHeld || (altHeld && (event.key === Qt.Key_F4 || event.key === Qt.Key_Tab || event.key === Qt.Key_Escape))) {
                     event.accepted = true;
@@ -338,7 +364,8 @@ Window {
 
             var isDialogOpen = (typeof enrollmentDialog !== "undefined" && enrollmentDialog && enrollmentDialog.isOpen) ||
                                (typeof pinDialog !== "undefined" && pinDialog && pinDialog.isOpen) ||
-                               (typeof helpDialog !== "undefined" && helpDialog && helpDialog.isOpen);
+                               (typeof helpDialog !== "undefined" && helpDialog && helpDialog.isOpen) ||
+                               (typeof maintenanceExitDialog !== "undefined" && maintenanceExitDialog && maintenanceExitDialog.isOpen);
             if (isDialogOpen) {
                 if (event.key === Qt.Key_Escape) {
                     if (typeof enrollmentController !== "undefined" && enrollmentController && enrollmentController.isEnrolling) {
@@ -347,6 +374,7 @@ Window {
                     if (pinDialog) pinDialog.close()
                     if (enrollmentDialog) enrollmentDialog.close()
                     if (helpDialog) helpDialog.close()
+                    if (maintenanceExitDialog) maintenanceExitDialog.close()
                     event.accepted = true
                 }
                 return;
